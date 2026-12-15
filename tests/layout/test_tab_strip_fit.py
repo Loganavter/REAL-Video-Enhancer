@@ -316,6 +316,55 @@ def test_the_painted_strip_keeps_the_light_hairline_and_rounded_chip(qapp):
         toolkit_theme.install(qapp, previous)
 
 
+def test_the_painted_strip_ring_is_keyboard_only(qapp):
+    """Clicking a painted RVE tab must not paint the keyboard focus ring; keyboard movement must."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+    from sli_ui_toolkit.widgets import TopTabBar
+    from src.ui.theme import toolkit_boot, toolkit_theme
+    from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_style
+
+    toolkit_boot.ensure()
+    toolkit_theme.install(qapp, "light")
+    bar = TopTabBar(tab_height=TAB_HEIGHT, style=overflow_style(tab_style()), painted_tabs=True)
+    bar.set_items(["General", "Encoder Options"])
+    bar.setCurrentIndex(0)
+    host = QWidget()
+    layout = QVBoxLayout(host)
+    layout.addWidget(bar)
+    host.resize(500, 90)
+    host.show()
+    QApplication.setActiveWindow(host)
+    for _ in range(8):
+        qapp.processEvents()
+
+    def render() -> QImage:
+        image = QImage(bar.size(), QImage.Format.Format_ARGB32)
+        image.fill(0)
+        bar.render(image)
+        return image
+
+    QTest.mouseClick(bar, Qt.MouseButton.LeftButton, pos=bar.tabRect(0).center())
+    for _ in range(4):
+        qapp.processEvents()
+    assert bar.hasFocus(), "a mouse click focuses the painted strip"
+    assert bar._keyboard_focus is False, "a mouse click must not grant keyboard ring modality"
+    mouse_image = render()
+
+    QTest.keyClick(bar, Qt.Key.Key_Right)
+    for _ in range(4):
+        qapp.processEvents()
+    assert bar._keyboard_focus is True, "keyboard movement turns the focus ring on"
+    assert bar.currentIndex() == 0, "moving focus must not switch tabs"
+    keyboard_image = render()
+    assert bytes(mouse_image.constBits()) != bytes(keyboard_image.constBits()), (
+        "keyboard focus painted no ring on the painted RVE strip")
+    host.close()
+    host.deleteLater()
+
+
 def test_the_selected_plate_is_the_strips_own_token(qapp):
     """A theme that restyles `TabStyle.selected_token` restyles the selected tab - the host's token, not a fixed one."""
     from dataclasses import replace
