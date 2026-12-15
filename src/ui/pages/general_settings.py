@@ -143,7 +143,7 @@ INFO_QUEUE_PIN_TOOLTIP = "Open the Render Queue tab"
 INFO_QUEUE_PIN_LABEL = "all"
 
 #: The frame-chain ribbon's own DESIGN geometry: a 16 px track band (neutral line, centred node dot, active underline), a
-#: 4 px gap to the three text rows, and the frame-count anchor left of the stages inside the strip. The gaps INSIDE a
+#: 4 px gap to the three text rows. The gaps INSIDE a
 #: stage (name->value 4, value->sub 2) are the stage Button's own row gap - one widget paints all three lines, so this
 #: page cannot state them separately. `INFO_VALUE_GAP_PX` still exists because the queue card below reuses its 4 px.
 INFO_TRACK_HEIGHT_PX = 16
@@ -163,7 +163,7 @@ INFO_STAGE_TRACK_TOKEN = "input.border.thin"
 #: The narrowest a stage's TEXT may average before the ribbon reflows to another row, in DESIGN px. Measured offscreen
 #: at factor 1.0 (the app's own fonts, `CAPTION_PT`): Interpolate 78, Decompress 86, Denoise 60, Deblur 52, Upscale 58
 #: - 334 px of caption for five stages; 82 px is the average floor the card's shipped column grants one of five stages
-#: once the strip padding, the frame-count anchor and the grid gap are subtracted (`_ribbon_available_px`). The shares in
+#: once the strip padding is subtracted (`_ribbon_available_px`). The shares in
 #: `INFO_STAGE_ORDER` are unequal by design and ride the stage widths, so the reflow floor stays a per-stage average.
 INFO_STAGE_MIN_PX = 82
 INFO_STAGE_MIN_PX = 82
@@ -181,14 +181,15 @@ INFO_RIBBON_TEXT_ROW = 0
 INFO_RIBBON_GUTTER_ROW = 1
 INFO_RIBBON_BAND_ROWS = 2
 
-#: One stage's Button is TWO regions: `main` carries the three rows and the hover plate, `rail` is the neutral
-#: track line with its centred node dot (independent of whether the stage is on - no permanent accent highlight).
-#: `main` is FIRST so the toolkit's `group=` fill belongs to it; `rail` uses the documented `path_fn` exception to
-#: paint its own shapes inside the same hover group. Hover is mirrored across both regions, so a pointer anywhere on
-#: the cell lights the same plate.
+#: One stage's Button is THREE regions: `main` carries the three rows and the hover plate, `rail` is the neutral
+#: track line, and `accent` carries the stage's ring/dot and active underline. `main` is FIRST so the toolkit's
+#: `group=` fill belongs to it; `rail` and `accent` use the documented `path_fn` exception to paint their own shapes
+#: inside the same hover group. Hover is mirrored across all three regions, so a pointer anywhere on the cell lights
+#: the same plate.
 INFO_STAGE_MAIN_REGION = "main"
 INFO_STAGE_RAIL_REGION = "rail"
-#: The hover group the two regions share: one cell, one hover surface (`region_states` reports HOVERED on both).
+INFO_STAGE_ACCENT_REGION = "accent"
+#: The hover group the regions share: one cell, one hover surface (`region_states` reports HOVERED on all three).
 INFO_STAGE_HOVER_GROUP = "stage"
 #: The DESIGN gap between two ribbon bands: a stage stacked under another needs to read as its own row, not as a
 #: fourth line of the one above.
@@ -550,24 +551,50 @@ def stage_rail_rect(rect: QRectF) -> QRectF:
 
 
 def stage_track_path():
-    """The neutral track segment for one stage cell: full-width line plus a centred node dot.
+    """The neutral track segment for one stage cell: the full-width line (no dot - the dot/ring lives in `accent`).
 
-    The same shape and colour on every stage, independent of the plan (on/off): the button never carries a permanent
-    accent highlight. `_sync_ribbon_track_lines` paints the matching full-host line BEHIND the buttons so the gaps
-    between cells do not break the track.
+    The same neutral colour on every stage; `_sync_ribbon_track_lines` paints the matching full-host line BEHIND
+    the buttons so the gaps between cells do not break the track.
     """
     def path_fn(rect: QRectF) -> QPainterPath:
         path = QPainterPath()
-        path.setFillRule(Qt.FillRule.WindingFill)
         band = float(stage_track_height_px())
         center_y = rect.top() + band / 2.0
         line_h = max(1, scaled_px(INFO_TRACK_LINE_PX))
         path.addRect(QRectF(rect.left(), center_y - line_h / 2.0, rect.width(), line_h))
-        radius = max(1.5, float(scaled_px(INFO_TRACK_DOT_RADIUS_PX)))
-        path.addEllipse(QPointF(rect.center().x(), center_y), radius, radius)
         return path
     return path_fn
 
+
+def stage_accent_path(enabled: bool):
+    """The stage's own track mark, centred on its button: a hollow neutral ring when off, a filled accent dot and
+    accent underline when the stage runs.
+
+    Kept in its own region so the neutral line stays one colour; a single path could not carry two colours, and
+    building the ring from odd-even ellipses inside the line path would punch a hole where the line crosses it.
+    """
+    def path_fn(rect: QRectF) -> QPainterPath:
+        path = QPainterPath()
+        band = float(stage_track_height_px())
+        center_y = rect.top() + band / 2.0
+        radius = max(1.5, float(scaled_px(INFO_TRACK_DOT_RADIUS_PX)))
+        dot_x = rect.center().x()
+        if not enabled:
+            path.setFillRule(Qt.FillRule.OddEvenFill)
+            path.addEllipse(QPointF(dot_x, center_y), radius, radius)
+            inner = max(1.0, radius * 0.58)
+            path.addEllipse(QPointF(dot_x, center_y), inner, inner)
+            return path
+        path.setFillRule(Qt.FillRule.WindingFill)
+        path.addEllipse(QPointF(dot_x, center_y), radius, radius)
+        bar_h = max(1, scaled_px(INFO_TRACK_UNDERLINE_PX))
+        inset = max(2, scaled_px(6))
+        width = max(0.0, rect.width() - inset)
+        if width > 0.0:
+            path.addRoundedRect(QRectF(rect.left() + inset / 2.0, rect.bottom() - bar_h, width, bar_h),
+                                bar_h / 2.0, bar_h / 2.0)
+        return path
+    return path_fn
 def stage_main_rect(rect: QRectF) -> QRectF:
     """Everything below the track band and its gap: the cell's plate and the three text rows (full width, no chevron)."""
     top = rect.top() + stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX))
@@ -1656,9 +1683,9 @@ class GeneralSettingsPage:
         scale_layout(pipeline_layout, margins=(0, 0, 0, 0))
         scale_layout(pipeline_layout, spacing=0)
 
-        # The chain strip: a darker inset band inside the plan card holding the five stage cells (gapped, with a
-        # centred dot each). There are no frame anchors/pictograms/frame-count labels in it.
-        self.infoRibbonStrip = SurfacePanel(self.infoPipelineCard, background_token="dialog.background",
+        # The chain strip sits on the info card's own substrate (`surface.list`); the contrast comes from the track
+        # and accent tokens, not from painting the band a different colour. No frame anchors/pictograms/labels.
+        self.infoRibbonStrip = SurfacePanel(self.infoPipelineCard, background_token="surface.list",
                                             radius=scaled_px(INFO_RIBBON_STRIP_RADIUS_PX))
         self.infoRibbonStrip.setObjectName("videoInfoRibbonStrip")
         self.infoRibbonStripLayout = QHBoxLayout(self.infoRibbonStrip)
@@ -1684,6 +1711,8 @@ class GeneralSettingsPage:
         #: dot, active underline) and the three rows (`INFO_STAGE_*_REGION`). Kept keyed by stage because a repaint
         #: re-states the button's rows, the track's colour/path and the stage's accent.
         self.infoStages: dict[str, dict] = {}
+        #: stage key -> the enabled flag the accent path was last built for (path rebuilt only on a move).
+        self._infoStageEnabled: dict[str, bool] = {}
         #: stage key -> the `ButtonRow`s the button currently carries, i.e. exactly what is painted. Kept beside the
         #: widgets because a Button has no public rows getter and a repaint is the only place the words are resolved.
         self.infoStageRows: dict[str, list[ButtonRow]] = {}
@@ -2408,6 +2437,9 @@ class GeneralSettingsPage:
             ButtonRegion(id=INFO_STAGE_RAIL_REGION, rect_fn=stage_rail_rect, path_fn=stage_track_path(),
                          bg_locked=True, override_bg_color=track,
                          group=INFO_STAGE_HOVER_GROUP),
+            ButtonRegion(id=INFO_STAGE_ACCENT_REGION, rect_fn=stage_rail_rect, path_fn=stage_accent_path(False),
+                         bg_locked=True, override_bg_color=track,
+                         group=INFO_STAGE_HOVER_GROUP),
         ]
 
 
@@ -2486,8 +2518,8 @@ class GeneralSettingsPage:
         Every stage the plan does not name is drawn in its OFF form (muted, `off`), because the ribbon's job is to show
         the whole path: a reader must see that Decompress sits between interpolation and denoise even when it does not
         run. An enabled stage states its own parameter - and only its own, so switching one off cannot leave its old
-        model or factor on screen. The active stage carries its own accent on the track's node dot/line/underline and
-        on its value row; there are no frame anchors or pictograms.
+        model or factor on screen. A running stage carries its own accent on its filled track dot, active underline and
+        value row; an off stage is muted with a hollow neutral ring. There are no frame anchors or pictograms.
         """
         facts = self._pipeline
         # The card is visible when it has ANYTHING to say: the plan, or the clip's own facts. The clip block lives
@@ -2503,19 +2535,27 @@ class GeneralSettingsPage:
         for key, widgets in self.infoStages.items():
             stage = by_key.get(key) or PipelineStage(key=key)
             button = widgets["button"]
-            # The neutral track line/dot is the track token (not the hover wash), the same for every stage. No
-            # per-enabled accent highlight anywhere on the button.
+            accent = self._stage_accent_color(key)
+            # The neutral track line is always the track token (not the hover wash); the accent region carries the
+            # stage's own hue when it runs and the hollow muted ring when it does not.
             if (track is not None
                     and button.region(INFO_STAGE_RAIL_REGION).override_bg_color != track):
                 button.update_region(INFO_STAGE_RAIL_REGION, override_bg_color=track)
+            accent_color = accent if stage.enabled else track
+            if (accent_color is not None
+                    and button.region(INFO_STAGE_ACCENT_REGION).override_bg_color != accent_color):
+                button.update_region(INFO_STAGE_ACCENT_REGION, override_bg_color=accent_color)
+            if self._infoStageEnabled.get(key) != bool(stage.enabled):
+                button.update_region(INFO_STAGE_ACCENT_REGION, path_fn=stage_accent_path(bool(stage.enabled)))
+                self._infoStageEnabled[key] = bool(stage.enabled)
             if stage.enabled:
                 value, sub = self._stage_state(stage, language)
             else:
                 value, sub = i18n.translate("off", language), ""
             # An off stage paints name and value muted; the sub line is the muted column at every state; an enabled
-            # stage's value is the normal ink - state is in the text, not in a permanent highlight colour.
+            # stage's value takes its stage accent (same colour as its filled dot/underline and deck tile).
             stage_color = None if stage.enabled else muted
-            value_color = None if stage.enabled else muted
+            value_color = accent if stage.enabled else muted
             rows = [
                 ButtonRow(text=i18n.translate(key, language), size=INFO_STAGE_FONT_PX, elide=True,
                           h_align=Qt.AlignmentFlag.AlignLeft, color=stage_color),
@@ -2558,6 +2598,12 @@ class GeneralSettingsPage:
         # the one reflow path - and rebuilt only if the column could hold a different number of stages now.
         self._reflow_ribbon()
 
+
+    def _stage_accent_color(self, key: str) -> QColor:
+        """The stage's accent from the deck tile's own table; falls back to the theme accent when unknown."""
+        tile_id = INFO_STAGE_TILE_IDS.get(key)
+        value = STAGE_ACCENTS.get(tile_id or "")
+        return QColor(value) if value else (self._token_color("accent") or QColor(255, 255, 255))
 
     @staticmethod
     def _muted_color():
@@ -2618,7 +2664,7 @@ class GeneralSettingsPage:
         return max(0, self.infoPipelineCard.width())
 
     def _ribbon_available_px(self, width: int | None = None) -> int:
-        """The width the stage grid actually gets: the card minus the strip padding, frame-count anchor and gap."""
+        """The width the stage grid actually gets: the card minus the strip padding."""
         effective = self._ribbon_width_px() if width is None else int(width)
         if effective <= 0:
             return 0

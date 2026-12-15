@@ -432,7 +432,7 @@ def test_the_ribbons_bottom_rule_is_gone_with_its_height(language, qapp):
     # strip is the card's LAST painted band (the owner's screenshot marked the line under it).
     assert [layout.itemAt(index).widget() for index in range(layout.count())] == [
         page.infoRibbonStrip, page.infoFactsCard], "the ribbon strip is not the card's last band any more"
-    assert page.infoRibbonStrip.background_token() == "dialog.background"
+    assert page.infoRibbonStrip.background_token() == "surface.list"
     assert page.infoRibbonStrip.isAncestorOf(page.infoRibbonHost)
     assert not hasattr(page, "infoRibbonInAnchor")
     assert not hasattr(page, "infoRibbonOutAnchor")
