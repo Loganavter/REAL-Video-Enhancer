@@ -59,14 +59,17 @@ from ...Util import log, subprocess_popen_without_terminal
 from ..layout.layout_metrics import scale_layout
 
 # --------------------------------------------------------------------------------------------------------------------
-# Toolkit bootstrap. `ensure()` is the app's own resolver (`src/ui/theme/toolkit_boot.py`): already importable -> override ->
-# sibling checkout. Calling it here keeps `import src.ui.dialogs.QTcustom` working before `main()` gets to run it.
+# Toolkit import path. Resolve the location only (`source()`): the app's entry module imports QTcustom before
+# `main()` creates its QApplication, so calling `toolkit_boot.ensure()` here registers the bundled fonts too early
+# and logs "bundled fonts: no QGuiApplication yet" on every launch (measured 2026-12-15). `main()` and
+# `MainWindow` call `ensure()` themselves once the application exists. `source()` is the same already-importable ->
+# override -> sibling-checkout order, and keeps `import src.ui.dialogs.QTcustom` working before `main()` runs.
 # --------------------------------------------------------------------------------------------------------------------
 _TOOLKIT_ERROR: BaseException | None = None
 try:
-    from ..theme.toolkit_boot import ensure as _ensure_toolkit_importable
+    from ..theme.toolkit_boot import source as _resolve_toolkit_source
 
-    _ensure_toolkit_importable()
+    _resolve_toolkit_source()
 except Exception as _boot_error:  # pragma: no cover - exercised only on a machine without the toolkit
     _TOOLKIT_ERROR = _boot_error
 
