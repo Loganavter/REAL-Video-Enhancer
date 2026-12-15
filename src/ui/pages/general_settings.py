@@ -142,13 +142,12 @@ INFO_QUEUE_PIN_TOOLTIP = "Open the Render Queue tab"
 #: "all" is a catalogue KEY, not the painted word: the Russian locale states its own text for it.
 INFO_QUEUE_PIN_LABEL = "all"
 
-#: The frame-chain ribbon's own DESIGN geometry: a 16 px track band (neutral line, centred node dot, active underline), a
+#: The frame-chain ribbon's own DESIGN geometry: a 16 px track band (centred node dot, active underline), a
 #: 4 px gap to the three text rows. The gaps INSIDE a
 #: stage (name->value 4, value->sub 2) are the stage Button's own row gap - one widget paints all three lines, so this
 #: page cannot state them separately. `INFO_VALUE_GAP_PX` still exists because the queue card below reuses its 4 px.
 INFO_TRACK_HEIGHT_PX = 16
 INFO_TRACK_GAP_PX = 4
-INFO_TRACK_LINE_PX = 2
 INFO_TRACK_DOT_RADIUS_PX = 4
 INFO_TRACK_UNDERLINE_PX = 2
 INFO_RIBBON_BUTTON_GAP_PX = 8
@@ -156,8 +155,8 @@ INFO_VALUE_GAP_PX = 4
 INFO_RIBBON_STRIP_PAD_PX = 8
 INFO_RIBBON_STRIP_GAP_PX = 0
 INFO_RIBBON_STRIP_RADIUS_PX = 8
-#: The neutral track line / hollow off ring: a control-hairline token, deliberately NOT `list_item.background.hover`
-#: (the two are the same hex in the dark palette, which made the track read as the hover plate).
+#: The hollow off ring: a control-hairline token, deliberately NOT `list_item.background.hover` (the two are the same
+#: hex in the dark palette, which made the ring read as the hover plate).
 INFO_STAGE_TRACK_TOKEN = "input.border.thin"
 
 #: The narrowest a stage's TEXT may average before the ribbon reflows to another row, in DESIGN px. Measured offscreen
@@ -165,7 +164,6 @@ INFO_STAGE_TRACK_TOKEN = "input.border.thin"
 #: - 334 px of caption for five stages; 82 px is the average floor the card's shipped column grants one of five stages
 #: once the strip padding is subtracted (`_ribbon_available_px`). The shares in
 #: `INFO_STAGE_ORDER` are unequal by design and ride the stage widths, so the reflow floor stays a per-stage average.
-INFO_STAGE_MIN_PX = 82
 INFO_STAGE_MIN_PX = 82
 
 #: The stage cell's caption size in DESIGN px: `CAPTION_PT` is a point size (the toolkit `Text` path resolves it through
@@ -181,15 +179,13 @@ INFO_RIBBON_TEXT_ROW = 0
 INFO_RIBBON_GUTTER_ROW = 1
 INFO_RIBBON_BAND_ROWS = 2
 
-#: One stage's Button is THREE regions: `main` carries the three rows and the hover plate, `rail` is the neutral
-#: track line, and `accent` carries the stage's ring/dot and active underline. `main` is FIRST so the toolkit's
-#: `group=` fill belongs to it; `rail` and `accent` use the documented `path_fn` exception to paint their own shapes
-#: inside the same hover group. Hover is mirrored across all three regions, so a pointer anywhere on the cell lights
-#: the same plate.
+#: One stage's Button is TWO regions: `main` carries the three rows and the hover plate, `accent` carries the
+#: stage's ring/dot and active underline. `main` is FIRST so the toolkit's `group=` fill belongs to it; `accent`
+#: uses the documented `path_fn` exception to paint its own shapes inside the same hover group. Hover is mirrored
+#: across both regions, so a pointer anywhere on the cell lights the same plate.
 INFO_STAGE_MAIN_REGION = "main"
-INFO_STAGE_RAIL_REGION = "rail"
 INFO_STAGE_ACCENT_REGION = "accent"
-#: The hover group the regions share: one cell, one hover surface (`region_states` reports HOVERED on all three).
+#: The hover group the regions share: one cell, one hover surface (`region_states` reports HOVERED on both).
 INFO_STAGE_HOVER_GROUP = "stage"
 #: The DESIGN gap between two ribbon bands: a stage stacked under another needs to read as its own row, not as a
 #: fourth line of the one above.
@@ -536,42 +532,22 @@ def ribbon_row_spans(count: int, slots: int) -> tuple[tuple[int, int], ...]:
 
 
 def stage_track_height_px() -> int:
-    """The height of the track band above the stage rows: line, node dot and the active underline live here."""
+    """The height of the band above the stage rows: the centred dot and the active underline live here."""
     return max(1, scaled_px(INFO_TRACK_HEIGHT_PX))
 
 
-def stage_rail_rect(rect: QRectF) -> QRectF:
-    """The track region's own rect: the whole cell, so the hover group's united fill covers every pixel.
+def stage_accent_rect(rect: QRectF) -> QRectF:
+    """The accent region's own rect: the whole cell, so the hover group's united fill covers every pixel.
 
-    The painted shapes are the explicit `path_fn` path (`stage_track_path`), not this rectangle: the toolkit fills a
+    The painted shapes are the explicit `path_fn` path (`stage_accent_path`), not this rectangle: the toolkit fills a
     region that declares a path with that path, and hit-testing uses the same path. The full-cell rect here is what
     the group's united fill (the page's hover plate) reads from the first member.
     """
     return QRectF(rect)
 
-
-def stage_track_path():
-    """The neutral track segment for one stage cell: the full-width line (no dot - the dot/ring lives in `accent`).
-
-    The same neutral colour on every stage; `_sync_ribbon_track_lines` paints the matching full-host line BEHIND
-    the buttons so the gaps between cells do not break the track.
-    """
-    def path_fn(rect: QRectF) -> QPainterPath:
-        path = QPainterPath()
-        band = float(stage_track_height_px())
-        center_y = rect.top() + band / 2.0
-        line_h = max(1, scaled_px(INFO_TRACK_LINE_PX))
-        path.addRect(QRectF(rect.left(), center_y - line_h / 2.0, rect.width(), line_h))
-        return path
-    return path_fn
-
-
 def stage_accent_path(enabled: bool):
     """The stage's own track mark, centred on its button: a hollow neutral ring when off, a filled accent dot and
-    accent underline when the stage runs.
-
-    Kept in its own region so the neutral line stays one colour; a single path could not carry two colours, and
-    building the ring from odd-even ellipses inside the line path would punch a hole where the line crosses it.
+    accent underline when the stage runs. There is no connecting line across the ribbon any more - only these dots.
     """
     def path_fn(rect: QRectF) -> QPainterPath:
         path = QPainterPath()
@@ -1731,10 +1707,6 @@ class GeneralSettingsPage:
         #: One pointer filter per cell, built with the cell and kept here so the list is inspectable (the parent keeps
         #: them alive too). Never rebuilt: a reflow only re-places the buttons.
         self._stage_hover_filters: list[_RibbonStageHoverFilter] = []
-        #: Continuous neutral track lines BEHIND the stage buttons, one per rendered band: the cells' own rail
-        #: regions draw the line across each button, while these span the whole host (and the gaps between buttons)
-        #: so the track never breaks between stage cells. Created lazily in `_sync_ribbon_track_lines`.
-        self._ribbonTrackLines: list[SurfacePanel] = []
         #: stage key -> the `main` region's `override_bg_color` from BEFORE the pointer entered it (`None` at rest). The
         #: leave restores exactly that, so a future resting colour on `main` cannot be wiped by a hover.
         self._stage_hover_restore: dict[str, QColor | None] = {}
@@ -2434,10 +2406,7 @@ class GeneralSettingsPage:
         return [
             ButtonRegion(id=INFO_STAGE_MAIN_REGION, rect_fn=stage_main_rect, rows=[],
                          group=INFO_STAGE_HOVER_GROUP),
-            ButtonRegion(id=INFO_STAGE_RAIL_REGION, rect_fn=stage_rail_rect, path_fn=stage_track_path(),
-                         bg_locked=True, override_bg_color=track,
-                         group=INFO_STAGE_HOVER_GROUP),
-            ButtonRegion(id=INFO_STAGE_ACCENT_REGION, rect_fn=stage_rail_rect, path_fn=stage_accent_path(False),
+            ButtonRegion(id=INFO_STAGE_ACCENT_REGION, rect_fn=stage_accent_rect, path_fn=stage_accent_path(False),
                          bg_locked=True, override_bg_color=track,
                          group=INFO_STAGE_HOVER_GROUP),
         ]
@@ -2518,8 +2487,8 @@ class GeneralSettingsPage:
         Every stage the plan does not name is drawn in its OFF form (muted, `off`), because the ribbon's job is to show
         the whole path: a reader must see that Decompress sits between interpolation and denoise even when it does not
         run. An enabled stage states its own parameter - and only its own, so switching one off cannot leave its old
-        model or factor on screen. A running stage carries its own accent on its filled track dot, active underline and
-        value row; an off stage is muted with a hollow neutral ring. There are no frame anchors or pictograms.
+        model or factor on screen. A running stage carries its own accent on its filled dot, active underline and value
+        row; an off stage is muted with a hollow neutral ring. There is no connecting line and no frame anchor.
         """
         facts = self._pipeline
         # The card is visible when it has ANYTHING to say: the plan, or the clip's own facts. The clip block lives
@@ -2536,11 +2505,7 @@ class GeneralSettingsPage:
             stage = by_key.get(key) or PipelineStage(key=key)
             button = widgets["button"]
             accent = self._stage_accent_color(key)
-            # The neutral track line is always the track token (not the hover wash); the accent region carries the
-            # stage's own hue when it runs and the hollow muted ring when it does not.
-            if (track is not None
-                    and button.region(INFO_STAGE_RAIL_REGION).override_bg_color != track):
-                button.update_region(INFO_STAGE_RAIL_REGION, override_bg_color=track)
+            # The accent region carries the stage's own hue when it runs and the hollow muted ring when it does not.
             accent_color = accent if stage.enabled else track
             if (accent_color is not None
                     and button.region(INFO_STAGE_ACCENT_REGION).override_bg_color != accent_color):
@@ -2702,7 +2667,6 @@ class GeneralSettingsPage:
         prof = self._split_profile
         started = prof.mark() if (prof is not None and prof.step >= 0) else None
         try:
-            self._sync_ribbon_track_lines()
             effective = self._ribbon_width_px() if width is None else width
             available = self._ribbon_available_px(effective)
             minimum = self._ribbon_minimum_px()
@@ -2772,38 +2736,6 @@ class GeneralSettingsPage:
         finally:
             self._ribbon_rebuilding = False
 
-    def _sync_ribbon_track_lines(self) -> None:
-        """Keep the continuous track lines behind the stage buttons: one full-host line per rendered band.
-
-        The button cells draw their own rail line, but the grid gap between two stage buttons is outside both cells;
-        this line sits BELOW the buttons (`lower()`), spans the whole host width at the track's vertical centre and
-        fills those gaps, so the track reads as one uninterrupted line behind the cells and their hover plates.
-        """
-        host = getattr(self, "infoRibbonHost", None)
-        if host is None:
-            return
-        bands = max(1, -(-len(self.infoStages) // max(1, self._ribbon_columns)))
-        lines = self._ribbonTrackLines
-        while len(lines) < bands:
-            line = SurfacePanel(host, background_token=INFO_STAGE_TRACK_TOKEN, radius=0)
-            line.setObjectName(f"videoInfoRibbonTrackLine{len(lines)}")
-            line.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-            lines.append(line)
-        cell_height = self._stage_cell_height()
-        gutter = max(0, scaled_px(INFO_ROW_GAP_PX))
-        line_h = max(1, scaled_px(INFO_TRACK_LINE_PX))
-        center_y = stage_track_height_px() / 2.0
-        width = max(0, host.width())
-        for index, line in enumerate(lines):
-            if index < bands and width > 0:
-                top = index * (cell_height + gutter)
-                y = top + int(round(center_y - line_h / 2.0))
-                line.setGeometry(0, y, width, line_h)
-                line.show()
-                line.lower()
-            else:
-                line.hide()
-
     def _apply_ribbon_rows(self) -> None:
         """State the geometry of the current arrangement at the factor in force: margins, cell heights, gutters, shares.
 
@@ -2860,7 +2792,6 @@ class GeneralSettingsPage:
             # The shares follow the caption widths, so they are kept at EVERY width, not just in the shipped row.
             # Equal weights in a reflowed 3-stage row cut "Decompress" to 84 px for an 86 px name.
             layout.setColumnStretch(slot, INFO_STAGE_ORDER[slot][1])
-        self._sync_ribbon_track_lines()
         # THE NEIGHBOURS SEE THE NEW BAND IN THIS PASS. The pane is vertically `Fixed`, so its height is its cached
         # size HINT: `updateGeometry` only POSTS a LayoutRequest, which is delivered after the paint that draws the
         # card - and for that one pass the ribbon's last row paints clipped under the queue card below it (reported

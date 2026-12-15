@@ -165,19 +165,16 @@ def test_the_ribbon_names_the_enabled_stages_in_render_order(language, qapp):
         "Upscale": ("Upscale", "2x-Futsuu-Anime(1).pth", "scale ×2"),
     }
     # The accent region is the per-enabled statement: the stage's own accent for one that runs, the neutral track
-    # token for one that does not; the rail line itself stays neutral. Every stage carries a 3-region Button
-    # (rows + neutral line + accent ring/dot/underline) and no chevron region.
+    # token for one that does not. Every stage carries a 2-region Button (rows + centred ring/dot/underline) and no
+    # chevron/line region.
     assert _rail(page, "Interpolate") == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Interpolate"]])
     assert _rail(page, "Deblur") == _token(INFO_STAGE_TRACK_TOKEN)
     assert _token(INFO_STAGE_TRACK_TOKEN) != _token("list_item.background.hover"), (
-        "the track line must not reuse the hover wash token")
+        "the off ring token must not reuse the hover wash token")
     for key, _share in INFO_STAGE_ORDER:
         button = page.infoStages[key]["button"]
-        assert [region.id for region in button.regions()] == ["main", "rail", "accent"], key
-        assert button.region("rail").path_fn is not None, f"{key}'s track is not an explicit path"
+        assert [region.id for region in button.regions()] == ["main", "accent"], key
         assert button.region("accent").path_fn is not None, f"{key}'s accent ring/dot is not an explicit path"
-        assert button.region("rail").override_bg_color == _token(INFO_STAGE_TRACK_TOKEN), (
-            f"{key}'s neutral track line is tinted")
     assert page.infoStageRows["Denoise"][1].color == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Denoise"]]), (
         "the enabled stage's value row wears its own accent")
     assert page.infoStageRows["Deblur"][1].color == _token("label.text.muted")

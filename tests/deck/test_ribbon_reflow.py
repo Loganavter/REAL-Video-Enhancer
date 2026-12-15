@@ -1,8 +1,8 @@
 """The pipeline ribbon reflows into rows when the column narrows, instead of eliding five stages into slivers.
 
 The ribbon is a frame-chain strip: ONE `QGridLayout` row of five stage Buttons with no frame anchors or count.
-Each stage cell is ONE widget carrying THREE regions (`main` = three text rows and hover plate, `rail` = neutral
-line, `accent` = centred ring/dot + active underline); per-cell chevrons are gone
+Each stage cell is ONE widget carrying TWO regions (`main` = three text rows and hover plate, `accent` = centred
+ring/dot + active underline); there is no connecting line and no chevron column
 and the cell costs only its text floor (`INFO_STAGE_MIN_PX = 82`), not 82 + a chevron column.
 
 The contracts pinned here, and why each is a behaviour rather than a shape:
@@ -17,9 +17,9 @@ The contracts pinned here, and why each is a behaviour rather than a shape:
   The cell wears `bare` (no variant fill in any state), so the plate under the pointer is the PAGE's, stated on Enter
   and cleared on Leave (2026-12-04). Asserted on the button's own painted pixels (`QWidget.grab()` renders offscreen
   through the painter pipeline; only the QRhi preview does not).
-* **the track replaces the chevrons.** Every cell has the same three regions (`main`, `rail`, `accent`): the rail
-  draws the neutral line, the accent draws the stage's ring/dot (filled accent + underline when on, hollow neutral
-  ring when off), and the full-host line behind the buttons spans the gaps between cells. No chevron column.
+* **dots replace the chevrons.** Every cell has the same two regions (`main`, `accent`): the accent draws the centred
+  stage ring/dot (filled accent + underline when on, hollow neutral ring when off). There is no connecting line and
+  no chevron column.
 * **shrinking and restoring leaves no residue.** Back at the shipped width it is one row again with the same
   arrangement a fresh build has: no stale cell, no dead height left behind by the band that went.
 * **a splitter drag is not a per-pixel rebuild.** The rebuild counter moves once per column boundary crossed, not once
@@ -105,7 +105,7 @@ PARTS = ("button",)
 #: The three rows inside a stage Button, in paint order.
 NAME_ROW, VALUE_ROW, SUB_ROW = 0, 1, 2
 #: The three parts of the cell, in the order `_stage_regions` builds them.
-MAIN_REGION, RAIL_REGION, ACCENT_REGION = "main", "rail", "accent"
+MAIN_REGION, ACCENT_REGION = "main", "accent"
 
 
 @pytest.fixture()
@@ -273,23 +273,17 @@ def test_the_shipped_column_keeps_one_row_of_five_with_every_name_whole(language
             f"{key}'s caption needs {needed} px and its cell gives it {_text_width(page, key)} px")
         assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
 
-    # The chain's track replaces the per-cell chevron: every cell carries the rows, neutral rail line and accent
-    # region (ring/dot + active underline); no frame anchors/count/pictograms, host starts at the strip's padding.
+    # Dots replace the per-cell chevron: every cell carries the rows and the accent region (ring/dot + underline);
+    # no connecting line, no frame anchors/count/pictograms, host starts at the strip's padding.
     for key, _share in INFO_STAGE_ORDER:
         button = page.infoStages[key]["button"]
-        assert [region.id for region in button.regions()] == [MAIN_REGION, RAIL_REGION, ACCENT_REGION]
-        assert button.region(RAIL_REGION).path_fn is not None
+        assert [region.id for region in button.regions()] == [MAIN_REGION, ACCENT_REGION]
         assert button.region(ACCENT_REGION).path_fn is not None
     assert not hasattr(page, "infoRibbonInAnchor") and not hasattr(page, "infoRibbonFrameCount")
     assert not hasattr(page, "infoRibbonOutAnchor")
     assert page.infoRibbonHost.x() == page.infoRibbonStripLayout.contentsMargins().left(), (
         "the stage host starts after the strip padding, with no frame-anchor gutter on the left")
-    # The continuous full-host line behind the buttons: one per band, spanning the whole host width.
-    assert len(page._ribbonTrackLines) == 1
-    track_line = page._ribbonTrackLines[0]
-    assert track_line.isVisible()
-    assert track_line.geometry().width() == page.infoRibbonHost.width()
-    assert track_line.geometry().y() == round(scaled_px(16) / 2.0 - max(1, scaled_px(2)) / 2.0)
+    assert not hasattr(page, "_ribbonTrackLines"), "no connecting track line behind the buttons"
     # Adjacent stage buttons are separated by the design gap (not packed flush against each other).
     gap = scaled_px(INFO_RIBBON_BUTTON_GAP_PX)
     assert page.infoRibbonLayout.horizontalSpacing() == gap
@@ -336,10 +330,9 @@ def test_a_narrow_column_stacks_the_stages_and_grows_the_ribbon(language, qapp):
         assert needed <= _text_width(page, key), (
             f"{key}'s caption needs {needed} px and its narrowed cell gives it {_text_width(page, key)} px")
 
-    # No frame anchors remain; each rendered band has its own full-host line behind the buttons.
+    # No frame anchors and no connecting line remain; only the per-button dots.
     assert not hasattr(page, "infoRibbonInAnchor") and not hasattr(page, "infoRibbonOutAnchor")
-    assert len(page._ribbonTrackLines) == 2 and all(line.isVisible() for line in page._ribbonTrackLines)
-    assert all(line.geometry().width() == page.infoRibbonHost.width() for line in page._ribbonTrackLines)
+    assert not hasattr(page, "_ribbonTrackLines")
 
     # The height is the extra band, not a repainted row: the second band's cell and the gutter between the bands.
     narrow_height = page.infoRibbonLayout.geometry().height()
@@ -562,7 +555,7 @@ def test_a_hover_plates_the_cell_under_the_pointer_only(language, qapp):
         _settle(qapp)
         assert _pixels(page, "Interpolate") == rest, (
             f"the `bare` variant painted a plate from its own hover state (the {part})")
-        states = {region: button.region_states(region) for region in (MAIN_REGION, RAIL_REGION, ACCENT_REGION)}
+        states = {region: button.region_states(region) for region in (MAIN_REGION, ACCENT_REGION)}
         for region, held in states.items():
             assert any(state.name == "HOVERED" for state in held), (
                 f"a hover on the {part} left the {region} region unlit: {sorted(s.name for s in held)}")
@@ -583,10 +576,10 @@ def test_a_hover_plates_the_cell_under_the_pointer_only(language, qapp):
     _settle(qapp)
     assert _pixels(page, "Interpolate") == rest, "the pointer left the cell and the plate stayed behind"
 
-    # Every stage is built the same way: the three regions, in the one hover group.
+    # Every stage is built the same way: the two regions, in the one hover group.
     for key, _share in INFO_STAGE_ORDER:
         widget = page.infoStages[key]["button"]
-        assert [region.id for region in widget.regions()] == [MAIN_REGION, RAIL_REGION, ACCENT_REGION]
+        assert [region.id for region in widget.regions()] == [MAIN_REGION, ACCENT_REGION]
 
 
 def test_the_column_arithmetic_reflows_at_the_stated_minimum():
@@ -782,8 +775,8 @@ def test_the_off_stage_rows_resolve_their_colour_from_the_live_theme(language, q
 
 
 def test_the_rail_states_the_live_theme_colour(language, qapp):
-    """The accent region carries the stage's fixed accent when on, the neutral track token when off; the rail line is
-    always the neutral track token (distinct from the hover wash) and follows a theme switch.
+    """The accent region carries the stage's fixed accent when on, the neutral track token when off; the off ring
+    follows a theme switch, while the track token stays distinct from the hover wash.
     """
     from PySide6.QtGui import QColor
 
@@ -796,28 +789,21 @@ def test_the_rail_states_the_live_theme_colour(language, qapp):
     hover_token = theme.try_get_color("list_item.background.hover")
     page = _page(qapp)
 
-    def rail(key: str):
-        return page.infoStages[key]["button"].region(RAIL_REGION).override_bg_color
-
     def accent(key: str):
         return page.infoStages[key]["button"].region(ACCENT_REGION).override_bg_color
 
     try:
         assert track_before is not None and hover_token is not None
         assert track_before.name() != hover_token.name(), (
-            "the track token collapsed onto the hover wash - the line read as the hover plate")
+            "the track token collapsed onto the hover wash")
         assert accent("Interpolate") == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Interpolate"]]), (
             "an enabled stage's accent region is not its stage accent")
         assert accent("Deblur") == track_before, "an off stage's ring is not the track token"
-        assert rail("Interpolate") == track_before and rail("Deblur") == track_before, (
-            "the neutral track line must stay neutral for every stage")
         theme.set_color(INFO_STAGE_TRACK_TOKEN, QColor("#0000ff"))
         _settle(qapp)
         assert accent("Interpolate") == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Interpolate"]]), (
             "the enabled accent changed its stage accent across a theme switch")
         assert accent("Deblur").name() == "#0000ff", "the off ring kept a stale colour across a theme switch"
-        assert rail("Interpolate").name() == "#0000ff" and rail("Deblur").name() == "#0000ff", (
-            "the neutral track line kept a stale colour across a theme switch")
     finally:
         if track_before is not None:
             theme.set_color(INFO_STAGE_TRACK_TOKEN, track_before)
