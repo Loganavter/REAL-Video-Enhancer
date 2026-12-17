@@ -35,6 +35,7 @@ from .trt_flavor import (
     FLAVOR_STANDARD,
     FlavorUnavailableError,
     TrtFlavorDecision,
+    active_decision,
     bootstrap_flavor,
     normalize_flavor,
     resolve_flavor,
@@ -58,6 +59,11 @@ def _bootstrap_import() -> TrtFlavorDecision | None:
     installed stack (legacy checkouts / test doubles). An explicit pin still fails.
     """
     pin = normalize_flavor(os.environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
+    active = active_decision()
+    if active is not None and pin == FLAVOR_AUTO:
+        # The backend entry point already chose this process's stack from --preflight;
+        # re-resolving auto here would silently replace it with standard.
+        return active
     try:
         return bootstrap_flavor(preflight=FLAVOR_AUTO)
     except FlavorUnavailableError:
@@ -193,26 +199,37 @@ def build_compile_kwargs(
         torch_tensorrt_module
     )
     accepts_settings = "settings" in explicit
-    # If compile has **kwargs and we know the settings schema, a field in that schema is
-    # accepted directly by the forwarding shim torch_tensorrt uses.
-    if var_kwargs and settings_fields:
-        accepted = set(explicit) | set(settings_fields)
-    elif var_kwargs:
-        accepted = set(wanted) | set(explicit)
-    else:
-        accepted = set(explicit)
+    # Torch-TensorRT 2.15's dynamo.compile takes explicit options + **kwargs, keeps an
+    # internal CompilationSettings schema without enabled_precisions/use_explicit_typing,
+    # and derives the TensorRT precision from the exported program/input dtypes. Passing
+    # schema-only names as kwargs is silently ignored by its **kwargs handler, so only
+    # explicit parameters and a real settings argument are forwarded.
+    modern_graph_precision = (
+        var_kwargs
+        and settings_cls is not None
+        and "enabled_precisions" not in explicit
+        and "enabled_precisions" not in settings_fields
+        and "use_explicit_typing" not in explicit
+        and "use_explicit_typing" not in settings_fields
+    )
 
     kwargs: dict = {}
     settings_values: dict = {}
     precision_keys = {"enabled_precisions", "use_explicit_typing"}
     for key, value in wanted.items():
-        if key in accepted:
-            kwargs[key] = value
-            continue
-        if key in settings_fields and settings_cls is not None and accepts_settings:
+        if accepts_settings and key in settings_fields and key not in explicit:
             settings_values[key] = value
             continue
+        if key in explicit:
+            kwargs[key] = value
+            continue
         if key in precision_keys:
+            if modern_graph_precision:
+                emit(
+                    "torch_tensorrt 2.15 derives precision from the exported model/input "
+                    f"dtype; omitting deprecated {key!r}"
+                )
+                continue
             required = key == "enabled_precisions" or bool(value)
             if required:
                 raise RuntimeError(
@@ -221,12 +238,6 @@ def build_compile_kwargs(
                     f"refusing to build an engine with uncertain precision "
                     f"(wanted {dtype})."
                 )
-            emit(f"torch_tensorrt compile does not accept {key}; omitting it")
-            continue
-        if key == "device":
-            if settings_fields and "device" in settings_fields and settings_cls is not None:
-                settings_values[key] = value
-                continue
             emit(f"torch_tensorrt compile does not accept {key}; omitting it")
             continue
         emit(f"torch_tensorrt compile does not accept {key}; omitting it")
@@ -543,6 +554,26 @@ class TorchTensorRTHandler:
                 optimization_level=self.optimization_level,
                 log_fn=log,
             )
+            settings_arg = compile_kwargs.get("settings")
+            precision_explicit = (
+                "enabled_precisions" in compile_kwargs
+                or (settings_arg is not None and hasattr(settings_arg, "enabled_precisions"))
+            )
+            if not precision_explicit and not trt_multi_precision_engine:
+                input_dtypes = {
+                    tensor.dtype for tensor in example_inputs
+                    if isinstance(tensor, torch.Tensor) and tensor.is_floating_point()
+                }
+                if input_dtypes and input_dtypes != {dtype}:
+                    raise RuntimeError(
+                        "torch_tensorrt 2.15 derives precision from the exported graph, "
+                        f"but the example inputs are {sorted(str(d) for d in input_dtypes)} "
+                        f"while {dtype} was requested; refusing to build at the wrong precision."
+                    )
+                log(
+                    "torch_tensorrt 2.15 compiles precision from the exported "
+                    f"model/input dtype ({dtype}); no deprecated enabled_precisions kwarg"
+                )
 
             # Tiling keeps per-layer intermediates in L2 between consecutive kernels.
             # On convolution-heavy SR nets this is worth ~10% (measured on RTX 4060 Ti:

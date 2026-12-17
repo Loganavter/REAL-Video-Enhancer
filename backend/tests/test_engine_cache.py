@@ -464,6 +464,32 @@ def test_compile_kwargs_use_compilation_settings_when_compile_has_only_settings(
     assert "debug" in logs  # unsupported optional still logged, not silent
 
 
+def test_compile_kwargs_modern_215_derives_precision_from_graph(runtime):
+    class CompilationSettings:
+        __dataclass_fields__ = {
+            "device": object(), "workspace_size": object(), "min_block_size": object(),
+            "max_aux_streams": object(), "optimization_level": object(),
+            "num_avg_timing_iters": object(),
+        }
+
+    module = SimpleNamespace(
+        __version__="2.15.0+cu132",
+        dynamo=SimpleNamespace(
+            compile=lambda exported_program, inputs, device=None, workspace_size=0,
+            min_block_size=1, max_aux_streams=None, optimization_level=None,
+            num_avg_timing_iters=1, **kwargs: None,
+            CompilationSettings=CompilationSettings,
+        ),
+    )
+    kwargs, calls = _kwargs_call(runtime, module)
+    assert "enabled_precisions" not in kwargs
+    assert "use_explicit_typing" not in kwargs
+    assert kwargs["device"] == SimpleNamespace(type="cuda")
+    assert kwargs["optimization_level"] == 5
+    logs = "\n".join(calls.get("logs", []))
+    assert "enabled_precisions" in logs and "derives precision" in logs
+
+
 def test_compile_kwargs_refuse_build_when_precision_cannot_be_passed(runtime):
     module = SimpleNamespace(
         __version__="9.9.9",

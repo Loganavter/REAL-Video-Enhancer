@@ -6,6 +6,7 @@ from ..pytorch.trt_flavor import (
     FLAVOR_RTX,
     FLAVOR_STANDARD,
     FlavorUnavailableError,
+    active_decision,
     available_flavors,
     bootstrap_flavor,
     normalize_flavor,
@@ -126,8 +127,21 @@ class BackendDetect:
         raw_env = env if env is not None else __import__("os").environ
         pin = normalize_flavor(raw_env.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
         try:
-            decision = resolve_flavor(preflight=preflight, app_root=app_root, env=env)
-            bootstrap_flavor(decision, app_root=app_root)
+            active = active_decision()
+            if (
+                active is not None
+                and app_root is None
+                and env is None
+                and normalize_flavor(preflight) == FLAVOR_AUTO
+                and pin == FLAVOR_AUTO
+            ):
+                # torch_utils constructs BackendDetect() at import time. Re-resolving
+                # auto there would replace the process flavor the backend bootstrapped
+                # from --preflight fast/best before any runtime import.
+                decision = active
+            else:
+                decision = resolve_flavor(preflight=preflight, app_root=app_root, env=env)
+                bootstrap_flavor(decision, app_root=app_root)
         except FlavorUnavailableError as exc:
             self.tensorrt_error = str(exc)
             if pin in FLAVORS:
