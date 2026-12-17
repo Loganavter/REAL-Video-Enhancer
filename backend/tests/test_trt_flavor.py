@@ -431,6 +431,26 @@ def test_backend_detect_can_probe_torch_without_importing_tensorrt(tmp_path, mon
         sys.modules.pop("backend.src.utils.backend_detect", None)
 
 
+def test_interpolate_factory_call_does_not_duplicate_backend_or_drba_keywords():
+    import ast
+    source = (REPO / "backend/src/render_video.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    calls = [node for node in ast.walk(tree)
+             if isinstance(node, ast.Call)
+             and isinstance(node.func, ast.Attribute)
+             and node.func.attr == "build_interpolation"]
+    assert calls, "setupInterpolate no longer calls InterpolateFactory.build_interpolation"
+    call = calls[0]
+    assert len(call.args) >= 3
+    keywords = {kw.arg for kw in call.keywords if kw.arg}
+    assert "backend" not in keywords and "drba" not in keywords, (
+        "build_interpolation receives backend/drba positionally; repeating them as keywords "
+        "raises TypeError before RIFE can build")
+    factory = (REPO / "backend/src/pytorch/interpolate_torch.py").read_text(encoding="utf-8")
+    assert 'options.setdefault("backend", backend)' in factory
+    assert 'options.setdefault("drba", drba)' in factory
+
+
 def test_model_loaders_resolve_auto_flavor_before_importing_tensorrt_handler():
     for rel in ("backend/src/pytorch/upscale_torch.py",
                 "backend/src/pytorch/interpolate_rife.py"):

@@ -42,4 +42,10 @@ class InterpolateFactory:
         method = InterpolateFactory.build_interpolation_method(
             interpolate_model_path, backend, drba
         )
+        # The selector consumes backend/drba/modelPath but the constructed interpolator needs
+        # them too (RIFE chooses its backend from the `backend` argument). Keep them in the
+        # forwarded options instead of dropping the selector's positional arguments.
+        options.setdefault("modelPath", interpolate_model_path)
+        options.setdefault("backend", backend)
+        options.setdefault("drba", drba)
         return method(**options)
