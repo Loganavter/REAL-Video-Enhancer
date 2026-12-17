@@ -322,11 +322,23 @@ class Render:
         self.trt_flavor_decision = None
         self.trt_flavor = None
         if self.backend == "tensorrt":
-            from .pytorch.trt_flavor import resolve_flavor
+            from .pytorch.trt_flavor import (
+                active_decision,
+                bootstrap_flavor,
+                flavor_deferred,
+            )
             # Selection happens once per render process; the flavor is part of every engine name.
-            self.trt_flavor_decision = resolve_flavor(self.preflight)
-            self.trt_flavor = self.trt_flavor_decision.resolved
-            log(f"TensorRT flavor: {self.trt_flavor} ({self.trt_flavor_decision.reason})")
+            if active_decision() is None and flavor_deferred(self.preflight):
+                self.trt_flavor_decision = None
+                self.trt_flavor = None
+                log("TensorRT flavor: deferred for --preflight auto until model/frame estimate")
+            else:
+                decision = active_decision()
+                if decision is None:
+                    decision = bootstrap_flavor(preflight=self.preflight)
+                self.trt_flavor_decision = decision
+                self.trt_flavor = decision.resolved
+                log(f"TensorRT flavor: {self.trt_flavor} ({decision.reason})")
         try:
             self.preflight_extra_frames = max(0, int(preflight_extra_frames or 0))
         except (TypeError, ValueError):

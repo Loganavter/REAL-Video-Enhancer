@@ -60,7 +60,7 @@ def format_tensorrt_report_lines(
 
 
 class BackendDetect:
-    def __init__(self, app_root=None, env=None, preflight: str = "auto"):
+    def __init__(self, app_root=None, env=None, preflight: str = "auto", probe_tensorrt: bool = True):
         self.__torch = None
         self.__tensorrt = None
         self.__torch_tensorrt = None
@@ -82,7 +82,8 @@ class BackendDetect:
             self.__torch = torch
             self.pytorch_device = self.__get_pytorch_device()
             self.pytorch_version = self.__torch.__version__
-            self._detect_tensorrt(app_root=app_root, env=env, preflight=preflight)
+            if probe_tensorrt:
+                self._detect_tensorrt(app_root=app_root, env=env, preflight=preflight)
         except ImportError as e:
             pass
         except Exception as e:

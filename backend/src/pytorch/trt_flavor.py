@@ -115,6 +115,122 @@ def available_flavors(app_root: str | os.PathLike | None = None) -> tuple[str, .
     return tuple(found)
 
 
+def _dist_info_versions(root: str) -> dict[str, str]:
+    """``{normalized-distribution-name: version}`` from a vendor root's ``*.dist-info`` dirs.
+
+    Pure filesystem read: it lets a process know the installed TensorRT/torch-tensorrt
+    versions BEFORE importing either package, which is what cache-aware ``--preflight auto``
+    needs to pick one vendor root and still honour an existing engine cache.
+    """
+    import re
+
+    versions: dict[str, str] = {}
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return versions
+    for entry in entries:
+        name = entry.name
+        if not entry.is_dir() or not name.endswith(".dist-info"):
+            continue
+        dist_name, dist_version = "", ""
+        try:
+            with open(os.path.join(entry.path, "METADATA"), encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    if line.startswith("Name:"):
+                        dist_name = line.split(":", 1)[1].strip()
+                    elif line.startswith("Version:"):
+                        dist_version = line.split(":", 1)[1].strip()
+                    if dist_name and dist_version:
+                        break
+        except OSError:
+            pass
+        if not dist_name or not dist_version:
+            stem = name[: -len(".dist-info")]
+            match = re.match(r"(.+?)-([^-]+)$", stem)
+            if not match:
+                continue
+            dist_name, dist_version = match.group(1), match.group(2)
+        key = re.sub(r"[-_.]+", "_", dist_name).lower()
+        versions[key] = dist_version
+    return versions
+
+
+_TRT_DISTRIBUTIONS = {
+    FLAVOR_STANDARD: ("tensorrt", "tensorrt_cu13", "tensorrt_cu13_bindings", "tensorrt_cu13_libs"),
+    FLAVOR_RTX: ("tensorrt_rtx", "tensorrt_rtx_cu13", "tensorrt_rtx_cu13_bindings", "tensorrt_rtx_cu13_libs"),
+}
+_TT_DISTRIBUTIONS = {
+    FLAVOR_STANDARD: ("torch_tensorrt",),
+    FLAVOR_RTX: ("torch_tensorrt_rtx",),
+}
+
+
+def stack_versions(flavor: str, app_root: str | os.PathLike | None = None) -> tuple[str | None, str | None]:
+    """(TensorRT version, torch_tensorrt version) read from a vendor root without importing it.
+
+    Returns ``(None, None)`` when the root has no readable ``*.dist-info`` metadata (for
+    example a test directory or a hand-assembled checkout).
+    """
+    if flavor not in FLAVORS:
+        raise ValueError(f"unknown TensorRT flavor {flavor!r}")
+    versions = _dist_info_versions(vendor_root(flavor, app_root))
+    tensorrt = next(
+        (versions[name] for name in _TRT_DISTRIBUTIONS[flavor] if name in versions), None,
+    )
+    tt = next(
+        (versions[name] for name in _TT_DISTRIBUTIONS[flavor] if name in versions), None,
+    )
+    return tensorrt, tt
+
+
+def flavor_deferred(
+    preflight: object = "auto",
+    app_root: str | os.PathLike | None = None,
+    env: Mapping[str, str] | None = None,
+) -> bool:
+    """True when ``--preflight auto`` must wait for model/frame info before choosing a root.
+
+    With both vendor roots installed, selecting one at process start is exactly what makes
+    auto always take the standard stack: the build/run estimate needs the model arch,
+    parameters, padded size, frame count and engine cache, which only exist at load time.
+    An explicit pin or ``fast``/``best`` still resolves immediately; a single installed root
+    is unambiguous.
+    """
+    environ = os.environ if env is None else env
+    pin = normalize_flavor(environ.get(ENV_VAR, FLAVOR_AUTO) if environ is not None else FLAVOR_AUTO)
+    if pin in FLAVORS:
+        return False
+    target, _why = _requested_from_preflight(preflight)
+    if target is not None:
+        return False
+    return len(available_flavors(app_root)) > 1
+
+
+def activate_flavor(
+    flavor: str,
+    *,
+    requested: str | None = None,
+    reason: str = "",
+    app_root: str | os.PathLike | None = None,
+) -> TrtFlavorDecision:
+    """Put a concrete flavor's vendor root first and record it as the process decision."""
+    if flavor not in FLAVORS:
+        raise ValueError(f"activate_flavor needs a concrete flavor, got {flavor!r}")
+    bootstrap_vendor_root(flavor, app_root)
+    requested_flavor = requested if requested in FLAVORS else flavor
+    decision = TrtFlavorDecision(
+        requested=requested_flavor,
+        resolved=flavor,
+        runtime_package=runtime_package_for(flavor),
+        fallback=requested_flavor != flavor,
+        reason=reason or f"selected {flavor}",
+    )
+    global _ACTIVE_DECISION
+    _ACTIVE_DECISION = decision
+    return decision
+
+
 def _requested_from_preflight(preflight: object) -> tuple[str | None, str]:
     """``fast`` -> rtx, ``best`` -> standard, ``auto`` -> no explicit flavor."""
     mode = getattr(preflight, "resolved", preflight)
@@ -153,6 +269,11 @@ def resolve_flavor(
     only when no resolved policy is supplied (``auto`` itself) does the choice fall back to
     what is installed, preferring ``standard``. A missing requested stack under ``auto``
     falls back once with a clear log line naming the missing and used flavors.
+
+    Note: the backend entry point and model loaders defer ``preflight=auto`` when both
+    stacks are installed (see :func:`flavor_deferred` and
+    :mod:`pytorch.trt_runtime_select`) so the model/frame/cache-aware choice happens
+    before the runtime import instead of defaulting here.
     """
     environ = os.environ if env is None else env
     pin_raw = environ.get(ENV_VAR, FLAVOR_AUTO) if environ is not None else FLAVOR_AUTO
@@ -321,15 +442,18 @@ __all__ = [
     "VENDOR_DIR_NAMES",
     "FlavorUnavailableError",
     "TrtFlavorDecision",
+    "activate_flavor",
     "active_decision",
     "active_flavor",
     "active_vendor_root",
     "available_flavors",
     "bootstrap_flavor",
     "bootstrap_vendor_root",
+    "flavor_deferred",
     "normalize_flavor",
     "resolve_flavor",
     "runtime_package_for",
     "set_active_decision",
+    "stack_versions",
     "vendor_root",
 ]

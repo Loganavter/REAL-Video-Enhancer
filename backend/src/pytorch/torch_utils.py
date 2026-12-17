@@ -3,7 +3,10 @@ import torch.nn.functional as F
 import sys
 import threading
 from ..utils.backend_detect import BackendDetect
-backendDetect = BackendDetect()
+# Device/precision queries need torch only. Constructing a full BackendDetect here imported
+# torch_tensorrt/tensorrt at torch_utils import time, which locked --preflight auto to the
+# conservative stack before the model loader could pick a flavor.
+backendDetect = BackendDetect(probe_tensorrt=False)
 
 from ..utils.util import log, CudaChecker
 HAS_PYTORCH_CUDA = CudaChecker().HAS_PYTORCH_CUDA

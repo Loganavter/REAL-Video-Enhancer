@@ -305,8 +305,6 @@ class UpscalePytorch:
                     format_decision,
                     resolve_preflight,
                 )
-                from . import tensor_rt_handler as _trt_handler_module
-                from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
                 from .trt_engine_cache import (
                     KIND_RAW,
                     KIND_TORCHSCRIPT,
@@ -338,25 +336,12 @@ class UpscalePytorch:
                 head_pad = 0
                 if getattr(self, "upscale_model_wrapper", None) is not None:
                     head_pad = int(self.upscale_model_wrapper.get_head_pad() or 0)
-
-                # Cache lookup happens BEFORE the preflight build estimate: a compatible cached
-                # engine has zero build wait, so the expensive anchor estimate is skipped.
                 pin_env = normalize_flavor(os.environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
-                runtime_flavor = _trt_handler_module._flavor_from_package_name(
-                    _trt_handler_module._runtime_package_name()
-                )
-                selectable = candidate_flavors(
-                    runtime_flavor=runtime_flavor,
-                    installed_flavors=available_flavors(),
-                    pinned_flavor=pin_env if pin_env in FLAVORS else None,
-                )
                 raw_env = os.environ.get("RVE_RAW_TRT", "0") == "1"
                 static_kind = KIND_RAW if raw_env else KIND_TORCHSCRIPT
                 dynamic_kind = KIND_TORCHSCRIPT
-                tensorrt_version = _trt_handler_module.trt.__version__
-                torch_tensorrt_version = _trt_handler_module.torch_tensorrt.__version__
 
-                def _identities_for(flavor: str):
+                def _identities_for(flavor: str, tensorrt_version: str, torch_tensorrt_version: str):
                     common_identity = dict(
                         flavor=flavor,
                         tensorrt_version=tensorrt_version,
@@ -383,9 +368,45 @@ class UpscalePytorch:
                     )
                     return static, dynamic
 
+                # With both stacks installed, --preflight auto must choose the vendor root
+                # before torch_tensorrt/tensorrt is imported. At this point the model arch,
+                # parameter count, padded shape, frame count and engine cache are known, so
+                # the choice can use the cache and build/run estimate instead of defaulting
+                # to standard at process start.
+                from .trt_runtime_select import ensure_runtime_flavor
+                ensure_runtime_flavor(
+                    getattr(self, "preflight", "auto"),
+                    arch_name=self.upscale_model_wrapper.get_arch_name(),
+                    params=self.upscale_model_wrapper.get_param_count(),
+                    width=self.pad_w,
+                    height=self.pad_h,
+                    frames=getattr(self, "preflight_frames", None),
+                    cache_dir=os.path.dirname(self.modelPath),
+                    identity_factory=lambda flavor, trt_version, tt_version: _identities_for(
+                        flavor, trt_version, tt_version
+                    )[0 if self.trt_static_shape else 1],
+                )
+                from . import tensor_rt_handler as _trt_handler_module
+                from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
+
+                # Cache lookup happens BEFORE the preflight build estimate: a compatible cached
+                # engine has zero build wait, so the expensive anchor estimate is skipped.
+                runtime_flavor = _trt_handler_module._flavor_from_package_name(
+                    _trt_handler_module._runtime_package_name()
+                )
+                selectable = candidate_flavors(
+                    runtime_flavor=runtime_flavor,
+                    installed_flavors=available_flavors(),
+                    pinned_flavor=pin_env if pin_env in FLAVORS else None,
+                )
+                tensorrt_version = _trt_handler_module.trt.__version__
+                torch_tensorrt_version = _trt_handler_module.torch_tensorrt.__version__
+
                 identities_by_flavor = {}
                 for flavor in selectable:
-                    static_identity, dynamic_identity = _identities_for(flavor)
+                    static_identity, dynamic_identity = _identities_for(
+                        flavor, tensorrt_version, torch_tensorrt_version,
+                    )
                     identities_by_flavor[flavor] = (static_identity, dynamic_identity)
                 chosen_identities = {
                     flavor: (pair[0] if self.trt_static_shape else pair[1])
@@ -424,7 +445,11 @@ class UpscalePytorch:
                 if pair is None:
                     # The handler's runtime resolved a different (already-imported) stack than the
                     # candidate list expected: recompute the names for the actual flavor.
-                    pair = _identities_for(trtHandler.flavor)
+                    pair = _identities_for(
+                        trtHandler.flavor,
+                        _trt_handler_module.trt.__version__,
+                        _trt_handler_module.torch_tensorrt.__version__,
+                    )
                 static_identity, dynamic_identity = pair
                 identities = {static_identity.base_name(): static_identity,
                               dynamic_identity.base_name(): dynamic_identity}

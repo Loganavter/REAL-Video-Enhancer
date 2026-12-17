@@ -330,3 +330,115 @@ def test_provenance_versions_records_flavor_and_torch_tensorrt(monkeypatch):
         assert stamped["torch_tensorrt"] == "2.15.0"
     finally:
         flavor_mod.set_active_decision(None)
+
+
+# --- deferred auto bootstrap, metadata versions and activation ----------------------------------
+def test_auto_is_deferred_only_with_both_stacks_and_no_pin(tmp_path):
+    both = _make_root(tmp_path / "both", "standard", "rtx")
+    assert tf.flavor_deferred("auto", app_root=both, env={}) is True
+    assert tf.flavor_deferred("turbo", app_root=both, env={}) is True
+    assert tf.flavor_deferred("fast", app_root=both, env={}) is False
+    assert tf.flavor_deferred("best", app_root=both, env={}) is False
+    assert tf.flavor_deferred("auto", app_root=both, env={"RVE_TRT_FLAVOR": "standard"}) is False
+    assert tf.flavor_deferred("auto", app_root=both, env={"RVE_TRT_FLAVOR": "rtx"}) is False
+
+    standard_only = _make_root(tmp_path / "std", "standard")
+    rtx_only = _make_root(tmp_path / "rtx", "rtx")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    for app in (standard_only, rtx_only, empty):
+        assert tf.flavor_deferred("auto", app_root=app, env={}) is False
+
+
+def test_stack_versions_read_dist_info_without_importing(tmp_path):
+    app = _make_root(tmp_path, "standard", "rtx")
+    for flavor, trt, tt, trt_name, tt_name in (
+        ("standard", "11.4.0.106", "2.15.0+cu132", "tensorrt", "torch_tensorrt"),
+        ("rtx", "1.7.1.116", "2.15.0+cu134", "tensorrt_rtx", "torch-tensorrt-rtx"),
+    ):
+        root = Path(tf.vendor_root(flavor, app))
+        for name, version in ((trt_name, trt), (tt_name, tt)):
+            info = root / f"{name.replace('-', '_')}-{version}.dist-info"
+            info.mkdir(parents=True)
+            (info / "METADATA").write_text(
+                f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
+                encoding="utf-8",
+            )
+    assert tf.stack_versions("standard", app) == ("11.4.0.106", "2.15.0+cu132")
+    assert tf.stack_versions("rtx", app) == ("1.7.1.116", "2.15.0+cu134")
+
+    bare = _make_root(tmp_path / "bare", "standard")
+    assert tf.stack_versions("standard", bare) == (None, None)
+    with pytest.raises(ValueError):
+        tf.stack_versions("auto", bare)
+
+
+def test_stack_versions_fall_back_to_directory_name_without_metadata(tmp_path):
+    app = _make_root(tmp_path, "rtx")
+    root = Path(tf.vendor_root("rtx", app))
+    (root / "tensorrt_rtx-1.7.1.116.dist-info").mkdir(parents=True)
+    (root / "torch_tensorrt_rtx-2.15.0+cu134.dist-info").mkdir(parents=True)
+    assert tf.stack_versions("rtx", app) == ("1.7.1.116", "2.15.0+cu134")
+
+
+def test_activate_flavor_bootstraps_root_and_records_request_and_reason(tmp_path):
+    app = _make_root(tmp_path, "standard", "rtx")
+    original = list(sys.path)
+    try:
+        decision = tf.activate_flavor(
+            "rtx", requested="rtx", reason="auto estimate chose fast", app_root=app,
+        )
+        assert decision.resolved == "rtx"
+        assert decision.requested == "rtx"
+        assert decision.runtime_package == "tensorrt_rtx"
+        assert decision.fallback is False
+        assert decision.reason == "auto estimate chose fast"
+        assert tf.active_decision() == decision
+        assert tf.active_flavor() == "rtx"
+        assert sys.path[0] == tf.vendor_root("rtx", app)
+        with pytest.raises(ValueError):
+            tf.activate_flavor("auto", app_root=app)
+    finally:
+        sys.path[:] = original
+        tf.set_active_decision(None)
+
+
+def test_backend_detect_can_probe_torch_without_importing_tensorrt(tmp_path, monkeypatch):
+    app = _make_root(tmp_path, "standard", "rtx")
+    fakes = _fake_torch_modules()
+    saved_path = list(sys.path)
+    for name, module in fakes.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    for name in ("torch_tensorrt", "tensorrt", "backend.src.utils.backend_detect"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+
+    class _Explode:
+        def find_spec(self, fullname, *args, **kwargs):
+            if fullname in ("torch_tensorrt", "tensorrt"):
+                raise AssertionError(f"{fullname} must not be imported by a torch-only probe")
+            return None
+
+    monkeypatch.setattr(sys, "meta_path", [_Explode(), *sys.meta_path])
+    try:
+        backend_detect = importlib.import_module("backend.src.utils.backend_detect")
+        detect = backend_detect.BackendDetect(app_root=app, env={}, probe_tensorrt=False)
+        assert detect.get_tensorrt() is None
+        assert detect.get_torch_tensorrt() is None
+        assert detect.pytorch_version == "2.9.0+cu128"
+        assert detect.get_available_tensorrt_flavors() == ("standard", "rtx")
+    finally:
+        sys.path[:] = saved_path
+        sys.modules.pop("backend.src.utils.backend_detect", None)
+
+
+def test_model_loaders_resolve_auto_flavor_before_importing_tensorrt_handler():
+    for rel in ("backend/src/pytorch/upscale_torch.py",
+                "backend/src/pytorch/interpolate_rife.py"):
+        source = (REPO / rel).read_text(encoding="utf-8")
+        assert "ensure_runtime_flavor(" in source, rel
+        assert source.index("ensure_runtime_flavor(") < source.index(
+            "from . import tensor_rt_handler"), (
+            f"{rel} imports the TensorRT handler before resolving the deferred auto flavor")
+    torch_utils_source = (REPO / "backend/src/pytorch/torch_utils.py").read_text(encoding="utf-8")
+    assert "BackendDetect(probe_tensorrt=False)" in torch_utils_source, (
+        "torch_utils must not import the TensorRT runtime at module import time")

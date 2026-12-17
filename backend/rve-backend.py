@@ -143,14 +143,30 @@ class HandleApplication:
         stack that is missing fails here with an actionable error instead of silently
         switching.
         """
-        from src.pytorch.trt_flavor import FLAVORS, FLAVOR_AUTO, FlavorUnavailableError, bootstrap_flavor, normalize_flavor
+        from src.pytorch.trt_flavor import (
+            FLAVORS,
+            FLAVOR_AUTO,
+            FlavorUnavailableError,
+            bootstrap_flavor,
+            flavor_deferred,
+            normalize_flavor,
+        )
         import os as _os
 
         pin = normalize_flavor(_os.environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
         if self.args.backend != "tensorrt" and pin == FLAVOR_AUTO:
             return None
+        preflight = getattr(self.args, "preflight", "auto")
+        if flavor_deferred(preflight):
+            # Both stacks are installed and --preflight auto needs the model arch, padded
+            # shape, frame count and engine cache before it can choose a vendor root. The
+            # model loader resolves and activates the chosen root before importing
+            # torch_tensorrt/tensorrt; see UpscalePytorch._load / InterpolateRifeTorch._load.
+            from src.utils.util import log as _log
+            _log("TensorRT flavor: deferred for --preflight auto until model/frame estimate")
+            return None
         try:
-            return bootstrap_flavor(preflight=getattr(self.args, "preflight", "auto"))
+            return bootstrap_flavor(preflight=preflight)
         except FlavorUnavailableError as error:
             if self.args.backend == "tensorrt" or pin in FLAVORS:
                 raise

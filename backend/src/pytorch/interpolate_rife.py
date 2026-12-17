@@ -277,8 +277,6 @@ class InterpolateRifeTorch(BaseInterpolate):
                 format_decision,
                 resolve_preflight,
             )
-            from . import tensor_rt_handler as _trt_handler_module
-            from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
             from .trt_engine_cache import (
                 KIND_RAW,
                 KIND_TORCHSCRIPT,
@@ -322,22 +320,10 @@ class InterpolateRifeTorch(BaseInterpolate):
                 flow_kind = KIND_TORCHSCRIPT
                 encode_kind = KIND_TORCHSCRIPT
 
-            # Cache lookup happens BEFORE the preflight estimate: a compatible cached flow
-            # engine (and encode engine when present) has zero build wait.
             pin_env = normalize_flavor(os.environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
-            runtime_flavor = _trt_handler_module._flavor_from_package_name(
-                _trt_handler_module._runtime_package_name()
-            )
-            selectable = candidate_flavors(
-                runtime_flavor=runtime_flavor,
-                installed_flavors=available_flavors(),
-                pinned_flavor=pin_env if pin_env in FLAVORS else None,
-            )
-            tensorrt_version = _trt_handler_module.trt.__version__
-            torch_tensorrt_version = _trt_handler_module.torch_tensorrt.__version__
             gpu_name = torch.cuda.get_device_name(self.device)
 
-            def _identities_for(flavor: str):
+            def _identities_for(flavor: str, tensorrt_version: str, torch_tensorrt_version: str):
                 identity_common = dict(
                     flavor=flavor,
                     tensorrt_version=tensorrt_version,
@@ -360,8 +346,41 @@ class InterpolateRifeTorch(BaseInterpolate):
                     )
                 return flow, encode_identity
 
+            # --preflight auto with both stacks installed must pick the vendor root before
+            # torch_tensorrt/tensorrt is imported; the flow arch, shape, frame count and
+            # cached flow/encode engines are all known here.
+            from .trt_runtime_select import ensure_runtime_flavor
+            ensure_runtime_flavor(
+                getattr(self, "preflight", "auto"),
+                arch_name=interpolateArch,
+                params=None,
+                width=self.pw,
+                height=self.ph,
+                frames=getattr(self, "preflight_frames", None),
+                cache_dir=os.path.dirname(self.interpolateModel),
+                identity_factory=lambda flavor, trt_version, tt_version: tuple(
+                    item for item in _identities_for(flavor, trt_version, tt_version)
+                    if item is not None
+                ),
+            )
+            from . import tensor_rt_handler as _trt_handler_module
+            from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
+
+            # Cache lookup happens BEFORE the preflight estimate: a compatible cached flow
+            # engine (and encode engine when present) has zero build wait.
+            runtime_flavor = _trt_handler_module._flavor_from_package_name(
+                _trt_handler_module._runtime_package_name()
+            )
+            selectable = candidate_flavors(
+                runtime_flavor=runtime_flavor,
+                installed_flavors=available_flavors(),
+                pinned_flavor=pin_env if pin_env in FLAVORS else None,
+            )
+            tensorrt_version = _trt_handler_module.trt.__version__
+            torch_tensorrt_version = _trt_handler_module.torch_tensorrt.__version__
             identities_by_flavor = {
-                flavor: _identities_for(flavor) for flavor in selectable
+                flavor: _identities_for(flavor, tensorrt_version, torch_tensorrt_version)
+                for flavor in selectable
             }
             cached_identities = {}
             for flavor, (flow, encode_identity) in identities_by_flavor.items():
@@ -397,7 +416,11 @@ class InterpolateRifeTorch(BaseInterpolate):
             self.trt_flavor = trtHandler.flavor
             pair = identities_by_flavor.get(trtHandler.flavor)
             if pair is None:
-                pair = _identities_for(trtHandler.flavor)
+                pair = _identities_for(
+                    trtHandler.flavor,
+                    _trt_handler_module.trt.__version__,
+                    _trt_handler_module.torch_tensorrt.__version__,
+                )
             flow_identity, encode_identity = pair
             base_trt_engine_name = flow_identity.base_name()
             encode_trt_engine_name = base_trt_engine_name + "_encode"
