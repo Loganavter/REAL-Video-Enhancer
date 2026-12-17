@@ -127,7 +127,7 @@ def _table_row(qapp, width: int = 480, *, rendering: bool = False, **overrides):
 
 def _row_rects(row, region_id: str) -> list[QRect]:
     """The rects a region's `ButtonRow`s occupy, in ROW coordinates, from the toolkit's own layout."""
-    from sli_ui_toolkit.ui.widgets.buttons.content import RowsContent
+    from sli_ui_toolkit.widgets import RowsContent
 
     rect = row.region_rect(region_id)
     width, height = int(rect.width()), int(rect.height())

@@ -74,7 +74,7 @@ from ..layout.layout_metrics import scale_layout
 if TOOLKIT_AVAILABLE:  # pragma: no branch - the toolkit is what the window is made of
     from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.managers import scaled_px
-    from sli_ui_toolkit.ui.widgets.text.engine.markdown import (
+    from sli_ui_toolkit.widgets import (
         HeadingBlock,
         InlineKind,
         InlineSpan,

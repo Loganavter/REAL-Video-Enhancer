@@ -116,7 +116,7 @@ from PySide6.QtCore import QSize
 app = QGuiApplication([])
 assert app.devicePixelRatio() == 2.0, app.devicePixelRatio()
 from src.ui.theme.icons import themed_icon, tinted
-from sli_ui_toolkit.ui.widgets.helpers.icon_pixmap import normalized_icon_pixmap
+from sli_ui_toolkit.widgets import normalized_icon_pixmap
 glyph = themed_icon({str(repo / 'icons' / 'square.svg')!r}, QColor("#000000"))
 icon = tinted(glyph, QColor("#ff0000"))
 for dpr, expected in ((1.0, 16), (1.25, 20), (2.0, 32)):

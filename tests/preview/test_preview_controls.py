@@ -815,7 +815,7 @@ def test_the_mode_capsule_rests_softer_than_it_answers(controls):
     both looks, and that is what the design means.
     """
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+    from sli_ui_toolkit.widgets import ButtonState
 
     from src.preview.actions import (BAR_MEMBER_VARIANT, BAR_PLATE_TOKEN, SOFT_BAR_MEMBER_VARIANT,
                                         _bar_member_plate, _soft_bar_member_plate, bar_member_palette)
@@ -1223,7 +1223,7 @@ def test_the_checked_wash_is_a_light_step_not_a_black_plate(controls, rve_look, 
 def test_the_checked_wash_applies_to_a_checked_member_only_when_enabled():
     """The mark belongs to the CHECKED state, and a disabled member is not claiming anything - the truth table, all
     four combinations, so a future `or HOVERED` cannot slip in and paint the whole bar."""
-    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+    from sli_ui_toolkit.widgets import ButtonState
     from src.preview.controls import MemberCheckedWash
 
     layer = MemberCheckedWash()

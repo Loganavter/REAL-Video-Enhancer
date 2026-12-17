@@ -56,7 +56,7 @@ def _label(widget) -> str:
 
 def _focusable(parent):
     from PySide6.QtWidgets import QWidget
-    from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+    from sli_ui_toolkit.managers import accepts_keyboard_focus
 
     return [w for w in parent.findChildren(QWidget) if accepts_keyboard_focus(w)]
 
@@ -197,7 +197,7 @@ def test_general_rows_are_visual_order_and_each_control_once(qapp, nav_cleanup):
 def test_deck_edge_hands_out_to_the_add_row(qapp, nav_cleanup):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+    from sli_ui_toolkit.managers import focus_reason
 
     page = _general(qapp, nav_cleanup)
     deck = page.pipelineDeck
@@ -285,7 +285,7 @@ def test_entering_the_open_card_lands_on_its_first_control(qapp, nav_cleanup):
 def test_queue_card_is_a_nested_island_with_an_exit(qapp, nav_cleanup):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+    from sli_ui_toolkit.managers import focus_reason
 
     page = _general(qapp, nav_cleanup)
     table = page.infoQueueRows
@@ -313,7 +313,7 @@ def test_queue_card_is_a_nested_island_with_an_exit(qapp, nav_cleanup):
 def test_arrival_is_not_activation(qapp, nav_cleanup):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+    from sli_ui_toolkit.managers import focus_reason
 
     page = _general(qapp, nav_cleanup)
     before = page.denoiseCheckBox.isChecked()
@@ -329,7 +329,7 @@ def test_arrival_is_not_activation(qapp, nav_cleanup):
 def test_process_strip_row_down_enters_body_and_up_returns(qapp, nav_cleanup):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+    from sli_ui_toolkit.managers import focus_reason
 
     page = _proc(qapp, nav_cleanup)
     host = page.processSettingsContainer
@@ -360,7 +360,7 @@ def test_process_strip_row_down_enters_body_and_up_returns(qapp, nav_cleanup):
 def test_switching_tab_changes_the_same_sections_rows(qapp, nav_cleanup):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+    from sli_ui_toolkit.managers import focus_reason
 
     page = _proc(qapp, nav_cleanup)
     host = page.processSettingsContainer
@@ -389,7 +389,7 @@ def test_switching_tab_changes_the_same_sections_rows(qapp, nav_cleanup):
 def test_tab_bar_keys_still_move_activate_and_request_close(qapp, nav_cleanup):
     from PySide6.QtCore import QSignalBlocker, Qt
     from PySide6.QtTest import QTest
-    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+    from sli_ui_toolkit.managers import focus_reason
 
     page = _proc(qapp, nav_cleanup)
     host = page.processSettingsContainer
@@ -422,7 +422,7 @@ def test_tab_bar_keys_still_move_activate_and_request_close(qapp, nav_cleanup):
 def test_settings_strip_row_enters_tab_and_reset_is_last_row(qapp, nav_cleanup):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+    from sli_ui_toolkit.managers import focus_reason
 
     page = _settings(qapp, nav_cleanup)
     host = page.tabWidget

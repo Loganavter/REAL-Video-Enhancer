@@ -45,7 +45,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from sli_ui_toolkit.managers import NavigationManager  # noqa: E402
-from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus  # noqa: E402
+from sli_ui_toolkit.managers import accepts_keyboard_focus  # noqa: E402
 from sli_ui_toolkit.managers import ToolbarRowsSection  # noqa: E402
 
 

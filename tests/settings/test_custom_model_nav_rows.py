@@ -126,13 +126,13 @@ def _pair(page):
 
 def _band(page):
     """How many visual bands the pair's two buttons occupy right now (1 = side by side, 2 = stacked)."""
-    from sli_ui_toolkit.ui.managers.nav_rows import group_visual_rows
+    from sli_ui_toolkit.managers import group_visual_rows
 
     return len(group_visual_rows(list(_pair(page))))
 
 
 def _press(widget, key: int, qapp, rounds: int = 6):
-    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+    from sli_ui_toolkit.managers import focus_reason
 
     widget.setFocus(focus_reason())
     _settle(qapp, 4)

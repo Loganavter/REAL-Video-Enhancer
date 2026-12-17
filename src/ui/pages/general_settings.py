@@ -24,7 +24,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # `QLineEdit`, `Button` for a `QPushButton`, `CheckBox` for a `QCheckBox`, `ComboBox` for a `QComboBox` and
 # `DoubleSpinBox` for a `QDoubleSpinBox`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.managers import scaled_px
-from sli_ui_toolkit.ui.widgets.buttons.content import RowsContent
+from sli_ui_toolkit.widgets import RowsContent
 from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, CheckBox, ComboBox, CustomLineEdit, DoubleSpinBox,
     OverlayScrollArea, ProgressBar, SurfacePanel, SurfaceScrollArea, Text)
 from src.ui.widgets.combo_height import COMBO_HEIGHT_PX, apply_combo_height
@@ -1591,7 +1591,7 @@ class GeneralSettingsPage:
             return rows
         # The toolkit's own banding (the one `AutoNavigationSection` documents): one band while the pair is one line,
         # two bands once `_reflow_custom_model_row` has stacked them.
-        from sli_ui_toolkit.ui.managers.nav_rows import group_visual_rows
+        from sli_ui_toolkit.managers import group_visual_rows
 
         if len(group_visual_rows([first, second])) != 1:
             return rows

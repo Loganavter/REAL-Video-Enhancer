@@ -94,7 +94,7 @@ def ensure() -> str | None:
     # AFTER `source()`: that call is what puts the toolkit on `sys.path`, and importing it first imported a stale copy
     # (or nothing), which surfaced far away as `class _ToastManager(ToastManager)` with ToastManager None
     # (measured 2026-12-09 on the owner's start-up).
-    from sli_ui_toolkit.ui.services import set_icon_stroke_width
+    from sli_ui_toolkit.icons import set_icon_stroke_width
 
     set_icon_stroke_width(1.0)
     from ..text import bundled_fonts

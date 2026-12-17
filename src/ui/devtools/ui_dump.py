@@ -101,7 +101,7 @@ def _palette_of(widget: QWidget) -> dict:
 
 def _accepts_focus(widget: QWidget) -> bool:
     """Does the keyboard reach this widget at all? The toolkit's own predicate, not a second opinion."""
-    from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+    from sli_ui_toolkit.managers import accepts_keyboard_focus
 
     try:
         return bool(accepts_keyboard_focus(widget))

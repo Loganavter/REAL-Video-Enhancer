@@ -33,9 +33,7 @@ from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import SurfacePanel
-from sli_ui_toolkit.ui.widgets.buttons.layers._base import outline_width
-from sli_ui_toolkit.ui.widgets.buttons.layers.background import rounded_rect_path
-from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+from sli_ui_toolkit.widgets import ButtonState, outline_width, rounded_rect_path
 from sli_ui_toolkit.widgets import Button, ButtonFamily, Layer, Text
 
 from .actions import (
@@ -215,7 +213,7 @@ def _member_plate(variant: str | None) -> QColor | None:
     if not variant:
         return None
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.widgets.buttons.variants import get_variant, resolve_background_layers
+    from sli_ui_toolkit.widgets import get_variant, resolve_background_layers
 
     manager = ThemeManager.get_instance()
     spec = get_variant(variant)

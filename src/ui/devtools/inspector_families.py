@@ -18,9 +18,7 @@ from typing import Any
 
 from PySide6.QtWidgets import QWidget
 
-from sli_ui_toolkit.ui.inspector.contract import WidgetInspection
-from sli_ui_toolkit.ui.inspector.extract import from_getters, from_qt_props
-from sli_ui_toolkit.ui.inspector.registry import register_family
+from sli_ui_toolkit.devtools import WidgetInspection, from_getters, from_qt_props, register_family
 
 _INSTALLED = False
 
@@ -47,7 +45,7 @@ def _deck_stage_controls(deck) -> int:
     panel = tile.panel() if tile is not None else None
     if panel is None:
         return 0
-    from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+    from sli_ui_toolkit.managers import accepts_keyboard_focus
 
     return sum(1 for child in panel.findChildren(QWidget) if accepts_keyboard_focus(child) and child.isVisible())
 

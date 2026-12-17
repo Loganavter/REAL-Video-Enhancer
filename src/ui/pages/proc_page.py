@@ -1171,7 +1171,7 @@ class ProcPagePage:
         a y-band of an unplaced overlay would merge the top and bottom bars into one row (measured 2026-12-04 in the
         offscreen page: every bar button shared one y). Explicit rows also keep the bar in its own section.
         """
-        from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+        from sli_ui_toolkit.managers import accepts_keyboard_focus
 
         rows: list[list] = []
         controls = None
@@ -1224,7 +1224,7 @@ class ProcPagePage:
 
     def _enter_preview_column(self) -> bool:
         """Right at the queue's right edge: enter the preview column's first row (the bar)."""
-        from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+        from sli_ui_toolkit.managers import focus_reason
 
         preview = self._island_for(self.previewColumn)
         return bool(preview is not None and preview.focus_first(reason=focus_reason()))
@@ -1238,7 +1238,7 @@ class ProcPagePage:
         one `no_return` finding the keyboard audit reported. Declining keeps focus in a visible row and leaves the pair
         symmetric; the page's own rows are still reachable from the column's Down.
         """
-        from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+        from sli_ui_toolkit.managers import focus_reason
 
         queue = self._island_for(self.renderQueueTab_page.renderQueueListWidget)
         return bool(queue is not None and queue.focus_last(reason=focus_reason()))

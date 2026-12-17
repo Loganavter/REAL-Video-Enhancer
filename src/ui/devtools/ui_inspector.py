@@ -35,7 +35,7 @@ def enabled() -> bool:
 def _build_dump_window():
     """Build the window subclass once the toolkit is importable (the module imports lazily, like the rest of install)."""
     from PySide6.QtCore import Signal
-    from sli_ui_toolkit.ui.inspector.view import InspectorWindow as _ToolkitWindow
+    from sli_ui_toolkit.devtools import InspectorWindow as _ToolkitWindow
     from sli_ui_toolkit.widgets import Button, Text
 
     class DumpInspectorWindow(_ToolkitWindow):
@@ -127,8 +127,7 @@ def install(window) -> object | None:
     from PySide6.QtWidgets import QApplication
 
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.inspector.controller import InspectorController
-    from sli_ui_toolkit.ui.inspector.view import InspectorWindow
+    from sli_ui_toolkit.devtools import InspectorController, InspectorWindow
 
     app = QApplication.instance()
     if app is None:

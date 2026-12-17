@@ -54,7 +54,7 @@ def _rail_section(buttons: list, on_exit_right: Callable[..., bool]):
     implementation's.
     """
     from sli_ui_toolkit.managers import ToolbarRowsSection
-    from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+    from sli_ui_toolkit.managers import accepts_keyboard_focus
 
     class _RailRowsSection(ToolbarRowsSection):
         @staticmethod

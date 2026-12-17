@@ -495,7 +495,7 @@ def _layers(states, variant_name, tm, **kwargs):
         BgResolveParams,
         resolve_button_background,
     )
-    from sli_ui_toolkit.ui.widgets.buttons.variants import get_variant
+    from sli_ui_toolkit.widgets import get_variant
 
     return resolve_button_background(
         BgResolveParams(states=frozenset(states), variant=get_variant(variant_name), **kwargs), tm
@@ -603,7 +603,7 @@ def test_a_hover_anywhere_in_the_row_paints_nothing(qapp):
     """
     from PySide6.QtCore import QPointF
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+    from sli_ui_toolkit.widgets import ButtonState
 
     from src.ui.queue.queue_rows import (
         QUEUE_REGION_MENU,
@@ -712,7 +712,7 @@ def test_each_region_states_its_own_fact_in_its_tooltip(qapp, monkeypatch):
     """
     from PySide6.QtCore import QPointF
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+    from sli_ui_toolkit.widgets import ButtonState
 
     from src.ui.queue import queue_rows
     from src.ui.queue.queue_rows import (

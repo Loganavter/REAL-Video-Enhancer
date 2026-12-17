@@ -55,8 +55,8 @@ def test_bare_paints_no_plate_in_any_state(qapp):
     """
     toolkit_theme = _theme(qapp)
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
-    from sli_ui_toolkit.ui.widgets.buttons.variants import get_variant
+    from sli_ui_toolkit.widgets import ButtonState
+    from sli_ui_toolkit.widgets import get_variant
 
     tm = ThemeManager.get_instance()
     bare = get_variant(toolkit_theme.BARE_VARIANT)
@@ -85,8 +85,8 @@ def test_the_toolkit_ghost_keeps_its_hover_tint(qapp):
     """
     _theme(qapp)
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
-    from sli_ui_toolkit.ui.widgets.buttons.variants import get_variant
+    from sli_ui_toolkit.widgets import ButtonState
+    from sli_ui_toolkit.widgets import get_variant
 
     tm = ThemeManager.get_instance()
     ghost = get_variant("ghost")
@@ -101,7 +101,7 @@ def test_a_built_button_resolves_the_bare_spec(qapp):
     """The variant name a page passes reaches the registry - the constant and the button agree."""
     toolkit_theme = _theme(qapp)
     from sli_ui_toolkit.widgets import Button
-    from sli_ui_toolkit.ui.widgets.buttons.variants import get_variant
+    from sli_ui_toolkit.widgets import get_variant
 
     button = Button(variant=toolkit_theme.BARE_VARIANT, size=(40, 24))
     try:

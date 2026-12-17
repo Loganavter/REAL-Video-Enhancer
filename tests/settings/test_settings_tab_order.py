@@ -109,7 +109,7 @@ def test_the_settings_nav_rows_include_the_moved_pages_controls(shell):
 
     # Every control of the moved page lives under one of those rows - the rows are the page, not a subset.
     from PySide6.QtWidgets import QWidget
-    from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+    from sli_ui_toolkit.managers import accepts_keyboard_focus
 
     reachable = {
         id(child)

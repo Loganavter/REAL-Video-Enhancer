@@ -44,7 +44,7 @@ from PySide6.QtTest import QTest
 
 from sli_ui_toolkit.managers import NavigationManager
 from sli_ui_toolkit.managers import ToolbarRowsSection
-from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+from sli_ui_toolkit.managers import accepts_keyboard_focus
 from src.ui.navigation.page_navigation import decorate_nested
 
 

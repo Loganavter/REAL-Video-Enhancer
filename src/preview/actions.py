@@ -221,7 +221,7 @@ def _bar_member_plate(states, theme_manager) -> QColor:
     neighbours, not marked by an outline (the ring was removed with the ghost look). A checked member under the pointer
     doubles the darkening so a hover on the active mode still answers.
     """
-    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+    from sli_ui_toolkit.widgets import ButtonState
 
     palette = bar_member_palette(theme_manager)
     if ButtonState.DISABLED in states:
@@ -242,7 +242,7 @@ def _soft_bar_member_plate(states, theme_manager) -> QColor:
     Only the rest state softens: hover, press and checked answer through `_bar_member_plate`, because the marks an
     interaction paints must stay as loud as they were (the owner asked for softer colours in the NORMAL state).
     """
-    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+    from sli_ui_toolkit.widgets import ButtonState
 
     if states & {ButtonState.HOVERED, ButtonState.PRESSED, ButtonState.CHECKED}:
         return _bar_member_plate(states, theme_manager)
@@ -258,7 +258,7 @@ def _soft_bar_member_plate(states, theme_manager) -> QColor:
 
 def _register_bar_member_variant() -> None:
     """Register the member plates - the hard one and its soft sibling (idempotent: the registry is keyed by name)."""
-    from sli_ui_toolkit.ui.widgets.buttons.variants import VariantSpec, register_variant
+    from sli_ui_toolkit.widgets import VariantSpec, register_variant
 
     register_variant(VariantSpec(BAR_MEMBER_VARIANT, "button.dialog.default", resolve_bg=_bar_member_plate))
     register_variant(VariantSpec(SOFT_BAR_MEMBER_VARIANT, "button.dialog.default", resolve_bg=_soft_bar_member_plate))
@@ -273,7 +273,7 @@ def play_plate_palette(theme_manager=None):
     tint the toolkit derived for that override, but the seed is read from the theme manager when the painter asks.
     """
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.widgets.buttons.variants import derive_custom_palette
+    from sli_ui_toolkit.widgets import derive_custom_palette
 
     manager = theme_manager or ThemeManager.get_instance()
     return derive_custom_palette(QColor(manager.get_color("accent")), "surface")
@@ -281,7 +281,7 @@ def play_plate_palette(theme_manager=None):
 
 def _play_plate(states, theme_manager) -> QColor:
     """The play plate's painter hook: the toolkit calls it with the states it is about to draw."""
-    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+    from sli_ui_toolkit.widgets import ButtonState
 
     palette = play_plate_palette(theme_manager)
     if ButtonState.DISABLED in states:
@@ -295,7 +295,7 @@ def _play_plate(states, theme_manager) -> QColor:
 
 def _register_play_plate_variant() -> None:
     """Register the paint-time plate variant (idempotent: the toolkit registry is a dict keyed by name)."""
-    from sli_ui_toolkit.ui.widgets.buttons.variants import VariantSpec, register_variant
+    from sli_ui_toolkit.widgets import VariantSpec, register_variant
 
     register_variant(VariantSpec(PLAY_PLATE_VARIANT, "button.dialog.default", resolve_bg=_play_plate))
 

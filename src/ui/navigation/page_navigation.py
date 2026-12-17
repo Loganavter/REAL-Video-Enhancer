@@ -69,7 +69,7 @@ def bands_with_focus(page_root) -> list:
     """
     from PySide6.QtWidgets import QWidget
 
-    from sli_ui_toolkit.ui.managers.nav_rows import (
+    from sli_ui_toolkit.managers import (
         accepts_keyboard_focus,
         group_visual_rows,
         is_scroll_pane,
@@ -196,7 +196,7 @@ def claim_page_scroll_keys(section, page_root, scroller, *, tag: str = "page") -
     """
     from PySide6.QtCore import Qt
 
-    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+    from sli_ui_toolkit.managers import focus_reason
 
     owned = (scroller, page_root)
     base_owns = section.owns

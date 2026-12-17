@@ -27,7 +27,7 @@ if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
 from PySide6.QtCore import QPointF  # noqa: E402
-from sli_ui_toolkit.ui.widgets.buttons.button import ButtonState  # noqa: E402
+from sli_ui_toolkit.widgets import ButtonState  # noqa: E402
 from src.ui.pages.proc_page import TabButtonFactory, TabStripHost, fit_tab_strip, overflow_style  # noqa: E402
 
 #: The process page's four labels at the app's font, as their buttons measure them (label + the shared style's

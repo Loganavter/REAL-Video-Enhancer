@@ -546,7 +546,7 @@ class _ToastManager(ToastManager):
         """
         if self._restyle_wired:
             return
-        from sli_ui_toolkit.ui.managers.ui_metrics import UiMetrics
+        from sli_ui_toolkit.managers import UiMetrics
 
         UiMetrics.get_instance().changed.connect(
             self._restyle_toasts, Qt.ConnectionType.QueuedConnection

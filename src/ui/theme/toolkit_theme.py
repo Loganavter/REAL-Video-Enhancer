@@ -728,7 +728,7 @@ def _bare_background(states, theme) -> QColor:
 
 def register_variants() -> None:
     """Register RVE's own button variants. Idempotent (the registry is a dict keyed by name)."""
-    from sli_ui_toolkit.ui.widgets.buttons.variants import VariantSpec, register_variant
+    from sli_ui_toolkit.widgets import VariantSpec, register_variant
 
     register_variant(VariantSpec(BARE_VARIANT, "button.toggle", resolve_bg=_bare_background))
 
