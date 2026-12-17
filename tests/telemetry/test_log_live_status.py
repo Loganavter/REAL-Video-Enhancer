@@ -400,3 +400,59 @@ def test_a_model_under_the_cap_is_left_alone():
 
     assert len(entries) == 2, "a short log must not be trimmed"
     assert tab._console_sent_entries is sent, "and the incremental prefix must stay valid"
+
+
+# --- flavor/raw engine-name tokens (dual-stack TensorRT) ---------------------------------------------------------
+
+FLAVORED_RTX_RAW = (
+    "dncnn_color_blind.pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.15.0_torch_tensorrt-2.15.0"
+    "_opt-5_tiling-full_1920x1080.engine_2.4.1-dev16_flavor-rtx_kind-raw.engine"
+)
+
+
+def test_engine_name_parses_flavor_and_raw_kind_tokens():
+    slot = build_slot(FLAVORED_RTX_RAW)
+    assert (slot.gpu, slot.precision, slot.model) == (GPU, "fp16", "dncnn_color_blind.pth")
+    assert (slot.flavor, slot.kind) == ("rtx", "raw")
+    standard = FLAVORED_RTX_RAW.replace("_flavor-rtx_kind-raw", "_flavor-standard_kind-torchscript")
+    std_slot = build_slot(standard)
+    assert (std_slot.flavor, std_slot.kind) == ("standard", "torchscript")
+    assert std_slot.key != slot.key, "standard and RTX builds must not share a history slot"
+    legacy = build_slot(ENGINE)
+    assert legacy.flavor == "" and legacy.kind == ""
+    assert legacy.key == f"{GPU}|fp16|dncnn_color_blind.pth", "legacy key format stays readable"
+
+
+def test_a_flavored_engine_build_line_keeps_its_slot_and_label(tmp_path):
+    history = BuildHistory.load(tmp_path / "engine-build-times.json")
+    start = f"BACKEND: Building TensorRT engine {FLAVORED_RTX_RAW}. This may take a while..."
+    annotated = annotate_build_line(start, history, now=0.0, gpu=GPU)
+    assert "dncnn_color_blind.pth fp16" in annotated
+    assert annotated.endswith("(first build on this GPU - no estimate yet)")
+    annotate_build_line(DONE_LINE, history, now=12.0)
+    key = build_slot(FLAVORED_RTX_RAW, gpu=GPU).key
+    assert history.durations(key) == [250.0]
+    assert history.durations(build_slot(ENGINE, gpu=GPU).key) == []
+
+
+def test_tensorrt_report_lines_stay_compatible_with_startup_parser():
+    """Additive per-flavor tokens must not disturb the UI's GPU counts or fp16 flag."""
+    from src.ui.use_cases.startup import parse_backend_report
+    lines = [
+        "TensorRT Version: 10.15.0",
+        "TensorRT Flavor: rtx",
+        "TensorRT Torch-TensorRT Version: 2.15.0",
+        "TensorRT Flavors Available: standard,rtx",
+        "TensorRT RTX Available: true",
+        "TensorRT Standard Available: true",
+        "PyTorch Version: 2.9.0+cu128",
+        "PyTorch GPU 0: NVIDIA GeForce RTX 4060 Ti",
+        "NCNN Version: 20220729",
+        "NCNN GPU 0: NVIDIA GeForce RTX 4060 Ti",
+        "Half precision support: True",
+        "Available Backends: ['tensorrt', 'pytorch (cuda)', 'ncnn']",
+    ]
+    report = parse_backend_report("\n".join(lines))
+    assert report.pytorch_gpu_count == 1
+    assert report.ncnn_gpu_count == 1
+    assert report.half_precision is True

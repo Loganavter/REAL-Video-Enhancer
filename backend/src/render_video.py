@@ -319,6 +319,14 @@ class Render:
         self.trt_timing_iters = trt_timing_iters
         self.trt_streams = trt_streams
         self.preflight = normalize_preflight(preflight)
+        self.trt_flavor_decision = None
+        self.trt_flavor = None
+        if self.backend == "tensorrt":
+            from .pytorch.trt_flavor import resolve_flavor
+            # Selection happens once per render process; the flavor is part of every engine name.
+            self.trt_flavor_decision = resolve_flavor(self.preflight)
+            self.trt_flavor = self.trt_flavor_decision.resolved
+            log(f"TensorRT flavor: {self.trt_flavor} ({self.trt_flavor_decision.reason})")
         try:
             self.preflight_extra_frames = max(0, int(preflight_extra_frames or 0))
         except (TypeError, ValueError):
@@ -1395,7 +1403,9 @@ class Render:
             "provenance": stamp(".", model=self.upscaleModel),
             "run": {"input": getattr(self, "inputFile", None), "output": getattr(self, "outputFile", None),
                     "backend": getattr(self, "backend", None), "model": self.upscaleModel,
-                    "precision": str(getattr(self, "precision", "")), "frames": prof.get("frames")},
+                    "precision": str(getattr(self, "precision", "")), "frames": prof.get("frames"),
+                    "trt_flavor": getattr(self, "trt_flavor", None),
+                    "preflight": getattr(self, "preflight", None)},
             "settings": {
                 "temporal_reuse": self.temporalReuse is not None,
                 "temporal_reuse_correction": bool(self.temporalReuseCorrection),
@@ -2194,6 +2204,7 @@ class Render:
                 int(getattr(self, "totalInputFrames", 0) or 0)
                 + int(getattr(self, "preflight_extra_frames", 0) or 0)
             ),
+            trt_flavor=getattr(self, "trt_flavor", None),
         )
     
     def upscaleNCNNObject(self, scale=None, modelPath=None):
@@ -2388,11 +2399,10 @@ class Render:
         if self.backend == "pytorch" or self.backend == "tensorrt":
             from .pytorch.interpolate_torch import InterpolateFactory
 
-            self.interpolateOption = InterpolateFactory.build_interpolation_method(
+            self.interpolateOption = InterpolateFactory.build_interpolation(
                 self.interpolateModel,
                 self.backend,
                 self.drba,
-            )(
                 modelPath=self.interpolateModel,
                 ceilInterpolateFactor=self.ceilInterpolateFactor,
                 width=self.width,
@@ -2414,4 +2424,5 @@ class Render:
                     int(getattr(self, "totalOutputFrames", 0) or 0)
                     + int(getattr(self, "preflight_extra_frames", 0) or 0)
                 ),
+                trt_flavor=getattr(self, "trt_flavor", None),
             )

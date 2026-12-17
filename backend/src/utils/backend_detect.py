@@ -1,28 +1,87 @@
 
 from .util import log_error, suppress_stdout_stderr
+from ..pytorch.trt_flavor import (
+    FLAVORS,
+    FLAVOR_AUTO,
+    FLAVOR_RTX,
+    FLAVOR_STANDARD,
+    FlavorUnavailableError,
+    available_flavors,
+    bootstrap_flavor,
+    normalize_flavor,
+    resolve_flavor,
+)
+
+
+def _proxy_package(module):
+    proxy = getattr(module, "_TensorRTProxyModule", None)
+    package = getattr(proxy, "package_name", None) if proxy is not None else None
+    return str(package) if package else None
+
+
+def _flavor_from_package(package):
+    text = str(package or "").strip().lower()
+    if text in ("tensorrt_rtx", "tensorrt-rtx"):
+        return FLAVOR_RTX
+    if text == "tensorrt":
+        return FLAVOR_STANDARD
+    return None
+
+
+def format_tensorrt_report_lines(
+    tensorrt_version,
+    flavor=None,
+    torch_tensorrt_version=None,
+    flavors_available=(),
+) -> list[str]:
+    """Additive ``--list_backends`` lines for TensorRT (no brackets, no GPU-count words).
+
+    Keeps the existing ``TensorRT Version:`` line and the final parseable
+    ``Available Backends: [...]`` line; the per-flavor tokens let DownloadTab/startup tell
+    standard from RTX without breaking the legacy first-bracket list parser.
+    """
+    lines = [f"TensorRT Version: {tensorrt_version}"]
+    selected = flavor or FLAVOR_STANDARD
+    lines.append(f"TensorRT Flavor: {selected}")
+    if torch_tensorrt_version:
+        lines.append(f"TensorRT Torch-TensorRT Version: {torch_tensorrt_version}")
+    flavors = [item for item in flavors_available if item]
+    if not flavors:
+        flavors = [selected]
+    lines.append(f"TensorRT Flavors Available: {','.join(flavors)}")
+    rtx_available = FLAVOR_RTX in flavors or selected == FLAVOR_RTX
+    standard_available = FLAVOR_STANDARD in flavors or selected == FLAVOR_STANDARD
+    lines.append(f"TensorRT RTX Available: {'true' if rtx_available else 'false'}")
+    lines.append(
+        f"TensorRT Standard Available: {'true' if standard_available else 'false'}"
+    )
+    return lines
+
 
 class BackendDetect:
-    def __init__(self):
+    def __init__(self, app_root=None, env=None, preflight: str = "auto"):
         self.__torch = None
         self.__tensorrt = None
+        self.__torch_tensorrt = None
         self.__ncnn = None
         self.pytorch_device = None
         self.pytorch_version = None
+        self.tensorrt_flavor = None
+        self.tensorrt_version = None
+        self.torch_tensorrt_version = None
+        self.tensorrt_runtime_package = None
+        self.tensorrt_error = None
+        self.app_root = app_root
+        self.env = env
+        self.preflight = preflight
+        self.tensorrt_flavors_available = available_flavors(app_root)
         try:
             import torch
             import torchvision
             self.__torch = torch
             self.pytorch_device = self.__get_pytorch_device()
             self.pytorch_version = self.__torch.__version__
-            try:
-                with suppress_stdout_stderr():
-                    import tensorrt
-                    import torch_tensorrt
-                self.__tensorrt = tensorrt
-            except ImportError as e:
-                pass
-            except Exception as e:
-                log_error("FATAL: " + str(e))
+            self._detect_tensorrt(app_root=app_root, env=env, preflight=preflight)
         except ImportError as e:
             pass
         except Exception as e:
@@ -43,7 +102,58 @@ class BackendDetect:
         except Exception as e:
             log_error("FATAL: " + str(e))
 
+    def _record_tensorrt(self, tensorrt_module, torch_tensorrt_module, decision_flavor):
+        proxy_package = _proxy_package(torch_tensorrt_module)
+        actual = _flavor_from_package(proxy_package)
+        self.__tensorrt = tensorrt_module
+        self.__torch_tensorrt = torch_tensorrt_module
+        self.tensorrt_version = getattr(tensorrt_module, "__version__", None)
+        self.torch_tensorrt_version = getattr(torch_tensorrt_module, "__version__", None)
+        self.tensorrt_flavor = actual or decision_flavor
+        self.tensorrt_runtime_package = proxy_package or (
+            "tensorrt_rtx" if self.tensorrt_flavor == FLAVOR_RTX else "tensorrt"
+        )
 
+    def _import_runtime(self):
+        # torch_tensorrt FIRST: under RTX it installs the `tensorrt` alias; reversing the
+        # order hides the RTX stack on an RTX-only install.
+        with suppress_stdout_stderr():
+            import torch_tensorrt
+            import tensorrt
+        return tensorrt, torch_tensorrt
+
+    def _detect_tensorrt(self, app_root=None, env=None, preflight="auto"):
+        raw_env = env if env is not None else __import__("os").environ
+        pin = normalize_flavor(raw_env.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
+        try:
+            decision = resolve_flavor(preflight=preflight, app_root=app_root, env=env)
+            bootstrap_flavor(decision, app_root=app_root)
+        except FlavorUnavailableError as exc:
+            self.tensorrt_error = str(exc)
+            if pin in FLAVORS:
+                log_error(str(exc))
+                return
+            # No vendor roots resolved (CPU machine / legacy dev checkout). Try the already
+            # installed runtime so old setups still report TensorRT; stay quiet when absent.
+            try:
+                tensorrt, torch_tensorrt = self._import_runtime()
+            except ImportError:
+                return
+            except Exception as error:
+                log_error("FATAL: " + str(error))
+                return
+            self._record_tensorrt(tensorrt, torch_tensorrt, FLAVOR_STANDARD)
+            return
+        try:
+            tensorrt, torch_tensorrt = self._import_runtime()
+        except ImportError:
+            self.tensorrt_error = "torch_tensorrt/tensorrt is not importable from the selected vendor root"
+            return
+        except Exception as error:
+            self.tensorrt_error = str(error)
+            log_error("FATAL: " + str(error))
+            return
+        self._record_tensorrt(tensorrt, torch_tensorrt, decision.resolved)
 
     def __get_pytorch_device(self):
         if "cu" in self.__torch.__version__: return "cuda" 
@@ -54,6 +164,21 @@ class BackendDetect:
 
     def get_tensorrt(self):
         if self.__tensorrt: return self.__tensorrt.__version__
+
+    def get_tensorrt_flavor(self):
+        """``standard`` or ``rtx`` when TensorRT is importable, else None."""
+        return self.tensorrt_flavor
+
+    def get_torch_tensorrt(self):
+        if self.__torch_tensorrt:
+            return getattr(self.__torch_tensorrt, "__version__", self.torch_tensorrt_version)
+        return self.torch_tensorrt_version
+
+    def get_tensorrt_runtime_package(self):
+        return self.tensorrt_runtime_package
+
+    def get_available_tensorrt_flavors(self):
+        return tuple(self.tensorrt_flavors_available)
     
     def get_ncnn(self):
         if self.__ncnn: return self.__ncnn.__version__

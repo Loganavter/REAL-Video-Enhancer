@@ -37,6 +37,9 @@ class InterpolateRifeTorch(BaseInterpolate):
         trt_optimization_level: int | str = "auto",
         hdr_mode: bool = False,
         trt_static_shape: bool = False,
+        preflight: str = "auto",
+        preflight_frames: int | None = None,
+        trt_flavor: str | None = None,
         
         *args,
         **kwargs,
@@ -82,6 +85,9 @@ class InterpolateRifeTorch(BaseInterpolate):
         self.hdr_mode = hdr_mode # used in base interpolate class (ik inheritance is bad leave me alone)
 
         self.trt_optimization_level = trt_optimization_level
+        self.preflight = preflight
+        self.preflight_frames = preflight_frames
+        self.trt_flavor = trt_flavor
         self.trt_cache_dir = os.path.dirname(
             modelPath
         )  # use the model directory as the cache directory
@@ -266,23 +272,43 @@ class InterpolateRifeTorch(BaseInterpolate):
                 print("Dynamic Scaled Optical Flow Enabled")
 
         if self.backend == "tensorrt":
-            import tensorrt # import just in case of error
-            import torch_tensorrt
+            from .preflight import resolve_preflight, format_decision
+            from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
+            from .trt_engine_cache import (
+                KIND_RAW,
+                KIND_TORCHSCRIPT,
+                EngineIdentity,
+                update_manifest,
+            )
+
+            self.preflight_decision = resolve_preflight(
+                getattr(self, "preflight", "auto"),
+                arch_name=interpolateArch,
+                params=None,
+                width=self.width,
+                height=self.height,
+                frames=getattr(self, "preflight_frames", None),
+            )
+            log(format_decision(self.preflight_decision))
             if self.trt_optimization_level == "auto":
                 from .trt_level_adapter import resolve_level
 
                 resolved = resolve_level("auto", interpolateArch, None, self.width, self.height)
                 log(f"TensorRT optimization level auto -> {resolved} for {interpolateArch}")
                 self.trt_optimization_level = resolved
-            from .tensor_rt_handler import TorchTensorRTHandler
-
             trtHandler = TorchTensorRTHandler(
                 model_parent_path=os.path.dirname(self.interpolateModel),
                 trt_optimization_level=self.trt_optimization_level,
+                preflight=self.preflight_decision.resolved,
+                trt_flavor=getattr(self, "trt_flavor", None),
             )
-
+            self.trt_handler = trtHandler
             if self.trt_static_shape:
                 dimensions = f"{self.width}x{self.height}"
+                resolution = dimensions
+                dynamic_bounds = ""
+                flow_kind = KIND_RAW if trtHandler.raw_trt_enabled() else KIND_TORCHSCRIPT
+                encode_kind = flow_kind
             else:
                 for i in range(2):
                     self.trt_min_shape[i] = math.ceil(self.trt_min_shape[i] / tmp) * tmp
@@ -294,116 +320,146 @@ class InterpolateRifeTorch(BaseInterpolate):
                     f"_opt-{self.trt_opt_shape[0]}x{self.trt_opt_shape[1]}"
                     f"_max-{self.trt_max_shape[0]}x{self.trt_max_shape[1]}"
                 )
-            base_trt_engine_name = os.path.join(
-                (
-                    f"{os.path.basename(self.interpolateModel)}"
-                    + f"_{dimensions}"
-                    + f"_{'fp16' if self.dtype == torch.float16 else 'fp32'}"
-                    + f"_scale-{self.scale}"
-                    + f"_{torch.cuda.get_device_name(self.device)}"
-                    + f"_trt-{trtHandler.tensorrt_version}"
-                    + f"_ensemble-{self.ensemble}"
-                    + f"_torch_tensorrt-{trtHandler.torch_tensorrt_version}"
-                    + (
-                        f"_level-{self.trt_optimization_level}"
-                        if self.trt_optimization_level is not None
-                        else ""
-                    )
-                ),
+                resolution = ""
+                dynamic_bounds = dimensions
+                flow_kind = KIND_TORCHSCRIPT
+                encode_kind = KIND_TORCHSCRIPT
+            identity_common = dict(
+                flavor=trtHandler.flavor,
+                tensorrt_version=trtHandler.tensorrt_version,
+                torch_tensorrt_version=trtHandler.torch_tensorrt_version,
+                model=os.path.basename(self.interpolateModel),
+                precision="fp16" if self.dtype == torch.float16 else "fp32",
+                resolution=resolution,
+                dynamic_bounds=dynamic_bounds,
+                gpu=torch.cuda.get_device_name(self.device),
+                opt_level=self.trt_optimization_level,
+                scale=self.scale,
+                ensemble=self.ensemble,
+                appendix="",
             )
+            flow_identity = EngineIdentity(**identity_common, kind=flow_kind)
+            base_trt_engine_name = flow_identity.base_name()
+            encode_identity = None
             encode_trt_engine_name = base_trt_engine_name + "_encode"
+            if self.encode is not None:
+                encode_identity = EngineIdentity(**identity_common, kind=encode_kind, variant="encode")
+                encode_trt_engine_name = encode_identity.base_name()
 
-            # lay out inputs
-            # load flow engine
-            if not trtHandler.check_engine_exists(base_trt_engine_name):
-                if self.trt_static_shape:
-                    if self.encode:
-                        flownet_inputs = (
-                            torch.zeros([1, 3, self.ph, self.pw], dtype=self.dtype, device=self.device),
-                            torch.zeros([1, 3, self.ph, self.pw], dtype=self.dtype, device=self.device),
-                            torch.zeros([1, 1, self.ph, self.pw], dtype=self.dtype, device=self.device),
-                            torch.zeros([2], dtype=torch.float, device=self.device),
-                            torch.zeros([1, 2, self.ph, self.pw], dtype=torch.float, device=self.device),
-                            torch.zeros([1, num_ch_for_encode, self.ph, self.pw], dtype=self.dtype, device=self.device),
-                            torch.zeros([1, num_ch_for_encode, self.ph, self.pw], dtype=self.dtype, device=self.device),
-                        )
+            # lay out inputs (the same tensors are reused by the rebuild callback)
+            if self.trt_static_shape:
+                if self.encode:
+                    flownet_inputs = (
+                        torch.zeros([1, 3, self.ph, self.pw], dtype=self.dtype, device=self.device),
+                        torch.zeros([1, 3, self.ph, self.pw], dtype=self.dtype, device=self.device),
+                        torch.zeros([1, 1, self.ph, self.pw], dtype=self.dtype, device=self.device),
+                        torch.zeros([2], dtype=torch.float, device=self.device),
+                        torch.zeros([1, 2, self.ph, self.pw], dtype=torch.float, device=self.device),
+                        torch.zeros([1, num_ch_for_encode, self.ph, self.pw], dtype=self.dtype, device=self.device),
+                        torch.zeros([1, num_ch_for_encode, self.ph, self.pw], dtype=self.dtype, device=self.device),
+                    )
+                    encode_inputs = (torch.zeros([1, 3, self.ph, self.pw], dtype=self.dtype, device=self.device),)
+                else:
+                    flownet_inputs = (
+                        torch.zeros([1, 3, self.ph, self.pw], dtype=self.dtype, device=self.device),
+                        torch.zeros([1, 3, self.ph, self.pw], dtype=self.dtype, device=self.device),
+                        torch.zeros([1, 1, self.ph, self.pw], dtype=self.dtype, device=self.device),
+                        torch.zeros([2], dtype=torch.float, device=self.device),
+                        torch.zeros([1, 2, self.ph, self.pw], dtype=torch.float, device=self.device),
+                    )
+                    encode_inputs = None
+                flownet_dynamic_shapes = None
+                encode_dynamic_shapes = None
+            else:
+                _min = list(reversed(self.trt_min_shape))
+                _opt = list(reversed(self.trt_opt_shape))
+                _max = list(reversed(self.trt_max_shape))
+                if self.encode is not None:
+                    flownet_inputs = (
+                        torch.zeros([1, 3] + _opt, dtype=self.dtype, device=self.device),
+                        torch.zeros([1, 3] + _opt, dtype=self.dtype, device=self.device),
+                        torch.zeros([1, 1] + _opt, dtype=self.dtype, device=self.device),
+                        torch.zeros([2], dtype=torch.float, device=self.device),
+                        torch.zeros([1, 2] + _opt, dtype=torch.float, device=self.device),
+                        torch.zeros([1, num_ch_for_encode] + _opt, dtype=self.dtype, device=self.device),
+                        torch.zeros([1, num_ch_for_encode] + _opt, dtype=self.dtype, device=self.device),
+                    )
+                    encode_inputs = (torch.zeros([1, 3] + _opt, dtype=self.dtype, device=self.device),)
+                else:
+                    flownet_inputs = (
+                        torch.zeros([1, 3] + _opt, dtype=self.dtype, device=self.device),
+                        torch.zeros([1, 3] + _opt, dtype=self.dtype, device=self.device),
+                        torch.zeros([1, 1] + _opt, dtype=self.dtype, device=self.device),
+                        torch.zeros([2], dtype=torch.float, device=self.device),
+                        torch.zeros([1, 2] + _opt, dtype=torch.float, device=self.device),
+                    )
+                    encode_inputs = None
 
-                        encode_inputs = (torch.zeros([1, 3, self.ph, self.pw], dtype=self.dtype, device=self.device),)
-
-                    else:
-                        flownet_inputs = (
-                            torch.zeros([1, 3, self.ph, self.pw], dtype=self.dtype, device=self.device),
-                            torch.zeros([1, 3, self.ph, self.pw], dtype=self.dtype, device=self.device),
-                            torch.zeros([1, 1, self.ph, self.pw], dtype=self.dtype, device=self.device),
-                            torch.zeros([2], dtype=torch.float, device=self.device),
-                            torch.zeros([1, 2, self.ph, self.pw], dtype=torch.float, device=self.device),
-                        )
-                    flownet_dynamic_shapes = None
+                _height = torch.export.Dim("height", min=_min[0] // tmp, max=_max[0] // tmp)
+                _width = torch.export.Dim("width", min=_min[1] // tmp, max=_max[1] // tmp)
+                dim_height = _height * tmp
+                dim_width = _width * tmp
+                if self.encode is not None:
+                    flownet_dynamic_shapes = {
+                        "img0": {2: dim_height, 3: dim_width},
+                        "img1": {2: dim_height, 3: dim_width},
+                        "timestep": {2: dim_height, 3: dim_width},
+                        "tenFlow_div": {},
+                        "backwarp_tenGrid": {2: dim_height, 3: dim_width},
+                        "f0": {2: dim_height, 3: dim_width},
+                        "f1": {2: dim_height, 3: dim_width},
+                    }
+                    encode_dynamic_shapes = ({2: dim_height, 3: dim_width},)
+                else:
+                    flownet_dynamic_shapes = {
+                        "img0": {2: dim_height, 3: dim_width},
+                        "img1": {2: dim_height, 3: dim_width},
+                        "timestep": {2: dim_height, 3: dim_width},
+                        "tenFlow_div": {},
+                        "backwarp_tenGrid": {2: dim_height, 3: dim_width},
+                    }
                     encode_dynamic_shapes = None
 
-                else:
-                    self.trt_min_shape.reverse()
-                    self.trt_opt_shape.reverse()
-                    self.trt_max_shape.reverse()
-                    if self.encode is not None:
-                        flownet_inputs = (
-                            torch.zeros([1, 3] + self.trt_opt_shape, dtype=self.dtype, device=self.device),
-                            torch.zeros([1, 3] + self.trt_opt_shape, dtype=self.dtype, device=self.device),
-                            torch.zeros([1, 1] + self.trt_opt_shape, dtype=self.dtype, device=self.device),
-                            torch.zeros([2], dtype=torch.float, device=self.device),
-                            torch.zeros([1, 2] + self.trt_opt_shape, dtype=torch.float, device=self.device),
-                            torch.zeros([1, num_ch_for_encode] + self.trt_opt_shape, dtype=self.dtype, device=self.device),
-                            torch.zeros([1, num_ch_for_encode] + self.trt_opt_shape, dtype=self.dtype, device=self.device),
-                        )
-
-                        encode_inputs = (torch.zeros([1, 3] + self.trt_opt_shape, dtype=self.dtype, device=self.device),)
-                    else:
-                        flownet_inputs = (
-                            torch.zeros([1, 3] + self.trt_opt_shape, dtype=self.dtype, device=self.device),
-                            torch.zeros([1, 3] + self.trt_opt_shape, dtype=self.dtype, device=self.device),
-                            torch.zeros([1, 1] + self.trt_opt_shape, dtype=self.dtype, device=self.device),
-                            torch.zeros([2], dtype=torch.float, device=self.device),
-                            torch.zeros([1, 2] + self.trt_opt_shape, dtype=torch.float, device=self.device),
-                        )
-
-                    _height = torch.export.Dim("height", min=self.trt_min_shape[0] // tmp, max=self.trt_max_shape[0] // tmp)
-                    _width = torch.export.Dim("width", min=self.trt_min_shape[1] // tmp, max=self.trt_max_shape[1] // tmp)
-                    dim_height = _height * tmp
-                    dim_width = _width * tmp
-                    if self.encode is not None:
-                        flownet_dynamic_shapes = {
-                            "img0": {2: dim_height, 3: dim_width},
-                            "img1": {2: dim_height, 3: dim_width},
-                            "timestep": {2: dim_height, 3: dim_width},
-                            "tenFlow_div": {},
-                            "backwarp_tenGrid": {2: dim_height, 3: dim_width},
-                            "f0": {2: dim_height, 3: dim_width},
-                            "f1": {2: dim_height, 3: dim_width},
-                        }
-
-                        encode_dynamic_shapes = ({2: dim_height, 3: dim_width},)
-                    else:
-                        flownet_dynamic_shapes = {
-                            "img0": {2: dim_height, 3: dim_width},
-                            "img1": {2: dim_height, 3: dim_width},
-                            "timestep": {2: dim_height, 3: dim_width},
-                            "tenFlow_div": {},
-                            "backwarp_tenGrid": {2: dim_height, 3: dim_width},
-                        }
-                
-                flownet_engine = trtHandler.build_engine(self.flownet, self.dtype, self.device, flownet_inputs, trt_engine_name=base_trt_engine_name, trt_multi_precision_engine=True, dynamic_shapes=flownet_dynamic_shapes,)
-                trtHandler.save_engine(flownet_engine, base_trt_engine_name, flownet_inputs)
+            def _build_flow():
+                engine = trtHandler.build_engine(
+                    self.flownet, self.dtype, self.device, flownet_inputs,
+                    trt_engine_name=base_trt_engine_name,
+                    trt_multi_precision_engine=True,
+                    dynamic_shapes=flownet_dynamic_shapes,
+                    kind=flow_kind,
+                )
+                trtHandler.save_engine(engine, base_trt_engine_name, flownet_inputs, kind=flow_kind)
+                update_manifest(os.path.dirname(self.interpolateModel), flow_identity)
                 TorchUtils.clear_cache()
-                if self.encode:
-                    encode_engine = trtHandler.build_engine(self.encode, self.dtype, self.device, encode_inputs, trt_engine_name=encode_trt_engine_name, trt_multi_precision_engine=True, dynamic_shapes=encode_dynamic_shapes,)
-                    trtHandler.save_engine(encode_engine, encode_trt_engine_name, encode_inputs)
+                return engine
+
+            def _build_encode():
+                engine = trtHandler.build_engine(
+                    self.encode, self.dtype, self.device, encode_inputs,
+                    trt_engine_name=encode_trt_engine_name,
+                    trt_multi_precision_engine=True,
+                    dynamic_shapes=encode_dynamic_shapes,
+                    kind=encode_kind,
+                )
+                trtHandler.save_engine(engine, encode_trt_engine_name, encode_inputs, kind=encode_kind)
+                if encode_identity is not None:
+                    update_manifest(os.path.dirname(self.interpolateModel), encode_identity)
                 TorchUtils.clear_cache()
-            self.flownet = trtHandler.load_engine(base_trt_engine_name)
+                return engine
+
+            if not trtHandler.check_engine_exists(base_trt_engine_name, kind=flow_kind):
+                _build_flow()
+            self.flownet = load_or_rebuild(
+                trtHandler, base_trt_engine_name, _build_flow, kind=flow_kind,
+            )
 
             if self.encode:
-                self.encode = trtHandler.load_engine(encode_trt_engine_name)
+                if not trtHandler.check_engine_exists(encode_trt_engine_name, kind=encode_kind):
+                    _build_encode()
+                self.encode = load_or_rebuild(
+                    trtHandler, encode_trt_engine_name, _build_encode, kind=encode_kind,
+                )
 
-        
         self.torchUtils.sync_all_streams()
 
     def debug_save_tensor_as_img(self, img: torch.Tensor, name: str):
