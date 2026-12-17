@@ -268,6 +268,10 @@ class Spatial_Attention(nn.Module):
 
         # use mask for shift window
         if mask is not None:
+            # calculate_mask() builds its mask in the model's default float32: cast it to attn's
+            # own dtype so a fused fp16/precision-cast attention stays in one dtype. Adding a
+            # float32 mask promotes attn to float32 and `attn @ v` then fails on the fp16 v.
+            mask = mask.to(device=attn.device, dtype=attn.dtype)
             nW = mask.shape[0]
             attn = attn.view(B, nW, self.num_heads, N, N) + mask.unsqueeze(1).unsqueeze(
                 0

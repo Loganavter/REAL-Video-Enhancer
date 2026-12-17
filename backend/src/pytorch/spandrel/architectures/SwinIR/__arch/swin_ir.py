@@ -174,6 +174,9 @@ class WindowAttention(nn.Module):
         attn = attn + relative_position_bias.unsqueeze(0)
 
         if mask is not None:
+            # calculate_mask() builds its mask in the model's default float32: cast it to attn's
+            # own dtype so an fp16 attention does not promote to float32 and fail on `attn @ v`.
+            mask = mask.to(device=attn.device, dtype=attn.dtype)
             nW = mask.shape[0]
             attn = attn.view(B_ // nW, nW, self.num_heads, N, N) + mask.unsqueeze(
                 1
