@@ -384,6 +384,10 @@ class UpscaleModelWrapper:
                 self.__arch_name = model.architecture.name
                 model = model.model
                 self.__model = model
+                # eval BEFORE the head-padding and scale probes: DAT carries BatchNorm2d
+                # layers that raise on a 1x1 training probe, so both probes used to be
+                # skipped/answered by the descriptor instead of the model itself.
+                self.__model.eval()
                 self.__model, self.__head_pad = pad_head_channels(self.__model)
                 self.inference_helper = self.__model
                 self.__dummy_input_pre_channels = [1]
@@ -399,6 +403,7 @@ class UpscaleModelWrapper:
                     state_dict = torch.load(self.__model_path, map_location=self.__device)
                     model.load_state_dict(state_dict=state_dict)
                     self.__model = model.to(self.__device, dtype=self.__precision)
+                    self.__model.eval()
                     self.inference_helper = AnimeSRInferenceHelper(model=self.__model, scale=self.__scale)
                     self.__dummy_input_pre_channels = [3]
                     self.__inference_mode = 'animesr'
@@ -416,6 +421,7 @@ class UpscaleModelWrapper:
                         model = TemporalSPAN(upscale=self.__scale)
                         model.load_state_dict(state_dict=payload, strict=False)
                         self.__model = model.to(self.__device, dtype=self.__precision)
+                        self.__model.eval()
                         self.inference_helper = TemporalSPANInferenceHelper(model=self.__model, scale=self.__scale)
                         self.__inference_mode = 'tspan'
                         self.__scale = self.__resolve_scale(self.__scale)
