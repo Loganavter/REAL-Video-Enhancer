@@ -120,6 +120,8 @@ class UpscalePytorch:
         trt_max_aux_streams: int | None = None,
         trt_debug: bool = False,
         trt_static_shape: bool = False,
+        preflight: str = "auto",
+        preflight_frames: int | None = None,
 
     ):
         self.torchUtils = TorchUtils(width=width, height=height,hdr_mode=hdr_mode,device_type=device,
@@ -141,6 +143,8 @@ class UpscalePytorch:
         self.trt_optimization_level = trt_optimization_level
         self.trt_tiling_level = trt_tiling_level
         self.trt_timing_iters = trt_timing_iters
+        self.preflight = preflight
+        self.preflight_frames = preflight_frames
         # >1 loads that many independent engine contexts and pipelines frames through them:
         # one execution context cannot be used from two CUDA streams, so the win has to come
         # from separate contexts (the approach vs-mlrt reports as 1.7-2.0x on Ada).
@@ -294,11 +298,23 @@ class UpscalePytorch:
                         f"({self.pad_w}x{self.pad_h}, predicted level-5 build "
                         f"{'unknown' if predicted is None else f'{predicted:.0f}s'})")
                     self.trt_optimization_level = resolved
+                from .preflight import resolve_preflight, format_decision
+
+                self.preflight_decision = resolve_preflight(
+                    getattr(self, "preflight", "auto"),
+                    arch_name=self.upscale_model_wrapper.get_arch_name(),
+                    params=self.upscale_model_wrapper.get_param_count(),
+                    width=self.pad_w,
+                    height=self.pad_h,
+                    frames=getattr(self, "preflight_frames", None),
+                )
+                log(format_decision(self.preflight_decision))
                 from .tensor_rt_handler import TorchTensorRTHandler
 
                 trtHandler = TorchTensorRTHandler(
                     model_parent_path=os.path.dirname(self.modelPath),
                     trt_optimization_level=self.trt_optimization_level,
+                    preflight=self.preflight_decision.resolved,
                     # RVE_TRT_DEBUG=1 makes torch_tensorrt print how it partitioned the graph - which
                     # ops stayed in torch and how many TRT sub-engines it built. That is the only way
                     # to see whether a graph change splits the engine (ledger E23).

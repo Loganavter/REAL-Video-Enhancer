@@ -84,7 +84,7 @@ def _app_notice(message: str) -> None:
 
 
 def build_command(render_options, settings, is_overwrite: bool = False, paths: RenderPaths | None = None,
-                  notice=None) -> list[str]:
+                  notice=None, preflight_extra_frames: int = 0) -> list[str]:
     """The backend invocation for one render job, in the order the backend parses it.
 
     `render_options` is the tab's `RenderOptions` (nothing is imported from it: the fields are read by name);
@@ -251,6 +251,28 @@ def build_command(render_options, settings, is_overwrite: bool = False, paths: R
     if settings.settings["dynamic_tensorrt_engine"] == "True":
         command += [
             "--tensorrt_dynamic_shapes",
+        ]
+
+    # The default (auto) is the backend's own default, so it adds no flag and leaves old commands byte-identical.
+    # Explicit fast/best carries the user's choice; a stale/unknown value falls back to auto.
+    preflight = settings.settings.get("preflight", "auto")
+    if preflight not in settings.allowedSettings.get("preflight", ("auto", "fast", "best")):
+        preflight = "auto"
+    if preflight != "auto":
+        command += [
+            "--preflight",
+            f"{preflight}",
+        ]
+    # Pending queue rows sharing this engine add their frames to the auto estimate; 0 is the backend default, so an
+    # ordinary single job keeps the command byte-identical. Written only when the queue adds shared frames.
+    try:
+        extra_frames = int(preflight_extra_frames or 0)
+    except (TypeError, ValueError):
+        extra_frames = 0
+    if extra_frames > 0:
+        command += [
+            "--preflight_extra_frames",
+            f"{extra_frames}",
         ]
 
     # always explicit, even though "best" is the backend default, and tolerant of an

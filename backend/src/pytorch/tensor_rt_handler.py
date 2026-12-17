@@ -95,10 +95,12 @@ class TorchTensorRTHandler:
         debug: bool = False,
         trt_optimization_level: int | str = 5,
         trt_workspace_size: int = 0,
+        preflight: str = "auto",
 
     ):
         self.tensorrt_version = trt.__version__  # can just grab version from here instead of importing trt and torch trt in all related files
         self.torch_tensorrt_version = torch_tensorrt.__version__
+        self.preflight = preflight
 
         self.trt_workspace_size = trt_workspace_size
         self.max_aux_streams = max_aux_streams
@@ -131,6 +133,18 @@ class TorchTensorRTHandler:
                 print("Cleared old TensorRT models...", file=sys.stderr)
     
     
+
+    def _note_preflight_runtime(self) -> None:
+        """Say when the requested preflight side is not the TensorRT runtime in this process."""
+        requested = getattr(self, "preflight", "auto")
+        proxy = getattr(torch_tensorrt, "_TensorRTProxyModule", None)
+        package = str(getattr(proxy, "package_name", "tensorrt"))
+        if requested == "fast" and package != "tensorrt_rtx":
+            log("preflight fast: TensorRT-RTX is not the active runtime in this environment; "
+                "building with standard TensorRT")
+        elif requested == "best" and package == "tensorrt_rtx":
+            log("preflight best: this environment provides TensorRT-RTX only; "
+                "best is the same RTX builder here")
 
     def grid_sample_decomp(self, exported_program):
         from torch_tensorrt.dynamo.conversion.impl.grid import GridSamplerInterpolationMode
@@ -172,6 +186,7 @@ class TorchTensorRTHandler:
         """
         start_time = time.time()
         trt_engine_name += self.trt_path_appendix
+        self._note_preflight_runtime()
         TorchUtils.clear_cache()
         # The raw builder is faster on this graph (ledger E22: 11.01 s against 11.92 s on the same
         # clip, picture bit-identical). Engines are static per resolution by default (tensorrt_

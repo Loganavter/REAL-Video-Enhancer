@@ -6533,18 +6533,19 @@ class ProcessTab:
         # button (outside this glue) lands there within one tick, and an unchanged queue costs one list compare.
         self._sync_queue_preview()
 
-    def build_command(self, renderOptions: RenderOptions):
+    def build_command(self, renderOptions: RenderOptions, preflight_extra_frames: int = 0):
         """The backend command for one job.
 
         The assembly lives in `src/ui/render/render_command.py` (P3 of the seam plan): it is a function of the options and the
         settings, so the command can be asked for without a window. This method only supplies this tab's two pieces of
-        state - the settings store and the overwrite answer - and nothing about the string changed.
+        state - the settings store and the overwrite answer - plus the queue's extra frames sharing this engine.
         """
         return build_render_command(
             renderOptions,
             self.settings,
             is_overwrite=self.isOverwrite,
             paths=self._render_paths(),
+            preflight_extra_frames=preflight_extra_frames,
         )
 
     def _render_paths(self):

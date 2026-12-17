@@ -201,6 +201,7 @@ class RenderSettingsHandles:
     precision: "ComboBox"
     auto_hdr_mode: "CheckBox"
     dynamic_tensorrt_engine: "CheckBox"
+    preflight: "ComboBox"
     uhd_mode: "CheckBox"
     #: The vertical-gutter field the deck rows build (`DoubleSpinBox(show_step_buttons=True)`), not the wide
     #: two-button `Stepper` the page used to build (owner, 2026-12-04: one stepper shape app-wide).

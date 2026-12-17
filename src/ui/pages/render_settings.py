@@ -139,6 +139,21 @@ class RenderSettingsPage:
         self.dynamic_tensorrt_engine.setSizePolicy(sizePolicy12)
         self.tensorRTOptLevelSettingsContainer_3.addWidget(self.dynamic_tensorrt_engine)
         self.verticalLayout_12.addLayout(self.tensorRTOptLevelSettingsContainer_3)
+        self.preflightSettingsContainer = QHBoxLayout()
+        self.preflightSettingsContainer.setObjectName(u"preflightSettingsContainer")
+        self.label_preflight = Text(parent=self.renderSettingsContainer)
+        self.label_preflight.setObjectName(u"label_preflight")
+        apply(self.label_preflight, BODY_PT)
+        self.preflightSettingsContainer.addWidget(self.label_preflight)
+        self.preflightSettingsContainer.addStretch()
+        self.preflight = ComboBox(self.renderSettingsContainer)
+        self.preflight.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        cap_combo_to_row(self.preflight)
+        for _preflight_value in ("auto", "fast", "best"):
+            self.preflight.addItem("", _preflight_value)
+        self.preflight.setObjectName(u"preflight")
+        self.preflightSettingsContainer.addWidget(self.preflight)
+        self.verticalLayout_12.addLayout(self.preflightSettingsContainer)
         self.precisionSettingsContainer_2 = QHBoxLayout()
         self.precisionSettingsContainer_2.setObjectName(u"precisionSettingsContainer_2")
         self.label_22 = Text(parent=self.renderSettingsContainer)
@@ -191,6 +206,7 @@ class RenderSettingsPage:
             precision=self.precision,
             auto_hdr_mode=self.auto_hdr_mode,
             dynamic_tensorrt_engine=self.dynamic_tensorrt_engine,
+            preflight=self.preflight,
             uhd_mode=self.uhd_mode,
             ncnn_gpu_id=self.ncnn_gpu_id,
             pytorch_gpu_id=self.pytorch_gpu_id,
@@ -240,8 +256,8 @@ class RenderSettingsPage:
         gap = scaled_px(ROW_GAP_PX)
         for layout in (self.precisionSettingsContainer,
                        self.horizontalLayout_67, self.tensorRTOptLevelSettingsContainer_3,
-                       self.precisionSettingsContainer_2, self.precisionSettingsContainer_4,
-                       self.precisionSettingsContainer_3):
+                       self.preflightSettingsContainer, self.precisionSettingsContainer_2,
+                       self.precisionSettingsContainer_4, self.precisionSettingsContainer_3):
             layout.setSpacing(gap)
 
     def retranslate(self, language: str | None = None) -> None:
@@ -253,6 +269,10 @@ class RenderSettingsPage:
         self.auto_hdr_mode.setText("")
         self.label_84.setText(QCoreApplication.translate("MainWindow", u"TensorRT Dynamic Engine", None))
         self.dynamic_tensorrt_engine.setText("")
+        self.label_preflight.setText(QCoreApplication.translate("MainWindow", u"Preflight", None))
+        self.preflight.setItemText(0, QCoreApplication.translate("MainWindow", u"Auto", None))
+        self.preflight.setItemText(1, QCoreApplication.translate("MainWindow", u"Fast (RTX)", None))
+        self.preflight.setItemText(2, QCoreApplication.translate("MainWindow", u"Best (TensorRT)", None))
         self.label_22.setText(QCoreApplication.translate("MainWindow", u"Interpolation UHD Mode", None))
         self.uhd_mode.setText("")
         self.label_45.setText(QCoreApplication.translate("MainWindow", u"NCNN GPU ID", None))
@@ -275,6 +295,12 @@ class RenderSettingsPage:
         self.dynamic_tensorrt_engine.setToolTip(i18n.tooltip(
             'TensorRT Dynamic Engine:',
             '- Enables TensorRT to build for many different resolutions in one engine.'
+        ))
+        self.preflight.setToolTip(i18n.tooltip(
+            'Preflight:',
+            '- Auto: estimates whether the faster per-frame engine pays back its longer build over this video. Short clips build fast; long clips may build the full engine.',
+            '- Fast (RTX): builds with TensorRT-RTX in seconds to a minute, with a portable smaller engine. Usually a little slower per frame, but you will not wait tens of minutes or hours for a build.',
+            '- Best (TensorRT): builds the full TensorRT engine for the fastest per-frame inference. Large models (SCUNet, OmniSR, DAT, ESRGAN) can take minutes to hours to build.'
         ))
         self.uhd_mode.setToolTip(i18n.tooltip(
             'Saves VRAM and speeds up inference at resolutions above 1080p by calculating flow at a lower resolution. (GMFSS/GIMM)'

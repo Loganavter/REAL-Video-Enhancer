@@ -279,6 +279,8 @@ class HandleApplication:
             temporal_reuse_pixel_veto=self.args.temporal_reuse_pixel_veto,
             temporal_reuse_auto=not self.args.no_temporal_reuse_auto,
             quality_preset=self.args.quality_preset,
+            preflight=self.args.preflight,
+            preflight_extra_frames=self.args.preflight_extra_frames,
         )
         
 
@@ -378,6 +380,21 @@ class HandleApplication:
             "--tensorrt_dynamic_shapes",
             help="Saves time by generating a dynamic engine so the tensorrt engine can be used with multiple resolutions.",
             action="store_true",
+        )
+        parser.add_argument(
+            "--preflight",
+            help="Engine preflight policy: auto (rough build-wait vs per-frame estimate), fast (TensorRT-RTX "
+                 "quick build, usually slightly slower per frame) or best (full TensorRT build, fastest per "
+                 "frame). Default: auto.",
+            choices=("auto", "fast", "best"),
+            default="auto",
+        )
+        parser.add_argument(
+            "--preflight_extra_frames",
+            help="Additional queued input frames that will reuse this engine (same model, resolution and "
+                 "tiling); added to the current clip's frame count by the auto preflight estimate. Default 0.",
+            default=0,
+            type=int,
         )
         parser.add_argument(
             "--scene_detect_method",

@@ -35,6 +35,7 @@ from .utils.encoders import EncoderSettings
 from .utils.scene_detect import SceneDetect
 from .utils.util import log, resize_frame_bytes, guard_render_thread, process_uptime
 from .utils.LogPolicy import JobPhases, ProgressLimiter, LEVEL_DEBUG
+from .pytorch.preflight import normalize_mode as normalize_preflight
 from .utils.FpsSeries import fps_series, next_sample_frame, sample_stride
 from .utils.border_detect import BorderDetect, cache_location
 from .utils.video_info import OpenCVInfo
@@ -256,6 +257,8 @@ class Render:
         # None = beside the output, the direct-backend-run behaviour.
         srcpts_path: str | None = None,
         quality_preset: str = "best",
+        preflight: str = "auto",
+        preflight_extra_frames: int = 0,
     ):
         # Phase bookkeeping for this JOB: once-per-job lines and the progress window are per
         # instance, so a second render never inherits the first one's marks or its last tick.
@@ -315,6 +318,11 @@ class Render:
         self.trt_tiling_level = trt_tiling_level
         self.trt_timing_iters = trt_timing_iters
         self.trt_streams = trt_streams
+        self.preflight = normalize_preflight(preflight)
+        try:
+            self.preflight_extra_frames = max(0, int(preflight_extra_frames or 0))
+        except (TypeError, ValueError):
+            self.preflight_extra_frames = 0
 
         self.uncacheNextFrame = False
         self.UHD_mode = UHD_mode
@@ -2181,6 +2189,11 @@ class Render:
             tile_lr=getattr(self, "tileReuseSize", 512),
             tile_threshold=getattr(self, "tileReuseThreshold", 0.35),
             trt_static_shape= not self.trt_dynamic_shapes,
+            preflight=getattr(self, "preflight", "auto"),
+            preflight_frames=(
+                int(getattr(self, "totalInputFrames", 0) or 0)
+                + int(getattr(self, "preflight_extra_frames", 0) or 0)
+            ),
         )
     
     def upscaleNCNNObject(self, scale=None, modelPath=None):
@@ -2396,4 +2409,9 @@ class Render:
                 max_timestep=self.maxTimestep,
                 hdr_mode=self.hdr_mode,
                 trt_static_shape= not self.trt_dynamic_shapes,  # if dynamic shapes are enabled, we have to set the static shape to false (default is true in the model
+                preflight=getattr(self, "preflight", "auto"),
+                preflight_frames=(
+                    int(getattr(self, "totalOutputFrames", 0) or 0)
+                    + int(getattr(self, "preflight_extra_frames", 0) or 0)
+                ),
             )

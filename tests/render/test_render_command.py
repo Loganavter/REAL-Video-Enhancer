@@ -257,6 +257,27 @@ def test_a_registered_upscale_arch_reads_the_shipped_model_folder():
     assert command[command.index("--upscale_model") + 1] == "/opt/rve/models/shipped.pth"
 
 
+def test_preflight_fast_and_best_add_the_flag():
+    for value in ("fast", "best"):
+        command = build_command(options(), FakeSettings(preflight=value), paths=PATHS, notice=lambda _m: None)
+        assert command[command.index("--preflight") + 1] == value
+
+
+def test_preflight_auto_is_the_default_and_an_unknown_value_falls_back_to_auto():
+    for value in ("auto", "placebo"):
+        command = build_command(options(), FakeSettings(preflight=value), paths=PATHS, notice=lambda _m: None)
+        assert "--preflight" not in command
+
+
+def test_preflight_extra_frames_is_omitted_by_default_and_added_when_queued_rows_share_the_engine():
+    plain = build_command(options(), FakeSettings(), paths=PATHS, notice=lambda _m: None)
+    assert "--preflight_extra_frames" not in plain
+
+    shared = build_command(options(), FakeSettings(), paths=PATHS, notice=lambda _m: None,
+                           preflight_extra_frames=720)
+    assert shared[shared.index("--preflight_extra_frames") + 1] == "720"
+
+
 def test_an_unknown_quality_preset_falls_back_to_best():
     """An old settings.txt can hold a value the current build no longer offers; the backend must still get one."""
     command = build_command(options(), FakeSettings(quality_preset="turbo"), paths=PATHS, notice=lambda _m: None)

@@ -33,9 +33,9 @@ pytest.importorskip("sli_ui_toolkit")
 _HERE = Path(__file__).resolve()
 
 #: The catalogue-document tooltip on each settings page, by the widget's object name, with the English title it
-#: carries. 4 (Output Settings) + 6 (Render Settings) + 2 (RVE Settings, incl. the pixel-format
+#: carries. 4 (Output Settings) + 7 (Render Settings) + 2 (RVE Settings, incl. the pixel-format
 #: depth-warning switch) + 5 (Advanced) on the settings page, 5 (Encoder Options) on the process
-#: page = 22 documents; plus the two plain-text tooltips asserted below = 24.
+#: page = 23 documents; plus the two plain-text tooltips asserted below = 25.
 CATALOGUE_TOOLTIPS = {
     "outputSettings": {
         "scene_change_detection_enabled": "Scene Change Detection Enabled:",
@@ -47,6 +47,7 @@ CATALOGUE_TOOLTIPS = {
         "precision": "Precision:",
         "auto_hdr_mode": "Auto HDR Mode",
         "dynamic_tensorrt_engine": "TensorRT Dynamic Engine:",
+        "preflight": "Preflight:",
         "uhd_mode": "Saves VRAM and speeds up inference",
         "ncnn_gpu_id": "NCNN GPU ID -",
         "pytorch_gpu_id": "PyTorch GPU ID -",
@@ -72,7 +73,7 @@ CATALOGUE_TOOLTIPS = {
 }
 
 #: Every tooltip this file expects on the five pages, including the two plain-text ones.
-EXPECTED_TOTAL = 24
+EXPECTED_TOTAL = 25
 
 
 @pytest.fixture()
@@ -153,8 +154,8 @@ def test_every_catalogue_tooltip_on_the_settings_tabs_follows_the_switch(languag
         assert {page: sorted(documents) for page, documents in before.items()} == {
             page: sorted(expected) for page, expected in CATALOGUE_TOOLTIPS.items()
         }
-        assert sum(len(documents) for documents in before.values()) == 22, (
-            "expected 22 catalogue-document tooltips on the five settings pages")
+        assert sum(len(documents) for documents in before.values()) == 23, (
+            "expected 23 catalogue-document tooltips on the five settings pages")
         for page, expected in CATALOGUE_TOOLTIPS.items():
             for name, english in expected.items():
                 assert english in before[page][name], (

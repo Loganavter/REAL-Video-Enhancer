@@ -88,7 +88,8 @@ SETTINGS_BYTES = ('precision,auto\n'
  'queue_col_share_a,\n'
  'queue_col_share_b,\n'
  'pixel_format_depth_warning,True\n'
- 'video_tune,\n')
+ 'video_tune,\n'
+ 'preflight,auto\n')
 
 
 def make(tmp_path):
@@ -204,7 +205,7 @@ def test_the_defaults_are_what_the_settings_page_expects(tmp_path):
     settings = make(tmp_path)
     for key in (
         "precision", "tensorrt_optimization_level", "encoder_command", "quality_preset",
-        "temporal_reuse", "temporal_reuse_statistic", "output_folder_location",
+        "preflight", "temporal_reuse", "temporal_reuse_statistic", "output_folder_location",
         "last_input_folder_location", "auto_border_cropping", "uhd_mode",
         "preview_enabled", "scene_change_detection_method", "ncnn_gpu_id", "pytorch_gpu_id",
     ):

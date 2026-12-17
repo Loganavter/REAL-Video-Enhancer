@@ -218,8 +218,8 @@ def test_tab_3_gaps_follow_the_factor(qapp, factor):
 
     for layout in (tab3.precisionSettingsContainer,
                    tab3.horizontalLayout_67, tab3.tensorRTOptLevelSettingsContainer_3,
-                   tab3.precisionSettingsContainer_2, tab3.precisionSettingsContainer_4,
-                   tab3.precisionSettingsContainer_3):
+                   tab3.preflightSettingsContainer, tab3.precisionSettingsContainer_2,
+                   tab3.precisionSettingsContainer_4, tab3.precisionSettingsContainer_3):
         assert layout.spacing() == ROW_GAP[factor]
 
 

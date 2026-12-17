@@ -303,7 +303,7 @@ class _Host:
     def refreshQueueRows(self) -> None:
         self.calls.append("refreshQueueRows")
 
-    def build_command(self, options):
+    def build_command(self, options, preflight_extra_frames: int = 0):
         self.calls.append("build_command")
         return ["rve-backend", str(options.inputFile)]
 

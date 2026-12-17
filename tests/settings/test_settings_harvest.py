@@ -168,6 +168,29 @@ def _flip(preview: str) -> str:
     return "False" if preview == "True" else "True"
 
 
+# -- the Preflight row is a pending widget edit like every other row ---------------------------------------------
+
+def test_preflight_starts_auto_and_apply_writes_the_chosen_mode(qapp, tmp_path, monkeypatch):
+    tab, store, page, _window = _glue(qapp, tmp_path, monkeypatch)
+    combo = page.render_settings_page._handles.preflight
+    assert combo.currentData() == "auto"
+    assert combo.currentText() == "Auto"
+
+    combo.setCurrentIndex(combo.findData("fast"))
+    assert tab.pending_changes() == {"preflight": "fast"}
+    assert page._handles.applySettingsBtn.isEnabled()
+
+    tab.applySettings()
+    assert store.settings["preflight"] == "fast"
+    assert "preflight,fast\n" in (tmp_path / "settings.txt").read_text(encoding="utf-8")
+    assert not tab.is_dirty()
+
+    # Discard re-seeds the widget from the store.
+    combo.setCurrentIndex(combo.findData("best"))
+    tab.connectSettingText()
+    assert combo.currentData() == "fast"
+
+
 # -- a row edit is widget state only -------------------------------------------------------------------------------
 
 def test_a_row_edit_touches_neither_the_store_nor_the_file_and_emits_no_write(qapp, tmp_path, monkeypatch):

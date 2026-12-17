@@ -625,6 +625,18 @@ class RenderQueue:
             return [item for item in self.queue
                     if getattr(getattr(item, "state", None), "status", "pending") == "pending"]
 
+    def preflight_extra_frames(self, current: RenderOptions) -> int:
+        """Pending frames after `current` that share its engine (same model/resolution/tiling).
+
+        Read under the queue lock so a concurrent add/remove cannot race the preflight estimate. Rows that share no
+        upscale/restoration model return 0.
+        """
+        from .preflight_queue import shared_engine_pending_frames
+
+        with self._lock:
+            rows = list(self.queue)
+        return shared_engine_pending_frames(current, rows)
+
     def take_next_pending(self) -> RenderOptions | None:
         """The next row still to render, marked `rendering`, or None when nothing is pending.
 

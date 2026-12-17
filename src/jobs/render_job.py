@@ -381,7 +381,12 @@ class RenderJobController(QObject):
             # The display block is allocated once for the render pass at the pane's box (see `start`), and its size is
             # in every job's command; here only the progress denominator belongs to the job.
             self._set_host("max_value", renderOptions.videoFrameCount * renderOptions.interpolateTimes)
-            command = host.build_command(renderOptions)
+            preflight_extra_frames = 0
+            try:
+                preflight_extra_frames = int(renderQueue.preflight_extra_frames(renderOptions) or 0)
+            except Exception:
+                preflight_extra_frames = 0
+            command = host.build_command(renderOptions, preflight_extra_frames=preflight_extra_frames)
             log(str(command))
 
             kwargs = {

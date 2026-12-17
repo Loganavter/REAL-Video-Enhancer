@@ -283,6 +283,17 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "Quality Preset": "Пресет качества",
         "Precision": "Точность",
         "TensorRT Dynamic Engine": "Динамический движок TensorRT",
+        "Preflight": "Предварительная сборка",
+        "Auto": "Авто",
+        "Fast (RTX)": "Быстро (RTX)",
+        "Best (TensorRT)": "Лучший (TensorRT)",
+        "Preflight:": "Предварительная сборка:",
+        "- Auto: estimates whether the faster per-frame engine pays back its longer build over this video. Short clips build fast; long clips may build the full engine.":
+            "- Авто: оценивает, окупит ли более быстрый покадровый движок свою более долгую сборку на этом видео. Короткие ролики собираются быстро, длинные могут собрать полный движок.",
+        "- Fast (RTX): builds with TensorRT-RTX in seconds to a minute, with a portable smaller engine. Usually a little slower per frame, but you will not wait tens of minutes or hours for a build.":
+            "- Быстро (RTX): собирает движок TensorRT-RTX за секунды-минуту; движок компактнее и переносимее. Обычно чуть медленнее на кадр, зато не придётся ждать сборку десятки минут или часы.",
+        "- Best (TensorRT): builds the full TensorRT engine for the fastest per-frame inference. Large models (SCUNet, OmniSR, DAT, ESRGAN) can take minutes to hours to build.":
+            "- Лучший (TensorRT): собирает полный движок TensorRT для максимально быстрого вывода по кадрам. Большие модели (SCUNet, OmniSR, DAT, ESRGAN) могут собираться от минут до часов.",
         "PyTorch Version": "Версия PyTorch",
         "PyTorch Backend": "Бэкенд PyTorch",
         "PyTorch GPU ID": "GPU PyTorch",

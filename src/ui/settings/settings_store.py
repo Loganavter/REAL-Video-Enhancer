@@ -350,6 +350,10 @@ class Settings:
             # The encoder tune ("" = the encoder's own default, no flag). Appended like the
             # rows above so an existing `settings.txt` gains it at the end on the next write.
             "video_tune": "",
+            # Engine preflight policy: auto (rough build-wait vs render-time estimate), fast (TensorRT-RTX
+            # quick build, usually slightly slower per frame) or best (full TensorRT build, fastest per
+            # frame but can take minutes to hours on large models). Appended like the rows above.
+            "preflight": "auto",
         }
         self.allowedSettings = {
             "encoder_command": "ANY",
@@ -443,6 +447,7 @@ class Settings:
             QUEUE_COL_SHARE_B_KEY: "ANY",
             "pixel_format_depth_warning": ("True", "False"),
             "video_tune": "ANY",
+            "preflight": ("auto", "fast", "best"),
         }
         self.settings = self.defaultSettings.copy()
         #: Keys the file carries that this build does not know (a newer build's line, a hand edit). A diagnostic, never

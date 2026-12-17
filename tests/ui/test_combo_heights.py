@@ -73,6 +73,7 @@ EXPECTED_COMBOS = frozenset(PREVIOUSLY_COMPRESSED) | frozenset({
     "language",
     "font_family",
     "precision",
+    "preflight",
     "scene_change_detection_method",
     "pytorch_backend",
     "pytorch_version",

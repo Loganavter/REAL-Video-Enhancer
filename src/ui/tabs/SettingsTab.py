@@ -1244,6 +1244,7 @@ class SettingsTab:
             ControlFact("pytorch_version", ph.download.pytorch_version, _text),
             ControlFact("pytorch_backend", ph.download.pytorch_backend, _text),
             ControlFact("dynamic_tensorrt_engine", ph.render_settings.dynamic_tensorrt_engine, _checked),
+            ControlFact("preflight", ph.render_settings.preflight, _data),
             ControlFact("auto_hdr_mode", ph.render_settings.auto_hdr_mode, _checked),
             ControlFact("video_encoder_speed", ph.encoder.video_encoder_speed, _data),
             ControlFact("video_tune", ph.encoder.video_tune, _data),
@@ -1387,6 +1388,10 @@ class SettingsTab:
         )
         self.page_handles.render_settings.dynamic_tensorrt_engine.setChecked(
             self.settings.settings["dynamic_tensorrt_engine"] == "True"
+        )
+        self.page_handles.render_settings.preflight.setCurrentIndex(
+            max(0, self.page_handles.render_settings.preflight.findData(
+                self.settings.settings.get("preflight", "auto")))
         )
         self.page_handles.render_settings.auto_hdr_mode.setChecked(
             self.settings.settings["auto_hdr_mode"] == "True"
