@@ -272,42 +272,39 @@ class InterpolateRifeTorch(BaseInterpolate):
                 print("Dynamic Scaled Optical Flow Enabled")
 
         if self.backend == "tensorrt":
-            from .preflight import resolve_preflight, format_decision
+            from .preflight import (
+                candidate_flavors,
+                format_decision,
+                resolve_preflight,
+            )
+            from . import tensor_rt_handler as _trt_handler_module
             from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
             from .trt_engine_cache import (
                 KIND_RAW,
                 KIND_TORCHSCRIPT,
                 EngineIdentity,
+                cached_engine_flavors,
                 update_manifest,
             )
-
-            self.preflight_decision = resolve_preflight(
-                getattr(self, "preflight", "auto"),
-                arch_name=interpolateArch,
-                params=None,
-                width=self.width,
-                height=self.height,
-                frames=getattr(self, "preflight_frames", None),
+            from .trt_flavor import (
+                FLAVOR_AUTO,
+                FLAVORS,
+                available_flavors,
+                normalize_flavor,
             )
-            log(format_decision(self.preflight_decision))
+            from ..version import __version__
+
             if self.trt_optimization_level == "auto":
                 from .trt_level_adapter import resolve_level
 
                 resolved = resolve_level("auto", interpolateArch, None, self.width, self.height)
                 log(f"TensorRT optimization level auto -> {resolved} for {interpolateArch}")
                 self.trt_optimization_level = resolved
-            trtHandler = TorchTensorRTHandler(
-                model_parent_path=os.path.dirname(self.interpolateModel),
-                trt_optimization_level=self.trt_optimization_level,
-                preflight=self.preflight_decision.resolved,
-                trt_flavor=getattr(self, "trt_flavor", None),
-            )
-            self.trt_handler = trtHandler
             if self.trt_static_shape:
                 dimensions = f"{self.width}x{self.height}"
                 resolution = dimensions
                 dynamic_bounds = ""
-                flow_kind = KIND_RAW if trtHandler.raw_trt_enabled() else KIND_TORCHSCRIPT
+                flow_kind = KIND_RAW if os.environ.get("RVE_RAW_TRT", "0") == "1" else KIND_TORCHSCRIPT
                 encode_kind = flow_kind
             else:
                 for i in range(2):
@@ -324,26 +321,87 @@ class InterpolateRifeTorch(BaseInterpolate):
                 dynamic_bounds = dimensions
                 flow_kind = KIND_TORCHSCRIPT
                 encode_kind = KIND_TORCHSCRIPT
-            identity_common = dict(
-                flavor=trtHandler.flavor,
-                tensorrt_version=trtHandler.tensorrt_version,
-                torch_tensorrt_version=trtHandler.torch_tensorrt_version,
-                model=os.path.basename(self.interpolateModel),
-                precision="fp16" if self.dtype == torch.float16 else "fp32",
-                resolution=resolution,
-                dynamic_bounds=dynamic_bounds,
-                gpu=torch.cuda.get_device_name(self.device),
-                opt_level=self.trt_optimization_level,
-                scale=self.scale,
-                ensemble=self.ensemble,
-                appendix="",
+
+            # Cache lookup happens BEFORE the preflight estimate: a compatible cached flow
+            # engine (and encode engine when present) has zero build wait.
+            pin_env = normalize_flavor(os.environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
+            runtime_flavor = _trt_handler_module._flavor_from_package_name(
+                _trt_handler_module._runtime_package_name()
             )
-            flow_identity = EngineIdentity(**identity_common, kind=flow_kind)
+            selectable = candidate_flavors(
+                runtime_flavor=runtime_flavor,
+                installed_flavors=available_flavors(),
+                pinned_flavor=pin_env if pin_env in FLAVORS else None,
+            )
+            tensorrt_version = _trt_handler_module.trt.__version__
+            torch_tensorrt_version = _trt_handler_module.torch_tensorrt.__version__
+            gpu_name = torch.cuda.get_device_name(self.device)
+
+            def _identities_for(flavor: str):
+                identity_common = dict(
+                    flavor=flavor,
+                    tensorrt_version=tensorrt_version,
+                    torch_tensorrt_version=torch_tensorrt_version,
+                    model=os.path.basename(self.interpolateModel),
+                    precision="fp16" if self.dtype == torch.float16 else "fp32",
+                    resolution=resolution,
+                    dynamic_bounds=dynamic_bounds,
+                    gpu=gpu_name,
+                    opt_level=self.trt_optimization_level,
+                    scale=self.scale,
+                    ensemble=self.ensemble,
+                    appendix=__version__,
+                )
+                flow = EngineIdentity(**identity_common, kind=flow_kind)
+                encode_identity = None
+                if self.encode is not None:
+                    encode_identity = EngineIdentity(
+                        **identity_common, kind=encode_kind, variant="encode",
+                    )
+                return flow, encode_identity
+
+            identities_by_flavor = {
+                flavor: _identities_for(flavor) for flavor in selectable
+            }
+            cached_identities = {}
+            for flavor, (flow, encode_identity) in identities_by_flavor.items():
+                cached_identities[flavor] = (
+                    (flow, encode_identity) if encode_identity is not None else (flow,)
+                )
+            cached_flavors = cached_engine_flavors(
+                os.path.dirname(self.interpolateModel), cached_identities,
+            )
+
+            # RIFE has no measured build anchors in preflight.py, so auto resolves through the
+            # conservative fallback and says so in the decision log rather than ignoring preflight.
+            self.preflight_decision = resolve_preflight(
+                getattr(self, "preflight", "auto"),
+                arch_name=interpolateArch,
+                params=None,
+                width=self.pw,
+                height=self.ph,
+                frames=getattr(self, "preflight_frames", None),
+                available_flavors=selectable,
+                cached_flavors=cached_flavors,
+                pinned_flavor=pin_env if pin_env in FLAVORS else None,
+            )
+            log(format_decision(self.preflight_decision))
+            chosen_flavor = self.preflight_decision.flavor or selectable[0]
+            trtHandler = TorchTensorRTHandler(
+                model_parent_path=os.path.dirname(self.interpolateModel),
+                trt_optimization_level=self.trt_optimization_level,
+                preflight=self.preflight_decision.resolved,
+                trt_flavor=chosen_flavor,
+            )
+            self.trt_handler = trtHandler
+            self.trt_flavor = trtHandler.flavor
+            pair = identities_by_flavor.get(trtHandler.flavor)
+            if pair is None:
+                pair = _identities_for(trtHandler.flavor)
+            flow_identity, encode_identity = pair
             base_trt_engine_name = flow_identity.base_name()
-            encode_identity = None
             encode_trt_engine_name = base_trt_engine_name + "_encode"
             if self.encode is not None:
-                encode_identity = EngineIdentity(**identity_common, kind=encode_kind, variant="encode")
                 encode_trt_engine_name = encode_identity.base_name()
 
             # lay out inputs (the same tensors are reused by the rebuild callback)

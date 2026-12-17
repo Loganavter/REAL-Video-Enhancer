@@ -152,3 +152,62 @@ def test_download_failure_popup_is_preserved(tab_factory):
     tab.download("torch", True)
 
     assert popups == ["Download Failed!\nPlease check logs for more info."]
+
+
+def test_tensorrt_stack_status_text_names_versions_platform_limits_and_windows_condition():
+    status_for = download_tab_module.tensorrt_stack_status_text
+
+    linux = status_for("linux", "x86_64", "3.12.9")
+    assert "standard TensorRT 11.4" in linux and "TensorRT-RTX 1.7.1" in linux
+    assert "verified" in linux
+
+    win = status_for("win32", "x86_64", "3.12.9")
+    assert "TensorRT-RTX 1.7.1" in win and "conditional" in win
+    assert "unverified" in win
+
+    mac = status_for("darwin", "arm64", "3.12.9")
+    assert "unavailable" in mac.lower() and "macOS" in mac
+
+    arm = status_for("linux", "aarch64", "3.12.9")
+    assert "unavailable" in arm.lower() and "x86_64" in arm
+
+
+def test_download_tab_disables_tensorrt_and_sets_status_when_unsupported(monkeypatch):
+    class FakeButton:
+        def __init__(self):
+            self.enabled = True
+            self.tooltip = ""
+
+        def setEnabled(self, value):  # noqa: N802 - Qt spelling
+            self.enabled = bool(value)
+
+        def setToolTip(self, value):  # noqa: N802 - Qt spelling
+            self.tooltip = value
+
+    class FakeLabel(FakeButton):
+        pass
+
+    monkeypatch.setattr(download_tab_module, "PLATFORM", "darwin")
+    monkeypatch.setattr(download_tab_module, "CPU_ARCH", "arm64")
+    monkeypatch.setattr(download_tab_module, "PYTHON_VERSION", "3.12.9")
+    tab = object.__new__(DownloadTab)
+    button = FakeButton()
+    label = FakeLabel()
+    tab.page_handles = SimpleNamespace(
+        download=SimpleNamespace(downloadTensorRTBtn=button, label_8=label)
+    )
+    tab._apply_tensorrt_stack_availability()
+    assert button.enabled is False
+    assert "unavailable" in button.tooltip.lower() and "macOS" in button.tooltip
+    assert label.tooltip == button.tooltip
+
+    monkeypatch.setattr(download_tab_module, "PLATFORM", "win32")
+    monkeypatch.setattr(download_tab_module, "CPU_ARCH", "x86_64")
+    button = FakeButton()
+    label = FakeLabel()
+    tab.page_handles = SimpleNamespace(
+        download=SimpleNamespace(downloadTensorRTBtn=button, label_8=label)
+    )
+    tab._apply_tensorrt_stack_availability()
+    assert button.enabled is True
+    assert "conditional" in button.tooltip and "TensorRT-RTX 1.7.1" in button.tooltip

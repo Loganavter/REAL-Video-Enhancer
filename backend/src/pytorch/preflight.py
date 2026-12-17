@@ -16,13 +16,25 @@ The measured trade on RTX 4060 Ti (harness trt-opt-levels + 2026-12-17 RTX runs)
 "auto" is a rough total-time estimate for the clip: build wait + frames x per-frame time.
 If the model or its standard-TensorRT build/runtime is unmeasured, "auto" picks "fast",
 because an unknown wait is the worst thing to make the user sit through.
+
+Cache-aware policy: the caller can state which TensorRT flavors are available in this
+process and which flavors already have a compatible cached engine. A cache hit is decided
+before any build estimate: there is no build wait for that flavor, so it is preferred over
+building the other stack (unless RVE_TRT_FLAVOR pins a flavor, which is never switched).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Iterable
 
 MODES = ("auto", "fast", "best")
+
+FLAVORS = ("standard", "rtx")
+FLAVOR_STANDARD = "standard"
+FLAVOR_RTX = "rtx"
+MODE_TO_FLAVOR = {"fast": FLAVOR_RTX, "best": FLAVOR_STANDARD}
+FLAVOR_TO_MODE = {FLAVOR_RTX: "fast", FLAVOR_STANDARD: "best"}
 
 #: All anchors are stated at one shape and scaled by pixel count (rough linear estimate).
 _ANCHOR_PX = 854 * 480
@@ -62,6 +74,47 @@ def normalize_mode(value: str | None) -> str:
     return text if text in MODES else "auto"
 
 
+def normalize_flavor(value: object) -> str | None:
+    """``standard``/``rtx`` or None for auto/unknown (policy input, never raises)."""
+    text = str(value or "").strip().lower()
+    return text if text in FLAVORS else None
+
+
+def _normalize_flavors(values: Iterable[object] | None) -> tuple[str, ...] | None:
+    if values is None:
+        return None
+    found: list[str] = []
+    for value in values:
+        flavor = normalize_flavor(value)
+        if flavor is not None and flavor not in found:
+            found.append(flavor)
+    return tuple(found)
+
+
+def candidate_flavors(
+    runtime_flavor: object | None = None,
+    installed_flavors: Iterable[object] | None = None,
+    pinned_flavor: object | None = None,
+) -> tuple[str, ...]:
+    """The flavors this process may select for a cache lookup.
+
+    A hard ``RVE_TRT_FLAVOR`` pin wins; otherwise an already-imported runtime stack is
+    the only stack that can run in this process; without one, the installed vendor roots
+    are the candidates (``standard`` first); a legacy checkout with no roots falls back to
+    ``standard`` (the handler still performs its own runtime check).
+    """
+    pin = normalize_flavor(pinned_flavor)
+    if pin is not None:
+        return (pin,)
+    runtime = normalize_flavor(runtime_flavor)
+    if runtime is not None:
+        return (runtime,)
+    installed = _normalize_flavors(installed_flavors) or ()
+    if installed:
+        return installed
+    return (FLAVOR_STANDARD,)
+
+
 @dataclass(frozen=True)
 class PreflightDecision:
     requested: str
@@ -71,6 +124,14 @@ class PreflightDecision:
     frames: int | None = None
     fast_total_s: float | None = None
     best_total_s: float | None = None
+    #: Concrete stack the resolved mode maps to (``fast`` -> rtx, ``best`` -> standard).
+    flavor: str | None = None
+    #: True when a compatible engine was already cached for the chosen flavor; the estimate was skipped.
+    cache_hit: bool = False
+    #: 0.0 on a cache hit (nothing to build); None when no build-wait split was computed.
+    build_wait_s: float | None = None
+    #: Flavors the policy was told are selectable in this process (None = caller did not say).
+    available_flavors: tuple[str, ...] | None = None
 
 
 def _anchor(arch_name: str | None, params: int | None):
@@ -112,43 +173,179 @@ def resolve_preflight(
     width: int | None = None,
     height: int | None = None,
     frames: int | None = None,
+    *,
+    available_flavors: Iterable[object] | None = None,
+    cached_flavors: Iterable[object] | None = None,
+    pinned_flavor: object | None = None,
 ) -> PreflightDecision:
-    """Resolve the requested preflight mode to the concrete "fast" or "best" builder."""
-    requested = normalize_mode(mode)
-    if requested in ("fast", "best"):
-        fast_total, best_total = estimate(arch_name, params, width, height, frames) or (None, None)
-        return PreflightDecision(requested, requested, "forced", arch_name, frames, fast_total, best_total)
+    """Resolve the requested preflight mode to the concrete "fast" or "best" builder.
 
+    Optional keyword inputs make the decision cache- and stack-aware while keeping the
+    historical positional contract intact:
+
+    * ``pinned_flavor`` (``RVE_TRT_FLAVOR=standard|rtx``) is a hard pin and is never switched;
+    * ``cached_flavors`` names flavors with a compatible cached engine - a cache hit has
+      build_wait 0 and wins before any estimate is computed;
+    * ``available_flavors`` restricts the selectable stacks; a missing requested flavor
+      falls back once with a reason naming the missing and used flavors.
+    """
+    requested = normalize_mode(mode)
+    avail = _normalize_flavors(available_flavors)
+    cached = _normalize_flavors(cached_flavors) or ()
+    pin = normalize_flavor(pinned_flavor)
+
+    def decision_for(resolved: str, reason: str, fast_total=None, best_total=None, *,
+                     cache_hit: bool = False, flavor: str | None = None) -> PreflightDecision:
+        concrete = flavor or pin or MODE_TO_FLAVOR[resolved]
+        return PreflightDecision(
+            requested,
+            resolved,
+            reason,
+            arch_name,
+            frames,
+            fast_total,
+            best_total,
+            flavor=concrete,
+            cache_hit=cache_hit,
+            build_wait_s=0.0 if cache_hit else None,
+            available_flavors=avail,
+        )
+
+    def choose_cached(preferred: str | None) -> str | None:
+        usable = [f for f in cached if avail is None or f in avail]
+        if not usable:
+            return None
+        if preferred in usable:
+            return preferred
+        if FLAVOR_STANDARD in usable:
+            return FLAVOR_STANDARD
+        return usable[0]
+
+    if pin is not None:
+        mode_for_pin = FLAVOR_TO_MODE[pin]
+        pin_missing = avail is not None and pin not in avail
+        if pin_missing:
+            # The pinned stack is not installed: a leftover engine file for it cannot run, so do
+            # not report a cache hit; the pin is still never switched.
+            fast_total, best_total = estimate(arch_name, params, width, height, frames) or (None, None)
+            return decision_for(
+                mode_for_pin,
+                f"RVE_TRT_FLAVOR={pin} pinned (pinned flavor is never switched); "
+                f"{pin} TensorRT is not available",
+                fast_total, best_total, flavor=pin,
+            )
+        if pin in cached:
+            return decision_for(
+                mode_for_pin,
+                f"RVE_TRT_FLAVOR={pin} pinned; compatible cached {pin} engine found "
+                f"(cache hit, no build wait)",
+                cache_hit=True, flavor=pin,
+            )
+        fast_total, best_total = estimate(arch_name, params, width, height, frames) or (None, None)
+        return decision_for(
+            mode_for_pin,
+            f"RVE_TRT_FLAVOR={pin} pinned (pinned flavor is never switched)",
+            fast_total, best_total, flavor=pin,
+        )
+
+    if requested in ("fast", "best"):
+        target = MODE_TO_FLAVOR[requested]
+        hit = choose_cached(target)
+        if hit is not None:
+            resolved = FLAVOR_TO_MODE[hit]
+            reason = f"cached {hit} TensorRT engine found (cache hit, no build wait)"
+            if hit != target:
+                reason = (
+                    f"cached {hit} TensorRT engine found (cache hit, no build wait); "
+                    f"requested {target} has no cached engine"
+                )
+            return decision_for(resolved, reason, cache_hit=True, flavor=hit)
+        fast_total, best_total = estimate(arch_name, params, width, height, frames) or (None, None)
+        if avail is not None and not avail:
+            return decision_for(
+                requested, "forced; no TensorRT stack is installed", fast_total, best_total,
+            )
+        if avail is not None and target not in avail:
+            used = FLAVOR_STANDARD if FLAVOR_STANDARD in avail else avail[0]
+            resolved = FLAVOR_TO_MODE[used]
+            return decision_for(
+                resolved,
+                f"{requested} requests {target} TensorRT, but {target} is not available; "
+                f"falling back to {used}",
+                fast_total, best_total, flavor=used,
+            )
+        return decision_for(requested, "forced", fast_total, best_total)
+
+    # auto: a compatible cached engine is detected BEFORE any build estimate.
     arch = arch_name or "unknown"
+    hit = choose_cached(None)
+    if hit is not None:
+        resolved = FLAVOR_TO_MODE[hit]
+        return decision_for(
+            resolved,
+            f"cached {hit} TensorRT engine found (cache hit, no build wait)",
+            cache_hit=True, flavor=hit,
+        )
+
+    fast_total = best_total = None
     if not frames or int(frames) <= 0:
-        return PreflightDecision(requested, "fast", f"no frame count for {arch}; avoiding an unknown build wait",
-                                 arch_name, frames)
-    totals = estimate(arch_name, params, width, height, frames)
-    if totals is None:
-        return PreflightDecision(requested, "fast", f"no measured build anchors for {arch}; avoiding an unknown build wait",
-                                 arch_name, frames)
-    fast_total, best_total = totals
-    if fast_total is None:
-        return PreflightDecision(requested, "best", f"no fast-build anchor for {arch}; using best", arch_name, frames)
-    if best_total is None:
-        return PreflightDecision(requested, "fast", f"no standard-build anchor for {arch}; using fast",
-                                 arch_name, frames, fast_total, best_total)
-    if best_total < fast_total:
-        return PreflightDecision(requested, "best", "standard build pays back over the clip", arch_name, frames,
-                                 fast_total, best_total)
-    return PreflightDecision(requested, "fast", "standard build wait is not paid back over the clip", arch_name,
-                             frames, fast_total, best_total)
+        base_resolved = "fast"
+        base_reason = (
+            f"no frame count for {arch}; conservative fallback (avoiding an unknown build wait)"
+        )
+    else:
+        totals = estimate(arch_name, params, width, height, frames)
+        if totals is None:
+            base_resolved = "fast"
+            base_reason = (
+                f"no measured build anchors for {arch}; conservative fallback "
+                f"(avoiding an unknown build wait)"
+            )
+        else:
+            fast_total, best_total = totals
+            if fast_total is None:
+                base_resolved = "best"
+                base_reason = f"no fast-build anchor for {arch}; using best"
+            elif best_total is None:
+                base_resolved = "fast"
+                base_reason = f"no standard-build anchor for {arch}; using fast"
+            elif best_total < fast_total:
+                base_resolved = "best"
+                base_reason = "standard build pays back over the clip"
+            else:
+                base_resolved = "fast"
+                base_reason = "standard build wait is not paid back over the clip"
+
+    desired = MODE_TO_FLAVOR[base_resolved]
+    if avail is not None and not avail:
+        return decision_for(
+            base_resolved, f"{base_reason}; no TensorRT stack is installed", fast_total, best_total,
+        )
+    if avail is not None and desired not in avail:
+        used = FLAVOR_STANDARD if FLAVOR_STANDARD in avail else avail[0]
+        resolved = FLAVOR_TO_MODE[used]
+        return decision_for(
+            resolved,
+            f"{base_reason}; {desired} TensorRT is not available, falling back to {used}",
+            fast_total, best_total, flavor=used,
+        )
+    return decision_for(base_resolved, base_reason, fast_total, best_total)
 
 
 def format_decision(decision: PreflightDecision) -> str:
     """Human log line: the resolved mode and, when known, the rough total-time arithmetic."""
     parts = [f"preflight: {decision.requested} -> {decision.resolved} ({decision.reason})"]
+    if decision.flavor:
+        parts.append(f"flavor {decision.flavor}")
     if decision.arch:
         parts.append(decision.arch)
     if decision.frames:
         parts.append(f"{decision.frames} frames")
-    if decision.fast_total_s is not None:
-        parts.append(f"fast~{decision.fast_total_s:.1f}s")
-    if decision.best_total_s is not None:
-        parts.append(f"best~{decision.best_total_s:.1f}s")
+    if decision.cache_hit:
+        parts.append("cache hit; build wait 0.0s")
+    else:
+        if decision.fast_total_s is not None:
+            parts.append(f"fast~{decision.fast_total_s:.1f}s")
+        if decision.best_total_s is not None:
+            parts.append(f"best~{decision.best_total_s:.1f}s")
     return " | ".join(parts)

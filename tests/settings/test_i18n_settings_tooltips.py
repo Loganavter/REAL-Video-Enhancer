@@ -250,3 +250,34 @@ def test_a_gpu_row_keeps_its_reason_across_a_switch(language, qapp):
     finally:
         language.emit_language_changed("en")
         window.close()
+
+
+def test_the_preflight_tooltip_states_stack_availability_fallback_and_pin(language, qapp):
+    """Availability is page state (like the GPU counts), and it follows the language switch."""
+    shell, window = _build_shell(qapp)
+    try:
+        builders, _roots = _pages(shell)
+        page = builders["renderSettings"]
+
+        page.apply_tensorrt_flavors(available_flavors=("rtx",))
+        english = page.preflight.toolTip()
+        assert "Preflight:" in english
+        assert "Only TensorRT-RTX is installed" in english
+        assert "Best (standard TensorRT) falls back to TensorRT-RTX" in english
+
+        language.emit_language_changed("ru")
+        russian = page.preflight.toolTip()
+        assert "Предварительная сборка:" in russian
+        assert "Установлен только TensorRT-RTX" in russian
+        assert "переключается на TensorRT-RTX" in russian
+
+        page.apply_tensorrt_flavors(available_flavors=("standard", "rtx"), pinned_flavor="standard")
+        pinned = page.preflight.toolTip()
+        assert "RVE_TRT_FLAVOR=standard закреплён" in pinned
+
+        page.apply_tensorrt_flavors(available_flavors=())
+        none = page.preflight.toolTip()
+        assert "Ни один стек TensorRT ещё не установлен" in none
+    finally:
+        language.emit_language_changed("en")
+        window.close()

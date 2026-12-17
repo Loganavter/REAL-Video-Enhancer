@@ -286,14 +286,28 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "Preflight": "Предварительная сборка",
         "Auto": "Авто",
         "Fast (RTX)": "Быстро (RTX)",
-        "Best (TensorRT)": "Лучший (TensorRT)",
+        "Best (standard TensorRT)": "Лучший (стандартный TensorRT)",
         "Preflight:": "Предварительная сборка:",
         "- Auto: estimates whether the faster per-frame engine pays back its longer build over this video. Short clips build fast; long clips may build the full engine.":
             "- Авто: оценивает, окупит ли более быстрый покадровый движок свою более долгую сборку на этом видео. Короткие ролики собираются быстро, длинные могут собрать полный движок.",
         "- Fast (RTX): builds with TensorRT-RTX in seconds to a minute, with a portable smaller engine. Usually a little slower per frame, but you will not wait tens of minutes or hours for a build.":
             "- Быстро (RTX): собирает движок TensorRT-RTX за секунды-минуту; движок компактнее и переносимее. Обычно чуть медленнее на кадр, зато не придётся ждать сборку десятки минут или часы.",
-        "- Best (TensorRT): builds the full TensorRT engine for the fastest per-frame inference. Large models (SCUNet, OmniSR, DAT, ESRGAN) can take minutes to hours to build.":
-            "- Лучший (TensorRT): собирает полный движок TensorRT для максимально быстрого вывода по кадрам. Большие модели (SCUNet, OmniSR, DAT, ESRGAN) могут собираться от минут до часов.",
+        "- Auto reuses a compatible cached engine first: a cache hit has no build wait and skips the build estimate.":
+            "- Авто сначала переиспользует совместимый кэшированный движок: при попадании в кэш сборка не ждётся и оценка сборки пропускается.",
+        "- Best (standard TensorRT): builds the full standard TensorRT engine for the fastest per-frame inference. Large models (SCUNet, OmniSR, DAT, ESRGAN) can take minutes to hours to build.":
+            "- Лучший (стандартный TensorRT): собирает полный стандартный движок TensorRT для максимально быстрого вывода по кадрам. Большие модели (SCUNet, OmniSR, DAT, ESRGAN) могут собираться от минут до часов.",
+        "- No TensorRT stack is installed yet; install standard TensorRT or TensorRT-RTX on the Download page.":
+            "- Ни один стек TensorRT ещё не установлен; установите стандартный TensorRT или TensorRT-RTX на странице «Загрузки».",
+        "- Both TensorRT stacks are installed: standard TensorRT 11.4 and TensorRT-RTX 1.7.1.":
+            "- Установлены оба стека TensorRT: стандартный TensorRT 11.4 и TensorRT-RTX 1.7.1.",
+        "- Only TensorRT-RTX is installed: Best (standard TensorRT) falls back to TensorRT-RTX.":
+            "- Установлен только TensorRT-RTX: «Лучший (стандартный TensorRT)» переключается на TensorRT-RTX.",
+        "- Only standard TensorRT is installed: Fast (RTX) falls back to standard TensorRT.":
+            "- Установлен только стандартный TensorRT: «Быстро (RTX)» переключается на стандартный TensorRT.",
+        "- RVE_TRT_FLAVOR=standard is pinned: every TensorRT render uses standard TensorRT; a pinned flavor is never switched.":
+            "- RVE_TRT_FLAVOR=standard закреплён: каждый рендер TensorRT использует стандартный TensorRT; закреплённый вариант никогда не переключается.",
+        "- RVE_TRT_FLAVOR=rtx is pinned: every TensorRT render uses TensorRT-RTX; a pinned flavor is never switched.":
+            "- RVE_TRT_FLAVOR=rtx закреплён: каждый рендер TensorRT использует TensorRT-RTX; закреплённый вариант никогда не переключается.",
         "PyTorch Version": "Версия PyTorch",
         "PyTorch Backend": "Бэкенд PyTorch",
         "PyTorch GPU ID": "GPU PyTorch",
@@ -339,7 +353,12 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "GitHub Page": "Страница GitHub",
         "NCNN Vulkan (All GPUs, slower inference, small download)": "NCNN Vulkan (любые GPU, медленнее, небольшая загрузка)",
         "PyTorch (NVIDIA/CUDA, AMD/ROCm (Linux Only), INTEL/xpu, MacOS/MPS)": "PyTorch (NVIDIA/CUDA, AMD/ROCm только Linux, INTEL/xpu, MacOS/MPS)",
-        "TensorRT (Nvidia RTX 20 series and up, fastest inference, largest download)": "TensorRT (NVIDIA RTX 20 и новее, самый быстрый вывод, большая загрузка)",
+        "TensorRT: standard TensorRT 11.4 and TensorRT-RTX 1.7.1 (Nvidia RTX 20 series and up, fastest inference, largest download)": "TensorRT: стандартный TensorRT 11.4 и TensorRT-RTX 1.7.1 (NVIDIA RTX 20 и новее, самый быстрый вывод, большая загрузка)",
+        "TensorRT stacks": "Стеки TensorRT",
+        "- standard TensorRT 11.4: full TensorRT engine with the fastest per-frame inference; best for long clips (largest download).": "- стандартный TensorRT 11.4: полный движок TensorRT с самым быстрым выводом по кадрам; лучше для длинных роликов (самая большая загрузка).",
+        "- TensorRT-RTX 1.7.1: fast engine builds with a smaller portable engine; usually a little slower per frame, best for short clips.": "- TensorRT-RTX 1.7.1: быстрая сборка движка, компактный переносимый движок; обычно чуть медленнее на кадр, лучше для коротких роликов.",
+        "- macOS and non-x64 systems: TensorRT is unavailable.": "- macOS и системы не на x64: TensorRT недоступен.",
+        "- Windows x64: only TensorRT-RTX 1.7.1 is offered conditionally (unverified wheels); standard TensorRT 11.4 has no verified Windows wheels yet.": "- Windows x64: условно предлагается только TensorRT-RTX 1.7.1 (непроверенные пакеты); у стандартного TensorRT 11.4 пока нет проверенных пакетов для Windows.",
         "DirectML - NOT IMPLEMENTED YET (All DirectX12 capable GPUs, faster inference, small download, Windows only)": "DirectML — пока НЕ РЕАЛИЗОВАНО (любые GPU с DirectX12, быстрее, небольшая загрузка, только Windows)",
         "Collapse the preview band": "Свернуть полосу превью",
         "Expand the preview band": "Развернуть полосу превью",

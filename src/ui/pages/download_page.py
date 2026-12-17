@@ -430,7 +430,16 @@ class DownloadPagePage:
         self.label_6.setText(QCoreApplication.translate("MainWindow", u"PyTorch (NVIDIA/CUDA, AMD/ROCm (Linux Only), INTEL/xpu, MacOS/MPS)", None))
         self.downloadTensorRTBtn.setText("")
         self.uninstallTensorRTBtn.setText("")
-        self.label_8.setText(QCoreApplication.translate("MainWindow", u"TensorRT (Nvidia RTX 20 series and up, fastest inference, largest download)", None))
+        self.label_8.setText(QCoreApplication.translate("MainWindow", u"TensorRT: standard TensorRT 11.4 and TensorRT-RTX 1.7.1 (Nvidia RTX 20 series and up, fastest inference, largest download)", None))
         self.downloadDirectMLBtn.setText("")
         self.uninstallDirectMLBtn.setText("")
         self.label_28.setText(QCoreApplication.translate("MainWindow", u"DirectML - NOT IMPLEMENTED YET (All DirectX12 capable GPUs, faster inference, small download, Windows only)", None))
+        trt_tooltip = i18n.tooltip(
+            'TensorRT stacks',
+            '- standard TensorRT 11.4: full TensorRT engine with the fastest per-frame inference; best for long clips (largest download).',
+            '- TensorRT-RTX 1.7.1: fast engine builds with a smaller portable engine; usually a little slower per frame, best for short clips.',
+            '- macOS and non-x64 systems: TensorRT is unavailable.',
+            '- Windows x64: only TensorRT-RTX 1.7.1 is offered conditionally (unverified wheels); standard TensorRT 11.4 has no verified Windows wheels yet.',
+        )
+        self.label_8.setToolTip(trt_tooltip)
+        self.downloadTensorRTBtn.setToolTip(trt_tooltip)

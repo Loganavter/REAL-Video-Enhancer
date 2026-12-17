@@ -17,6 +17,30 @@ from ..system.GPUDetect import GPUDetect
 from ...Util import FileHandler
 
 
+def _short_version(version: str, parts: int = 2) -> str:
+    return ".".join(str(version or "").split(".")[:parts])
+
+
+def tensorrt_stack_status_text(platform: str, arch: str, python: str) -> str:
+    """User-facing TensorRT stack availability for one (platform, arch, python) context."""
+    available = TrtStacks.available_stacks(platform, arch, python)
+    if not available:
+        return f"TensorRT is unavailable on this system: {TrtStacks.availability_error(platform, arch, python)}"
+    parts = []
+    for flavor in available:
+        support = TrtStacks.support_for(flavor, platform, arch, python)
+        if flavor == TrtStacks.STACK_RTX:
+            label = f"TensorRT-RTX {_short_version(TrtStacks.TENSORRT_RTX_VERSION, 3)}"
+        else:
+            label = f"standard TensorRT {_short_version(TrtStacks.TENSORRT_VERSION)}"
+        detail = support.status
+        reason = support.note or support.reason
+        if reason:
+            detail += f" - {reason}"
+        parts.append(f"{label}: {detail}")
+    return "TensorRT stacks: " + "; ".join(parts)
+
+
 class DownloadTab:
     def __init__(
         self,
@@ -82,7 +106,24 @@ class DownloadTab:
             self.page_handles.download.uninstallAppBtn.clicked.connect(self.uninstallApp)
 
         self.page_handles.download.ApplicationUpdateContainer.setVisible(False)
+        self._apply_tensorrt_stack_availability()
         self.QButtonConnect()
+
+    def _apply_tensorrt_stack_availability(self):
+        """Show current-system stack availability and disable TensorRT download where unsupported."""
+        download = self.page_handles.download
+        button = getattr(download, "downloadTensorRTBtn", None)
+        if button is None:
+            return
+        status = tensorrt_stack_status_text(PLATFORM, CPU_ARCH, PYTHON_VERSION)
+        if hasattr(button, "setToolTip"):
+            button.setToolTip(status)
+        label = getattr(download, "label_8", None)
+        if label is not None and hasattr(label, "setToolTip"):
+            label.setToolTip(status)
+        if not TrtStacks.available_stacks(PLATFORM, CPU_ARCH, PYTHON_VERSION):
+            if hasattr(button, "setEnabled"):
+                button.setEnabled(False)
     
     
     def QButtonConnect(self):

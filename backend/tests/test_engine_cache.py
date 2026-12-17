@@ -474,3 +474,43 @@ def test_compile_kwargs_refuse_build_when_precision_cannot_be_passed(runtime):
     message = str(exc.value)
     assert "enabled_precisions" in message
     assert "precision" in message.lower()
+
+
+# --- cache discovery helper -----------------------------------------------------------------------
+def test_engine_file_path_and_has_cached_engine_for_torchscript_and_raw(tmp_path):
+    torchscript = _identity(flavor="rtx", kind=cache.KIND_TORCHSCRIPT)
+    raw = _identity(flavor="standard", kind=cache.KIND_RAW)
+    assert cache.engine_file_path(tmp_path, torchscript) == str(tmp_path / torchscript.filename())
+    assert cache.engine_file_path(tmp_path, raw) == str(tmp_path / raw.filename()) + ".plan"
+    assert cache.has_cached_engine(tmp_path, torchscript) is False
+
+    _write(tmp_path, torchscript.filename())
+    assert cache.has_cached_engine(tmp_path, torchscript) is True
+    assert cache.has_cached_engine(tmp_path, _identity(flavor="standard", kind=cache.KIND_TORCHSCRIPT)) is False
+    assert cache.has_cached_engine(tmp_path, raw) is False
+    _write(tmp_path, raw.filename() + ".plan")
+    assert cache.has_cached_engine(tmp_path, raw) is True
+
+
+def test_cached_engine_flavors_requires_every_identity_for_a_flavor(tmp_path):
+    standard = _identity(flavor="standard")
+    rtx_flow = _identity(flavor="rtx")
+    rtx_encode = _identity(flavor="rtx", variant="encode")
+    identities = {
+        "standard": standard,
+        "rtx": (rtx_flow, rtx_encode),
+    }
+    assert cache.cached_engine_flavors(tmp_path, identities) == ()
+    _write(tmp_path, standard.filename())
+    assert cache.cached_engine_flavors(tmp_path, identities) == ("standard",)
+    _write(tmp_path, rtx_flow.filename())
+    assert cache.cached_engine_flavors(tmp_path, identities) == ("standard",), (
+        "an RTX flow engine without its encode engine is not a complete cached flavor")
+    _write(tmp_path, rtx_encode.filename())
+    assert cache.cached_engine_flavors(tmp_path, identities) == ("standard", "rtx")
+
+
+def test_cached_engine_flavors_empty_mapping_or_absent_directory(tmp_path):
+    missing = tmp_path / "nope"
+    assert cache.cached_engine_flavors(missing, {"standard": _identity()}) == ()
+    assert cache.cached_engine_flavors(tmp_path, {}) == ()

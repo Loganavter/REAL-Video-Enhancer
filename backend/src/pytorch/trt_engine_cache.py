@@ -268,6 +268,43 @@ def cleanup_stale_engines(
     return removed
 
 
+def engine_file_path(directory: str | os.PathLike, identity: EngineIdentity) -> str:
+    """On-disk path of a compatible engine (raw plans carry the extra ``.plan`` suffix)."""
+    path = os.path.join(os.fspath(directory), identity.filename())
+    if identity.kind == KIND_RAW:
+        return path + ".plan"
+    return path
+
+
+def has_cached_engine(directory: str | os.PathLike, identity: EngineIdentity) -> bool:
+    """True when the exact engine identity already exists in ``directory``."""
+    return os.path.exists(engine_file_path(directory, identity))
+
+
+def cached_engine_flavors(
+    directory: str | os.PathLike,
+    identities: Mapping[str, EngineIdentity | Iterable[EngineIdentity]],
+) -> tuple[str, ...]:
+    """Flavors whose complete set of engine identities is already cached, in stable order.
+
+    ``identities`` maps a flavor (``standard``/``rtx``) to one identity or every identity
+    that must be present for that flavor (for example a flow engine plus its encode
+    engine). A flavor is reported only when all of its listed files exist.
+    """
+    found: list[str] = []
+    for flavor in FLAVORS:
+        entry = identities.get(flavor)
+        if entry is None:
+            continue
+        if isinstance(entry, EngineIdentity):
+            items = (entry,)
+        else:
+            items = tuple(entry)
+        if items and all(has_cached_engine(directory, identity) for identity in items):
+            found.append(flavor)
+    return tuple(found)
+
+
 def manifest_path(directory: str | os.PathLike) -> str:
     return os.path.join(os.fspath(directory), MANIFEST_FILENAME)
 
@@ -330,8 +367,11 @@ __all__ = [
     "KIND_TORCHSCRIPT",
     "MANIFEST_FILENAME",
     "EngineIdentity",
+    "cached_engine_flavors",
     "cleanup_stale_engines",
     "engine_appendix",
+    "engine_file_path",
+    "has_cached_engine",
     "manifest_path",
     "parse_engine_flavor",
     "parse_engine_kind",

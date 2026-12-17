@@ -9,6 +9,8 @@ counts that gate records.
 
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import (QCoreApplication, QSize, Qt)
 from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout,
     QWidget)
@@ -76,6 +78,54 @@ def _gpu_tooltip(backend: str, count: int) -> str:
             f"This backend reports one GPU (id 0): there is nothing to choose.",
         )
     return i18n.tooltip(title, f"Sets what GPU is used for {backend}")
+
+
+def _detect_tensorrt_flavors():
+    """Installed TensorRT stacks and the RVE_TRT_FLAVOR pin, best-effort (pure backend module)."""
+    try:
+        from backend.src.pytorch.trt_flavor import (
+            ENV_VAR, FLAVOR_AUTO, FLAVORS, available_flavors, normalize_flavor,
+        )
+        pin = normalize_flavor(os.environ.get(ENV_VAR, FLAVOR_AUTO))
+        return tuple(available_flavors()), (pin if pin in FLAVORS else None)
+    except Exception:
+        return (), None
+
+
+def _preflight_availability_lines(available_flavors, pinned_flavor=None):
+    """Catalogue lines naming installed stacks, fallback and a hard RVE_TRT_FLAVOR pin."""
+    available = {
+        str(flavor).strip().lower()
+        for flavor in (available_flavors or ())
+        if str(flavor).strip().lower() in ("standard", "rtx")
+    }
+    if not available:
+        lines = [
+            "- No TensorRT stack is installed yet; install standard TensorRT or TensorRT-RTX on the Download page.",
+        ]
+    elif available == {"standard", "rtx"}:
+        lines = [
+            "- Both TensorRT stacks are installed: standard TensorRT 11.4 and TensorRT-RTX 1.7.1.",
+        ]
+    elif "rtx" in available:
+        lines = [
+            "- Only TensorRT-RTX is installed: Best (standard TensorRT) falls back to TensorRT-RTX.",
+        ]
+    else:
+        lines = [
+            "- Only standard TensorRT is installed: Fast (RTX) falls back to standard TensorRT.",
+        ]
+    if pinned_flavor == "standard":
+        lines.append(
+            "- RVE_TRT_FLAVOR=standard is pinned: every TensorRT render uses standard TensorRT; "
+            "a pinned flavor is never switched."
+        )
+    elif pinned_flavor == "rtx":
+        lines.append(
+            "- RVE_TRT_FLAVOR=rtx is pinned: every TensorRT render uses TensorRT-RTX; "
+            "a pinned flavor is never switched."
+        )
+    return lines
 
 
 class RenderSettingsPage:
@@ -211,6 +261,7 @@ class RenderSettingsPage:
             ncnn_gpu_id=self.ncnn_gpu_id,
             pytorch_gpu_id=self.pytorch_gpu_id,
         )
+        self._trt_flavors = _detect_tensorrt_flavors()
         # The page pass needs a QObject to walk; the relay is that object and forwards
         # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.renderSettings)
@@ -239,6 +290,26 @@ class RenderSettingsPage:
         self._gpu_counts = (ncnn_gpu_count, pytorch_gpu_count)
         self._apply_gpu_row(self.label_45, self.ncnn_gpu_id, "NCNN", ncnn_gpu_count)
         self._apply_gpu_row(self.label_43, self.pytorch_gpu_id, "PyTorch", pytorch_gpu_count)
+
+    def apply_tensorrt_flavors(self, available_flavors=None, pinned_flavor=None) -> None:
+        """State which TensorRT stacks are installed so the Preflight tooltip names availability/fallback."""
+        pin = str(pinned_flavor or "").strip().lower()
+        self._trt_flavors = (
+            tuple(available_flavors or ()),
+            pin if pin in ("standard", "rtx") else None,
+        )
+        self._refresh_preflight_tooltip()
+
+    def _refresh_preflight_tooltip(self) -> None:
+        available, pinned = getattr(self, "_trt_flavors", ((), None))
+        lines = [
+            '- Auto: estimates whether the faster per-frame engine pays back its longer build over this video. Short clips build fast; long clips may build the full engine.',
+            '- Auto reuses a compatible cached engine first: a cache hit has no build wait and skips the build estimate.',
+            '- Fast (RTX): builds with TensorRT-RTX in seconds to a minute, with a portable smaller engine. Usually a little slower per frame, but you will not wait tens of minutes or hours for a build.',
+            '- Best (standard TensorRT): builds the full standard TensorRT engine for the fastest per-frame inference. Large models (SCUNet, OmniSR, DAT, ESRGAN) can take minutes to hours to build.',
+        ]
+        lines.extend(_preflight_availability_lines(available, pinned))
+        self.preflight.setToolTip(i18n.tooltip('Preflight:', *lines))
 
     @staticmethod
     def _apply_gpu_row(label, stepper, backend: str, count: int) -> None:
@@ -272,7 +343,7 @@ class RenderSettingsPage:
         self.label_preflight.setText(QCoreApplication.translate("MainWindow", u"Preflight", None))
         self.preflight.setItemText(0, QCoreApplication.translate("MainWindow", u"Auto", None))
         self.preflight.setItemText(1, QCoreApplication.translate("MainWindow", u"Fast (RTX)", None))
-        self.preflight.setItemText(2, QCoreApplication.translate("MainWindow", u"Best (TensorRT)", None))
+        self.preflight.setItemText(2, QCoreApplication.translate("MainWindow", u"Best (standard TensorRT)", None))
         self.label_22.setText(QCoreApplication.translate("MainWindow", u"Interpolation UHD Mode", None))
         self.uhd_mode.setText("")
         self.label_45.setText(QCoreApplication.translate("MainWindow", u"NCNN GPU ID", None))
@@ -296,12 +367,7 @@ class RenderSettingsPage:
             'TensorRT Dynamic Engine:',
             '- Enables TensorRT to build for many different resolutions in one engine.'
         ))
-        self.preflight.setToolTip(i18n.tooltip(
-            'Preflight:',
-            '- Auto: estimates whether the faster per-frame engine pays back its longer build over this video. Short clips build fast; long clips may build the full engine.',
-            '- Fast (RTX): builds with TensorRT-RTX in seconds to a minute, with a portable smaller engine. Usually a little slower per frame, but you will not wait tens of minutes or hours for a build.',
-            '- Best (TensorRT): builds the full TensorRT engine for the fastest per-frame inference. Large models (SCUNet, OmniSR, DAT, ESRGAN) can take minutes to hours to build.'
-        ))
+        self._refresh_preflight_tooltip()
         self.uhd_mode.setToolTip(i18n.tooltip(
             'Saves VRAM and speeds up inference at resolutions above 1080p by calculating flow at a lower resolution. (GMFSS/GIMM)'
         ))

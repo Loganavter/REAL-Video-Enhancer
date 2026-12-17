@@ -66,3 +66,81 @@ def test_row_without_any_engine_is_zero():
 def test_current_row_is_never_counted_twice():
     current = _job(240, "pending")
     assert shared_engine_pending_frames(current, [current, _job(120)]) == 120
+
+
+def _engine_job(frames: int, status: str = "pending", **options):
+    job = _job(frames, status)
+    for name, value in options.items():
+        setattr(job, name, value)
+    return job
+
+
+def test_different_engine_affecting_options_do_not_share_a_batch():
+    current = _engine_job(240, interpolateModelFile="rife46.pth", precision="float16",
+                          dynamic_tensorrt_engine="False", trt_optimization_level="5",
+                          trt_tiling_level="full", trt_workspace_size=0, ensemble=False)
+    rows = [
+        current,
+        _engine_job(300, interpolateModelFile="rife47.pth", precision="float16",
+                    dynamic_tensorrt_engine="False", trt_optimization_level="5",
+                    trt_tiling_level="full", trt_workspace_size=0, ensemble=False),
+        _engine_job(400, interpolateModelFile="rife46.pth", precision="float32",
+                    dynamic_tensorrt_engine="False", trt_optimization_level="5",
+                    trt_tiling_level="full", trt_workspace_size=0, ensemble=False),
+        _engine_job(500, interpolateModelFile="rife46.pth", precision="float16",
+                    dynamic_tensorrt_engine="True", trt_optimization_level="5",
+                    trt_tiling_level="full", trt_workspace_size=0, ensemble=False),
+        _engine_job(600, interpolateModelFile="rife46.pth", precision="float16",
+                    dynamic_tensorrt_engine="False", trt_optimization_level="3",
+                    trt_tiling_level="full", trt_workspace_size=0, ensemble=False),
+        _engine_job(700, interpolateModelFile="rife46.pth", precision="float16",
+                    dynamic_tensorrt_engine="False", trt_optimization_level="5",
+                    trt_tiling_level="moderate", trt_workspace_size=0, ensemble=False),
+        _engine_job(800, interpolateModelFile="rife46.pth", precision="float16",
+                    dynamic_tensorrt_engine="False", trt_optimization_level="5",
+                    trt_tiling_level="full", trt_workspace_size=1024, ensemble=False),
+        _engine_job(900, interpolateModelFile="rife46.pth", precision="float16",
+                    dynamic_tensorrt_engine="False", trt_optimization_level="5",
+                    trt_tiling_level="full", trt_workspace_size=0, ensemble=True),
+    ]
+    assert shared_engine_pending_frames(current, rows) == 0
+
+
+def test_matching_new_engine_options_and_interpolation_only_rows_share():
+    current = _engine_job(240, interpolateModelFile="rife46.pth", precision="float16",
+                          dynamic_tensorrt_engine="False", trt_optimization_level="5",
+                          trt_tiling_level="full", trt_workspace_size=0, ensemble=False)
+    same = _engine_job(360, interpolateModelFile="rife46.pth", precision="float16",
+                       dynamic_tensorrt_engine="False", trt_optimization_level="5",
+                       trt_tiling_level="full", trt_workspace_size=0, ensemble=False)
+    assert shared_engine_pending_frames(current, [current, same]) == 360
+
+    interpolate_only = _engine_job(120, model=None, interpolateModelFile="rife46.pth")
+    assert shared_engine_pending_frames(interpolate_only, [interpolate_only, _job(60, model=None)]) == 0
+    assert shared_engine_pending_frames(
+        interpolate_only,
+        [interpolate_only, _engine_job(60, model=None, interpolateModelFile="rife46.pth")],
+    ) == 60
+
+
+def test_flavor_difference_does_not_share_a_batch(monkeypatch):
+    monkeypatch.delenv("RVE_TRT_FLAVOR", raising=False)
+    standard = _engine_job(240, trt_flavor="standard")
+    rtx = _engine_job(300, trt_flavor="rtx")
+    assert shared_engine_pending_frames(standard, [standard, rtx]) == 0
+    assert shared_engine_pending_frames(standard, [standard, rtx, _engine_job(60, trt_flavor="standard")]) == 60
+
+
+def test_env_flavor_and_preflight_mode_are_part_of_the_identity(monkeypatch):
+    monkeypatch.setenv("RVE_TRT_FLAVOR", "rtx")
+    default = _engine_job(240, preflight="auto")
+    explicit_standard = _engine_job(300, trt_flavor="standard")
+    assert shared_engine_pending_frames(default, [default, explicit_standard]) == 0
+    assert shared_engine_pending_frames(
+        explicit_standard, [explicit_standard, _engine_job(60, trt_flavor="standard")],
+    ) == 60
+
+    monkeypatch.delenv("RVE_TRT_FLAVOR", raising=False)
+    auto = _engine_job(240, preflight="auto")
+    fast = _engine_job(300, preflight="fast")
+    assert shared_engine_pending_frames(auto, [auto, fast]) == 0

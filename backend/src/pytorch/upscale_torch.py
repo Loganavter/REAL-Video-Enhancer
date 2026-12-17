@@ -300,40 +300,30 @@ class UpscalePytorch:
                         f"({self.pad_w}x{self.pad_h}, predicted level-5 build "
                         f"{'unknown' if predicted is None else f'{predicted:.0f}s'})")
                     self.trt_optimization_level = resolved
-                from .preflight import resolve_preflight, format_decision
-
-                self.preflight_decision = resolve_preflight(
-                    getattr(self, "preflight", "auto"),
-                    arch_name=self.upscale_model_wrapper.get_arch_name(),
-                    params=self.upscale_model_wrapper.get_param_count(),
-                    width=self.pad_w,
-                    height=self.pad_h,
-                    frames=getattr(self, "preflight_frames", None),
+                from .preflight import (
+                    candidate_flavors,
+                    format_decision,
+                    resolve_preflight,
                 )
-                log(format_decision(self.preflight_decision))
+                from . import tensor_rt_handler as _trt_handler_module
                 from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
                 from .trt_engine_cache import (
                     KIND_RAW,
                     KIND_TORCHSCRIPT,
                     EngineIdentity,
+                    cached_engine_flavors,
                     update_manifest,
                 )
-
-                # Flavor resolved BEFORE any cache check: the engine file name carries the
-                # selected stack and never matches the other stack's engine.
-                trtHandler = TorchTensorRTHandler(
-                    model_parent_path=os.path.dirname(self.modelPath),
-                    trt_optimization_level=self.trt_optimization_level,
-                    preflight=self.preflight_decision.resolved,
-                    trt_flavor=getattr(self, "trt_flavor", None),
-                    # RVE_TRT_DEBUG=1 makes torch_tensorrt print how it partitioned the graph - which
-                    # ops stayed in torch and how many TRT sub-engines it built. That is the only way
-                    # to see whether a graph change splits the engine (ledger E23).
-                    debug=os.environ.get("RVE_TRT_DEBUG") == "1",
+                from .trt_flavor import (
+                    FLAVOR_AUTO,
+                    FLAVORS,
+                    available_flavors,
+                    normalize_flavor,
                 )
-                self.trt_handler = trtHandler
+                from ..version import __version__
+
                 static_dimensions = f"{self.pad_w}x{self.pad_h}"
-                
+
                 for i in range(2):
                     self.trt_min_shape[i] = math.ceil(self.trt_min_shape[i] / modulo) * modulo
                     self.trt_opt_shape[i] = math.ceil(self.trt_opt_shape[i] / modulo) * modulo
@@ -348,32 +338,94 @@ class UpscalePytorch:
                 head_pad = 0
                 if getattr(self, "upscale_model_wrapper", None) is not None:
                     head_pad = int(self.upscale_model_wrapper.get_head_pad() or 0)
-                common_identity = dict(
-                    flavor=trtHandler.flavor,
-                    tensorrt_version=trtHandler.tensorrt_version,
-                    torch_tensorrt_version=trtHandler.torch_tensorrt_version,
-                    model=os.path.basename(self.modelPath),
-                    precision="fp16" if self.dtype == torch.float16 else "fp32",
-                    gpu=gpu_name,
-                    opt_level=self.trt_optimization_level,
-                    # tiling is not part of the plan's own metadata, so it has to be
-                    # in the file name or a stale non-tiled engine would be reused
-                    tiling=self.trt_tiling_level,
-                    # the head padding is a graph change, not engine metadata: without it in the
-                    # name a cached unpadded engine would be served for a padded model (and the
-                    # other way round). Ledger E19.
-                    headpad=head_pad,
-                    workspace=self.trt_workspace_size,
+
+                # Cache lookup happens BEFORE the preflight build estimate: a compatible cached
+                # engine has zero build wait, so the expensive anchor estimate is skipped.
+                pin_env = normalize_flavor(os.environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
+                runtime_flavor = _trt_handler_module._flavor_from_package_name(
+                    _trt_handler_module._runtime_package_name()
                 )
-                raw_env = trtHandler.raw_trt_enabled()
+                selectable = candidate_flavors(
+                    runtime_flavor=runtime_flavor,
+                    installed_flavors=available_flavors(),
+                    pinned_flavor=pin_env if pin_env in FLAVORS else None,
+                )
+                raw_env = os.environ.get("RVE_RAW_TRT", "0") == "1"
                 static_kind = KIND_RAW if raw_env else KIND_TORCHSCRIPT
                 dynamic_kind = KIND_TORCHSCRIPT
-                static_identity = EngineIdentity(
-                    **common_identity, resolution=static_dimensions, kind=static_kind,
+                tensorrt_version = _trt_handler_module.trt.__version__
+                torch_tensorrt_version = _trt_handler_module.torch_tensorrt.__version__
+
+                def _identities_for(flavor: str):
+                    common_identity = dict(
+                        flavor=flavor,
+                        tensorrt_version=tensorrt_version,
+                        torch_tensorrt_version=torch_tensorrt_version,
+                        model=os.path.basename(self.modelPath),
+                        precision="fp16" if self.dtype == torch.float16 else "fp32",
+                        gpu=gpu_name,
+                        opt_level=self.trt_optimization_level,
+                        # tiling is not part of the plan's own metadata, so it has to be
+                        # in the file name or a stale non-tiled engine would be reused
+                        tiling=self.trt_tiling_level,
+                        # the head padding is a graph change, not engine metadata: without it in the
+                        # name a cached unpadded engine would be served for a padded model (and the
+                        # other way round). Ledger E19.
+                        headpad=head_pad,
+                        workspace=self.trt_workspace_size,
+                        appendix=__version__,
+                    )
+                    static = EngineIdentity(
+                        **common_identity, resolution=static_dimensions, kind=static_kind,
+                    )
+                    dynamic = EngineIdentity(
+                        **common_identity, dynamic_bounds=dynamic_dimensions, kind=dynamic_kind,
+                    )
+                    return static, dynamic
+
+                identities_by_flavor = {}
+                for flavor in selectable:
+                    static_identity, dynamic_identity = _identities_for(flavor)
+                    identities_by_flavor[flavor] = (static_identity, dynamic_identity)
+                chosen_identities = {
+                    flavor: (pair[0] if self.trt_static_shape else pair[1])
+                    for flavor, pair in identities_by_flavor.items()
+                }
+                cached_flavors = cached_engine_flavors(
+                    os.path.dirname(self.modelPath), chosen_identities,
                 )
-                dynamic_identity = EngineIdentity(
-                    **common_identity, dynamic_bounds=dynamic_dimensions, kind=dynamic_kind,
+
+                self.preflight_decision = resolve_preflight(
+                    getattr(self, "preflight", "auto"),
+                    arch_name=self.upscale_model_wrapper.get_arch_name(),
+                    params=self.upscale_model_wrapper.get_param_count(),
+                    width=self.pad_w,
+                    height=self.pad_h,
+                    frames=getattr(self, "preflight_frames", None),
+                    available_flavors=selectable,
+                    cached_flavors=cached_flavors,
+                    pinned_flavor=pin_env if pin_env in FLAVORS else None,
                 )
+                log(format_decision(self.preflight_decision))
+                chosen_flavor = self.preflight_decision.flavor or selectable[0]
+                trtHandler = TorchTensorRTHandler(
+                    model_parent_path=os.path.dirname(self.modelPath),
+                    trt_optimization_level=self.trt_optimization_level,
+                    preflight=self.preflight_decision.resolved,
+                    trt_flavor=chosen_flavor,
+                    # RVE_TRT_DEBUG=1 makes torch_tensorrt print how it partitioned the graph - which
+                    # ops stayed in torch and how many TRT sub-engines it built. That is the only way
+                    # to see whether a graph change splits the engine (ledger E23).
+                    debug=os.environ.get("RVE_TRT_DEBUG") == "1",
+                )
+                self.trt_handler = trtHandler
+                self.trt_flavor = trtHandler.flavor
+                pair = identities_by_flavor.get(trtHandler.flavor)
+                if pair is None:
+                    # The handler's runtime resolved a different (already-imported) stack than the
+                    # candidate list expected: recompute the names for the actual flavor.
+                    pair = _identities_for(trtHandler.flavor)
+                static_identity, dynamic_identity = pair
                 identities = {static_identity.base_name(): static_identity,
                               dynamic_identity.base_name(): dynamic_identity}
                 self.trt_engine_static_name = static_identity.base_name()
