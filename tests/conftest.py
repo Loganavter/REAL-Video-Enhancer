@@ -553,6 +553,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_rhi_backend_ladder.py": "preview",
     "test_reference_declarations.py": "gate",
     "test_reference_gate.py": "inference",
+    "test_preflight_queue.py": "queue",
     "test_render_command.py": "render",
     "test_render_failure_text.py": "render",
     "test_render_input_refusal.py": "render",
