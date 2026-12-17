@@ -1411,12 +1411,18 @@ class Render:
                                             "conv", "pack", "read", "frame")}
         named = sum(prof.get(k, 0.0) for k in ("gate", "up_wall", "read", "pack")) / n
         phases["unaccounted"] = round(prof.get("frame", 0.0) / n - named, 3) if prof.get("frames") else None
+        trt_flavor = getattr(self, "trt_flavor", None)
+        if trt_flavor is None and getattr(self, "backend", None) == "tensorrt":
+            # --preflight auto with both stacks installed resolves the flavor at model load,
+            # after Render.__init__; the report must still name the stack that actually ran.
+            from .pytorch.trt_flavor import active_flavor
+            trt_flavor = active_flavor()
         report = {
             "provenance": stamp(".", model=self.upscaleModel),
             "run": {"input": getattr(self, "inputFile", None), "output": getattr(self, "outputFile", None),
                     "backend": getattr(self, "backend", None), "model": self.upscaleModel,
                     "precision": str(getattr(self, "precision", "")), "frames": prof.get("frames"),
-                    "trt_flavor": getattr(self, "trt_flavor", None),
+                    "trt_flavor": trt_flavor,
                     "preflight": getattr(self, "preflight", None)},
             "settings": {
                 "temporal_reuse": self.temporalReuse is not None,
