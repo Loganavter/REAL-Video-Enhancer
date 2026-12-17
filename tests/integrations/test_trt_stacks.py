@@ -12,14 +12,13 @@ from src.models.BuiltInTorchVersions import Torch2_15, TorchVersion
 
 STANDARD_PACKAGES = (
     "torch_tensorrt==2.15.0+cu132",
-    "tensorrt==11.4.0.106",
-    "tensorrt_cu13==11.4.0.106",
     "tensorrt-cu13_libs==11.4.0.106",
     "tensorrt_cu13_bindings==11.4.0.106",
 )
 RTX_PACKAGES = (
     "torch-tensorrt-rtx==2.15.0",
-    "tensorrt_rtx==1.7.1.116",
+    "tensorrt_rtx_cu13_libs==1.7.1.116",
+    "tensorrt_rtx_cu13_bindings==1.7.1.116",
 )
 
 
@@ -67,7 +66,7 @@ def test_vendor_roots_are_exact_paths_under_the_app_root():
 def test_package_pins_match_the_verified_dual_stack_catalog():
     assert TrtStacks.TORCH_VERSION == "2.15.0"
     assert TrtStacks.TORCH_CUDA_SUFFIX == "+cu132"
-    assert TrtStacks.TORCHVISION_VERSION == "0.30.0"  # UNVERIFIED pairing, documented in code
+    assert TrtStacks.TORCHVISION_VERSION == "0.29.1"
     assert TrtStacks.TORCHVISION_VERSION  # explicit
     assert TrtStacks.SHARED_TORCH_PACKAGE == "torch==2.15.0+cu132"
     assert TrtStacks.STACKS["standard"].packages == STANDARD_PACKAGES
@@ -176,7 +175,7 @@ def test_install_argv_per_stack_is_exact_and_isolated():
         assert "--isolated" in argv
         assert not any(forbidden_package in item for item in argv)
         assert not any(item == "torch" or item.startswith("torch==") for item in argv)
-    assert TrtStacks.install_argv("standard", "/py", "/app")[-5:] == list(STANDARD_PACKAGES)
+    assert TrtStacks.install_argv("standard", "/py", "/app")[-len(STANDARD_PACKAGES):] == list(STANDARD_PACKAGES)
 
 
 def test_uninstall_argv_removes_only_its_own_vendor_root():

@@ -90,7 +90,7 @@ def test_tensorrt_uninstall_is_dispatched_even_on_macos(tab_factory, monkeypatch
 
     tab.download("tensorrt", False)
 
-    assert deps.calls == [("tensorrt", "2.15.0", "0.30.0", "+cu132", False)]
+    assert deps.calls == [("tensorrt", "2.15.0", "0.29.1", "+cu132", False)]
     assert popups == [], "uninstall must be allowed to clean roots on an unsupported platform"
 
 
@@ -125,7 +125,7 @@ def test_tensorrt_install_on_windows_still_calls_downloader_for_available_rtx(ta
 
     tab.download("tensorrt", True)
 
-    assert deps.calls == [("tensorrt", "2.15.0", "0.30.0", "+cu132", True)]
+    assert deps.calls == [("tensorrt", "2.15.0", "0.29.1", "+cu132", True)]
     assert popups == []
 
 
@@ -134,7 +134,7 @@ def test_torch_2_15_selection_passes_cu132_and_torchvision(tab_factory):
 
     tab.download("torch", True)
 
-    assert deps.calls == [("torch", "2.15.0", "0.30.0", "+cu132", True)]
+    assert deps.calls == [("torch", "2.15.0", "0.29.1", "+cu132", True)]
     assert popups == []
 
 

@@ -68,11 +68,13 @@ def test_tensorrt_install_linux_installs_shared_torch_once_then_both_stacks(stan
     assert shared[:4] == ["/opt/rve/python/bin/python3", "-m", "pip", "install"]
     assert "torch==2.15.0+cu132" in shared
     assert "safetensors==0.5.3" in shared and "einops==0.8.1" in shared
+    for dep in TrtStacks.SHARED_TENSORRT_DEPS:
+        assert dep in shared, f"torch_tensorrt needs shared {dep} when stacks install --no-deps"
     assert not any(item.startswith("torch==2.9.0") for item in shared), "tensorrt forces the shared 2.15.0 stack"
     assert shared.count("torch==2.15.0+cu132") == 1
 
     assert "--no-deps" in torchvision
-    assert "torchvision==0.30.0+cu132" in torchvision
+    assert "torchvision==0.29.1+cu132" in torchvision
 
     assert standard == TrtStacks.install_argv("standard", "/opt/rve/python/bin/python3", "/opt/rve")
     assert rtx == TrtStacks.install_argv("rtx", "/opt/rve/python/bin/python3", "/opt/rve")
@@ -91,7 +93,7 @@ def test_tensorrt_install_windows_installs_only_rtx_and_logs_standard_refusal(st
     deps, popup, logs = stand
     monkeypatch.setattr(DownloadDeps, "PLATFORM", "win32")
 
-    assert deps.downloadPythonDeps("tensorrt", "2.15.0", "0.30.0", "+cu132", True) == 0
+    assert deps.downloadPythonDeps("tensorrt", "2.15.0", "0.29.1", "+cu132", True) == 0
 
     commands = _commands(popup)
     assert len(commands) == 3, commands
@@ -120,7 +122,7 @@ def test_tensorrt_install_refuses_unsupported_systems_without_running_pip(
     monkeypatch.setattr(DownloadDeps, "CPU_ARCH", arch)
     monkeypatch.setattr(DownloadDeps, "PYTHON_VERSION", python_version)
 
-    assert deps.downloadPythonDeps("tensorrt", "2.15.0", "0.30.0", "+cu132", True) != 0
+    assert deps.downloadPythonDeps("tensorrt", "2.15.0", "0.29.1", "+cu132", True) != 0
     assert _commands(popup) == []
     assert any(needle in line for line in logs)
 
@@ -133,7 +135,7 @@ def test_tensorrt_uninstall_removes_both_vendor_roots_and_never_shared_packages(
 
     monkeypatch.setattr(deps, "pip", fail_pip)
 
-    assert deps.downloadPythonDeps("tensorrt", "2.15.0", "0.30.0", "+cu132", False) == 0
+    assert deps.downloadPythonDeps("tensorrt", "2.15.0", "0.29.1", "+cu132", False) == 0
 
     commands = _commands(popup)
     assert len(commands) == 2, commands
@@ -170,7 +172,7 @@ def test_install_failure_stops_before_stack_install(stand):
     deps, popup, _ = stand
     FakePopup.return_codes = [7]  # shared torch install fails
 
-    assert deps.downloadPythonDeps("tensorrt", "2.15.0", "0.30.0", "+cu132", True) == 7
+    assert deps.downloadPythonDeps("tensorrt", "2.15.0", "0.29.1", "+cu132", True) == 7
     # The first pip command failed; only its accompanying cache purge popup follows.
     assert len(_commands(popup)) == 1
     assert not any("--target" in " ".join(command) for command in _commands(popup))

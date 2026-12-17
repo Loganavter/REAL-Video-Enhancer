@@ -28,14 +28,15 @@ STACK_IDS: tuple[str, ...] = (STACK_STANDARD, STACK_RTX)
 
 TORCH_VERSION = "2.15.0"
 TORCH_CUDA_SUFFIX = "+cu132"
-#: UNVERIFIED pairing: the repository records no torchvision version for torch 2.15.0 (the last
-#: recorded pair is torch 2.9.0 -> torchvision 0.24.0). This follows the repository's existing
-#: offset (torch minor + 0.15: 2.6->0.21, 2.8->0.23, 2.9->0.24) and must be confirmed against the
-#: published cu132 wheel before a live install claims support.
-TORCHVISION_VERSION = "0.30.0"
+#: Verified in the isolated torch 2.15.0+cu132 probe environment (2026-12-17): the cu132 index
+#: pairs torch 2.15.0 with torchvision 0.29.1+cu132.
+TORCHVISION_VERSION = "0.29.1"
 
 SHARED_TORCH_PACKAGE = f"torch=={TORCH_VERSION}{TORCH_CUDA_SUFFIX}"
 SHARED_TORCH_COMMON_PACKAGES: tuple[str, ...] = ("safetensors==0.5.3", "einops==0.8.1")
+#: torch_tensorrt declares dllist, psutil and filelock; with --no-deps on the vendor stacks they
+#: must be installed in the shared environment or the first import fails (measured in the probes).
+SHARED_TENSORRT_DEPS: tuple[str, ...] = ("dllist==2.0.0", "psutil==7.2.2", "filelock==4.6.1")
 
 TENSORRT_VERSION = "11.4.0.106"
 TENSORRT_RTX_VERSION = "1.7.1.116"
@@ -61,8 +62,6 @@ STACKS: dict[str, TrtStack] = {
         vendor_dirname=f"trt-standard-{TORCH_VERSION}",
         packages=(
             f"torch_tensorrt=={TORCH_VERSION}{TORCH_CUDA_SUFFIX}",
-            f"tensorrt=={TENSORRT_VERSION}",
-            f"tensorrt_cu13=={TENSORRT_VERSION}",
             f"tensorrt-cu13_libs=={TENSORRT_VERSION}",
             f"tensorrt_cu13_bindings=={TENSORRT_VERSION}",
         ),
@@ -73,7 +72,8 @@ STACKS: dict[str, TrtStack] = {
         vendor_dirname=f"trt-rtx-{TORCH_VERSION}",
         packages=(
             f"torch-tensorrt-rtx=={TORCH_VERSION}",
-            f"tensorrt_rtx=={TENSORRT_RTX_VERSION}",
+            f"tensorrt_rtx_cu13_libs=={TENSORRT_RTX_VERSION}",
+            f"tensorrt_rtx_cu13_bindings=={TENSORRT_RTX_VERSION}",
         ),
     ),
 }

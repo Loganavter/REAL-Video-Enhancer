@@ -371,6 +371,7 @@ class DownloadDependencies:
         """Install the one shared torch 2.15.0+cu132 environment both stacks run against."""
         deps = self.getPlatformIndependentDeps()
         deps += self._shared_torch_deps(TrtStacks.TORCH_VERSION, TrtStacks.TORCH_CUDA_SUFFIX)
+        deps += list(TrtStacks.SHARED_TENSORRT_DEPS)
         return_code = self.pip(deps, True)
         if return_code != 0:
             return return_code
@@ -424,7 +425,7 @@ class DownloadDependencies:
                 return return_code
         return 0
 
-    def downloadPythonDeps(self, backend, torch_version: Optional[str] = "2.15.0", torchvision_version: Optional[str] = "0.30.0", torch_backend: Optional[str] = "+cu132", install: bool = True):
+    def downloadPythonDeps(self, backend, torch_version: Optional[str] = "2.15.0", torchvision_version: Optional[str] = "0.29.1", torch_backend: Optional[str] = "+cu132", install: bool = True):
         deps = []
         log("Downloading Python Deps for " + backend)
         log("Torch Version: " + str(torch_version))
