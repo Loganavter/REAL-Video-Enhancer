@@ -209,6 +209,13 @@ def pad_head_channels(model: torch.nn.Module, multiple: int = HEAD_PAD_MULTIPLE)
     # model) or an already aligned one is left alone.
     if channels != 3 or conv.groups != 1:
         return model, 0
+    parent_path, _, attr = name.rpartition(".")
+    parent = model.get_submodule(parent_path) if parent_path else model
+    # A re-parameterised head (RTMoSR's RepConv) keeps parallel 3-channel branches and
+    # fuses them in train(False); widening only one branch breaks the fusion on eval().
+    if callable(getattr(parent, "fuse", None)):
+        log(f"head padding skipped for {name}: {type(parent).__name__} fuses parallel branches on eval")
+        return model, 0
     extra = multiple - channels % multiple
     weight = conv.weight.data
     widened = torch.nn.Conv2d(
@@ -221,8 +228,6 @@ def pad_head_channels(model: torch.nn.Module, multiple: int = HEAD_PAD_MULTIPLE)
         if conv.bias is not None:
             widened.bias.copy_(conv.bias)
     widened = widened.to(device=weight.device, dtype=weight.dtype)
-    parent_path, _, attr = name.rpartition(".")
-    parent = model.get_submodule(parent_path) if parent_path else model
     original = conv
     setattr(parent, attr, PadInputConv(widened, extra))
     # Verify on a tiny probe before anyone renders with it. Two structures break the idea and neither

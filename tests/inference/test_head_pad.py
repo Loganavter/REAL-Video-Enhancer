@@ -100,3 +100,45 @@ def test_a_head_that_is_one_branch_of_a_fused_module_is_left_alone():
     assert isinstance(same.sk, torch.nn.Conv2d) and same.sk.in_channels == 3
     with torch.inference_mode():
         assert same(torch.rand(1, 3, 16, 16)).shape[1] == 3
+
+
+def test_a_head_inside_a_reparameterised_fusion_parent_is_left_alone():
+    """RTMoSR's RepConv fuses parallel 3-channel branches on eval(); widening only `conv2` breaks it."""
+    class RepConvLike(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.conv2 = torch.nn.Conv2d(3, 8, 3, padding=1)
+            self.fused = torch.nn.Conv2d(3, 8, 3, padding=1)
+            self.last = torch.nn.Conv2d(8, 3, 3, padding=1)
+            self.training_mode = True
+
+        def fuse(self):
+            self.fused.weight = torch.nn.Parameter(self.conv2.weight.clone())
+            self.fused.bias = torch.nn.Parameter(self.conv2.bias.clone())
+
+        def train(self, mode: bool = True):
+            super().train(mode)
+            if not mode:
+                self.fuse()
+            return self
+
+        def forward(self, x):
+            return self.last(self.conv2(x))
+
+    class Model(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.to_feat = RepConvLike()
+
+        def forward(self, x):
+            return self.to_feat(x)
+
+    model = Model().eval()
+    same, extra = pad_head_channels(model)
+    assert extra == 0
+    assert isinstance(same.to_feat.conv2, torch.nn.Conv2d)
+    assert same.to_feat.conv2.in_channels == 3
+    # the production wrapper calls eval() again after loading; this must not blow up now
+    same.eval()
+    with torch.inference_mode():
+        assert same(torch.rand(1, 3, 16, 16)).shape[1] == 3
