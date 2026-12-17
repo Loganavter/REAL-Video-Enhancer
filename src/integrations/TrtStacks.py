@@ -62,6 +62,8 @@ STACKS: dict[str, TrtStack] = {
         vendor_dirname=f"trt-standard-{TORCH_VERSION}",
         packages=(
             f"torch_tensorrt=={TORCH_VERSION}{TORCH_CUDA_SUFFIX}",
+            f"tensorrt=={TENSORRT_VERSION}",
+            f"tensorrt_cu13=={TENSORRT_VERSION}",
             f"tensorrt-cu13_libs=={TENSORRT_VERSION}",
             f"tensorrt_cu13_bindings=={TENSORRT_VERSION}",
         ),
@@ -72,6 +74,8 @@ STACKS: dict[str, TrtStack] = {
         vendor_dirname=f"trt-rtx-{TORCH_VERSION}",
         packages=(
             f"torch-tensorrt-rtx=={TORCH_VERSION}",
+            f"tensorrt_rtx=={TENSORRT_RTX_VERSION}",
+            f"tensorrt_rtx_cu13=={TENSORRT_RTX_VERSION}",
             f"tensorrt_rtx_cu13_libs=={TENSORRT_RTX_VERSION}",
             f"tensorrt_rtx_cu13_bindings=={TENSORRT_RTX_VERSION}",
         ),

@@ -12,11 +12,15 @@ from src.models.BuiltInTorchVersions import Torch2_15, TorchVersion
 
 STANDARD_PACKAGES = (
     "torch_tensorrt==2.15.0+cu132",
+    "tensorrt==11.4.0.106",
+    "tensorrt_cu13==11.4.0.106",
     "tensorrt-cu13_libs==11.4.0.106",
     "tensorrt_cu13_bindings==11.4.0.106",
 )
 RTX_PACKAGES = (
     "torch-tensorrt-rtx==2.15.0",
+    "tensorrt_rtx==1.7.1.116",
+    "tensorrt_rtx_cu13==1.7.1.116",
     "tensorrt_rtx_cu13_libs==1.7.1.116",
     "tensorrt_rtx_cu13_bindings==1.7.1.116",
 )

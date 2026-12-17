@@ -347,7 +347,7 @@ class DownloadDependencies:
             "numpy==2.2.2",
             "sympy",
             "tqdm==4.67.1",
-            "typing_extensions==4.12.2",
+            "typing_extensions==4.16.0",
             "packaging==24.2",
             "mpmath==1.3.0",
             "pillow==11.1.0",
