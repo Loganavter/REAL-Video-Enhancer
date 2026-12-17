@@ -100,7 +100,7 @@ def test_the_toolkit_ghost_keeps_its_hover_tint(qapp):
 def test_a_built_button_resolves_the_bare_spec(qapp):
     """The variant name a page passes reaches the registry - the constant and the button agree."""
     toolkit_theme = _theme(qapp)
-    from sli_ui_toolkit.ui.widgets.buttons import Button
+    from sli_ui_toolkit.widgets import Button
     from sli_ui_toolkit.ui.widgets.buttons.variants import get_variant
 
     button = Button(variant=toolkit_theme.BARE_VARIANT, size=(40, 24))

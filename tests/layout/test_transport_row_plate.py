@@ -81,7 +81,7 @@ def _settle(qapp, rounds: int = 3) -> None:
 
 
 def _shell(qapp, *, show: bool = True):
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     from src.ui.text import i18n
     from src.ui.theme import toolkit_boot
@@ -111,7 +111,7 @@ def test_the_row_sits_on_the_column_one_content_plate(qapp):
     to be a continuation of the content's plate rather than a card of its own, so the row paints nothing and the plate
     above it is rounded at both ends.
     """
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     shell, window = _shell(qapp)
     try:
@@ -142,7 +142,7 @@ def test_the_row_cannot_stretch_to_swallow_the_columns_leftover_height(qapp):
     hint. A fourth row, or a row that stopped hugging its content, breaks the sum; a plate that stretched would still
     break the policy check above it.
     """
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     from src.ui.pages.general_settings import INFO_BAR_HEIGHT_PX, INFO_CARD_INSET_PX, INFO_RUN_GAP_PX
 

@@ -47,7 +47,7 @@ from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager  # noqa: E402
+from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
 from sli_ui_toolkit.ui.widgets.buttons.layers.focus import FocusLayer  # noqa: E402
 
 from src.preview.actions import ACTIONS  # noqa: E402

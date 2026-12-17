@@ -410,7 +410,7 @@ def test_the_divider_fades_over_a_second_and_leaves_the_grip_at_twenty_percent(s
     """
     import time as _time
 
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     from src.preview.widgets.video_preview import DIVIDER_FADE_S, DIVIDER_REST_ALPHA
 
@@ -465,7 +465,7 @@ def test_the_divider_is_a_seam_not_a_highlight(surface):
     A pin on the numbers, not on taste: the peak alpha of the light side is the thing that glared, and the grip must be
     softer than the rule so the line reads as a seam with a handle rather than a bright bar.
     """
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     source = QImage(640, 360, QImage.Format.Format_RGBA8888)
     source.fill(QColor("#204060"))

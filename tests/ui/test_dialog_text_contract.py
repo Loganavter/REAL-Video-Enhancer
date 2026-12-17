@@ -26,7 +26,7 @@ if "resources_rc" not in sys.modules:
 
 @pytest.fixture()
 def factor_one():
-    from sli_ui_toolkit.ui.managers import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     before = scale.factor()

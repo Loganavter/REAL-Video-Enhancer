@@ -78,7 +78,7 @@ def page(qapp):
     """A real General Settings page, shown and settled, with a plan in its pane (a stage card open)."""
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     before = i18n.current_language()
     i18n.configure_i18n("en")

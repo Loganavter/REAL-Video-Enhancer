@@ -182,7 +182,7 @@ def test_the_console_shows_the_kept_status_rows_above_the_events(qapp, monkeypat
     `syncRenderConsole` appends what is new and rebuilds when the model was rewritten; a kept row is a new row, so the
     console must end up with two status lines under the event.
     """
-    from sli_ui_toolkit.ui.widgets.composite.console_view import ConsoleView
+    from sli_ui_toolkit.widgets import ConsoleView
 
     from src.ui.tabs import ProcessTab as process_tab_module
     from src.ui.render.render_log import LogLine

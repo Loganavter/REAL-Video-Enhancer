@@ -109,7 +109,7 @@ def _page(qapp):
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
     from src.ui.pages.general_settings import GeneralSettingsPage
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(1.0)
     toolkit_boot.ensure()

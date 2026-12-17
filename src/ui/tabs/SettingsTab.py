@@ -555,7 +555,7 @@ class SettingsTab:
         if callable(handler):
             handler(window)
             return
-        from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+        from sli_ui_toolkit.managers import UiScale
 
         UiScale.get_instance().set_factor(
             float(validate_ui_scale(_scale_factor(self._app_settings_tab().ui_scale)))

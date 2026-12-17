@@ -16,7 +16,7 @@ from sli_ui_toolkit.widgets import SurfacePanel
 from src.ui.widgets.in_window_menus import InWindowConsoleView
 from ..layout.layout_metrics import CONTENT_PLATE_RADIUS_PX, scale_layout
 from ..text.typography import apply, SMALL_PT
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
+from sli_ui_toolkit.managers import scaled_px  # noqa: E402
 from src.ui.pages.handles import LogsHandles
 from ..text import i18n
 

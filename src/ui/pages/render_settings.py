@@ -18,7 +18,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # VERTICAL step gutter (`DoubleSpinBox(show_step_buttons=True)`, the shape Qt's own `QSpinBox` has) - the wide
 # two-button `Stepper` is no longer built anywhere (owner, 2026-12-04: one app, two stepper shapes). Nothing here
 # needs a Qt-shaped compatibility adapter.
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import CheckBox, ComboBox, DoubleSpinBox, SurfacePanel, Text
 from src.ui.widgets.combo_width import cap_combo_to_row
 from ..text.typography import apply, BODY_PT

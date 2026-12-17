@@ -37,7 +37,7 @@ _ROOTS: list[object] = []
 def _glue(qapp, tmp_path, monkeypatch, stored: dict[str, str]):
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
     from src.ui.pages.download_page import DownloadPagePage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage

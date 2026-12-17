@@ -57,7 +57,7 @@ def shell(qapp):
     from src.ui.text import i18n
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
     from src.ui.shell.window import MainWindowShell
 
     UiScale.get_instance().set_factor(1.0)
@@ -97,7 +97,7 @@ def test_the_rail_wears_a_visible_rounded_plate_behind_all_four_buttons(shell):
     # Derived from the ONE constant the shell states, not a second copy of the number: the two plates were tuned
     # against each other (2026-12-10) and a pin here turned every tuning pass into a red test.
     from src.ui.shell.window import NAV_RAIL_RADIUS_PX
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     assert rail.radius() == scaled_px(NAV_RAIL_RADIUS_PX), (
         f"the rail's corner ({rail.radius()}) does not follow NAV_RAIL_RADIUS_PX")
@@ -154,7 +154,7 @@ def test_the_page_plate_covers_the_settings_column_the_preview_and_the_launch_bl
 
 def test_the_process_page_paints_nothing_and_keeps_its_preview_card(shell):
     """No `processPlate` any more: the page root is transparent and the preview card stays a rounded card on it."""
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     main, window = shell
     page = main.procPage_page
@@ -182,7 +182,7 @@ def test_the_tab_strip_keeps_air_above_it(shell):
     The host hardcodes its top margin to 0, so without the page's own inset the first row of chips sits against the
     column edge and its top corners are cut.
     """
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     from src.ui.pages.proc_page import TAB_STRIP_TOP_INSET_PX
 

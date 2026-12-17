@@ -278,7 +278,7 @@ def test_the_meta_line_wraps_to_two_rows_at_the_cards_narrow_column(qapp):
     # The COLUMN is decided by the ROW's width, and the row is the card minus the scrollbar strip the body holds in
     # every state (since 2026-12-09). The card is therefore stated as "the row width this case is about" plus that
     # strip: a literal card width silently left the narrow band when the table's side air went away (2026-12-10).
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     from src.ui.queue.queue_rows import QUEUE_ROW_SPAN_PX
 

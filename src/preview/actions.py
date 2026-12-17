@@ -181,7 +181,7 @@ def bar_member_palette(theme_manager=None):
     white on beige. The idle plate is the token itself, and hover/press are the token blended a little toward the text
     colour, which is the relationship the rest of the app already uses (`list_item.background.hover`).
     """
-    from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
+    from sli_ui_toolkit.theme import ThemeManager
 
     manager = theme_manager or ThemeManager.get_instance()
     base = QColor(manager.get_color("surface.page"))
@@ -272,7 +272,7 @@ def play_plate_palette(theme_manager=None):
     after a switch the glyph and its plate came from two different themes. This is the same "surface" custom-background
     tint the toolkit derived for that override, but the seed is read from the theme manager when the painter asks.
     """
-    from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
+    from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.ui.widgets.buttons.variants import derive_custom_palette
 
     manager = theme_manager or ThemeManager.get_instance()

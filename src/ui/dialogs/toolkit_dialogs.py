@@ -73,8 +73,8 @@ except Exception as _boot_error:  # pragma: no cover - exercised only on a machi
     _TOOLKIT_ERROR = _boot_error
 
 try:
-    from sli_ui_toolkit.ui.dialogs import BaseDialog
-    from sli_ui_toolkit.ui.widgets.composite.console_view import ConsoleLine, ConsoleView
+    from sli_ui_toolkit.widgets import BaseDialog
+    from sli_ui_toolkit.widgets import ConsoleLine, ConsoleView
     from sli_ui_toolkit.widgets import Button, Text, ToastManager, ToastProgressBar
 
     TOOLKIT_AVAILABLE = True
@@ -311,7 +311,7 @@ def _message_row(dialog: QWidget, text: str, kind: str, *, text_width: int | Non
     beside it). The badge is the STYLE's own standard icon - the same call the stock box made on this host - so it is
     the same artwork, and the window sizes itself from the text instead of a width constant.
     """
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     badge_size = scaled_px(40)
     icon = QApplication.style().standardIcon(_BADGE_ICONS.get(kind, _BADGE_ICONS["information"]))
@@ -528,7 +528,7 @@ class _ToastManager(ToastManager):
     @staticmethod
     def _apply_type(toast) -> None:
         """Put the body face on the toast's painted message label (the metrics fit then follows it)."""
-        from sli_ui_toolkit.ui.managers import UiFont
+        from sli_ui_toolkit.managers import UiFont
 
         label = getattr(toast, "message_label", None)
         if label is not None:

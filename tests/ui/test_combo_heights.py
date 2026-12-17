@@ -33,8 +33,8 @@ pytest.importorskip("sli_ui_toolkit")
 
 from PySide6.QtWidgets import QMainWindow, QWidget  # noqa: E402
 
-from sli_ui_toolkit.ui.managers.ui_scale import UiScale, scaled_px  # noqa: E402
-from sli_ui_toolkit.ui.widgets.comboboxes.scrollable_combobox import ScrollableComboBox  # noqa: E402
+from sli_ui_toolkit.managers import UiScale, scaled_px  # noqa: E402
+from sli_ui_toolkit.widgets import ScrollableComboBox  # noqa: E402
 from sli_ui_toolkit.widgets import ComboBox  # noqa: E402
 
 if "resources_rc" not in sys.modules:

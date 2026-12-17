@@ -23,7 +23,7 @@ from typing import Callable
 from PySide6.QtCore import QObject
 
 from sli_ui_toolkit.ui.managers.ui_metrics import AXIS_SCALE, UiMetrics
-from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+from sli_ui_toolkit.managers import UiScale
 
 
 class ScaleFollower(QObject):

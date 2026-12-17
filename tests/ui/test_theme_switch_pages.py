@@ -40,7 +40,7 @@ def _toolkit(qapp) -> None:
     from src.ui.text import i18n
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(1.0)
     i18n.configure_i18n("en")
@@ -77,7 +77,7 @@ def test_buffered_console_lines_follow_a_live_theme_switch(qapp):
     from PySide6.QtGui import QColor
 
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.widgets.composite.console_view import ConsoleView
+    from sli_ui_toolkit.widgets import ConsoleView
 
     from src.ui.tabs import ProcessTab as process_tab_module
 
@@ -151,7 +151,7 @@ def test_the_console_relay_dies_with_its_console(qapp):
     import shiboken6
 
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.widgets.composite.console_view import ConsoleView
+    from sli_ui_toolkit.widgets import ConsoleView
 
     _toolkit(qapp)
     manager = ThemeManager.get_instance()

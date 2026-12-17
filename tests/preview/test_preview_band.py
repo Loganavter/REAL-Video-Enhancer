@@ -36,7 +36,7 @@ if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
 from src.ui.layout.layout_policy import BODY_INSET_PX, SIDE, STACK  # noqa: E402
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
+from sli_ui_toolkit.managers import scaled_px  # noqa: E402
 
 WINDOW_SIZE = (1163, 900)
 
@@ -45,7 +45,7 @@ WINDOW_SIZE = (1163, 900)
 def factor_state():
     """Leave the process-wide factor and language where they were."""
     from src.ui.text import i18n
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     factor_before = scale.factor()
@@ -60,7 +60,7 @@ def _shell(qapp, factor: float, size=WINDOW_SIZE):
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(factor)
     i18n.configure_i18n("en")

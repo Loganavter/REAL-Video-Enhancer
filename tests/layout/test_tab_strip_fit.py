@@ -425,7 +425,7 @@ def test_the_selected_tab_keeps_its_plate_under_the_pointer(qapp):
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
 
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     toolkit_boot.ensure()
     # The palette and the FACTOR this assertion reads, stated explicitly. `install(None)` follows the stored setting, and

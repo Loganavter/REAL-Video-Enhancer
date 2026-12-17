@@ -37,7 +37,7 @@ def _toolkit(qapp) -> None:
     from src.ui.text import i18n
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(1.0)
     i18n.configure_i18n("en")
@@ -453,7 +453,7 @@ def test_settings_strip_row_enters_tab_and_reset_is_last_row(qapp, nav_cleanup):
 
 def test_page_widgets_declare_rows_for_the_shell(qapp, nav_cleanup):
     """The shell reads `nav_rows` off the page WIDGET it registers, not off the discarded page builder."""
-    from sli_ui_toolkit.ui.managers.navigation_sections import ToolbarRowsSection
+    from sli_ui_toolkit.managers import ToolbarRowsSection
 
     proc = _proc(qapp, nav_cleanup)
     settings = _settings(qapp, nav_cleanup)

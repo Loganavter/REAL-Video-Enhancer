@@ -38,7 +38,7 @@ def _mixin_carrying_classes() -> set[str]:
     remembering to add it.
     """
     import sli_ui_toolkit.widgets as widgets
-    from sli_ui_toolkit.ui.widgets.helpers.context_menu import ContextMenuMixin
+    from sli_ui_toolkit.widgets import ContextMenuMixin
 
     found: set[str] = set()
     for name in dir(widgets):
@@ -110,7 +110,7 @@ def test_the_two_surfaces_really_are_two_kinds_of_window(toolkit):
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QWidget
 
-    from sli_ui_toolkit.ui.widgets.composite.context_menu.menu import ContextMenu
+    from sli_ui_toolkit.widgets import ContextMenu
 
     host = QWidget()
     host.resize(300, 200)

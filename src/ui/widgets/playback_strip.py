@@ -26,10 +26,10 @@ import math
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor
 
-from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
-from sli_ui_toolkit.ui.widgets.atomic.slider import Slider
-from sli_ui_toolkit.ui.widgets.text import Text
+from sli_ui_toolkit.theme import ThemeManager
+from sli_ui_toolkit.managers import scaled_px
+from sli_ui_toolkit.widgets import Slider
+from sli_ui_toolkit.widgets import Text
 
 #: One em dash per missing field group: `mm:ss.mmm` becomes `—:—.———`.
 EM_DASH = "\u2014"
@@ -90,7 +90,7 @@ def timeline_handle_size() -> int:
     source is a widget. The design value is cached; scaling stays at the call site so a `UiScale` change still moves it.
     Constructing a timeline is cheap (a few ms offscreen), and it happens once per process.
     """
-    from sli_ui_toolkit.ui.widgets.composite.timeline_widget.widget import TimelineWidget
+    from sli_ui_toolkit.widgets import TimelineWidget
 
     size = getattr(TimelineWidget, "HANDLE_SIZE", None)
     if size is not None:

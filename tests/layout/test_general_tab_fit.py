@@ -55,7 +55,7 @@ def shell(qapp):
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     factor_before, language_before = scale.factor(), i18n.current_language()
@@ -207,7 +207,7 @@ def test_the_queue_button_is_as_wide_as_its_own_text(shell, qapp):
     is at least as wide as its own content hint, in the longer (English) label.
     """
     from PySide6.QtGui import QFontMetrics
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     _shell, window, page = shell
     button = page.generalSettings_page.addToRenderQueueButton

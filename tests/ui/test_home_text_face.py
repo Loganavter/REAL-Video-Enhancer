@@ -58,7 +58,7 @@ def home(qapp, factor_state):
 
 @pytest.fixture()
 def factor_state():
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     from src.ui.text import i18n
 

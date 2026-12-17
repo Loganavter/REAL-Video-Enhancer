@@ -44,7 +44,7 @@ from src.ui.layout.layout_policy import (  # noqa: E402
     layout_decision,
 )
 from src.ui.pages.proc_page import PROCESS_COLUMN_PX  # noqa: E402
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
+from sli_ui_toolkit.managers import scaled_px  # noqa: E402
 
 #: The window the sweep measures (the research cell's 900 px viewport; the design default is 700, too short to judge
 #: the vertical end of the column).
@@ -100,7 +100,7 @@ def process_state():
 
 
 def _scale():
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     return UiScale.get_instance()
 

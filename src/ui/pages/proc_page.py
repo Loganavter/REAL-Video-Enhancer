@@ -48,7 +48,7 @@ from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_button, tab_style
 #
 # Layer E (page migration): `Text` where the Designer had a `QLabel`, `Button` where it had a `QPushButton` and
 # `DoubleSpinBox` for a `QDoubleSpinBox`. Nothing here needs a Qt-shaped compatibility adapter.
-from sli_ui_toolkit.ui.managers.ui_scale import UiScale, scaled_px
+from sli_ui_toolkit.managers import UiScale, scaled_px
 from sli_ui_toolkit.widgets import (Button, DoubleSpinBox, ImageLabel, MinimalistScrollBar, OverlayScrollArea,
                                     Splitter, SurfacePanel, Text, TopTabHost)
 from ..layout.layout_metrics import scale_layout

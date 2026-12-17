@@ -67,8 +67,8 @@ def shell():
     The theme manager is a process-wide singleton: a test that leaves the paper look in force changes every later
     file's pixels (and the border filter's `light` branch), so the previous look is put back in teardown.
     """
-    from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.theme import ThemeManager
+    from sli_ui_toolkit.managers import UiScale
 
     from src.ui.text import i18n
     from src.ui.theme import toolkit_boot
@@ -108,7 +108,7 @@ def _backdrop_token() -> QColor:
 
 
 def _switch(app: QApplication, theme: str) -> None:
-    from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
+    from sli_ui_toolkit.theme import ThemeManager
 
     ThemeManager.get_instance().set_theme(theme, app, await_ripples=False)
     _settle(app)
@@ -133,7 +133,7 @@ def test_the_gutter_and_the_backdrop_follow_a_live_switch_without_a_resize(shell
 
     for theme in THEME_SEQUENCE:
         _switch(app, theme)
-        from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
+        from sli_ui_toolkit.theme import ThemeManager
 
         from src.ui.theme import toolkit_theme
 
@@ -205,7 +205,7 @@ def test_the_disabled_palette_group_follows_the_switch(shell):
 def test_the_border_sweep_runs_once_per_switch_and_never_for_a_polish(shell):
     """Rank 8: the sweep is the theme change's work; a repolish must not redo it (or reapply a stamped button)."""
     app, window, shell_obj = shell
-    from sli_ui_toolkit.ui.widgets.buttons import Button
+    from sli_ui_toolkit.widgets import Button
 
     from src.ui.theme import toolkit_theme
 

@@ -34,8 +34,8 @@ from PySide6.QtGui import QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager  # noqa: E402
-from sli_ui_toolkit.ui.managers.ui_scale import UiScale, scaled_px  # noqa: E402
+from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
+from sli_ui_toolkit.managers import UiScale, scaled_px  # noqa: E402
 
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")

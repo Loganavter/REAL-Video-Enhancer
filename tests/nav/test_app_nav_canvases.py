@@ -45,7 +45,7 @@ from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
 
-from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager  # noqa: E402
+from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
 
 from src.ui.pages import home_page as home_module  # noqa: E402
 

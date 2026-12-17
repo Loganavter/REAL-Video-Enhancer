@@ -6434,7 +6434,7 @@ class ProcessTab:
 
         red = token("BrightText", "#ff0000")
         accent = token("accent", "#0078d4")
-        from sli_ui_toolkit.ui.widgets.composite.console_view import ConsoleLine
+        from sli_ui_toolkit.widgets import ConsoleLine
 
         lines: list[ConsoleLine] = []
         for entry in entries:

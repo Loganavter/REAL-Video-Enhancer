@@ -497,7 +497,7 @@ def test_the_status_rows_all_reach_the_console(qapp, monkeypatch, status_tab):
     `syncRenderConsole` appends the new rows; dropping the oldest one rewrites the prefix, which is the rebuild this
     file's docstring names as the once-a-second cost.
     """
-    from sli_ui_toolkit.ui.widgets.composite.console_view import ConsoleView
+    from sli_ui_toolkit.widgets import ConsoleView
 
     console = ConsoleView()
     console.set_max_lines(4000)

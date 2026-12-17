@@ -81,7 +81,7 @@ ADVANCED_GAPS = {1.0: (11, 9, 6), 1.5: (16, 14, 9), 2.0: (22, 18, 12)}
 def factor_state():
     """Leave the process-wide factor where it was: the singleton outlives a test and so does its window."""
     from src.ui.text import i18n
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     factor_before = scale.factor()
@@ -97,7 +97,7 @@ def _shell(qapp, factor: float):
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     i18n.configure_i18n("en")
     toolkit_boot.ensure()
@@ -177,7 +177,7 @@ def test_the_window_size_is_design_space_at_every_factor_and_the_rail_is_not(fac
     A module-level `scaled_px(CONST)` would freeze the factor the process started with - that is why the rail resolves
     at call time. The window is the opposite case on purpose: it is design space, so a factor change must leave it alone.
     """
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     for factor in (1.0, 1.5, 2.0):
@@ -285,7 +285,7 @@ def test_the_minimum_is_design_space_and_the_page_stacks_at_two_point_zero(qapp,
     tab's 650 px content floor, so the page STACKS instead of asking for a 353 px horizontal scroll. This pin used to
     assert the opposite (`horizontalScrollBar().maximum() > 0`); it is rewritten with the owner's 2026-11-24 decision.
     """
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     builder, window = _shell(qapp, 2.0)
     try:
@@ -302,7 +302,7 @@ def test_the_minimum_is_design_space_and_the_page_stacks_at_two_point_zero(qapp,
             "page, not a 353 px horizontal scroll")
         # The inset is a DESIGN number; since the gutters follow the factor (2026-12-04) the real inset is
         # `scaled_px(BODY_INSET_PX)`, not the design 18 - reading the constant here measured the wrong page.
-        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px as _scaled_px
+        from sli_ui_toolkit.managers import scaled_px as _scaled_px
 
         assert page.processContainer.width() == viewport - _scaled_px(BODY_INSET_PX), (
             "a stacked column takes the body's whole content width")

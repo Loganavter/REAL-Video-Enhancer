@@ -674,7 +674,7 @@ class _SurfaceBorderFilter(QObject):
     def _button(self):
         """The toolkit `Button` class, resolved once - the import stays out of module scope (scrollbar policy)."""
         if self._button_type is None:
-            from sli_ui_toolkit.ui.widgets.buttons import Button
+            from sli_ui_toolkit.widgets import Button
 
             self._button_type = Button
         return self._button_type
@@ -760,7 +760,7 @@ def install(app, theme: str | None = None) -> list[str]:
     # (`tooltip.background` / `tooltip.text`). The stock QToolTip paints a square, unshadowed rectangle on some
     # platforms, and it is a separate top-level window that ignores the app palette on others - installing the
     # interceptor makes every `setToolTip` in the app use the themed bubble.
-    from sli_ui_toolkit.ui.widgets.atomic.tooltips import install_application_tooltips
+    from sli_ui_toolkit.widgets import install_application_tooltips
 
     install_application_tooltips(app)
 

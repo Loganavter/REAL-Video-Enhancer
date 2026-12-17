@@ -74,7 +74,7 @@ def page(qapp):
     """A real Render Settings tab, shown at factor 1.0 offscreen (`test_general_settings_info.py`'s recipe)."""
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(1.0)
     toolkit_boot.ensure()

@@ -48,7 +48,7 @@ def _shell(qapp, factor: float):
     from src.ui.theme import toolkit_theme
     from src.ui.pages.general_settings import PipelineFacts, PipelineStage
     from src.ui.shell.window import MainWindowShell
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     i18n.configure_i18n("ru")           # the longest labels
     toolkit_boot.ensure()
@@ -80,7 +80,7 @@ def _shell(qapp, factor: float):
 
 @pytest.fixture()
 def factor_state():
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     from src.ui.text import i18n
 
@@ -130,7 +130,7 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
     """
     from PySide6.QtWidgets import QSizePolicy
 
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
     from src.ui.text import i18n
     from src.ui.pages.general_settings import (INFO_RIBBON_BAND_ROWS, INFO_RIBBON_BUTTON_GAP_PX,
                                                INFO_RIBBON_TEXT_ROW, INFO_STAGE_MIN_PX, INFO_STAGE_ORDER,
@@ -204,7 +204,7 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
             row = general.infoStageRows[key][0]
             from PySide6.QtGui import QFontMetrics
 
-            from sli_ui_toolkit.ui.managers.ui_font import ui_font
+            from sli_ui_toolkit.managers import ui_font
 
             needed = QFontMetrics(ui_font(pixel_size=row.size, family=row.family)).horizontalAdvance(row.text or "")
             # The chevron is a region INSIDE the cell, so the caption's room is the rows region, not the whole cell.

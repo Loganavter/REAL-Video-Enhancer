@@ -46,14 +46,14 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from sli_ui_toolkit.managers import NavigationManager  # noqa: E402
 from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus  # noqa: E402
-from sli_ui_toolkit.ui.managers.navigation_sections import ToolbarRowsSection  # noqa: E402
+from sli_ui_toolkit.managers import ToolbarRowsSection  # noqa: E402
 
 
 def _toolkit(qapp) -> None:
     from src.ui.text import i18n
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(1.0)
     i18n.configure_i18n("en")

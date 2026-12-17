@@ -658,7 +658,7 @@ def _general_page(qapp):
                 setattr(module, attr, value)
             _sys.modules[name] = module
 
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     from src.ui.text import i18n
     from src.ui.theme import toolkit_boot
@@ -708,7 +708,7 @@ def test_the_corner_radius_is_the_hosts_to_state(qapp):
     inside a 12 px one (centre 12,12) - a header preview still cutting at 16 left a dark
     crescent of the deck's well inside its corners.
     """
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     previous = scale.factor()

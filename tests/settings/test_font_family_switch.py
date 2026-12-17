@@ -78,7 +78,7 @@ def _settle(qapp, turns: int = 8) -> None:
 @pytest.fixture()
 def font_state():
     """Leave the process-wide face where it was: the `UiFont` singleton outlives every test's window."""
-    from sli_ui_toolkit.ui.managers import UiFont
+    from sli_ui_toolkit.managers import UiFont
 
     from src.ui.text import i18n
 

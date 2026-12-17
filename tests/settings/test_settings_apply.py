@@ -38,7 +38,7 @@ _ROOTS: list[object] = []
 @pytest.fixture(autouse=True)
 def _restore_process_state():
     """The language and the interface factor are process-wide; a test that switches one must not leak it."""
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
     from src.ui.text import i18n
 
     language = i18n.current_language()
@@ -81,7 +81,7 @@ def _tab(qapp, tmp_path, monkeypatch):
     """The real settings glue over the shipped pages, offscreen, with a windowless owner."""
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
     from src.ui.pages.download_page import DownloadPagePage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
@@ -367,7 +367,7 @@ def test_the_language_row_is_pending_until_apply(qapp, tmp_path, monkeypatch):
 
 def test_the_theme_and_the_scale_are_pending_until_apply(qapp, tmp_path, monkeypatch):
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     tab, store, page, _window = _tab(qapp, tmp_path, monkeypatch)
     tab4 = page.rve_settings_page

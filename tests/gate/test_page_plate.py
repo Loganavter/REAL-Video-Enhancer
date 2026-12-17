@@ -38,7 +38,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
+from sli_ui_toolkit.managers import scaled_px  # noqa: E402
 
 from src.ui.shell.window import (PAGE_PLATE_MARGIN_PX, PAGE_PLATE_RADIUS_PX,  # noqa: E402
                                  PAGE_PLATE_TOKEN, MainWindowShell)
@@ -54,7 +54,7 @@ PAGES: dict[str, str] = {
 
 @pytest.fixture()
 def shell(qapp):
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     from src.ui.text import i18n
     from src.ui.theme import toolkit_boot

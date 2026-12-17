@@ -29,7 +29,7 @@ pytest.importorskip("sli_ui_toolkit")
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager  # noqa: E402
+from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
 
 from src.ui.widgets import playback_strip as strip  # noqa: E402
 from src.preview.widgets.video_preview import DIVIDER_REST_ALPHA, VideoPreviewSurface  # noqa: E402
@@ -80,7 +80,7 @@ def test_the_toolkit_playhead_constant_is_read_not_copied():
     The PANE no longer derives a halo from it (its strip is deleted); the module's answer stays pinned because it is
     still the one place the number is read (`playback_strip.timeline_handle_size`).
     """
-    from sli_ui_toolkit.ui.widgets.composite.timeline_widget.widget import TimelineWidget
+    from sli_ui_toolkit.widgets import TimelineWidget
 
     _app()                                   # a toolkit widget needs the application object
     size = strip.timeline_handle_size()

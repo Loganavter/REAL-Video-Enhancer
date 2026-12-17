@@ -16,7 +16,7 @@ build one today (measured 2026-11-28: zero instances in the shell), so this modu
 
 from __future__ import annotations
 
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import ComboBox
 
 #: The one combobox height, in DESIGN px: the toolkit's own minimum, so no host row can squeeze a field below it.

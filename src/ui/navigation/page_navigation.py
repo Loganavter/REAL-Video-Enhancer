@@ -23,7 +23,7 @@ from typing import Callable, Iterable
 
 from PySide6.QtWidgets import QWidget
 
-from sli_ui_toolkit.ui.managers.navigation_sections import AutoNavigationSection
+from sli_ui_toolkit.managers import AutoNavigationSection
 
 Rows = Iterable[QWidget] | Callable[[], Iterable[QWidget]]
 _NESTED = tuple[tuple[QWidget, QWidget], ...]

@@ -101,7 +101,7 @@ def ensure() -> str | None:
 
     families = bundled_fonts.ensure()
     if families:
-        from sli_ui_toolkit.ui.managers import UiFont
+        from sli_ui_toolkit.managers import UiFont
 
         UiFont.get_instance().register_role(MONO_ROLE, families[0], require_fixed_pitch=True)
     return source_dir

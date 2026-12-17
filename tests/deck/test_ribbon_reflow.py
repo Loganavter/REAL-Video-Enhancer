@@ -78,7 +78,7 @@ from src.ui.pages.general_settings import (  # noqa: E402
     ribbon_columns_for,
     ribbon_row_spans,
 )
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
+from sli_ui_toolkit.managers import scaled_px  # noqa: E402
 
 #: The owner's own pipeline: a 2x interpolation, a denoiser and a 2x upscale model - the screenshot's ribbon.
 CONFIGURED = PipelineFacts(
@@ -121,7 +121,7 @@ def language(qapp):
 def _page(qapp) -> GeneralSettingsPage:
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(1.0)
     toolkit_boot.ensure()
@@ -169,7 +169,7 @@ def _row_width(page, key: str, row: int) -> int:
     """The pixel width that row's text needs at the live font and factor."""
     from PySide6.QtGui import QFontMetrics
 
-    from sli_ui_toolkit.ui.managers.ui_font import ui_font
+    from sli_ui_toolkit.managers import ui_font
 
     spec = page.infoStageRows[key][row]
     metrics = QFontMetrics(ui_font(pixel_size=spec.size, bold=(spec.weight == "bold"), family=spec.family))

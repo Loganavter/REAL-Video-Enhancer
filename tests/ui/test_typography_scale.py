@@ -32,7 +32,7 @@ pytest.importorskip("sli_ui_toolkit")
 from PySide6.QtGui import QFont  # noqa: E402
 from PySide6.QtWidgets import QLabel  # noqa: E402
 
-from sli_ui_toolkit.ui.managers import UiFont, UiScale  # noqa: E402
+from sli_ui_toolkit.managers import UiFont, UiScale  # noqa: E402
 
 from src.ui.text import typography
 

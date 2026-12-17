@@ -51,7 +51,7 @@ from src.ui.pages.proc_page import ProcPagePage, TRANSPORT_PLATE_PAD_PX  # noqa:
 @pytest.fixture()
 def process_state():
     """Leave the process-wide factor and language where they were: the singleton outlives the test."""
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     factor_before = scale.factor()
@@ -76,7 +76,7 @@ def _page(qapp, factor: float) -> ProcPagePage:
     """The real process page at `factor`, shown, with the plate in the column's side-mode flow."""
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(factor)
     i18n.configure_i18n("en")
@@ -102,7 +102,7 @@ def test_the_plate_stops_a_scaled_pad_short_of_the_splitter(qapp, process_state,
     a column the merged card cannot hold at 2.0 (its own minimum there is 270 px: the two 118/72 px buttons plus the
     card's insets and one row gap), so the "narrow" case had stopped describing a state the product can reach.
     """
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     # The pad reuses the policy's own inter-pane gap instead of inventing a second design number.
     assert TRANSPORT_PLATE_PAD_PX == PANE_GAP_PX

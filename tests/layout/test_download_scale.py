@@ -38,7 +38,7 @@ pytest.importorskip("sli_ui_toolkit")
 
 from PySide6.QtGui import QTextCursor  # noqa: E402
 
-from sli_ui_toolkit.ui.managers.ui_scale import UiScale, scaled_px  # noqa: E402
+from sli_ui_toolkit.managers import UiScale, scaled_px  # noqa: E402
 
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")

@@ -161,7 +161,7 @@ _ROOTS: list[object] = []
 def _glue(qapp, tmp_path, monkeypatch, stored):
     """The shipped pages + the real SettingsTab glue on a windowless owner (the takeover stand)."""
     from src.ui.theme import toolkit_boot, toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
     from src.ui.pages.download_page import DownloadPagePage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage

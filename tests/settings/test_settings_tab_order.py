@@ -42,7 +42,7 @@ def shell(qapp):
     from src.ui.text import i18n
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
     from src.ui.shell.window import MainWindowShell
 
     i18n.configure_i18n("en")

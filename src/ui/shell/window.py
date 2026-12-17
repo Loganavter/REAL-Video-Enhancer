@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QSpacerIt
     QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
 
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import Button, SurfacePanel
 
 from ..theme import toolkit_theme
@@ -748,7 +748,7 @@ class MainWindowShell:
                     if _SETTLE_DISABLED or page is not (only if only is not None else stack.currentWidget()):
                         continue
                     try:
-                        from sli_ui_toolkit.ui.layout_settle import settle_layout
+                        from sli_ui_toolkit.managers import settle_layout
                     except Exception:
                         continue
                     try:
@@ -930,7 +930,7 @@ class MainWindowShell:
         another build - or a hand edit - falls back to 1.0 instead of building a window nothing fits in.
         """
         from ..settings.settings_store import DEFAULT_UI_SCALE, validate_ui_scale
-        from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+        from sli_ui_toolkit.managers import UiScale
 
         settings = getattr(window, "settings", None)
         values = getattr(settings, "settings", None)
@@ -949,7 +949,7 @@ class MainWindowShell:
         The value and the readout are set BEFORE the connection, exactly like the font row: restoring a saved value
         must not look like a user choice and must not rewrite `settings.txt` while the window opens.
         """
-        from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+        from sli_ui_toolkit.managers import UiScale
 
         tab = self.settingsPage_page.rve_settings_page
         slider = tab.ui_scale
@@ -990,7 +990,7 @@ class MainWindowShell:
     def _ui_scale_changed(self, window) -> None:
         """Apply the factor the slider stands at - the Apply effect (and the Reset path); it writes nothing."""
         from ..settings.settings_store import validate_ui_scale
-        from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+        from sli_ui_toolkit.managers import UiScale
 
         tab = self.settingsPage_page.rve_settings_page
         slider = tab.ui_scale

@@ -55,8 +55,8 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QLabel, QRhiWidget
 
-from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+from sli_ui_toolkit.theme import ThemeManager
+from sli_ui_toolkit.managers import scaled_px
 
 from ...ui.text import typography
 from ...ui.text.i18n import tr

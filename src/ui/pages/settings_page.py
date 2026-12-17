@@ -56,7 +56,7 @@ class _HiddenTabResizeSettle(QObject):
             fit = getattr(self._host, "_fit_pages", None)
             if callable(fit):
                 fit()
-            from sli_ui_toolkit.ui.layout_settle import settle_layout
+            from sli_ui_toolkit.managers import settle_layout
             for index in range(self._host.count()):
                 page = self._host.widget(index)
                 if page is None:

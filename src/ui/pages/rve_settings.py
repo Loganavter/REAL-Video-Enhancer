@@ -18,7 +18,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 from sli_ui_toolkit.widgets import Button, CheckBox, ComboBox, Slider, SurfacePanel, Text
 from ..text.typography import apply, available_families, BODY_PT
 from src.ui.pages.handles import AppSettingsHandles
-from sli_ui_toolkit.ui.managers.ui_scale import MAX_FACTOR, MIN_FACTOR
+from sli_ui_toolkit.managers import MAX_FACTOR, MIN_FACTOR
 from ..text import i18n
 from ..layout.layout_metrics import scale_layout
 

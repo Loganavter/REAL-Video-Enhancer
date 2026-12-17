@@ -42,7 +42,7 @@ if "cpuinfo" not in sys.modules:
 @pytest.fixture()
 def scale():
     """Set the interface factor for one test and restore the live one afterwards."""
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     manager = UiScale.get_instance()
     before = manager.factor()
@@ -160,7 +160,7 @@ def test_a_host_resize_re_centres_a_live_toast(qapp, scale):
 @pytest.mark.parametrize("factor", [1.0, 1.5])
 def test_the_toast_message_is_set_at_the_app_s_body_step(qapp, scale, factor):
     """The painted message is the BODY step plus three points (``label_px(BODY_PT + 3)`` design px), not the control scale."""
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     from src.ui.dialogs.toolkit_dialogs import toast_text_px
     from src.ui.text.typography import BODY_PT, CONTROL_PX, label_px
@@ -193,7 +193,7 @@ def test_the_toast_message_is_set_at_the_app_s_body_step(qapp, scale, factor):
 
 def test_the_body_size_survives_an_interface_scale_change(qapp, scale):
     """A live scale change re-applies the toolkit's typography; the manager's pass must land AFTER it."""
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     from src.ui.dialogs.toolkit_dialogs import toast_text_px
 

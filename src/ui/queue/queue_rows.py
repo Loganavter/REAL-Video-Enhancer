@@ -47,7 +47,7 @@ from typing import Any, Callable
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, QRectF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QRegion
 from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout, QWidget
-from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, MarqueeState
+from sli_ui_toolkit.widgets import MarqueeBandWidget, MarqueeState
 from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea
 
 from ...render_jobs import fps_text, percentage, short_duration, state_text, task_rate
@@ -248,7 +248,7 @@ class QueueRowMetrics:
     @classmethod
     def resolve(cls) -> "QueueRowMetrics":
         """The live metrics: design px through `scaled_px`, the status column measured in the mono face."""
-        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+        from sli_ui_toolkit.managers import scaled_px
 
         def scaled(value: int) -> int:
             try:
@@ -295,7 +295,7 @@ def _advance(text: str, font_px: int) -> int:
     """How wide `text` is in the mono face a row's numbers are painted in (0 when no font can be resolved)."""
     try:
         from PySide6.QtGui import QFontMetrics
-        from sli_ui_toolkit.ui.managers.ui_font import ui_font
+        from sli_ui_toolkit.managers import ui_font
 
         from ..theme.toolkit_boot import MONO_ROLE
 
@@ -573,7 +573,7 @@ def _line_height(font_px: int) -> int:
     """How tall one painted line of `font_px` is, so a two-row block can split a band by real line heights."""
     try:
         from PySide6.QtGui import QFontMetrics
-        from sli_ui_toolkit.ui.managers.ui_font import ui_font
+        from sli_ui_toolkit.managers import ui_font
 
         return max(1, int(QFontMetrics(ui_font(pixel_size=font_px)).lineSpacing()))
     except Exception:  # pragma: no cover - no Qt font under a stubbed toolkit
@@ -594,7 +594,7 @@ def _meta_lines(text: str, width: int, font_px: int = QUEUE_META_FONT_PX) -> lis
         return []
     try:
         from PySide6.QtGui import QFontMetrics
-        from sli_ui_toolkit.ui.managers.ui_font import ui_font
+        from sli_ui_toolkit.managers import ui_font
 
         metrics = QFontMetrics(ui_font(pixel_size=font_px))
     except Exception:  # pragma: no cover - no Qt font under a stubbed toolkit
@@ -637,7 +637,7 @@ def _tooltip_path(path: str) -> str:
         return ""
     try:
         from PySide6.QtGui import QFontMetrics
-        from sli_ui_toolkit.ui.managers.ui_font import ui_font
+        from sli_ui_toolkit.managers import ui_font
 
         metrics = QFontMetrics(ui_font(pixel_size=QUEUE_META_FONT_PX))
         return metrics.elidedText(path, Qt.TextElideMode.ElideRight, QUEUE_TOOLTIP_PATH_PX)
@@ -1387,7 +1387,7 @@ def _props_line_fits(text: str, width: int, font_px: int) -> bool:
         return False
     try:
         from PySide6.QtGui import QFontMetrics
-        from sli_ui_toolkit.ui.managers.ui_font import ui_font
+        from sli_ui_toolkit.managers import ui_font
 
         metrics = QFontMetrics(ui_font(pixel_size=font_px))
     except Exception:  # pragma: no cover - no Qt font under a stubbed toolkit
@@ -1500,7 +1500,7 @@ def _fit_props_line(full: str, width: int, font_px: int) -> str | None:
     try:
         from PySide6.QtGui import QFontMetrics
 
-        from sli_ui_toolkit.ui.managers.ui_font import ui_font
+        from sli_ui_toolkit.managers import ui_font
 
         fm = QFontMetrics(ui_font(pixel_size=font_px))
     except Exception:  # pragma: no cover - no Qt font under a stubbed toolkit
@@ -2792,13 +2792,13 @@ class QueueRowsView(SurfaceScrollArea):
 
     def content_inset(self) -> int:
         """The air the rows keep from the plate's edges, on every side (design px, scaled)."""
-        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+        from sli_ui_toolkit.managers import scaled_px
 
         return max(0, int(scaled_px(QUEUE_CONTENT_INSET_PX)))
 
     def row_gap(self) -> int:
         """The gap two neighbouring rows keep from each other (design px, scaled)."""
-        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+        from sli_ui_toolkit.managers import scaled_px
 
         return max(0, int(scaled_px(QUEUE_ROW_GAP_PX)))
 
@@ -2955,7 +2955,7 @@ class QueueRowsView(SurfaceScrollArea):
 
     def span(self) -> int:
         """The span a CELL keeps from the plate's left and right edges (design px, scaled)."""
-        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+        from sli_ui_toolkit.managers import scaled_px
 
         return max(0, int(scaled_px(QUEUE_ROW_SPAN_PX)))
 
@@ -3567,7 +3567,7 @@ def _queue_drag_ghost_pixmap(text: str, count: int, metrics: "QueueRowMetrics", 
     """
     from PySide6.QtCore import QRectF
     from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
-    from sli_ui_toolkit.ui.managers.ui_font import ui_font
+    from sli_ui_toolkit.managers import ui_font
 
     pad = max(4, int(round(metrics.inset)))
     accent_strip = max(2, int(round(metrics.inset / 2)))
@@ -3656,7 +3656,7 @@ class _QueueDragGhost(QWidget):
         host = self.parentWidget()
         if host is None or self._pixmap is None or self._pixmap.isNull():
             return
-        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+        from sli_ui_toolkit.managers import scaled_px
 
         local = host.mapFromGlobal(QPoint(global_pos))
         self.move(local.x() + max(1, int(scaled_px(6))), local.y() - self.height() // 2)
@@ -4041,7 +4041,7 @@ class RenderQueueTable(QWidget):
         read as one object (2026-12-10: the queue derived 6 from the row card while the console carried 10, and the
         corners disagreed by eye). The ROWS keep their own card radius; the plate's corners sit outside the row inset.
         """
-        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+        from sli_ui_toolkit.managers import scaled_px
 
         from ..layout.layout_metrics import CONTENT_PLATE_RADIUS_PX
 
@@ -4868,7 +4868,7 @@ class RenderQueueTable(QWidget):
 
     def _autoscroll_drag(self, global_pos: QPoint) -> None:
         """Scroll when the cursor reaches the list's edge: a row dragged past the window must keep travelling."""
-        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+        from sli_ui_toolkit.managers import scaled_px
 
         bar = self._body.verticalScrollBar()
         viewport = self._body.viewport()
@@ -4897,7 +4897,7 @@ class RenderQueueTable(QWidget):
 
     def _show_drop_line(self, viewport_pos: QPoint) -> None:
         """Paint the landing as a line in the GAP it belongs to; hide it when the block would not move."""
-        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+        from sli_ui_toolkit.managers import scaled_px
 
         total = len(self._items)
         if total <= 0 or not self._drag_travel:

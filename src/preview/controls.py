@@ -31,8 +31,8 @@ from PySide6.QtCore import QEvent, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QRegion, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
-from sli_ui_toolkit.ui.widgets.atomic.surface_panel import SurfacePanel
+from sli_ui_toolkit.managers import scaled_px
+from sli_ui_toolkit.widgets import SurfacePanel
 from sli_ui_toolkit.ui.widgets.buttons.layers._base import outline_width
 from sli_ui_toolkit.ui.widgets.buttons.layers.background import rounded_rect_path
 from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
@@ -181,7 +181,7 @@ def _plate_behind(parent: QWidget | None) -> QColor:
     (`toolkit_theme.picture_surface_colour`), which a theme switch restates.
     """
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.widgets.atomic.surface_panel import SurfacePanel
+    from sli_ui_toolkit.widgets import SurfacePanel
 
     from ..ui.theme.toolkit_theme import picture_surface_colour
 

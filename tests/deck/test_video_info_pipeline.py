@@ -57,7 +57,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
+from sli_ui_toolkit.managers import scaled_px  # noqa: E402
 from src.ui.text import i18n
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_RIBBON_BUTTON_GAP_PX,
@@ -102,7 +102,7 @@ def _page(qapp) -> GeneralSettingsPage:
     """A real General Settings page, shown at factor 1.0 with the translator installed on its root."""
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(1.0)
     toolkit_boot.ensure()
@@ -194,7 +194,7 @@ def test_the_ribbon_has_no_frame_anchor_or_count(language, qapp):
 
 def test_the_ribbon_anchor_geometry_follows_a_live_scale_change(language, qapp):
     """The strip radius follows `UiScale.scale_changed`, like every other design number here."""
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     from src.ui.pages.general_settings import INFO_RIBBON_STRIP_RADIUS_PX
 

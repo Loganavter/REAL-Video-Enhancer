@@ -16,7 +16,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `CustomLineEdit` for a
 # `QLineEdit`, `Button` for a `QPushButton`, `CheckBox` for a `QCheckBox`, `ComboBox` for a `QComboBox` and
 # `DoubleSpinBox` for a `QDoubleSpinBox`. Nothing here needs a Qt-shaped compatibility adapter.
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import (CheckBox, ComboBox, DoubleSpinBox, SurfacePanel,
     SurfaceScrollArea, Text)
 from src.ui.widgets.combo_width import cap_combo_to_row

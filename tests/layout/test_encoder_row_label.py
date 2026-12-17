@@ -61,7 +61,7 @@ LONG_COMMAND = ("-c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p -movflags +f
 @pytest.fixture(autouse=True)
 def _scale(qapp):
     """Pin the UI factor at 1.0 for every test; a scale test raises and then restores it."""
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     before = scale.factor()

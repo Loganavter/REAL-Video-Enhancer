@@ -48,8 +48,8 @@ if "resources_rc" not in sys.modules:
 from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager  # noqa: E402
-from sli_ui_toolkit.ui.managers.ui_scale import UiScale, scaled_px  # noqa: E402
+from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
+from sli_ui_toolkit.managers import UiScale, scaled_px  # noqa: E402
 
 from src.preview.controls import (  # noqa: E402
     CAPSULE_PAD,

@@ -33,7 +33,7 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("sli_ui_toolkit")
 
-from sli_ui_toolkit.ui.managers.ui_scale import UiScale  # noqa: E402
+from sli_ui_toolkit.managers import UiScale  # noqa: E402
 
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
@@ -245,7 +245,7 @@ def test_render_settings_has_no_tensorrt_optimization_level_row(qapp):
 @pytest.mark.parametrize("factor", FACTORS)
 def test_the_info_pane_blocks_follow_the_factor(qapp, factor):
     """The pane's toolkit labels scale once (design px -> the toolkit's resolution) and its hairlines/insets scale."""
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     from src.ui.text.typography import CAPTION_PT, GROUP_TITLE_PT, label_px
 

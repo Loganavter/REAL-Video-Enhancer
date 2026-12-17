@@ -26,7 +26,7 @@ from ..text.typography import apply, BODY_PT, DISPLAY_PT, label_px
 from sli_ui_toolkit.widgets import (Button, ImageLabel, RichTextView,  # noqa: F401 - re-exported to tests
                                       SurfacePanel, Text)
 from src.ui.widgets.in_window_menus import InWindowRichTextView
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+from sli_ui_toolkit.managers import scaled_px
 
 from ..layout.scale_follower import ScaleFollower
 from src.ui.pages.handles import HomePageHandles

@@ -65,8 +65,8 @@ pytest.importorskip("sli_ui_toolkit")
 
 from PySide6.QtGui import QColor  # noqa: E402
 
-from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager  # noqa: E402
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
+from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
+from sli_ui_toolkit.managers import scaled_px  # noqa: E402
 
 from src.ui.render.RenderQueue import JobState  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402

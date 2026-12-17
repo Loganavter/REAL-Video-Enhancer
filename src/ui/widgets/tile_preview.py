@@ -48,7 +48,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QMovie, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QWidget
 
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+from sli_ui_toolkit.managers import scaled_px
 
 #: The five effects accepted by :class:`TilePreview`.
 TILE_EFFECTS = ("interpolation", "compression", "denoise", "deblur", "upscale")

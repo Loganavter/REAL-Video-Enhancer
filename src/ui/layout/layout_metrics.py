@@ -85,7 +85,7 @@ def _design_px(value: int) -> int:
     gutter: `setContentsMargins(0, 0, 0, 0)` means "no inset", not "one pixel". Routing the zeros through the clamp
     shrank every card by 2 px and cost three ribbon tests and two splitter tests before it was caught (2026-12-04).
     """
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     return 0 if int(value) == 0 else int(scaled_px(int(value)))
 
@@ -145,7 +145,7 @@ class _RelayoutOnScale(QObject):
         # LAZY on purpose: this module is imported from a DIALOG module, and the app must import before `toolkit_boot`
         # has put the toolkit on `sys.path` - a module-level import here stopped `python3 REAL-Video-Enhancer.py` from
         # starting at all (measured 2026-12-04: `ModuleNotFoundError: sli_ui_toolkit` at `QTcustom` import time).
-        from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+        from sli_ui_toolkit.managers import UiScale
 
         UiScale.get_instance().scale_changed.connect(self._on_scale_changed)
 

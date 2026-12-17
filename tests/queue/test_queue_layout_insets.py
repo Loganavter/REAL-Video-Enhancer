@@ -44,7 +44,7 @@ def _settle(qapp, rounds: int = 8) -> None:
 @pytest.fixture()
 def unit_factor():
     """Pin the UI factor at 1.0: the constants are design px and the numbers below are stated in them."""
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     before = scale.factor()
@@ -104,7 +104,7 @@ def test_the_first_row_starts_at_the_inset_and_the_last_ends_at_the_same_air(qap
     # Horizontally the cells keep a small SPAN from the plate's edges (`QUEUE_ROW_SPAN_PX`), and the captions band is
     # narrowed by the same number so a caption stands over its column. The vertical air is the body's.
     from src.ui.queue.queue_rows import QUEUE_ROW_SPAN_PX
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     span = int(scaled_px(QUEUE_ROW_SPAN_PX))
     # The span belongs to the CELLS: the table's layout keeps no margin (the body and its scrollbar strip stay on the

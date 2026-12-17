@@ -89,7 +89,7 @@ def _page(qapp) -> GeneralSettingsPage:
     """A real General Settings page, shown at factor 1.0 with the translator installed on its root."""
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(1.0)
     toolkit_boot.ensure()
@@ -403,7 +403,7 @@ def unit_factor():
     and in their own file, and fail inside a shard that ran a factor test first. The fixture is the honest fix: a test
     that names 480 px means 480 design px.
     """
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     before = scale.factor()
@@ -474,7 +474,7 @@ def test_the_rows_on_screen_follow_that_decision(language, qapp, unit_factor):
     # and the row is narrower than the card by the air on both sides plus the scrollbar strip. The card widths that sit
     # exactly on those thresholds are therefore derived here, not stamped: hard numbers were true only while the air
     # was the row's own 6 px inset (2026-12-10 the content inset became 10).
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     from src.ui.queue.queue_rows import QUEUE_CONTENT_INSET_PX
 
@@ -556,7 +556,7 @@ def test_the_queue_card_states_its_own_radius_and_top_inset(language, qapp, unit
     """
     from PySide6.QtCore import QPoint
 
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     from src.ui.pages.general_settings import INFO_CARD_INSET_PX, INFO_CARD_RADIUS_PX, INFO_QUEUE_ROWS
 

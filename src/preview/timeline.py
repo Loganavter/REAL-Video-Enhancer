@@ -33,7 +33,7 @@ from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QGuiApplication, QPainter, QPen
 
 from sli_ui_toolkit.theme import ThemeManager
-from sli_ui_toolkit.ui.widgets.atomic.slider import Slider
+from sli_ui_toolkit.widgets import Slider
 
 from .transport import telemetry as _telemetry
 from .state import PreviewCommand, PreviewState

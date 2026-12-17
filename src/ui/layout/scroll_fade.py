@@ -11,7 +11,7 @@ shell pins to `surface.page`.
 
 from __future__ import annotations
 
-from sli_ui_toolkit.ui.widgets.atomic.minimalist_scrollbar import OverlayScrollArea
+from sli_ui_toolkit.widgets import OverlayScrollArea
 
 
 def apply_edge_fades(root) -> int:

@@ -72,8 +72,8 @@ from ...sidecar_paths import report_path_for_output
 from ..layout.layout_metrics import scale_layout
 
 if TOOLKIT_AVAILABLE:  # pragma: no branch - the toolkit is what the window is made of
-    from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.theme import ThemeManager
+    from sli_ui_toolkit.managers import scaled_px
     from sli_ui_toolkit.ui.widgets.text.engine.markdown import (
         HeadingBlock,
         InlineKind,

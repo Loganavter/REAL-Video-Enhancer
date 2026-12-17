@@ -48,7 +48,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QWidget,
 )
 
-from sli_ui_toolkit.ui.managers.ui_scale import UiScale, scaled_px  # noqa: E402
+from sli_ui_toolkit.managers import UiScale, scaled_px  # noqa: E402
 
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")

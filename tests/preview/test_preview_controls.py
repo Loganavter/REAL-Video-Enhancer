@@ -50,8 +50,8 @@ from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager  # noqa: E402
-from sli_ui_toolkit.ui.managers.ui_scale import UiScale, scaled_px  # noqa: E402
+from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
+from sli_ui_toolkit.managers import UiScale, scaled_px  # noqa: E402
 from sli_ui_toolkit.widgets import Button  # noqa: E402
 
 from src.preview.actions import ACTIONS, actions_for, build_button, enabled_for  # noqa: E402
@@ -521,7 +521,7 @@ def test_a_theme_switch_re_inks_the_bar_glyphs(controls):
     `button.dialog.default.background` and the member sits on it, so the ink must clear 3:1 there in BOTH looks. The
     rendered proof is the supervisor's live capture (the bar's white capsules with beige members, dark glyphs).
     """
-    from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
+    from sli_ui_toolkit.theme import ThemeManager
 
     from src.preview.controls import glyph_ink
 
@@ -748,7 +748,7 @@ def test_the_produced_pill_is_gone_from_the_overlay(controls):
     A hidden widget still owns its stretch in the row, so the check is structural: the only SurfacePanels under the top
     bar are the two group capsules, and nothing in it paints the word `produced`.
     """
-    from sli_ui_toolkit.ui.widgets.atomic.surface_panel import SurfacePanel
+    from sli_ui_toolkit.widgets import SurfacePanel
     from sli_ui_toolkit.widgets import Text as ToolkitText
 
     top = controls.top_bar
@@ -814,7 +814,7 @@ def test_the_mode_capsule_rests_softer_than_it_answers(controls):
     the light look, which made a theme assumption look like an order-dependent flake. Distance to the plate holds in
     both looks, and that is what the design means.
     """
-    from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
+    from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
 
     from src.preview.actions import (BAR_MEMBER_VARIANT, BAR_PLATE_TOKEN, SOFT_BAR_MEMBER_VARIANT,
@@ -1033,7 +1033,7 @@ def test_the_transport_row_sits_on_a_plate_of_its_own(controls):
     three controls, the content time and the scrubber - is inside that box, so nothing in the row paints on the
     picture. The top bar keeps what it had (its backing is per group, one capsule each).
     """
-    from sli_ui_toolkit.ui.widgets.atomic.surface_panel import SurfacePanel
+    from sli_ui_toolkit.widgets import SurfacePanel
 
     from src.preview.controls import (BOTTOM_HEIGHT, BOTTOM_PLATE_BORDER_TOKEN, BOTTOM_PLATE_TOKEN,
                                          CAPSULE_PAD, GROUP_RADIUS)

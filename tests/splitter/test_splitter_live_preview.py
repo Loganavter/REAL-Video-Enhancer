@@ -35,7 +35,7 @@ from src.ui.pages.general_settings import (  # noqa: E402
     ribbon_columns_for,
 )
 from src.ui.pages.proc_page import SPLIT_SAVE_DELAY_MS  # noqa: E402
-from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
+from sli_ui_toolkit.managers import scaled_px  # noqa: E402
 
 WINDOW_SIZE = (1163, 900)
 
@@ -44,7 +44,7 @@ WINDOW_SIZE = (1163, 900)
 def process_state():
     """Leave the process-wide factor and language where they were: the singletons outlive a test."""
     from src.ui.text import i18n
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     factor_before = scale.factor()
@@ -67,7 +67,7 @@ def _shell(qapp, factor: float = 1.0, *, size=WINDOW_SIZE):
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(factor)
     i18n.configure_i18n("en")
@@ -172,7 +172,7 @@ def _elided(page) -> list[str]:
     """The stage names painted ELIDED at the current arrangement."""
     from PySide6.QtGui import QFontMetrics
 
-    from sli_ui_toolkit.ui.managers.ui_font import ui_font
+    from sli_ui_toolkit.managers import ui_font
 
     general = page.generalSettings_page
     out = []

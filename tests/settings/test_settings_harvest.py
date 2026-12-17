@@ -37,7 +37,7 @@ _ROOTS: list[object] = []
 @pytest.fixture(autouse=True)
 def _restore_process_state():
     """The language and the interface factor are process-wide singletons; a test must not leak either."""
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
     from src.ui.text import i18n
 
     language = i18n.current_language()
@@ -81,7 +81,7 @@ def _glue(qapp, tmp_path, monkeypatch):
     """The real settings glue over the shipped pages, offscreen, with a windowless owner."""
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
     from src.ui.pages.download_page import DownloadPagePage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
@@ -240,7 +240,7 @@ def test_apply_writes_only_the_keys_that_differ_and_saves_once(qapp, tmp_path, m
 def test_apply_applies_the_four_effects_and_the_preview_toggle_in_order(qapp, tmp_path, monkeypatch):
     """The theme, the face, the interface scale, the language and the preview toggle are pending, then applied."""
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
     from src.ui.text import i18n
     from src.ui.text import typography
 

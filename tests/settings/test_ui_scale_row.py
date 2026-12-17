@@ -23,7 +23,7 @@ if "resources_rc" not in sys.modules:
 
 pytest.importorskip("PySide6")
 
-from sli_ui_toolkit.ui.managers.ui_scale import MAX_FACTOR, MIN_FACTOR, UiScale
+from sli_ui_toolkit.managers import MAX_FACTOR, MIN_FACTOR, UiScale
 
 from src.ui.settings.settings_store import DEFAULT_UI_SCALE, UI_SCALE_MAX, UI_SCALE_MIN, validate_ui_scale
 

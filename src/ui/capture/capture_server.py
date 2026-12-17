@@ -1418,7 +1418,7 @@ def install(window) -> None:
         """
         from PySide6.QtWidgets import QApplication
 
-        from sli_ui_toolkit.ui.managers import UiScale
+        from sli_ui_toolkit.managers import UiScale
 
         report = {"stamp": _stamp(), "kind": "scale", "requested": spec.strip(), "error": None}
         manager = UiScale.get_instance()

@@ -53,7 +53,7 @@ def _settle(qapp, rounds: int = 8) -> None:
 @pytest.fixture()
 def unit_factor():
     """Pin the UI factor at 1.0: the numbers below (44 px rows, a ten-row page) are design px."""
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     before = scale.factor()

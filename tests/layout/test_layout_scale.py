@@ -24,7 +24,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
-from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+from sli_ui_toolkit.managers import UiScale
 
 from src.ui.layout import layout_metrics
 

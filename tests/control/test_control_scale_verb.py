@@ -58,7 +58,7 @@ def armed(tmp_path, monkeypatch, qapp):
 
 
 def test_scale_moves_the_toolkit_factor_and_reports_what_it_kept(armed, qapp):
-    from sli_ui_toolkit.ui.managers import MAX_FACTOR, UiScale
+    from sli_ui_toolkit.managers import MAX_FACTOR, UiScale
 
     manager = UiScale.get_instance()
     before = manager.factor()
@@ -77,7 +77,7 @@ def test_scale_moves_the_toolkit_factor_and_reports_what_it_kept(armed, qapp):
 
 
 def test_scale_asks_the_toolkit_for_the_clamp_and_a_bad_number_is_an_error(armed, qapp):
-    from sli_ui_toolkit.ui.managers import MAX_FACTOR, MIN_FACTOR, UiScale
+    from sli_ui_toolkit.managers import MAX_FACTOR, MIN_FACTOR, UiScale
 
     manager = UiScale.get_instance()
     before = manager.factor()

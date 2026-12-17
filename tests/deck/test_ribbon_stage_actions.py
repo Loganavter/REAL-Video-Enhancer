@@ -132,7 +132,7 @@ def _page(qapp, language) -> GeneralSettingsPage:
     """A real General page at factor 1.0, built and shown - the deck needs a shown page to open a stage."""
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(1.0)
     toolkit_boot.ensure()

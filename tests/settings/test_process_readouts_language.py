@@ -80,7 +80,7 @@ REMOVED_KEYS = ("ETA: ", "STATUS: ", "FPS: ", "Status: ")
 @pytest.fixture()
 def language(qapp):
     """The real i18n module at 1.0, English to start, everything process-wide restored afterwards."""
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     factor_before = scale.factor()

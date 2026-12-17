@@ -175,7 +175,7 @@ def test_the_page_handles_name_the_same_widget(qapp):
 @pytest.fixture()
 def unit_factor():
     """Pin the UI factor at 1.0 for a test that states design widths (the shipped row is 44 px at 1.0)."""
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     before = scale.factor()
@@ -1180,7 +1180,7 @@ def test_the_tables_plate_is_the_content_plates_rounded_one_and_the_body_paints_
     `surface_token=None` so one plate shows instead of two. The card already passed `surface_token=None` (its
     `SurfacePanel` is the plate) - that decision must not become a second plate inside the first.
     """
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     from src.ui.layout.layout_metrics import CONTENT_PLATE_RADIUS_PX
 
@@ -1254,7 +1254,7 @@ def test_the_rows_sit_inside_the_frame_and_the_band_shares_the_inset(qapp):
     # the plate). It ends at the VIEWPORT's edge: the body holds the scrollbar's strip in every state, so the last
     # few pixels of the plate belong to the bar rather than to the row. The captions band spans the same box, which is
     # what keeps a caption over its column.
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
 
     from src.ui.queue.queue_rows import QUEUE_ROW_SPAN_PX
 

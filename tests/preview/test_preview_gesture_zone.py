@@ -62,7 +62,7 @@ def _app() -> QApplication:
 @pytest.fixture(autouse=True)
 def _rve_look(qapp):
     """The bars read the app's theme tokens; a bare ThemeManager carries the toolkit's FLUENT ones."""
-    from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
+    from sli_ui_toolkit.theme import ThemeManager
 
     from src.ui.theme import toolkit_theme
 

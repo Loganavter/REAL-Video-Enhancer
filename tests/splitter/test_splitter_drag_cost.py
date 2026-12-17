@@ -74,7 +74,7 @@ GESTURE_COST_CEILING_MS = 1200.0
 def process_state():
     """Leave the process-wide factor and language where they were: the singleton outlives a test."""
     from src.ui.text import i18n
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     factor_before = scale.factor()
@@ -101,7 +101,7 @@ def _shell(qapp, factor: float, *, size=WINDOW_SIZE):
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(factor)
     i18n.configure_i18n("en")

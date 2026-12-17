@@ -118,7 +118,7 @@ def _page(qapp, factor: float = 1.0) -> GeneralSettingsPage:
     """A real General Settings page at `factor`, shown, with the translator installed on its root."""
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(factor)
     toolkit_boot.ensure()
@@ -397,7 +397,7 @@ def test_the_card_text_follows_the_language_and_keeps_its_rows(qapp, language):
 @pytest.fixture()
 def factor_state():
     """Leave the process-wide factor where it was: the singleton outlives the test and its window."""
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     scale = UiScale.get_instance()
     before = scale.factor()
@@ -413,7 +413,7 @@ def _button_label(button) -> str:
 @pytest.mark.parametrize("factor", (1.0, 1.5, 2.0))
 def test_the_all_button_uses_the_shared_control_height(qapp, language, factor_state, factor):
     """The owner's "normal size" is the app's control height, not a new 16 px literal."""
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from sli_ui_toolkit.managers import scaled_px
     from src.ui.widgets.combo_height import COMBO_HEIGHT_PX
 
     page = _page(qapp, factor)

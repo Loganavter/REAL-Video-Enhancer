@@ -109,7 +109,7 @@ def _page(qapp, language, *, factor: float = 1.0, width: int = 900) -> GeneralSe
     """
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from sli_ui_toolkit.managers import UiScale
 
     UiScale.get_instance().set_factor(factor)
     toolkit_boot.ensure()

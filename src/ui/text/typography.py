@@ -82,7 +82,7 @@ def font(
 
     A returned ``QFont`` is a snapshot: use :func:`apply` for a widget that must follow a later change.
     """
-    from sli_ui_toolkit.ui.managers import UiFont
+    from sli_ui_toolkit.managers import UiFont
 
     return UiFont.get_instance().resolve(
         point_size=pt, bold=bold, italic=italic, underline=underline, family=family
@@ -125,7 +125,7 @@ def apply_font_family(family: str | None, available=None) -> str:
     app's default face (an empty override, so ``UiFont`` follows ``QApplication.font()`` again), with the refused name
     in the log, so a garbled ``settings.txt`` cannot ask Qt for a missing face.
     """
-    from sli_ui_toolkit.ui.managers import UiFont
+    from sli_ui_toolkit.managers import UiFont
 
     from ..settings.settings_store import validate_font_family
 
@@ -180,7 +180,7 @@ def apply(
         widget.setUnderline(bool(underline))
         widget.setPixelSize(None if pt is None else label_px(pt))
         return
-    from sli_ui_toolkit.ui.managers import UiFont
+    from sli_ui_toolkit.managers import UiFont
 
     UiFont.get_instance().apply(
         widget, point_size=pt, bold=bold, italic=italic, underline=underline, family=family
@@ -211,7 +211,7 @@ CONTROL_RATIO = CONTROL_PX / label_px(BODY_PT)
 
 def apply_control_font(widget) -> None:
     """Pin one toolkit control to RVE's control scale (``CONTROL_PX`` design px, scaled once by ``UiScale``)."""
-    from sli_ui_toolkit.ui.managers import UiFont
+    from sli_ui_toolkit.managers import UiFont
 
     UiFont.get_instance().apply(widget, pixel_size=CONTROL_PX)
 
