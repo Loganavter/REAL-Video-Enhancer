@@ -211,3 +211,13 @@ def test_the_defaults_are_what_the_settings_page_expects(tmp_path):
     ):
         assert key in settings.settings
         assert key in settings.allowedSettings
+
+
+def test_torch_2_15_is_an_allowed_pytorch_version(tmp_path):
+    """Torch2_15 is selectable and persists, while the golden default stays 2.9.0."""
+    settings = make(tmp_path)
+    assert "2.15.0" in settings.allowedSettings["pytorch_version"]
+    settings.writeSetting("pytorch_version", "2.15.0")
+    assert "pytorch_version,2.15.0\n" in read(tmp_path)
+    assert make(tmp_path).settings["pytorch_version"] == "2.15.0"
+    assert settings.defaultSettings["pytorch_version"] == "2.9.0"

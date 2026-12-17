@@ -2,7 +2,16 @@ import os
 from PySide6.QtWidgets import QMainWindow
 from ..dialogs.QTcustom import RegularQTPopup, NetworkCheckPopup, remove_combobox_item_by_text
 from ...integrations.DownloadDeps import DownloadDependencies
-from ...constants import IS_FLATPAK, PLATFORM, CWD, USE_LOCAL_BACKEND, HOME_PATH, PLATFORM, IS_FLATPAK, CWD, CPU_ARCH
+from ...integrations import TrtStacks
+from ...constants import (
+    IS_FLATPAK,
+    PLATFORM,
+    CWD,
+    USE_LOCAL_BACKEND,
+    HOME_PATH,
+    CPU_ARCH,
+    PYTHON_VERSION,
+)
 from ...models.BuiltInTorchVersions import TorchVersion
 from ..system.GPUDetect import GPUDetect
 from ...Util import FileHandler
@@ -183,7 +192,16 @@ class DownloadTab:
                 "Please select a valid PyTorch version from the dropdown."
             )
             return
-        if current_pytorch_backend == "cuda" or dep.lower() == "tensorrt":
+        is_tensorrt = dep.lower() == "tensorrt"
+        if is_tensorrt and install:
+            available = TrtStacks.available_stacks(PLATFORM, CPU_ARCH, PYTHON_VERSION)
+            if not available:
+                RegularQTPopup(TrtStacks.availability_error(PLATFORM, CPU_ARCH, PYTHON_VERSION))
+                return
+        if is_tensorrt:
+            # Both TensorRT stacks share torch 2.15.0+cu132 regardless of the dropdown's older CUDA selection.
+            pytorch_backend = TrtStacks.TORCH_CUDA_SUFFIX
+        elif current_pytorch_backend == "cuda":
             pytorch_backend = pytorch_ver.cuda_version
         elif current_pytorch_backend == "rocm":
             pytorch_backend = pytorch_ver.rocm_version
