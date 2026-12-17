@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Optional
 
+from . import TrtStacks
 from ..constants import (
     PLATFORM,
     PYTHON_DIRECTORY,
@@ -218,6 +219,20 @@ class VCRedList(Dependency):
                 )
 
 
+CUPY_CUDA_PACKAGE = "cupy-cuda12x==13.3.0"
+
+
+def _wheel_suffix(torch_backend: Optional[str]) -> str:
+    text = str(torch_backend or "").strip().lower()
+    if not text:
+        return ""
+    return text if text[0] in "+-" else "+" + text
+
+
+def _is_cuda_backend(torch_backend: Optional[str]) -> bool:
+    return _wheel_suffix(torch_backend).startswith("+cu")
+
+
 class DownloadDependencies:
     """
     Downloads platform specific dependencies python and ffmpeg to their respective locations and creates the directories
@@ -226,12 +241,7 @@ class DownloadDependencies:
     def __init__(self, use_torch_nightly:bool = False):
         self.use_torch_nightly = use_torch_nightly
 
-    def pip(
-        self,
-        deps: list,
-        install: bool = True,
-    ):  # going to have to make this into a qt module pop up
-        command = []
+    def _prepare_pip_environment(self) -> Optional[str]:
         if PLATFORM == "linux" and IS_STEAM:
             # Define the list of environment variables known to conflict with Steam/Linux Runtime
             conflict_vars = [
@@ -249,14 +259,62 @@ class DownloadDependencies:
                 if var in os.environ:
                     log(f"Unsetting {var}: {os.environ[var]}")
                     del os.environ[var] # This removes the variable for the current process
-        command += [
+        orig_temp = os.environ.get("TMPDIR")
+        os.environ["TMPDIR"] = TEMP_DOWNLOAD_PATH
+        return orig_temp
+
+    @staticmethod
+    def _restore_pip_environment(orig_temp: Optional[str]) -> None:
+        if orig_temp is None:
+            os.environ.pop("TMPDIR", None)
+        else:
+            os.environ["TMPDIR"] = str(orig_temp)
+
+    def _run_pip_command(
+        self,
+        command: list,
+        total_deps: int,
+        *,
+        title: str = "Download Dependencies",
+        purge_cache: bool = True,
+    ) -> int:
+        log("Downloading Deps: " + str(command))
+        log("Total Dependencies: " + str(total_deps))
+
+        d = DisplayCommandOutputPopup(
+            command=command,
+            title=title,
+            progressBarLength=total_deps,
+        )
+
+        return_code = d.get_return_code()
+
+        if purge_cache:
+            purge_command = [
+                PYTHON_EXECUTABLE_PATH,
+                "-m",
+                "pip",
+                "cache",
+                "purge",
+            ]
+            DisplayCommandOutputPopup(
+                command=purge_command,
+                title="Purging Cache",
+                progressBarLength=1,
+            )
+        return return_code
+
+    def pip(
+        self,
+        deps: list,
+        install: bool = True,
+    ):  # going to have to make this into a qt module pop up
+        command = [
             PYTHON_EXECUTABLE_PATH,
             "-m",
             "pip",
             "install" if install else "uninstall",
         ]
-        origTemp = os.environ.get("TMPDIR")
-        os.environ["TMPDIR"] = TEMP_DOWNLOAD_PATH
         if install:
             command += [
                 "--no-warn-script-location",
@@ -273,32 +331,11 @@ class DownloadDependencies:
         command += deps
         # totalDeps = self.get_total_dependencies(deps)
         totalDeps = len(deps)
-        log("Downloading Deps: " + str(command))
-        log("Total Dependencies: " + str(totalDeps))
-
-        d = DisplayCommandOutputPopup(
-            command=command,
-            title="Download Dependencies",
-            progressBarLength=totalDeps,
-        )
-
-        return_code = d.get_return_code()
-
-        command = [
-            PYTHON_EXECUTABLE_PATH,
-            "-m",
-            "pip",
-            "cache",
-            "purge",
-        ]
-        DisplayCommandOutputPopup(
-            command=command,
-            title="Purging Cache",
-            progressBarLength=1,
-        )
-        if origTemp:
-            os.environ["TMPDIR"] = str(origTemp)
-        return return_code
+        origTemp = self._prepare_pip_environment()
+        try:
+            return self._run_pip_command(command, totalDeps)
+        finally:
+            self._restore_pip_environment(origTemp)
 
     def getPlatformIndependentDeps(self):
         platformIndependentdeps = [
@@ -316,18 +353,87 @@ class DownloadDependencies:
             "pillow==11.1.0",
         ]
         return platformIndependentdeps
-    
-    def downloadPythonDeps(self, backend, torch_version: Optional[str] = "2.7.0", torchvision_version: Optional[str] = "0.22.0", torch_backend: Optional[str] = "cu126", install: bool = True):
+
+    def _shared_torch_deps(self, torch_version: str, torch_backend: Optional[str]) -> list:
+        suffix = _wheel_suffix(torch_backend)
+        deps = [
+            f"torch=={torch_version}{suffix}",
+            "safetensors==0.5.3",
+            "einops==0.8.1",
+        ]
+        # The old condition checked `"cu" in backend`, but callers pass "torch"/"tensorrt" there, so it
+        # was always false. The CUDA suffix lives in torch_backend.
+        if _is_cuda_backend(suffix):
+            deps.append(CUPY_CUDA_PACKAGE)
+        return deps
+
+    def _install_shared_torch_for_tensorrt(self) -> int:
+        """Install the one shared torch 2.15.0+cu132 environment both stacks run against."""
+        deps = self.getPlatformIndependentDeps()
+        deps += self._shared_torch_deps(TrtStacks.TORCH_VERSION, TrtStacks.TORCH_CUDA_SUFFIX)
+        return_code = self.pip(deps, True)
+        if return_code != 0:
+            return return_code
+        torchvision = f"torchvision=={TrtStacks.TORCHVISION_VERSION}{TrtStacks.TORCH_CUDA_SUFFIX}"
+        return self.pip(["--no-deps", torchvision], True)
+
+    def _tensorrt_stacks_for_install(self) -> tuple[str, ...]:
+        available = TrtStacks.available_stacks(PLATFORM, CPU_ARCH, PYTHON_VERSION)
+        for flavor in TrtStacks.STACK_IDS:
+            support = TrtStacks.support_for(flavor, PLATFORM, CPU_ARCH, PYTHON_VERSION)
+            if not support.available:
+                log(TrtStacks.stack_refusal_message(flavor, PLATFORM, CPU_ARCH, PYTHON_VERSION))
+            elif support.note:
+                log(f"TensorRT {flavor} stack: {support.note}")
+            if support.available:
+                log(f"TensorRT {flavor} stack: {TrtStacks.driver_advisory(flavor)}")
+        if not available:
+            log(TrtStacks.availability_error(PLATFORM, CPU_ARCH, PYTHON_VERSION))
+        return available
+
+    def _download_tensorrt(self, install: bool) -> int:
+        if not install:
+            # Removing a stack removes ONLY its vendor root: shared torch/safetensors/einops stay in
+            # site-packages, and both stack roots are removed so neither is left orphaned.
+            for flavor in TrtStacks.STACK_IDS:
+                argv = TrtStacks.uninstall_argv(flavor, PYTHON_EXECUTABLE_PATH, CWD)
+                orig_temp = self._prepare_pip_environment()
+                try:
+                    return_code = self._run_pip_command(argv, 1, purge_cache=False)
+                finally:
+                    self._restore_pip_environment(orig_temp)
+                if return_code != 0:
+                    return return_code
+            return 0
+
+        available = self._tensorrt_stacks_for_install()
+        if not available:
+            return 1
+        return_code = self._install_shared_torch_for_tensorrt()
+        if return_code != 0:
+            return return_code
+        for flavor in available:
+            argv = TrtStacks.install_argv(flavor, PYTHON_EXECUTABLE_PATH, CWD)
+            total = len(TrtStacks.get_stack(flavor).packages)
+            orig_temp = self._prepare_pip_environment()
+            try:
+                return_code = self._run_pip_command(argv, total)
+            finally:
+                self._restore_pip_environment(orig_temp)
+            if return_code != 0:
+                return return_code
+        return 0
+
+    def downloadPythonDeps(self, backend, torch_version: Optional[str] = "2.15.0", torchvision_version: Optional[str] = "0.30.0", torch_backend: Optional[str] = "+cu132", install: bool = True):
         deps = []
         log("Downloading Python Deps for " + backend)
-        log("Torch Version: " + torch_version)
-        log("Torch Backend: " + torch_backend)
-        log("Torchvision Version: " + torchvision_version)
-        
+        log("Torch Version: " + str(torch_version))
+        log("Torch Backend: " + str(torch_backend))
+        log("Torchvision Version: " + str(torchvision_version))
 
         if install: # dont uninstall platform independent deps
             deps = self.getPlatformIndependentDeps()
-            
+
         return_codes = []
         match backend:
             case "ncnn":
@@ -339,43 +445,21 @@ class DownloadDependencies:
                 ]
                 return_code = self.pip(deps, install)
                 return_codes.append(return_code)
-            case "torch" | "tensorrt":
-                deps += [
-                    f"torch=={torch_version}{torch_backend}",  #
-                    "safetensors==0.5.3",
-                    "einops==0.8.1",
-                    
-                ]
-                deps += ["cupy-cuda12x==13.3.0"] if "cu" in backend else []
+            case "torch":
+                deps += self._shared_torch_deps(torch_version, torch_backend)
                 return_code = self.pip(deps, install)
                 return_codes.append(return_code)
-                
+
                 if install:
                     deps = [
                         "--no-deps",
-                        f"torchvision=={torchvision_version}{torch_backend}",
+                        f"torchvision=={torchvision_version}{_wheel_suffix(torch_backend)}",
                     ]
-                    return_code = self.pip(deps, install)
-
-                return_codes.append(return_code)
-
-                if backend == "tensorrt":
-                    trt_ver = "10.12.0.36"
-                    deps = [
-                        f"tensorrt=={trt_ver}",
-                        f"tensorrt_cu12=={trt_ver}",
-                        f"tensorrt-cu12_libs=={trt_ver}",
-                        f"tensorrt_cu12_bindings=={trt_ver}",
-                        
-                    ]
-                    if install:
-                        
-                        torch_version = torch_version[:-1] + "0" # remove the last character (2.7.1 -> 2.7.0), torch tensorrt doesnt release a new version for every new pytorch minor release
-                        deps += ["--no-deps","dllist",f"torch-tensorrt=={torch_version}{torch_backend}"]
-
                     return_code = self.pip(deps, install)
                     return_codes.append(return_code)
-        
+            case "tensorrt":
+                return self._download_tensorrt(install)
+
         for return_code in return_codes:
             if return_code != 0:
                 return return_code
