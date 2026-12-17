@@ -15,7 +15,13 @@ from .interpolate_ifrnet import InterpolateIFRNetTorch
 
 class InterpolateFactory:
     @staticmethod
-    def build_interpolation_method(interpolate_model_path, backend, drba=False):
+    def build_interpolation_method(interpolate_model_path, backend, drba=False, **options):
+        """Resolve the interpolation class for a model.
+
+        ``preflight``/``preflight_frames``/``trt_flavor`` are accepted here and passed to the
+        constructed class by :meth:`build_interpolation`; RIFE reads them in ``__init__`` and
+        forwards them to the TensorRT handler (resolved preflight fast -> RTX, best -> standard).
+        """
         ad = ArchDetect(interpolate_model_path)
         base_arch = ad.getArchBase()
         match base_arch:
@@ -29,3 +35,11 @@ class InterpolateFactory:
                 return InterpolateGMFSSTorch
             case "ifrnet":
                 return InterpolateIFRNetTorch  # IFRNet is a RIFE based architecture
+
+    @staticmethod
+    def build_interpolation(interpolate_model_path, backend, drba=False, **options):
+        """Resolve and instantiate the interpolator, passing preflight/flavor through unchanged."""
+        method = InterpolateFactory.build_interpolation_method(
+            interpolate_model_path, backend, drba
+        )
+        return method(**options)

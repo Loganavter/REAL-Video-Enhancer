@@ -36,6 +36,7 @@ class HandleApplication:
             """from pyinstrument import Profiler
             profiler = Profiler()
             profiler.start()"""
+            self._bootstrap_trt_flavor()
             if self.args.ffmpeg_path == None:
                 from src.utils.get_ffmpeg import download_ffmpeg
                 self.ffmpeg_path = download_ffmpeg()
@@ -134,6 +135,27 @@ class HandleApplication:
         else:
             self.listBackends()
 
+    def _bootstrap_trt_flavor(self):
+        """Select one TensorRT vendor root before any torch_tensorrt/tensorrt import.
+
+        The env pin (RVE_TRT_FLAVOR) wins; otherwise --preflight maps fast->rtx,
+        best->standard, auto->conservative (standard when installed, else RTX). A pinned
+        stack that is missing fails here with an actionable error instead of silently
+        switching.
+        """
+        from src.pytorch.trt_flavor import FLAVORS, FLAVOR_AUTO, FlavorUnavailableError, bootstrap_flavor, normalize_flavor
+        import os as _os
+
+        pin = normalize_flavor(_os.environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
+        if self.args.backend != "tensorrt" and pin == FLAVOR_AUTO:
+            return None
+        try:
+            return bootstrap_flavor(preflight=getattr(self.args, "preflight", "auto"))
+        except FlavorUnavailableError as error:
+            if self.args.backend == "tensorrt" or pin in FLAVORS:
+                raise
+            return None
+
     def batchProcessing(self) -> bool:
         """
         Checks if the input is a text file. If so, it will start batch processing.
@@ -164,6 +186,20 @@ class HandleApplication:
         backendDetect = BackendDetect()
 
         tensorrt_ver = backendDetect.get_tensorrt()
+        tensorrt_flavor = (
+            backendDetect.get_tensorrt_flavor()
+            if hasattr(backendDetect, "get_tensorrt_flavor") else None
+        )
+        torch_tensorrt_ver = (
+            backendDetect.get_torch_tensorrt()
+            if hasattr(backendDetect, "get_torch_tensorrt") else None
+        )
+        trt_flavors = ()
+        if hasattr(backendDetect, "get_available_tensorrt_flavors"):
+            try:
+                trt_flavors = tuple(backendDetect.get_available_tensorrt_flavors())
+            except Exception:
+                trt_flavors = ()
         pytorch_device, pytorch_version = backendDetect.pytorch_device, backendDetect.pytorch_version
         ncnn_ver = backendDetect.get_ncnn()
 
@@ -177,7 +213,14 @@ class HandleApplication:
             half_prec_supp = backendDetect.get_half_precision()
             if half_prec_supp:
                 availableBackends.append("tensorrt")
-                printMSG += f"TensorRT Version: {tensorrt_ver}\n"
+                from src.utils.backend_detect import format_tensorrt_report_lines
+                for _line in format_tensorrt_report_lines(
+                    tensorrt_ver,
+                    flavor=tensorrt_flavor,
+                    torch_tensorrt_version=torch_tensorrt_ver,
+                    flavors_available=trt_flavors,
+                ):
+                    printMSG += _line + "\n"
             else:
                 printMSG += "ERROR: Cannot use tensorrt backend, as it is not supported on your current GPU"
 

@@ -310,6 +310,9 @@ _BUILD_CACHED = re.compile(r"^(?:BACKEND:\s+)?Loading (?:raw )?TensorRT (?:engin
 _MODEL_IN_ENGINE = re.compile(r"^(?P<model>.+?\.(?:pth|pt|onnx|safetensors))(?:_|$)")
 _PRECISION_IN_ENGINE = re.compile(r"_(?P<precision>fp16|fp32|bf16|fp8)(?:_|$)")
 _GPU_IN_ENGINE = re.compile(r"_(?P<gpu>NVIDIA[^_]+?)_trt-")
+_FLAVOR_IN_ENGINE = re.compile(r"_flavor-(?P<flavor>standard|rtx)(?:_|\.|$)")
+_KIND_IN_ENGINE = re.compile(r"_kind-(?P<kind>torchscript|raw)(?:_|\.|$)")
+_RAW_MARKER_IN_ENGINE = re.compile(r"_raw(?:_|\.|$)")
 
 
 def engine_build_history_path(settings_file: str | os.PathLike | None) -> pathlib.Path:
@@ -336,7 +339,16 @@ def build_slot(engine_name: str, *, gpu: str = "") -> "BuildSlot":
     if not device:
         gpu_match = _GPU_IN_ENGINE.search(name)
         device = gpu_match.group("gpu").strip() if gpu_match else "unknown GPU"
-    return BuildSlot(gpu=device, precision=precision, model=model or name)
+    flavor_match = _FLAVOR_IN_ENGINE.search(name)
+    flavor = flavor_match.group("flavor") if flavor_match else ""
+    kind_match = _KIND_IN_ENGINE.search(name)
+    if kind_match:
+        kind = kind_match.group("kind")
+    elif _RAW_MARKER_IN_ENGINE.search(name):
+        kind = "raw"
+    else:
+        kind = ""
+    return BuildSlot(gpu=device, precision=precision, model=model or name, flavor=flavor, kind=kind)
 
 
 @dataclass(frozen=True)
@@ -346,10 +358,17 @@ class BuildSlot:
     gpu: str
     precision: str
     model: str
+    flavor: str = ""
+    kind: str = ""
 
     @property
     def key(self) -> str:
-        return f"{self.gpu or 'unknown GPU'}|{self.precision or 'unknown precision'}|{self.model or 'unknown model'}"
+        key = f"{self.gpu or 'unknown GPU'}|{self.precision or 'unknown precision'}|{self.model or 'unknown model'}"
+        if self.flavor:
+            key += f"|{self.flavor}"
+        if self.kind:
+            key += f"|{self.kind}"
+        return key
 
     @property
     def label(self) -> str:

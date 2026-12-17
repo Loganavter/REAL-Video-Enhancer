@@ -122,6 +122,7 @@ class UpscalePytorch:
         trt_static_shape: bool = False,
         preflight: str = "auto",
         preflight_frames: int | None = None,
+        trt_flavor: str | None = None,
 
     ):
         self.torchUtils = TorchUtils(width=width, height=height,hdr_mode=hdr_mode,device_type=device,
@@ -145,6 +146,7 @@ class UpscalePytorch:
         self.trt_timing_iters = trt_timing_iters
         self.preflight = preflight
         self.preflight_frames = preflight_frames
+        self.trt_flavor = trt_flavor
         # >1 loads that many independent engine contexts and pipelines frames through them:
         # one execution context cannot be used from two CUDA streams, so the win has to come
         # from separate contexts (the approach vs-mlrt reports as 1.7-2.0x on Ada).
@@ -309,18 +311,27 @@ class UpscalePytorch:
                     frames=getattr(self, "preflight_frames", None),
                 )
                 log(format_decision(self.preflight_decision))
-                from .tensor_rt_handler import TorchTensorRTHandler
+                from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
+                from .trt_engine_cache import (
+                    KIND_RAW,
+                    KIND_TORCHSCRIPT,
+                    EngineIdentity,
+                    update_manifest,
+                )
 
+                # Flavor resolved BEFORE any cache check: the engine file name carries the
+                # selected stack and never matches the other stack's engine.
                 trtHandler = TorchTensorRTHandler(
                     model_parent_path=os.path.dirname(self.modelPath),
                     trt_optimization_level=self.trt_optimization_level,
                     preflight=self.preflight_decision.resolved,
+                    trt_flavor=getattr(self, "trt_flavor", None),
                     # RVE_TRT_DEBUG=1 makes torch_tensorrt print how it partitioned the graph - which
                     # ops stayed in torch and how many TRT sub-engines it built. That is the only way
                     # to see whether a graph change splits the engine (ledger E23).
                     debug=os.environ.get("RVE_TRT_DEBUG") == "1",
-
                 )
+                self.trt_handler = trtHandler
                 static_dimensions = f"{self.pad_w}x{self.pad_h}"
                 
                 for i in range(2):
@@ -333,108 +344,115 @@ class UpscalePytorch:
                     f"_opt-{self.trt_opt_shape[0]}x{self.trt_opt_shape[1]}"
                     f"_max-{self.trt_max_shape[0]}x{self.trt_max_shape[1]}"
                 )
-                self.trt_engine_name = os.path.join(
-                    (
-                        f"{os.path.basename(self.modelPath)}"
-                        + f"_{'fp16' if self.dtype == torch.float16 else 'fp32'}"
-                        + f"_{torch.cuda.get_device_name(self.device)}"
-                        + f"_trt-{trtHandler.tensorrt_version}"
-                        + f"_torch_tensorrt-{trtHandler.torch_tensorrt_version}"
-                        + f"_opt-{self.trt_optimization_level}"
-                        # tiling is not part of the plan's own metadata, so it has to be
-                        # in the file name or a stale non-tiled engine would be reused
-                        + (f"_tiling-{self.trt_tiling_level}" if self.trt_tiling_level != "none" else "")
-                        # the head padding is a graph change, not engine metadata: without it in the
-                        # name a cached unpadded engine would be served for a padded model (and the
-                        # other way round). Ledger E19.
-                        + (
-                            f"_headpad{self.upscale_model_wrapper.get_head_pad()}"
-                            if getattr(self, "upscale_model_wrapper", None) is not None
-                            and self.upscale_model_wrapper.get_head_pad()
-                            else ""
-                        )
-                        + (
-                            f"_workspace-{self.trt_workspace_size}"
-                            if self.trt_workspace_size > 0
-                            else ""
-                        )
-                    ),
+                gpu_name = torch.cuda.get_device_name(self.device)
+                head_pad = 0
+                if getattr(self, "upscale_model_wrapper", None) is not None:
+                    head_pad = int(self.upscale_model_wrapper.get_head_pad() or 0)
+                common_identity = dict(
+                    flavor=trtHandler.flavor,
+                    tensorrt_version=trtHandler.tensorrt_version,
+                    torch_tensorrt_version=trtHandler.torch_tensorrt_version,
+                    model=os.path.basename(self.modelPath),
+                    precision="fp16" if self.dtype == torch.float16 else "fp32",
+                    gpu=gpu_name,
+                    opt_level=self.trt_optimization_level,
+                    # tiling is not part of the plan's own metadata, so it has to be
+                    # in the file name or a stale non-tiled engine would be reused
+                    tiling=self.trt_tiling_level,
+                    # the head padding is a graph change, not engine metadata: without it in the
+                    # name a cached unpadded engine would be served for a padded model (and the
+                    # other way round). Ledger E19.
+                    headpad=head_pad,
+                    workspace=self.trt_workspace_size,
                 )
-                self.trt_engine_static_name = self.trt_engine_name + f"_{static_dimensions}.engine"
-                self.trt_engine_dynamic_name = self.trt_engine_name + f"_{dynamic_dimensions}.engine"
+                raw_env = trtHandler.raw_trt_enabled()
+                static_kind = KIND_RAW if raw_env else KIND_TORCHSCRIPT
+                dynamic_kind = KIND_TORCHSCRIPT
+                static_identity = EngineIdentity(
+                    **common_identity, resolution=static_dimensions, kind=static_kind,
+                )
+                dynamic_identity = EngineIdentity(
+                    **common_identity, dynamic_bounds=dynamic_dimensions, kind=dynamic_kind,
+                )
+                identities = {static_identity.base_name(): static_identity,
+                              dynamic_identity.base_name(): dynamic_identity}
+                self.trt_engine_static_name = static_identity.base_name()
+                self.trt_engine_dynamic_name = dynamic_identity.base_name()
                 self.trt_engine_name = self.trt_engine_static_name if self.trt_static_shape else self.trt_engine_dynamic_name
+                engine_kind = static_kind if self.trt_static_shape else dynamic_kind
+                self._engine_kind = engine_kind
 
-                if not trtHandler.check_engine_exists(self.trt_engine_name):
-                    
-                    if self.trt_static_shape:
-                        dynamic_shapes = None
-                        
-                    else:
-                        self.trt_min_shape.reverse()
-                        self.trt_opt_shape.reverse()
-                        self.trt_max_shape.reverse()
+                def _build_and_save(engine_name, kind, shapes):
+                    trt_engine = trtHandler.build_engine(
+                        self.upscale_model_wrapper.get_model(),
+                        self.dtype,
+                        self.device,
+                        example_inputs=self.tensorrt_example_inputs,
+                        trt_engine_name=engine_name,
+                        trt_multi_precision_engine=False,
+                        num_avg_timing_iters=self.trt_timing_iters,
+                        tiling_optimization_level=self.trt_tiling_level,
+                        dynamic_shapes=shapes,
+                        kind=kind,
+                    )
+                    trtHandler.save_engine(
+                        trt_engine,
+                        engine_name,
+                        example_inputs=self.tensorrt_example_inputs,
+                        kind=kind,
+                    )
+                    identity = identities.get(engine_name)
+                    if identity is not None:
+                        update_manifest(os.path.dirname(self.modelPath), identity)
+                    return trt_engine
 
-                        _height = torch.export.Dim("height", min=self.trt_min_shape[0] // modulo, max=self.trt_max_shape[0] // modulo)
-                        _width = torch.export.Dim("width", min=self.trt_min_shape[1] // modulo, max=self.trt_max_shape[1] // modulo)
-                        dim_height = _height * modulo
-                        dim_width = _width * modulo
-                        dynamic_shapes = {"x": {2: dim_height, 3: dim_width}}
+                chosen_dynamic_shapes = None
+                if not self.trt_static_shape:
+                    self.trt_min_shape.reverse()
+                    self.trt_opt_shape.reverse()
+                    self.trt_max_shape.reverse()
 
+                    _height = torch.export.Dim("height", min=self.trt_min_shape[0] // modulo, max=self.trt_max_shape[0] // modulo)
+                    _width = torch.export.Dim("width", min=self.trt_min_shape[1] // modulo, max=self.trt_max_shape[1] // modulo)
+                    dim_height = _height * modulo
+                    dim_width = _width * modulo
+                    chosen_dynamic_shapes = {"x": {2: dim_height, 3: dim_width}}
+                rebuild_shapes = chosen_dynamic_shapes
+                if not trtHandler.check_engine_exists(self.trt_engine_name, kind=engine_kind):
                     try:
-                        trt_engine = trtHandler.build_engine(
-                            self.upscale_model_wrapper.get_model(),
-                            self.dtype,
-                            self.device,
-                            example_inputs=self.tensorrt_example_inputs,
-                            trt_engine_name=self.trt_engine_name,
-                            trt_multi_precision_engine=False,
-                            num_avg_timing_iters=self.trt_timing_iters,
-                            tiling_optimization_level=self.trt_tiling_level,
-                            dynamic_shapes=dynamic_shapes,
-                        )
-                        trtHandler.save_engine(
-                            trt_engine,
-                            self.trt_engine_name,
-                            example_inputs=self.tensorrt_example_inputs,
-                        )
-
+                        _build_and_save(self.trt_engine_name, engine_kind, chosen_dynamic_shapes)
                     except Exception as e:
-                        if dynamic_shapes is not None:
+                        if chosen_dynamic_shapes is not None:
                             print(f"ERROR: building TensorRT engine with dynamic shapes, trying without.\n", file=sys.stderr)
-
-                            if trtHandler.check_engine_exists(self.trt_engine_static_name):
-                                trtHandler.load_engine(
-                                    trt_engine_name=self.trt_engine_static_name
-                                )
-
-                            else:
-
-                                trt_engine = trtHandler.build_engine(
-                                    self.upscale_model_wrapper.get_model(),
-                                    self.dtype,
-                                    self.device,
-                                    example_inputs=self.tensorrt_example_inputs,
-                                    trt_engine_name=self.trt_engine_static_name,
-                                    trt_multi_precision_engine=False,
-                            num_avg_timing_iters=self.trt_timing_iters,
-                            tiling_optimization_level=self.trt_tiling_level,
-                                )
-                                trtHandler.save_engine(
-                                    trt_engine,
-                                    self.trt_engine_static_name,
-                                    example_inputs=self.tensorrt_example_inputs,
-                                )
                             self.trt_engine_name = self.trt_engine_static_name
+                            self._engine_kind = static_kind
+                            engine_kind = static_kind
+                            if not trtHandler.check_engine_exists(self.trt_engine_static_name, kind=static_kind):
+                                try:
+                                    _build_and_save(self.trt_engine_static_name, static_kind, None)
+                                except Exception as static_error:
+                                    raise RuntimeError(
+                                        f"Failed to build TensorRT engine: {static_error}\n"
+                                    ) from static_error
                         else:
                             raise RuntimeError(
                                 f"Failed to build TensorRT engine: {e}\n"
                             )
-                model = trtHandler.load_engine(trt_engine_name=self.trt_engine_name)
+                chosen_name = self.trt_engine_name
+                chosen_kind = self._engine_kind
+                if chosen_name == self.trt_engine_static_name:
+                    rebuild_shapes = None
+
+                def _rebuild_current():
+                    _build_and_save(chosen_name, chosen_kind, rebuild_shapes)
+
+                model = load_or_rebuild(
+                    trtHandler, chosen_name, _rebuild_current, kind=chosen_kind,
+                )
                 self.upscale_model_wrapper.load_model(model)
                 if self.num_streams > 1:
-                    engine_path = os.path.join(
-                        os.path.dirname(self.modelPath),
-                        self.trt_engine_name + TorchTensorRTHandler.trt_path_appendix,
+                    engine_path = trtHandler.engine_path(
+                        self.trt_engine_name, kind=self._engine_kind,
                     )
                     self._slot_models = [model]
                     for _ in range(self.num_streams - 1):

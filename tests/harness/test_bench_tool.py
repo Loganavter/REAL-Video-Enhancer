@@ -298,3 +298,16 @@ def test_size_parsing():
     assert bench.parse_size("3840x2160") == (3840, 2160)
     with pytest.raises(bench.BenchError):
         bench.parse_size("3840")
+
+
+def test_flavored_dual_stack_engine_name_keeps_tiling_and_dtype_parseable():
+    """New engine names append _flavor-{standard|rtx}_kind-{torchscript|raw}; bench metadata still reads them."""
+    flavored = APP_ENGINE_NAME.replace(
+        "_1920x1080.engine",
+        "_1920x1080.engine_2.4.1-dev16_flavor-rtx_kind-raw.engine",
+    )
+    assert bench.tiling_from_engine_name(flavored) == "full"
+    assert bench.dtype_from_engine_name(flavored) == "fp16"
+    standard = flavored.replace("_flavor-rtx_kind-raw", "_flavor-standard_kind-torchscript")
+    assert bench.tiling_from_engine_name(standard) == "full"
+    assert bench.dtype_from_engine_name(standard) == "fp16"

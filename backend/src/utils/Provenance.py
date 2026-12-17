@@ -39,13 +39,50 @@ def device() -> dict:
     return {"device": name, "capability": capability, "driver": driver}
 
 
+def tensorrt_flavor() -> str | None:
+    """The TensorRT stack this process selected (``standard``/``rtx``), or None when unknown."""
+    try:
+        from ..pytorch.trt_flavor import active_flavor, resolve_flavor
+
+        flavor = active_flavor()
+        if flavor:
+            return flavor
+        try:
+            return resolve_flavor("auto").resolved
+        except Exception:
+            pass
+    except Exception:
+        pass
+    try:
+        proxy = getattr(__import__("torch_tensorrt"), "_TensorRTProxyModule", None)
+        package = str(getattr(proxy, "package_name", "") or "").lower()
+        if package in ("tensorrt_rtx", "tensorrt-rtx"):
+            return "rtx"
+        if package == "tensorrt":
+            return "standard"
+    except Exception:
+        pass
+    pin = str(os.environ.get("RVE_TRT_FLAVOR", "")).strip().lower()
+    if pin in ("standard", "rtx"):
+        return pin
+    return None
+
+
 def versions() -> dict:
     found: dict = {}
-    for module, key in (("torch", "torch"), ("triton", "triton"), ("tensorrt", "tensorrt")):
+    for module, key in (
+        ("torch", "torch"),
+        ("triton", "triton"),
+        ("tensorrt", "tensorrt"),
+        ("torch_tensorrt", "torch_tensorrt"),
+    ):
         try:
             found[key] = getattr(__import__(module), "__version__", None)
         except Exception:
             continue
+    flavor = tensorrt_flavor()
+    found["tensorrt_flavor"] = flavor
+    found["trt_flavor"] = flavor
     return found
 
 

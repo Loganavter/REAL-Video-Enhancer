@@ -1,0 +1,476 @@
+"""Engine identity, flavor-aware filenames/cleanup, manifest, load fallback and compile guards.
+
+Pure tests: the TensorRT/torch modules are fakes in ``sys.modules``; nothing imports a real
+GPU stack. Files live under pytest's ``tmp_path``.
+"""
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import os
+import sys
+import types
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+CACHE_PATH = REPO / "backend" / "src" / "pytorch" / "trt_engine_cache.py"
+RVE_VERSION = "2.4.1-dev16"
+
+
+def _load_cache_module():
+    spec = importlib.util.spec_from_file_location("rve_trt_engine_cache_under_test", CACHE_PATH)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+cache = _load_cache_module()
+
+
+def _identity(**overrides):
+    base = dict(
+        flavor="standard",
+        tensorrt_version="10.15.0",
+        torch_tensorrt_version="2.15.0",
+        model="2x_Futsuu_Anime.pth",
+        precision="fp16",
+        resolution="1920x1080",
+        gpu="NVIDIA GeForce RTX 4060 Ti",
+        opt_level=5,
+        tiling="full",
+        headpad=8,
+        workspace=0,
+        kind=cache.KIND_TORCHSCRIPT,
+        appendix=RVE_VERSION,
+    )
+    base.update(overrides)
+    return cache.EngineIdentity(**base)
+
+
+# --- identity / filename -------------------------------------------------------------------------
+def test_identity_key_changes_for_every_cache_relevant_field():
+    base = _identity()
+    variants = [
+        _identity(flavor="rtx"),
+        _identity(tensorrt_version="10.12.0"),
+        _identity(torch_tensorrt_version="2.7.0"),
+        _identity(model="4x_Remacri.pth"),
+        _identity(precision="fp32"),
+        _identity(resolution="1280x720"),
+        _identity(dynamic_bounds="min-128x128_opt-1920x1080_max-1920x1920", resolution=""),
+        _identity(opt_level=3),
+        _identity(tiling="moderate"),
+        _identity(headpad=0),
+        _identity(workspace=1024),
+        _identity(kind=cache.KIND_RAW),
+        _identity(scale=2),
+        _identity(ensemble=True),
+        _identity(variant="encode"),
+        _identity(appendix="2.4.0"),
+    ]
+    keys = {base.key}
+    for variant in variants:
+        assert variant.key not in keys, variant
+        keys.add(variant.key)
+    assert base.key == _identity().key
+
+
+def test_engine_filename_carries_flavor_kind_versions_and_rve_appendix():
+    identity = _identity(flavor="rtx", kind=cache.KIND_RAW)
+    name = identity.filename()
+    assert name.startswith("2x_Futsuu_Anime.pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.15.0_torch_tensorrt-2.15.0")
+    assert "_trt-10.15.0" in name
+    assert "_torch_tensorrt-2.15.0" in name
+    assert "_opt-5" in name
+    assert "_tiling-full" in name
+    assert "_headpad8" in name
+    assert "_flavor-rtx" in name
+    assert "_kind-raw" in name
+    assert "_1920x1080" in name
+    assert f"_{RVE_VERSION}_flavor-rtx_kind-raw.engine" in name
+    appendix = cache.engine_appendix("standard", cache.KIND_TORCHSCRIPT, RVE_VERSION)
+    assert appendix == f"_{RVE_VERSION}_flavor-standard_kind-torchscript.engine"
+
+
+def test_parse_helpers_read_new_tokens_back():
+    name = _identity(flavor="rtx", kind=cache.KIND_RAW).filename()
+    assert cache.parse_engine_flavor(name) == "rtx"
+    assert cache.parse_engine_kind(name) == "raw"
+    assert cache.parse_engine_tensorrt_version(name) == "10.15.0"
+    assert cache.parse_engine_torch_tensorrt_version(name) == "2.15.0"
+    legacy = "x_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.12.0.36_torch_tensorrt-2.7.0_1920x1080.engine"
+    assert cache.parse_engine_flavor(legacy) is None
+    assert cache.parse_engine_kind(legacy) is None
+    assert "raw" in _identity(kind=cache.KIND_RAW).filename()
+
+
+def test_invalid_flavor_or_kind_rejected():
+    with pytest.raises(ValueError):
+        cache.engine_appendix("auto")
+    with pytest.raises(ValueError):
+        cache.engine_appendix("standard", "onnx")
+    with pytest.raises(ValueError):
+        _identity(flavor="other")
+    with pytest.raises(ValueError):
+        _identity(kind="plan")
+
+
+# --- manifest ------------------------------------------------------------------------------------
+def test_manifest_round_trips_and_ignores_corruption(tmp_path):
+    first = _identity()
+    second = _identity(flavor="rtx", kind=cache.KIND_RAW)
+    path = cache.update_manifest(tmp_path, first)
+    assert Path(path).is_file()
+    cache.update_manifest(tmp_path, second)
+    entries = cache.read_manifest(tmp_path)
+    assert set(entries) == {first.filename(), second.filename()}
+    assert entries[first.filename()]["flavor"] == "standard"
+    assert entries[second.filename()]["kind"] == "raw"
+    assert cache.EngineIdentity.from_dict(entries[second.filename()]) == second
+
+    (tmp_path / cache.MANIFEST_FILENAME).write_text("{broken", encoding="utf-8")
+    assert cache.read_manifest(tmp_path) == {}
+
+
+# --- flavor+version scoped cleanup ---------------------------------------------------------------
+def _write(directory: Path, name: str, content: bytes = b"x"):
+    path = directory / name
+    path.write_bytes(content)
+    return path
+
+
+def test_cleanup_deletes_only_stale_same_flavor_files_and_preserves_rtx(tmp_path):
+    current_std = _identity().filename()
+    stale_old_trt = _identity(tensorrt_version="10.12.0").filename()
+    stale_old_tt = _identity(torch_tensorrt_version="2.7.0").filename()
+    stale_old_rve = _identity(appendix="2.4.0").filename()
+    current_rtx = _identity(flavor="rtx").filename()
+    stale_rtx = _identity(flavor="rtx", tensorrt_version="10.12.0", appendix="2.4.0").filename()
+    legacy = "model_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.12.0_torch_tensorrt-2.7.0_1920x1080.engine"
+    raw_plan_current = _identity(kind=cache.KIND_RAW).filename() + ".plan"
+    raw_plan_stale = _identity(kind=cache.KIND_RAW, tensorrt_version="10.12.0").filename() + ".plan"
+    for name in (current_std, stale_old_trt, stale_old_tt, stale_old_rve, current_rtx,
+                 stale_rtx, legacy, raw_plan_current, raw_plan_stale):
+        _write(tmp_path, name)
+    _write(tmp_path, "model.pth", b"not an engine")
+    _write(tmp_path, cache.MANIFEST_FILENAME, b"{}")
+
+    removed = cache.cleanup_stale_engines(
+        tmp_path,
+        flavor="standard",
+        tensorrt_version="10.15.0",
+        torch_tensorrt_version="2.15.0",
+        rve_version=RVE_VERSION,
+    )
+    assert set(removed) == {stale_old_trt, stale_old_tt, stale_old_rve, legacy, raw_plan_stale}
+    remaining = set(os.listdir(tmp_path))
+    assert current_std in remaining
+    assert raw_plan_current in remaining
+    assert current_rtx in remaining, "the other flavor's current engine must survive"
+    assert stale_rtx in remaining, "the other flavor's engines are untouched by standard cleanup"
+    assert "model.pth" in remaining and cache.MANIFEST_FILENAME in remaining
+
+    # Now RTX cleanup sees only RTX files: legacy untagged standard is preserved when RTX runs.
+    removed_rtx = cache.cleanup_stale_engines(
+        tmp_path,
+        flavor="rtx",
+        tensorrt_version="10.15.0",
+        torch_tensorrt_version="2.15.0",
+        rve_version=RVE_VERSION,
+    )
+    assert removed_rtx == [stale_rtx]
+    remaining = set(os.listdir(tmp_path))
+    assert current_std in remaining and current_rtx in remaining
+    assert legacy not in remaining, "legacy untagged standard engines were stale for standard cleanup"
+
+
+def test_cleanup_legacy_untagged_is_treated_as_standard(tmp_path):
+    legacy = "old_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.12.0_torch_tensorrt-2.7.0.engine"
+    _write(tmp_path, legacy)
+    removed_rtx = cache.cleanup_stale_engines(
+        tmp_path, flavor="rtx", tensorrt_version="10.15.0", rve_version=RVE_VERSION)
+    assert removed_rtx == []
+    assert legacy in os.listdir(tmp_path)
+    removed_std = cache.cleanup_stale_engines(
+        tmp_path, flavor="standard", tensorrt_version="10.15.0", rve_version=RVE_VERSION)
+    assert removed_std == [legacy]
+
+
+# --- handler / compile guards with fake torch stack ----------------------------------------------
+@pytest.fixture(scope="module")
+def runtime():
+    """Install minimal fake torch/torch_tensorrt/tensorrt modules for the handler module."""
+    mp = pytest.MonkeyPatch()
+
+    torch = types.ModuleType("torch")
+    torch.__version__ = "2.9.0+cu128"
+
+    def _inference_mode(*args, **kwargs):
+        if args and callable(args[0]) and not kwargs:
+            return args[0]
+        return lambda fn: fn
+
+    torch.inference_mode = _inference_mode
+    torch.float16 = object()
+    torch.float32 = object()
+    torch.float = object()
+    torch.bfloat16 = object()
+    torch.Tensor = object
+    torch.dtype = object
+    torch.device = lambda *a, **k: ("device", a, k)
+    torch.Stream = object
+    torch.set_float32_matmul_precision = lambda *a, **k: None
+    torch.set_grad_enabled = lambda *a, **k: None
+    torch.xpu = SimpleNamespace(is_available=lambda: False)
+    torch.backends = SimpleNamespace(mps=SimpleNamespace(is_available=lambda: False))
+    torch.cuda = SimpleNamespace(
+        is_available=lambda: False,
+        get_device_name=lambda device: "NVIDIA GeForce RTX 4060 Ti",
+        empty_cache=lambda: None,
+        synchronize=lambda: None,
+    )
+
+    nn = types.ModuleType("torch.nn")
+    nn.Module = type("Module", (), {})
+    functional = types.ModuleType("torch.nn.functional")
+    functional.interpolate = lambda *a, **k: None
+    nn.functional = functional
+    torch.nn = nn
+
+    jit = types.ModuleType("torch.jit")
+
+    def _jit_load(path):
+        data = Path(path).read_bytes()
+        if b"bad" in data:
+            raise RuntimeError("serialized engine is corrupt or from an incompatible TensorRT version")
+        class _LoadedModule:
+            def eval(self):
+                return self
+        return _LoadedModule()
+
+    jit.load = _jit_load
+    torch.jit = jit
+
+    export = types.ModuleType("torch.export")
+    export.Dim = lambda *a, **k: object()
+    export.export = lambda *a, **k: SimpleNamespace()
+    exported_program = types.ModuleType("torch.export.exported_program")
+    exported_program.ExportedProgram = type("ExportedProgram", (), {})
+    export.exported_program = exported_program
+    torch.export = export
+
+    private_export = types.ModuleType("torch._export")
+    converter = types.ModuleType("torch._export.converter")
+    converter.TS2EPConverter = type("TS2EPConverter", (), {})
+    private_export.converter = converter
+    torch._export = private_export
+
+    torchvision = types.ModuleType("torchvision")
+    torchvision.__version__ = "0.24.0"
+
+    torch_tensorrt = types.ModuleType("torch_tensorrt")
+    torch_tensorrt.__version__ = "2.15.0"
+    dynamo = types.ModuleType("torch_tensorrt.dynamo")
+    dynamo.compile = lambda *a, **k: SimpleNamespace(_trt_engines=[object()])
+    torch_tensorrt.dynamo = dynamo
+
+    tensorrt = types.ModuleType("tensorrt")
+    tensorrt.__version__ = "10.15.0"
+
+    modules = {
+        "torch": torch,
+        "torch.nn": nn,
+        "torch.nn.functional": functional,
+        "torch.jit": jit,
+        "torch.export": export,
+        "torch.export.exported_program": exported_program,
+        "torch._export": private_export,
+        "torch._export.converter": converter,
+        "torchvision": torchvision,
+        "torch_tensorrt": torch_tensorrt,
+        "torch_tensorrt.dynamo": dynamo,
+        "tensorrt": tensorrt,
+    }
+    mp.delenv("RVE_TRT_FLAVOR", raising=False)
+    mp.delenv("RVE_RAW_TRT", raising=False)
+    for name, module in modules.items():
+        mp.setitem(sys.modules, name, module)
+
+    handler = importlib.import_module("backend.src.pytorch.tensor_rt_handler")
+    yield SimpleNamespace(handler=handler, torch=torch, torch_tensorrt=torch_tensorrt,
+                          tensorrt=tensorrt)
+    for name in ("backend.src.pytorch.tensor_rt_handler", "backend.src.pytorch.torch_utils",
+                 "backend.src.utils.backend_detect", "backend.src.utils.Provenance"):
+        sys.modules.pop(name, None)
+    mp.undo()
+
+
+def _decision(runtime, flavor="standard"):
+    tf = importlib.import_module("backend.src.pytorch.trt_flavor")
+    package = "tensorrt_rtx" if flavor == "rtx" else "tensorrt"
+    return tf.TrtFlavorDecision(flavor, flavor, package, False, "test")
+
+
+def test_handler_cleanup_is_flavor_scoped_and_appendix_has_flavor_kind(runtime, tmp_path):
+    current_std = _identity().filename()
+    stale_std = _identity(tensorrt_version="10.12.0").filename()
+    other_rtx = _identity(flavor="rtx").filename()
+    _write(tmp_path, current_std)
+    _write(tmp_path, stale_std)
+    _write(tmp_path, other_rtx)
+
+    handler = runtime.handler.TorchTensorRTHandler(
+        str(tmp_path), trt_optimization_level=5,
+        flavor_decision=_decision(runtime, "standard"),
+    )
+    assert handler.flavor == "standard"
+    assert "_flavor-standard" in handler.trt_path_appendix
+    assert "_kind-torchscript" in handler.trt_path_appendix
+    names = set(os.listdir(tmp_path))
+    assert current_std in names and other_rtx in names
+    assert stale_std not in names
+
+
+def test_handler_engine_paths_differ_by_flavor_and_raw_kind(runtime, tmp_path):
+    standard = runtime.handler.TorchTensorRTHandler(
+        str(tmp_path), flavor_decision=_decision(runtime, "standard"))
+    rtx = runtime.handler.TorchTensorRTHandler(
+        str(tmp_path), flavor_decision=_decision(runtime, "rtx"))
+    base = _identity().base_name()
+    assert "_flavor-standard" in standard.engine_path(base, cache.KIND_TORCHSCRIPT)
+    assert "_flavor-rtx" in rtx.engine_path(base, cache.KIND_TORCHSCRIPT)
+    raw_path = standard.engine_path(base, cache.KIND_RAW)
+    assert "_kind-raw" in raw_path
+    assert not standard.check_engine_exists(base, cache.KIND_RAW)
+    _write(Path(tmp_path), os.path.basename(raw_path) + ".plan")
+    assert standard.check_engine_exists(base, cache.KIND_RAW)
+    assert not standard.check_engine_exists(base, cache.KIND_TORCHSCRIPT)
+
+
+def test_corrupt_engine_load_is_quarantined_and_rebuilt_once(runtime, tmp_path):
+    handler = runtime.handler.TorchTensorRTHandler(
+        str(tmp_path), flavor_decision=_decision(runtime, "standard"))
+    base = _identity().base_name()
+    engine_path = Path(handler.engine_path(base, cache.KIND_TORCHSCRIPT))
+    handler.trt_path_appendix  # flavor/kind marker present
+    engine_path.write_bytes(b"bad old engine")
+    calls = {"rebuild": 0}
+
+    def rebuild():
+        calls["rebuild"] += 1
+        engine_path.write_bytes(b"good rebuilt engine")
+
+    loaded = runtime.handler.load_or_rebuild(
+        handler, base, rebuild, kind=cache.KIND_TORCHSCRIPT)
+    assert loaded is not None
+    assert calls["rebuild"] == 1
+    assert engine_path.read_bytes() == b"good rebuilt engine"
+    assert (Path(str(engine_path) + ".corrupt")).read_bytes() == b"bad old engine"
+
+
+def test_failed_static_rebuild_raises_explicit_error(runtime, tmp_path):
+    handler = runtime.handler.TorchTensorRTHandler(
+        str(tmp_path), flavor_decision=_decision(runtime, "standard"))
+    base = _identity().base_name()
+    engine_path = Path(handler.engine_path(base, cache.KIND_TORCHSCRIPT))
+    engine_path.write_bytes(b"bad old engine")
+
+    def rebuild_fails():
+        raise RuntimeError("builder exploded")
+
+    with pytest.raises(RuntimeError) as exc:
+        runtime.handler.load_or_rebuild(
+            handler, base, rebuild_fails, kind=cache.KIND_TORCHSCRIPT)
+    message = str(exc.value)
+    assert "could not be loaded or rebuilt" in message
+    assert "standard" in message and "builder exploded" in message
+    assert (Path(str(engine_path) + ".corrupt")).exists()
+
+
+# --- torch_tensorrt compile kwargs capability guard ---------------------------------------------
+class _DType:
+    pass
+
+
+def _kwargs_call(runtime, fake_module, **overrides):
+    calls = {}
+    kwargs = runtime.handler.build_compile_kwargs(
+        fake_module,
+        torch_module=runtime.torch,
+        dtype=_DType(),
+        device=SimpleNamespace(type="cuda"),
+        trt_multi_precision_engine=False,
+        debug=True,
+        num_avg_timing_iters=8,
+        workspace_size=0,
+        min_block_size=1,
+        max_aux_streams=None,
+        optimization_level=5,
+        log_fn=lambda message: calls.setdefault("logs", []).append(message),
+        **overrides,
+    )
+    return kwargs, calls
+
+
+def test_compile_kwargs_keep_precision_and_drop_unsupported_optional(runtime):
+    class FakeModule:
+        __version__ = "2.15.0"
+        dynamo = SimpleNamespace(
+            compile=lambda exported_program, inputs, device, enabled_precisions,
+            use_explicit_typing: {},
+        )
+    kwargs, calls = _kwargs_call(runtime, FakeModule)
+    assert "enabled_precisions" in kwargs, "precision must never be dropped silently"
+    assert kwargs["enabled_precisions"] == {_DType} or len(kwargs["enabled_precisions"]) == 1
+    assert kwargs["use_explicit_typing"] is False
+    assert kwargs["device"] == SimpleNamespace(type="cuda")
+    assert "workspace_size" not in kwargs and "debug" not in kwargs
+    logs = "\n".join(calls.get("logs", []))
+    for dropped in ("debug", "workspace_size", "optimization_level", "num_avg_timing_iters"):
+        assert dropped in logs, f"{dropped} was dropped silently"
+
+
+def test_compile_kwargs_use_compilation_settings_when_compile_has_only_settings(runtime):
+    class CompilationSettings:
+        __dataclass_fields__ = {
+            "device": object(), "enabled_precisions": object(), "use_explicit_typing": object(),
+            "optimization_level": object(), "workspace_size": object(),
+        }
+
+        def __init__(self, **values):
+            self.values = dict(values)
+            self.__dict__.update(values)
+
+    module = SimpleNamespace(
+        __version__="2.15.0",
+        dynamo=SimpleNamespace(
+            compile=lambda exported_program, inputs, settings=None: settings,
+            CompilationSettings=CompilationSettings,
+        ),
+    )
+    kwargs, calls = _kwargs_call(runtime, module)
+    assert "settings" in kwargs
+    settings = kwargs["settings"]
+    assert hasattr(settings, "enabled_precisions")
+    assert settings.use_explicit_typing is False
+    assert settings.device == SimpleNamespace(type="cuda")
+    assert settings.optimization_level == 5
+    assert kwargs.get("enabled_precisions") is None
+    logs = "\n".join(calls.get("logs", []))
+    assert "debug" in logs  # unsupported optional still logged, not silent
+
+
+def test_compile_kwargs_refuse_build_when_precision_cannot_be_passed(runtime):
+    module = SimpleNamespace(
+        __version__="9.9.9",
+        dynamo=SimpleNamespace(compile=lambda exported_program, inputs: None),
+    )
+    with pytest.raises(RuntimeError) as exc:
+        _kwargs_call(runtime, module)
+    message = str(exc.value)
+    assert "enabled_precisions" in message
+    assert "precision" in message.lower()
