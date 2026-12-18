@@ -1647,8 +1647,9 @@ VISIBLE_RANGE_OVERSCAN_SCREENS = 0.5
 #: event repaints one exposed strip. A host chooses it at construction (`QueueRowsView(painted=True)` /
 #: `RenderQueueTable(painted=True)`); the shipped widget path is untouched while this is False.
 #:
-#: It is a PAINTING path only: a hidden row has no pointer, so hover plates, per-region tooltips, the keyboard walk and
-#: the press that selects a row stay on the widget path (see `QueueRowsView`).
+#: The hidden rows are not pointer/focus targets, so the view forwards the pointer, hover, per-region tooltips and the
+#: keyboard walk to the row under the point (the rows stay the ONE gesture implementation; see `QueueRowsView`). It is
+#: still off by default until the real-window drag and focus-ring look are proven live.
 PAINTED_ROWS = False
 
 
@@ -1727,7 +1728,13 @@ def _queue_row_key(row: "QueueRowButton", event) -> bool:
     # a click (focus) and a keyboard walk (focus) the same path.
     next_row = owner.row_at(target)
     if next_row is not None:
-        next_row.setFocus(Qt.FocusReason.OtherFocusReason)
+        body = getattr(owner, "_body", None)
+        if body is not None and callable(getattr(body, "is_painted", None)) and body.is_painted():
+            # The painted path's rows are hidden renderers, so a hidden widget cannot hold keyboard focus; the view
+            # owns the focus and tracks the active row for the next key.
+            body.set_active_row(target)
+        else:
+            next_row.setFocus(Qt.FocusReason.OtherFocusReason)
     event.accept()
     return True
 
@@ -2308,9 +2315,10 @@ class QueueRowsView(SurfaceScrollArea):
     `QueueRowButton`, rendered onto the host's grabbed backdrop, is identical to the composited row within 8 levels in
     both looks (`tests/test_queue_virtualisation.py`).
 
-    The painted path is PAINTING ONLY: the rows it draws are hidden widgets, so hover plates, per-region tooltips, the
-    keyboard walk and the press that selects a row are the widget path's and do not exist here yet. A host that turns it
-    on gets the same extent, the same hit-test arithmetic and the same selection ANSWERS, but not the pointer's.
+    The painted path forwards the pointer, hover, per-region tooltips and the keyboard walk from the viewport to the
+    hidden Renderer row under the pointer (the view owns keyboard focus on this path, since a hidden widget cannot).
+    The row widgets stay the ONE implementation of each gesture; the view only maps viewport coordinates to the row
+    and marks its canvas cell dirty. Wheel scrolling is the scroll area's own.
     """
 
 
@@ -2342,6 +2350,11 @@ class QueueRowsView(SurfaceScrollArea):
         #: The table's logical "the rows area is shown" answer: the painted path keeps its extent widget hidden and
         #: records the answer here instead (`rows_area_visible`).
         self._rows_shown = True
+        #: Painted-path input state: the row under the pointer (hover), the row that took the press, and the row the
+        #: keyboard walk is on (the view itself owns focus; hidden row widgets cannot hold it).
+        self._hover_index: int | None = None
+        self._pressed_index: int | None = None
+        self._active_index: int | None = None
         super().__init__(parent, surface_token=surface_token, fade_token=fade_token,
                          corner_radius=corner_radius,
                          reserve_scrollbar_space=reserve_scrollbar,
@@ -2355,6 +2368,15 @@ class QueueRowsView(SurfaceScrollArea):
             self._backdrop_timer = QTimer(self)
             self._backdrop_timer.setSingleShot(True)
             self._backdrop_timer.timeout.connect(self._refresh_backdrop)
+            # The view is the pointer/keyboard target on this path: its rows are hidden renderers. A non-empty
+            # placeholder tooltip makes Qt deliver the ToolTip event here; the viewport filter answers it per region.
+            self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            self.viewport().setMouseTracking(True)
+            self.viewport().setToolTip("queue")
+            # The app's own tooltip interceptor (`install_application_tooltips`) reads this per-point hook off the
+            # widget it is about to show a tooltip for; the viewport is that widget on this path, so it answers with
+            # the hidden row's region fact.
+            self.viewport().tooltip_at = self._tooltip_at_viewport
         #: The table's answer to "which rows are selected": a table that OWNS the model's list answers from its own
         #: selection, the mirrored one reads the model. Set by `RenderQueueTable`; a body built alone reads its source.
         self.selection_provider: Callable[[], set[int]] | None = None
@@ -2425,8 +2447,156 @@ class QueueRowsView(SurfaceScrollArea):
         if not rect.isEmpty():
             self.viewport().update(rect)
 
+    def _row_hit(self, pos):
+        """`(index, row, row_local)` for a viewport point on the painted path, or None over the air."""
+        if not self._painted:
+            return None
+        point = QPointF(pos)
+        content_y = point.y() + int(self.verticalScrollBar().value())
+        index = self.index_at(int(content_y))
+        if index is None:
+            return None
+        row = self._bound.get(index)
+        if row is None:
+            return None
+        local = QPointF(point.x() - row.x(), content_y - row.y())
+        if not row.rect().contains(local.toPoint()):
+            return None
+        return index, row, local
+
+    def _dispatch_mouse(self, hit, event) -> None:
+        """Deliver a pointer event to the hidden renderer row, in its own local coordinates.
+
+        Dispatched to the row's own handler rather than through `sendEvent`: Qt drops a synthetic MouseMove for a hidden
+        widget before its `mouseMoveEvent` runs, while the handler is the same one the widget path uses.
+        """
+        from PySide6.QtGui import QMouseEvent
+
+        index, row, local = hit
+        before = getattr(row, "_hovered_region", None)
+        forwarded = QMouseEvent(event.type(), local, QPointF(event.globalPosition()),
+                                event.button(), event.buttons(), event.modifiers())
+        kind = event.type()
+        if kind == QEvent.Type.MouseMove:
+            row.mouseMoveEvent(forwarded)
+        elif kind == QEvent.Type.MouseButtonPress:
+            row.mousePressEvent(forwarded)
+        elif kind == QEvent.Type.MouseButtonRelease:
+            row.mouseReleaseEvent(forwarded)
+        elif kind == QEvent.Type.MouseButtonDblClick:
+            row.mouseDoubleClickEvent(forwarded)
+        after = getattr(row, "_hovered_region", None)
+        if kind == QEvent.Type.MouseMove and before != after:
+            self.invalidate_row(index)
+
+    def _set_hover(self, hit) -> None:
+        """Move the row hover to the row under the pointer (or clear it over the air)."""
+        new_index = hit[0] if hit is not None else None
+        if new_index == self._hover_index:
+            return
+        old_index, self._hover_index = self._hover_index, new_index
+        if old_index is not None:
+            old = self._bound.get(old_index)
+            if old is not None:
+                old.leaveEvent(QEvent(QEvent.Type.Leave))
+                self.invalidate_row(old_index)
+
+    def _handle_pointer(self, event) -> bool:
+        """Forward the painted path's pointer events to the row under the pointer; False lets the viewport have it."""
+        kind = event.type()
+        if kind == QEvent.Type.Leave:
+            self._set_hover(None)
+            return False
+        hit = self._row_hit(event.position())
+        if kind == QEvent.Type.MouseMove:
+            self._set_hover(hit)
+            if hit is not None:
+                self._dispatch_mouse(hit, event)
+            return False
+        if kind == QEvent.Type.MouseButtonPress:
+            if hit is None:
+                return False
+            self._set_hover(hit)
+            self._pressed_index = hit[0]
+            self._active_index = hit[0]
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
+            self._dispatch_mouse(hit, event)
+            self.invalidate_row(hit[0])
+            return True
+        if kind == QEvent.Type.MouseButtonRelease:
+            pressed = self._pressed_index
+            self._pressed_index = None
+            if pressed is not None:
+                row = self._bound.get(pressed)
+                if row is None:
+                    return False
+                point = QPointF(event.position())
+                content_y = point.y() + int(self.verticalScrollBar().value())
+                hit = (pressed, row, QPointF(point.x() - row.x(), content_y - row.y()))
+            if hit is None:
+                return False
+            self._dispatch_mouse(hit, event)
+            self.invalidate_row(hit[0])
+            return True
+        if kind == QEvent.Type.MouseButtonDblClick:
+            if hit is None:
+                return False
+            self._dispatch_mouse(hit, event)
+            self.invalidate_row(hit[0])
+            return True
+        return False
+
+    def _tooltip_at_viewport(self, point) -> str:
+        """The per-region tooltip fact for a viewport point (what the app tooltip interceptor and the event use)."""
+        hit = self._row_hit(QPointF(point))
+        if hit is None:
+            return ""
+        _index, row, local = hit
+        return str(row.tooltip_at(local) or "")
+
+    def _handle_tooltip(self, event) -> bool:
+        """Answer the viewport's ToolTip event with the hidden row's per-region fact."""
+        text = self._tooltip_at_viewport(QPointF(event.pos()))
+        if text:
+            hit = self._row_hit(QPointF(event.pos()))
+            _show_tooltip(hit[1], event.globalPos(), text)
+        return True
+
+    def set_active_row(self, index: int) -> None:
+        """The painted keyboard walk's current row (the view owns focus because the row widgets are hidden)."""
+        self._active_index = int(index)
+
+    def _keyboard_row(self):
+        """The hidden renderer the painted keyboard walk starts from: active row, else model cursor, else the page."""
+        total = len(self._keys)
+        if total <= 0:
+            return None
+        candidates: list[int] = []
+        if self._active_index is not None:
+            candidates.append(self._active_index)
+        owner = self.parentWidget()
+        current = getattr(owner, "currentRow", None)
+        if callable(current):
+            try:
+                candidates.append(int(current()))
+            except Exception:
+                pass
+        selected = sorted(self.selected_rows()) if callable(getattr(self, "selected_rows", None)) else []
+        candidates.extend(selected)
+        first, _last = self.visible_range()
+        if first >= 0:
+            candidates.append(int(first))
+        candidates.append(0)
+        for index in candidates:
+            row = self._bound.get(int(index))
+            if row is not None:
+                return row
+        for index in sorted(self._bound):
+            return self._bound[index]
+        return None
+
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
-        """Paint the viewport from the canvas (the painted path only); everything else is the scroll area's own."""
+        """Paint the viewport from the canvas and route its input to the row under the pointer (painted path only)."""
         if self._painted and watched is self.viewport():
             kind = event.type()
             if kind == QEvent.Type.Paint:
@@ -2440,6 +2610,13 @@ class QueueRowsView(SurfaceScrollArea):
                 self._canvas_key = None
                 self._backdrop = None
                 self._canvas_full = True
+                return super().eventFilter(watched, event)
+            if kind == QEvent.Type.ToolTip:
+                return self._handle_tooltip(event)
+            if kind in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
+                        QEvent.Type.MouseButtonDblClick, QEvent.Type.Leave):
+                if self._handle_pointer(event):
+                    return True
         return super().eventFilter(watched, event)
 
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
@@ -3142,6 +3319,10 @@ class QueueRowsView(SurfaceScrollArea):
         the second, key-only path the rows replaced. Yield them all; the focused row has already answered the ones it
         owns, and everything left belongs to the surrounding navigation section.
         """
+        if self._painted:
+            row = self._keyboard_row()
+            if row is not None and _queue_row_key(row, event):
+                return
         if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Home, Qt.Key.Key_End,
                            Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
             event.ignore()
