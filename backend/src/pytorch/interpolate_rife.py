@@ -52,6 +52,12 @@ class InterpolateRifeTorch(BaseInterpolate):
         self.device: torch.device = TorchUtils.handle_device(device, gpu_id=gpu_id)
         self.dtype = TorchUtils.handle_precision(dtype)
         self.backend = backend
+        if self.backend == "tensorrt" and self.dtype == torch.float16:
+            # fp16 RIFE differed between standard and RTX on high-contrast input (0.494% pixels
+            # >8 levels on the worst frame vs the 0.1% bar); float32 kept parity at 0.038%,
+            # built faster on standard (68s vs 136s) and matched engine size/runtime closely.
+            log("RIFE TensorRT uses float32: fp16 diverged between standard and RTX on high-contrast input")
+            self.dtype = torch.float32
         self.ceilInterpolateFactor = ceilInterpolateFactor
         self.dynamicScaledOpticalFlow = dynamicScaledOpticalFlow
         
@@ -560,12 +566,18 @@ class InterpolateRifeTorch(BaseInterpolate):
         with self.torchUtils.run_stream(self.stream):  # type: ignore
             with self.torchUtils.run_stream(self.prepareStream):  # type: ignore
                 if self.frame0 is None:
-                    self.frame0 = F.pad(img1.get_frame_tensor(),self.padding)
+                    frame_tensor = img1.get_frame_tensor()
+                    if frame_tensor.dtype != self.dtype:
+                        frame_tensor = frame_tensor.to(self.dtype)
+                    self.frame0 = F.pad(frame_tensor,self.padding)
                     if self.encode:
                         self.encode0 = self.encode_Frame(self.frame0, self.prepareStream)
                     return
             
-                frame1 = F.pad(img1.get_frame_tensor(),self.padding)
+                frame_tensor = img1.get_frame_tensor()
+                if frame_tensor.dtype != self.dtype:
+                    frame_tensor = frame_tensor.to(self.dtype)
+                frame1 = F.pad(frame_tensor,self.padding)
             self.torchUtils.sync_stream(self.prepareStream)
             
             if self.encode:

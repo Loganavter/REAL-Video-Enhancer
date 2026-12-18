@@ -303,6 +303,8 @@ def test_rife_accepts_and_forwards_preflight_and_flavor():
                    and node.func.attr == "build_engine"]
     assert build_calls and all("kind" in {kw.arg for kw in call.keywords} for call in build_calls)
     assert "import tensorrt\n" not in source, "RIFE must let the bootstrapped handler import the runtime"
+    assert "RIFE TensorRT uses float32" in source
+    assert "self.dtype = torch.float32" in source
     factory = (REPO / "backend" / "src" / "pytorch" / "interpolate_torch.py").read_text()
     assert "def build_interpolation(" in factory
 
