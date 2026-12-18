@@ -358,7 +358,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "- standard TensorRT 11.4: full TensorRT engine with the fastest per-frame inference; best for long clips (largest download).": "- стандартный TensorRT 11.4: полный движок TensorRT с самым быстрым выводом по кадрам; лучше для длинных роликов (самая большая загрузка).",
         "- TensorRT-RTX 1.7.1: fast engine builds with a smaller portable engine; usually a little slower per frame, best for short clips.": "- TensorRT-RTX 1.7.1: быстрая сборка движка, компактный переносимый движок; обычно чуть медленнее на кадр, лучше для коротких роликов.",
         "- macOS and non-x64 systems: TensorRT is unavailable.": "- macOS и системы не на x64: TensorRT недоступен.",
-        "- Windows x64: only TensorRT-RTX 1.7.1 is offered conditionally (unverified wheels); standard TensorRT 11.4 has no verified Windows wheels yet.": "- Windows x64: условно предлагается только TensorRT-RTX 1.7.1 (непроверенные пакеты); у стандартного TensorRT 11.4 пока нет проверенных пакетов для Windows.",
+        "- Windows x64: both stacks are offered conditionally; cp312 wheels are listed for both stacks, but Windows runtime execution is not yet verified.": "- Windows x64: оба стека предлагаются условно; пакеты cp312 для обоих стеков есть в индексах, но работа на Windows ещё не проверена.",
         "DirectML - NOT IMPLEMENTED YET (All DirectX12 capable GPUs, faster inference, small download, Windows only)": "DirectML — пока НЕ РЕАЛИЗОВАНО (любые GPU с DirectX12, быстрее, небольшая загрузка, только Windows)",
         "Collapse the preview band": "Свернуть полосу превью",
         "Expand the preview band": "Развернуть полосу превью",

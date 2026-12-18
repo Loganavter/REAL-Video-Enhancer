@@ -89,20 +89,23 @@ def test_tensorrt_install_linux_installs_shared_torch_once_then_both_stacks(stan
     assert all_flags.count("torch==2.15.0+cu132") == 1, "shared torch is installed once, not per stack"
 
 
-def test_tensorrt_install_windows_installs_only_rtx_and_logs_standard_refusal(stand, monkeypatch):
+def test_tensorrt_install_windows_installs_both_conditional_stacks(stand, monkeypatch):
     deps, popup, logs = stand
     monkeypatch.setattr(DownloadDeps, "PLATFORM", "win32")
 
     assert deps.downloadPythonDeps("tensorrt", "2.15.0", "0.29.1", "+cu132", True) == 0
 
     commands = _commands(popup)
-    assert len(commands) == 3, commands
-    rtx = commands[-1]
+    assert len(commands) == 4, commands  # shared torch, torchvision, standard stack, rtx stack
+    shared, torchvision, standard, rtx = commands
+    assert standard == TrtStacks.install_argv("standard", "/opt/rve/python/bin/python3", "/opt/rve")
     assert rtx == TrtStacks.install_argv("rtx", "/opt/rve/python/bin/python3", "/opt/rve")
-    assert all("trt-standard-2.15.0" not in " ".join(command) for command in commands)
-    assert any("no verified wheel" in line for line in logs)
+    assert "--no-deps" in torchvision and "torchvision==0.29.1+cu132" in torchvision
+    assert "torch==2.15.0+cu132" in shared
     assert any("unverified" in line.lower() for line in logs)
-    assert any("conditional" in line.lower() or "torch 2.15.0+cu132" in line for line in logs)
+    assert any("conditional" in line.lower() for line in logs)
+    assert any("torch 2.15.0+cu132" in line for line in logs)
+    assert not any("no verified wheel" in line for line in logs)
 
 
 @pytest.mark.parametrize(

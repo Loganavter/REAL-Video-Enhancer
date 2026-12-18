@@ -162,8 +162,8 @@ def test_tensorrt_stack_status_text_names_versions_platform_limits_and_windows_c
     assert "verified" in linux
 
     win = status_for("win32", "x86_64", "3.12.9")
-    assert "TensorRT-RTX 1.7.1" in win and "conditional" in win
-    assert "unverified" in win
+    assert "standard TensorRT 11.4" in win and "TensorRT-RTX 1.7.1" in win
+    assert "conditional" in win and "unverified" in win
 
     mac = status_for("darwin", "arm64", "3.12.9")
     assert "unavailable" in mac.lower() and "macOS" in mac
@@ -211,3 +211,4 @@ def test_download_tab_disables_tensorrt_and_sets_status_when_unsupported(monkeyp
     tab._apply_tensorrt_stack_availability()
     assert button.enabled is True
     assert "conditional" in button.tooltip and "TensorRT-RTX 1.7.1" in button.tooltip
+    assert "standard TensorRT 11.4" in button.tooltip

@@ -93,25 +93,26 @@ def test_linux_x86_64_python312_allows_both_stacks():
     assert TrtStacks.available_stacks("linux", "x86_64", (3, 12)) == ("standard", "rtx")
 
 
-def test_windows_x64_rtx_is_conditional_and_standard_refused_as_unverified():
+def test_windows_x64_both_stacks_are_conditional_with_index_verified_wheels():
     standard = TrtStacks.support_for("standard", "win32", "x86_64", "3.12.9")
-    assert standard.available is False
-    assert standard.status == "unverified"
-    assert "no verified wheel" in standard.reason
-    assert "torch_tensorrt" in standard.reason and "tensorrt_cu13_bindings" in standard.reason
+    assert standard.available is True
+    assert standard.status == "conditional"
+    assert "unverified" in standard.note
+    assert "torch_tensorrt" in standard.note and "tensorrt_cu13_bindings" in standard.note
+    assert "torch 2.15.0+cu132" in standard.note
 
     rtx = TrtStacks.support_for("rtx", "win32", "x86_64", "3.12.9")
     assert rtx.available is True
     assert rtx.status == "conditional"
     assert "unverified" in rtx.note
     assert "torch 2.15.0+cu132" in rtx.note
-    assert "tensorrt_cu13_bindings" in rtx.note
+    assert "tensorrt_rtx_cu13_bindings" in rtx.note
 
-    assert TrtStacks.available_stacks("win32", "x86_64", "3.12.9") == ("rtx",)
-    assert "no verified wheel" in TrtStacks.stack_refusal_message("standard", "win32", "x86_64", "3.12.9")
+    assert TrtStacks.available_stacks("win32", "x86_64", "3.12.9") == ("standard", "rtx")
+    assert TrtStacks.stack_refusal_message("standard", "win32", "x86_64", "3.12.9") == ""
     assert TrtStacks.stack_refusal_message("rtx", "win32", "x86_64", "3.12.9") == ""
     # AMD64 / windows aliases normalize to the same policy row.
-    assert TrtStacks.available_stacks("windows", "AMD64", "3.12.9") == ("rtx",)
+    assert TrtStacks.available_stacks("windows", "AMD64", "3.12.9") == ("standard", "rtx")
 
 
 def test_macos_is_refused_for_both_stacks_with_an_explicit_reason():

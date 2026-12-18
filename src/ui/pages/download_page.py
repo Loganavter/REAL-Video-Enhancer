@@ -439,7 +439,7 @@ class DownloadPagePage:
             '- standard TensorRT 11.4: full TensorRT engine with the fastest per-frame inference; best for long clips (largest download).',
             '- TensorRT-RTX 1.7.1: fast engine builds with a smaller portable engine; usually a little slower per frame, best for short clips.',
             '- macOS and non-x64 systems: TensorRT is unavailable.',
-            '- Windows x64: only TensorRT-RTX 1.7.1 is offered conditionally (unverified wheels); standard TensorRT 11.4 has no verified Windows wheels yet.',
+            '- Windows x64: both stacks are offered conditionally; cp312 wheels are listed for both stacks, but Windows runtime execution is not yet verified.',
         )
         self.label_8.setToolTip(trt_tooltip)
         self.downloadTensorRTBtn.setToolTip(trt_tooltip)

@@ -9,11 +9,11 @@ Each stack is installed with ``pip install --target <app_root>/vendor/<stack>`` 
 distributions cannot overwrite each other and an uninstall removes only its own vendor root.
 Uninstall never touches the shared site-packages (torch, safetensors, einops).
 
-Wheel verification as of 2026-12-17: Linux x86_64 cp312 wheels exist for torch 2.15.0+cu132,
-torch_tensorrt_rtx 2.15.0 (manylinux_2_28 and win_amd64), and tensorrt_cu13_bindings 11.4.0.106
-(manylinux_2_28); the standard torch_tensorrt 2.15.0+cu132 stack was verified on the control
-stack. Windows torch/cu132 and tensorrt_cu13_bindings wheels are UNVERIFIED; macOS has no
-TensorRT wheels. ``SUPPORT_POLICY`` is the one table to flip when a wheel is verified later.
+Wheel verification as of 2026-12-18: Linux and Windows x86_64 cp312 wheel indexes list
+torch 2.15.0+cu132, torchvision 0.29.1+cu132, standard torch_tensorrt 2.15.0+cu132,
+RTX torch-tensorrt-rtx 2.15.0+cu132/134, and the matching tensorrt_cu13 / tensorrt_rtx_cu13
+libs and bindings; the Linux stacks were installed and exercised on the control host. Windows
+wheel presence is index-verified only, not runtime-verified; macOS has no TensorRT wheels.
 """
 
 from __future__ import annotations
@@ -103,16 +103,18 @@ SUPPORT_POLICY: dict[tuple[str, str, str], dict[str, StackSupport]] = {
     },
     ("win32", "x86_64", "3.12"): {
         STACK_STANDARD: StackSupport(
-            False,
-            "unverified",
-            "no verified wheel: torch_tensorrt 2.15.0+cu132 and tensorrt_cu13_bindings "
-            "11.4.0.106 have no verified Windows x64 wheels",
+            True,
+            "conditional",
+            note="Windows x64 cp312 wheels are listed in the package indexes (torch 2.15.0+cu132, "
+            "torch_tensorrt 2.15.0+cu132, tensorrt_cu13_libs and tensorrt_cu13_bindings 11.4.0.106) but Windows "
+            "runtime execution is unverified; offered conditionally",
         ),
         STACK_RTX: StackSupport(
             True,
             "conditional",
-            note="Windows x64 wheels for torch 2.15.0+cu132 and tensorrt_cu13_bindings "
-            "11.4.0.106 are unverified; the RTX stack is offered conditionally",
+            note="Windows x64 cp312 wheels are listed in the package indexes (torch 2.15.0+cu132, "
+            "torch-tensorrt-rtx 2.15.0, tensorrt_rtx_cu13_libs and tensorrt_rtx_cu13_bindings 1.7.1.116) but Windows "
+            "runtime execution is unverified; offered conditionally",
         ),
     },
 }
