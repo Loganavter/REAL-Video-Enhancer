@@ -25,7 +25,18 @@ gets 3. Resolution happens in the lane constructors (UpscaleTorch / InterpolateR
 BEFORE the engine cache name is built from the resolved integer, so cached engines stay keyed
 by the level that actually built them. The handler still guards an unresolved "auto"
 defensively.
+
+The measured RTX 4060 Ti seconds stay the prior. Callers on a different GPU can calibrate
+the same decision without touching the map: `build_scale` scales the prediction (e.g. a
+slower GPU's factor), `rebuilds` multiplies the number of builds paid, `build_budget_s`
+replaces MAX_BUILD5_S, and `measured_build_s` overrides the anchor prediction outright when
+an actual build time is known. Invalid (non-finite, non-positive, wrong-type) calibration
+inputs fall back to their defaults, so omitted arguments reproduce the measured-table
+outputs exactly.
 """
+
+import math
+import numbers
 
 LEVEL5_ARCHITECTURES = frozenset({"ESRGAN", "RealESRGAN Compact"})
 FALLBACK_LEVEL = 3
@@ -55,17 +66,45 @@ _BUILD5_ANCHORS: dict[str, list[tuple[int, int, float]]] = {
 }
 
 
-def predict_build5_s(arch_name: str | None, params: int | None, width: int, height: int) -> float | None:
+def _valid_multiplier(value) -> float:
+    """A usable positive finite multiplier, else 1.0 (bool is not a number here)."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return 1.0
+    try:
+        magnitude = float(value)
+    except (OverflowError, ValueError, TypeError):
+        return 1.0
+    if not math.isfinite(magnitude) or magnitude <= 0.0:
+        return 1.0
+    return magnitude
+
+
+def _valid_seconds(value) -> float | None:
+    """A usable non-negative finite seconds value, else None (not provided)."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return None
+    try:
+        seconds = float(value)
+    except (OverflowError, ValueError, TypeError):
+        return None
+    if not math.isfinite(seconds) or seconds < 0.0:
+        return None
+    return seconds
+
+
+def predict_build5_s(arch_name: str | None, params: int | None, width: int, height: int, *,
+                     build_scale: float = 1.0, rebuilds: float = 1) -> float | None:
     """Predicted level-5 build seconds from the nearest measured anchor, scaled by pixels.
 
     The anchor group is the measured parameter count nearest (log distance) to the query's;
-    within it, the anchor whose shape is nearest in log-pixels. None when the architecture has
-    no measured anchors or no shape was given - the caller treats None as over budget.
+    within it, the anchor whose shape is nearest in log-pixels. The result is multiplied by
+    `build_scale` and `rebuilds` when they are positive finite numbers, else each counts as
+    1.0. None when the architecture has no measured anchors or no shape was given - the
+    caller treats None as over budget.
     """
     anchors = _BUILD5_ANCHORS.get(arch_name or "")
     if not anchors or not width or not height:
         return None
-    import math
 
     buckets = sorted({p for p, _, _ in anchors})
     if params:
@@ -75,22 +114,38 @@ def predict_build5_s(arch_name: str | None, params: int | None, width: int, heig
     group = [(px, s) for (p, px, s) in anchors if p == bucket]
     target = width * height
     anchor_px, anchor_s = min(group, key=lambda a: abs(math.log(a[0]) - math.log(target)))
-    return anchor_s * target / anchor_px
+    predicted = anchor_s * target / anchor_px
+    return predicted * _valid_multiplier(build_scale) * _valid_multiplier(rebuilds)
 
 
 def resolve_level(requested, arch_name: str | None = None, params: int | None = None,
-                  width: int = 0, height: int = 0) -> int:
+                  width: int = 0, height: int = 0, *,
+                  build_scale: float = 1.0,
+                  build_budget_s: float | None = None,
+                  measured_build_s: float | None = None,
+                  rebuilds: float = 1) -> int:
     """The concrete builder level for one engine build.
 
     `requested` is the setting value: "auto", or an explicit "0".."5" (a number is returned
     unchanged). Under "auto", a measured winner-family architecture gets 5 only when its
-    predicted level-5 build fits MAX_BUILD5_S at this engine's shape; everything else -
-    measured-at-zero architectures, unmeasured ones, unknowns - takes the fallback.
+    effective level-5 build fits the budget; everything else - measured-at-zero
+    architectures, unmeasured ones, unknowns - takes the fallback.
+
+    The effective build is `measured_build_s` when it is a non-negative finite number,
+    otherwise the anchor prediction multiplied by the valid `build_scale` and `rebuilds`.
+    The budget is `build_budget_s` when it is a non-negative finite number, otherwise
+    MAX_BUILD5_S. Omitted or invalid inputs reproduce the measured-table defaults.
     """
     if requested == "auto" or requested is None:
         if arch_name in LEVEL5_ARCHITECTURES:
-            predicted = predict_build5_s(arch_name, params, width, height)
-            if predicted is not None and predicted <= MAX_BUILD5_S:
+            effective = _valid_seconds(measured_build_s)
+            if effective is None:
+                effective = predict_build5_s(arch_name, params, width, height,
+                                             build_scale=build_scale, rebuilds=rebuilds)
+            budget = _valid_seconds(build_budget_s)
+            if budget is None:
+                budget = float(MAX_BUILD5_S)
+            if effective is not None and effective <= budget:
                 return 5
         return FALLBACK_LEVEL
     return int(requested)
