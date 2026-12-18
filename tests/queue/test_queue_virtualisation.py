@@ -16,7 +16,8 @@ What this file pins, all of it asserted as a NUMBER and by widget IDENTITY rathe
   from;
 * the PAINTED path (`PAINTED_ROWS`, a construction choice, measured 2026-12-10) repaints one exposed strip per scroll
   event instead of every row in view, and paints a row that is pixel-identical (within 8 levels in any channel) to the
-  same row on the widget path, in both looks.
+  same row on the widget path, in both looks; its press/hover/tooltip/keyboard paths answer like the widget path
+  offscreen, while it stays off by default until the real-window drag/focus look is proven live.
 
 Offscreen only: the pixels of a rebound row and the smoothness of a real 300-file scroll are `LIVE-PROOF WANTED`.
 """
@@ -37,7 +38,7 @@ if "resources_rc" not in sys.modules:
 
 from src.ui.render.RenderQueue import RenderQueue  # noqa: E402
 from src.ui.queue.queue_rows import (VISIBLE_RANGE_OVERSCAN_SCREENS, RenderQueueTable, queue_row_painter,
-                               queue_row_text)  # noqa: E402
+                               queue_row_text, queue_tooltip)  # noqa: E402
 
 #: Enough rows that "built everything" and "built the window" are different numbers by an order of magnitude.
 NAMES = 300
@@ -560,6 +561,228 @@ def test_the_painted_path_answers_geometry_and_selection_like_the_widget_path(qa
     assert painted_table.rows() == [] and painted_table.body().content_height() == 0
 
 
+
+def _interactive_table(qapp, *, painted: bool, rows: int = 12):
+    """A wired table over a real queue, the same shape the two hosts build."""
+    table = _painted(painted=painted)
+    queue = RenderQueue(table)
+    table.set_row_painter(queue_row_painter(queue))
+    table.set_row_tooltip_provider(queue_tooltip(queue))
+    for name in _names(rows):
+        queue.add(_job(name))
+    table.refresh()
+    _settle(qapp)
+    return queue, table
+
+
+def _pointer_target(table, index: int, local):
+    """The widget a real pointer event lands on and the point in its own coordinates."""
+    from PySide6.QtCore import QPointF
+
+    row = table.row_at(index)
+    assert row is not None, f"no row at {index}"
+    if table.body().is_painted():
+        body = table.body()
+        box = body._row_viewport_rect(index)
+        return body.viewport(), QPointF(box.x() + local.x(), box.y() + local.y())
+    return row, QPointF(local)
+
+
+def _send_pointer(table, index: int, local, kind, *, button, buttons, modifiers=None):
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    target, point = _pointer_target(table, index, local)
+    modifiers = Qt.KeyboardModifier.NoModifier if modifiers is None else modifiers
+    event = QMouseEvent(kind, point, QPointF(target.mapToGlobal(point.toPoint())),
+                        button, buttons, modifiers)
+    QApplication.sendEvent(target, event)
+
+
+def _click_row_at(qapp, table, index: int, local, *, modifiers=None) -> None:
+    from PySide6.QtCore import QEvent, Qt
+
+    _send_pointer(table, index, local, QEvent.Type.MouseButtonPress,
+                  button=Qt.MouseButton.LeftButton, buttons=Qt.MouseButton.LeftButton, modifiers=modifiers)
+    _send_pointer(table, index, local, QEvent.Type.MouseButtonRelease,
+                  button=Qt.MouseButton.LeftButton, buttons=Qt.MouseButton.NoButton, modifiers=modifiers)
+    _settle(qapp)
+
+
+def _move_row_at(qapp, table, index: int, local) -> None:
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    if table.body().is_painted():
+        _send_pointer(table, index, local, QEvent.Type.MouseMove,
+                      button=Qt.MouseButton.NoButton, buttons=Qt.MouseButton.NoButton)
+    else:
+        # The widget path's row receives the move directly from Qt; call the same handler instead of re-entering the
+        # application's hover coordinator, which would re-test the hidden paint-path rows in the same event.
+        row = table.row_at(index)
+        point = QPointF(local)
+        row.mouseMoveEvent(QMouseEvent(QEvent.Type.MouseMove, point,
+                                       QPointF(row.mapToGlobal(point.toPoint())),
+                                       Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
+                                       Qt.KeyboardModifier.NoModifier))
+    _settle(qapp)
+
+
+def _tooltip_row_at(qapp, table, index: int, local) -> None:
+    from PySide6.QtCore import QPointF, QEvent
+    from PySide6.QtGui import QHelpEvent
+    from PySide6.QtWidgets import QApplication
+
+    target, point = _pointer_target(table, index, local)
+    event = QHelpEvent(QEvent.Type.ToolTip, point.toPoint(), target.mapToGlobal(point.toPoint()))
+    QApplication.sendEvent(target, event)
+    _settle(qapp)
+
+
+def _press_outcomes(qapp, *, painted: bool) -> dict:
+    """Plain, Ctrl, Shift and the menu press, stated as the model's own answers."""
+    from PySide6.QtCore import Qt
+
+    queue, table = _interactive_table(qapp, painted=painted)
+    asked: list = []
+    table.customContextMenuRequested.connect(asked.append)
+    outcomes: dict = {}
+
+    _click_row_at(qapp, table, 2, table.row_at(2).columns().title.center())
+    outcomes["plain"] = (table.selectedRows(), table.currentRow(), table.row_at(2).row_text().selected)
+    _click_row_at(qapp, table, 4, table.row_at(4).columns().title.center(),
+                  modifiers=Qt.KeyboardModifier.ControlModifier)
+    outcomes["ctrl"] = (table.selectedRows(), table.currentRow())
+    _click_row_at(qapp, table, 1, table.row_at(1).columns().title.center(),
+                  modifiers=Qt.KeyboardModifier.ShiftModifier)
+    outcomes["shift"] = (table.selectedRows(), table.currentRow())
+    _click_row_at(qapp, table, 2, table.row_at(2).columns().menu.center())
+    outcomes["menu"] = (len(asked), table.selectedRows(), table.currentRow())
+    assert queue.selectedRows() == table.selectedRows()
+    return outcomes
+
+
+def test_the_painted_path_takes_presses_and_the_menu_like_the_widget_path(qapp, unit_factor):
+    """A press, Ctrl-click, Shift-click and the "..." reach the row under the pointer on both paths."""
+    widget = _press_outcomes(qapp, painted=False)
+    painted = _press_outcomes(qapp, painted=True)
+    assert painted == widget, f"the painted path's pointer answers differ: {painted} against {widget}"
+    assert widget["plain"] == ([2], 2, True), "the fixture did not select the pressed row"
+    assert widget["ctrl"] == ([2, 4], 4)
+    assert widget["shift"] == ([1, 2, 3, 4], 1)
+    assert widget["menu"][0] == 1 and widget["menu"][1] == [1, 2, 3, 4], (
+        "the menu press opened a menu or collapsed a selection the row belongs to")
+
+
+def test_the_painted_path_takes_hover_and_per_region_tooltips_like_the_widget_path(qapp, unit_factor, monkeypatch):
+    """Hover plates and the per-region tooltip facts work on the painted path's hidden rows.
+
+    The tooltip fact is read through the same hook the shipped app's application tooltip interceptor reads
+    (`watched.tooltip_at(point)`): on the widget path the row owns it, on the painted path the viewport answers for the
+    row under the point. The direct event filter fallback is exercised as well, with the popup hook replaced.
+    """
+    from src.ui.queue import queue_rows as qr_module
+
+    def outcomes(painted: bool) -> dict:
+        queue, table = _interactive_table(qapp, painted=painted)
+        body = table.body()
+        row = table.row_at(2)
+        _move_row_at(qapp, table, 2, row.columns().title.center())
+        hover_title = getattr(row, "_hovered_region", None)
+        _move_row_at(qapp, table, 2, row.columns().menu.center())
+        hover_menu = getattr(row, "_hovered_region", None)
+        facts = {}
+        for name, local in (("menu", row.columns().menu.center()),
+                            ("props", row.columns().props.center()),
+                            ("title", row.columns().title.topLeft() + row.columns().title.center() / 2)):
+            if painted:
+                point = _pointer_target(table, 2, local)[1]
+                hook = getattr(body.viewport(), "tooltip_at", None)
+                assert callable(hook), "the painted viewport has no per-point tooltip hook for the app interceptor"
+                facts[name] = hook(point)
+            else:
+                facts[name] = row.tooltip_at(local)
+        return {"hover_title": hover_title, "hover_menu": hover_menu, "tooltips": facts}
+
+    widget = outcomes(False)
+    painted = outcomes(True)
+    assert painted == widget, f"the painted path's hover/tooltip answers differ: {painted} against {widget}"
+    assert widget["hover_menu"] == "menu", f"hover did not light the menu region: {widget['hover_menu']}"
+    assert widget["tooltips"]["menu"] == "Queue menu"
+    assert widget["tooltips"]["props"] and widget["tooltips"]["title"], (
+        f"the tooltip fixture produced no region fact: {widget['tooltips']}")
+
+    # The event filter's own fallback (no app interceptor installed, e.g. after `install()` was never called) shows
+    # the same text through the one module-level popup hook.
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QHelpEvent
+
+    shown: list[str] = []
+    monkeypatch.setattr(qr_module, "_show_tooltip", lambda widget, pos, text: shown.append(text))
+    _queue, table = _interactive_table(qapp, painted=True)
+    row = table.row_at(2)
+    viewport, point = _pointer_target(table, 2, row.columns().menu.center())
+    event = QHelpEvent(QEvent.Type.ToolTip, point.toPoint(), viewport.mapToGlobal(point.toPoint()))
+    table.body()._handle_tooltip(event)
+    assert shown == ["Queue menu"], f"the painted tooltip fallback showed {shown}"
+
+    # The canvas cell is re-rendered when the hover moves (the hover plate is visible, not only the row's state).
+    _queue, table = _interactive_table(qapp, painted=True)
+    row = table.row_at(2)
+    before = _row_image(table, 2)
+    _move_row_at(qapp, table, 2, row.columns().menu.center())
+    after = _row_image(table, 2)
+    assert before != after, "the painted hover state moved but its canvas cell kept the old pixels"
+
+
+def test_the_painted_path_takes_the_keyboard_walk_like_the_widget_path(qapp, unit_factor):
+    """Down, Shift+Down, Home, End, Space and Escape walk the model and announce activation on both paths."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    def outcomes(painted: bool) -> dict:
+        queue, table = _interactive_table(qapp, painted=painted)
+        _click_row_at(qapp, table, 2, table.row_at(2).columns().title.center())
+        activated: list[int] = []
+        table.row_activated.connect(activated.append)
+
+        def key(pressed, modifiers=None):
+            modifiers = Qt.KeyboardModifier.NoModifier if modifiers is None else modifiers
+            if painted:
+                target = table.body()
+            else:
+                target = table.row_at(max(0, table.currentRow()))
+                target.setFocus(Qt.FocusReason.OtherFocusReason)
+            QTest.keyClick(target, pressed, modifiers)
+            _settle(qapp)
+
+        result: dict = {}
+        key(Qt.Key.Key_Down)
+        result["down"] = (table.selectedRows(), table.currentRow())
+        key(Qt.Key.Key_Down, Qt.KeyboardModifier.ShiftModifier)
+        result["shift_down"] = (table.selectedRows(), table.currentRow())
+        key(Qt.Key.Key_Home)
+        result["home"] = (table.selectedRows(), table.currentRow())
+        key(Qt.Key.Key_End)
+        result["end"] = (table.selectedRows(), table.currentRow())
+        key(Qt.Key.Key_Space)
+        result["space"] = (table.selectedRows(), table.currentRow(), list(activated))
+        key(Qt.Key.Key_Escape)
+        result["escape"] = (table.selectedRows(), table.currentRow())
+        assert queue.selectedRows() == table.selectedRows()
+        return result
+
+    widget = outcomes(False)
+    painted = outcomes(True)
+    assert painted == widget, f"the painted path's keyboard answers differ: {painted} against {widget}"
+    assert widget["down"] == ([3], 3)
+    assert widget["shift_down"] == ([3, 4], 4)
+    assert widget["home"] == ([0], 0)
+    assert widget["end"] == ([11], 11)
+    assert widget["space"] == ([11], 11, [11])
+    assert widget["escape"] == ([], 11)
 
 def test_a_jump_restates_a_rebound_row_in_one_region_pass(qapp, unit_factor):
     """A rebind hands the button ONE region list - not one per region.
