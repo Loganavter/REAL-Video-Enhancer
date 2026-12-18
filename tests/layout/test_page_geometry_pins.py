@@ -178,6 +178,14 @@ def _measure(app: QApplication, window: QMainWindow) -> dict[str, dict]:
         stack.setCurrentIndex(index)
         _settle(app)
         walk(stack.widget(index))
+    # The stage cards are built parentless inside the deck (DeckTile attaches them on first open), so
+    # a tree walk from the page root never reaches them; read their widgets from the tiles themselves.
+    deck = window.findChild(QWidget, "pipelineDeck")
+    if deck is not None:
+        for tile in deck.tiles():
+            panel = tile.panel()
+            if panel is not None:
+                walk(panel)
     return seen
 
 

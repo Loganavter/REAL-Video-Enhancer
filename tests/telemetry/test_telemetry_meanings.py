@@ -129,6 +129,7 @@ class _Tab:
 
     _result_generation = 7
     _compare_playhead = lambda self: 4.25          # noqa: E731 - the method the report reads
+    _compare_mode_active = lambda self: True       # noqa: E731 - the report only runs in a compare
 
     def __init__(self, register):
         self._source_register = register

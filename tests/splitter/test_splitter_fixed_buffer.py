@@ -1,28 +1,23 @@
-"""The preview's color buffer is FIXED to the picture's own pixels, so a splitter drag cannot rebuild it.
+"""The preview's QRhi color buffer FOLLOWS the widget (the device-pixel target), never the picture.
 
-`QRhiWidgetPrivate::ensureTexture` (Qt 6.12 `qrhiwidget.cpp`) derives the buffer's size from
-`q->size() * devicePixelRatio()` unless `setFixedColorBufferSize` set one, and it sets `needsInit` - the only thing
-that makes `paintEvent` call the virtual `initialize()` - exactly when that size CHANGED. A splitter drag resizes the
-pane once per pixel, so an unfixed buffer destroys and re-creates the color texture, its depth/stencil buffer, its
-render target and every SRB/pipeline built against them at every step. Measured on this tree, a real QRhi under
-`LIBGL_ALWAYS_SOFTWARE=1`, the real `MainWindowShell` at 1163x900 with a 1920x1080 picture on the pane, one 60-step
-`moveSplitter` gesture: **60 `initialize()` calls** on the unfrozen path against **0** once the size is pinned to the
-picture (the method's own docstring in `video_preview.py` carries the wall-clock numbers, including the honest part:
-the gesture's time is the settings reflow, so this structural defence does not make it faster on this tree).
+`_sync_fixed_color_buffer` keeps a null fixed size so `QRhiWidgetPrivate::ensureTexture` derives the target from
+`q->size() * devicePixelRatio()` - the widget's device surface. The picture is a texture at its own pixel size and the
+camera is expressed in widget pixels; pinning the target to the picture made Qt composite the buffer onto the widget's
+quad and turned a native view into a constant smooth downscale (live finding 2026-12-14: a 1440x1080 buffer in a
+500x374 pane at 1:1 read as a smear). The earlier picture-sized pin bought zero `initialize()` calls on a 60-step
+splitter drag, and that trade is deliberately reversed: a resize of the following buffer re-enters `initialize()`.
 
 What each pin proves:
 
-* **the fixed size is the RENDERER's output size** - it follows a new picture's resolution, a planes descriptor, and
-  it is a null QSize before the first picture (a guessed size would stretch a small source onto the pane);
-* **a pane resize does not touch it** - it is `widget width`-independent by construction, which is the whole point;
-* **the scene's clip rects arrive in the buffer's pixels** - with a fixed buffer the composite scales the buffer onto
-  the widget's quad, so a raw framebuffer rectangle (a scissor) has to be stated in buffer pixels while the mvp and
-  the HUD stay in pane fractions; the test pins both sides of that split;
-* **one 60-step drag re-initialises at most once** - counted on the real shell, both the unfrozen path (which used to
-  rebuild per pixel) and a handle-pressed gesture;
+* **the buffer is never pinned to the picture** - a picture, a planes descriptor, a pane resize and a clear all leave
+  `fixedColorBufferSize()` at the null QSize (-1, -1), and a stale fixed size is cleared on the next frame;
+* **the scene's clip rects follow the target's pixel size** - `_scene_rect_scale` converts widget pixels to the
+  target's pixels per axis while the mvp stays in pane fractions; with a following buffer the scale is 1;
+* **one 60-step drag keeps the buffer following the widget** - counted on the real shell, at most one `initialize()`
+  per resize step and never a picture-sized fixed buffer;
 * **Qt's own rule, on a display** - a plain `QRhiWidget` re-`initialize()`s on every resize until a fixed size is set
-  and not once after. That is the premise the whole file rests on, so it is measured rather than quoted; offscreen
-  (no QRhi) it SKIPS, like `test_two_surfaces_rhi.py`.
+  and not once after. That is the premise behind the follow-widget contract, so it is measured rather than quoted;
+  offscreen (no QRhi) it SKIPS, like `test_two_surfaces_rhi.py`.
 
 Run the display arm on a leased Xvfb, never the owner's screen:
 
@@ -77,40 +72,44 @@ def _has_rhi(surface: VideoPreviewSurface) -> bool:
 # -- the size is the picture's, never the pane's ----------------------------------------------------------------
 
 
-def test_the_fixed_size_is_the_pictures_own_pixels(qapp):
-    """A new picture states the buffer's size; a pane resize does not, and an empty pane leaves the default."""
+def test_the_buffer_follows_the_widget_not_the_picture(qapp):
+    """A picture never pins the buffer: the target stays the widget's device surface at every resolution and clear."""
     surface = _surface()
     try:
         assert surface.fixedColorBufferSize() == QSize(-1, -1), "before any picture the buffer must follow the widget"
 
+        # Even a stale fixed size (from the retired picture-sized contract) is cleared on the next frame.
+        surface.setFixedColorBufferSize(QSize(*CONTENT))
+        assert surface.fixedColorBufferSize() == QSize(*CONTENT)
         surface.set_frame(_picture(*CONTENT), media_time=0.0)
-        assert surface.fixedColorBufferSize() == QSize(*CONTENT), (
-            "the buffer must be fixed to the renderer's output size, not to the pane's 800x600")
+        assert surface.fixedColorBufferSize() == QSize(-1, -1), (
+            "the buffer must follow the widget, not the 1920x1080 picture's own pixel size")
 
         surface.resize(320, 240)
-        assert surface.fixedColorBufferSize() == QSize(*CONTENT), (
-            "a pane resize must not move the fixed size: that is what stops Qt rebuilding the texture per step")
+        assert surface.fixedColorBufferSize() == QSize(-1, -1), (
+            "a pane resize must keep the buffer following the widget")
 
         surface.set_frame(_picture(1280, 720), media_time=0.5)
-        assert surface.fixedColorBufferSize() == QSize(1280, 720), "a new source resolution must be followed"
+        assert surface.fixedColorBufferSize() == QSize(-1, -1), (
+            "a new source resolution must not pin the buffer either")
 
         surface.set_frame(None)
         assert surface.fixedColorBufferSize() == QSize(-1, -1), (
-            "an empty pane must go back to the null size, not keep a stale picture's")
+            "an empty pane must stay on the follow-widget null size")
     finally:
         surface.deleteLater()
 
 
-def test_a_planes_picture_fixes_the_buffer_to_its_descriptor(qapp):
-    """A YUV result has three plane textures and no RGBA one: its descriptor is the output size."""
+def test_a_planes_picture_keeps_the_buffer_following_the_widget(qapp):
+    """A YUV result has three plane textures at the descriptor size; the color buffer still follows the widget."""
     surface = _surface()
     try:
         width, height = 64, 64
         planes = (bytes(width * height), bytes(width * height // 4), bytes(width * height // 4))
         strides = (width, width // 2, width // 2)
         surface.set_frame_planes(planes, strides, width, height, pts=0.0, format="yuv420p")
-        assert surface.fixedColorBufferSize() == QSize(width, height), (
-            "the planes path must fix the buffer to the frame descriptor, or a YUV result falls back to the pane size")
+        assert surface.fixedColorBufferSize() == QSize(-1, -1), (
+            "the planes path must not pin the color buffer to the frame descriptor")
     finally:
         surface.deleteLater()
 
@@ -201,13 +200,13 @@ def _drag(page, qapp, *, press: bool, steps: int = STEPS) -> list[QSize]:
     return sizes
 
 
-def test_a_60_step_drag_reinitialises_the_preview_at_most_once(qapp, monkeypatch):
-    """The gesture that used to rebuild the buffer per pixel: at most ONE `initialize()`, and a constant fixed size.
+def test_a_60_step_drag_keeps_the_buffer_following_the_widget(qapp, monkeypatch):
+    """A splitter drag resizes the following buffer: at most one `initialize()` per step, never a picture pin.
 
     The count is taken on the class before the shell builds its pane. Offscreen Qt never reaches `initialize` (there
-    is no QRhi), so the count there is 0 and the pin is the INVARIANT that makes Qt skip the rebuild: the fixed size
-    is the picture's and it does not move. On a display the same test counts the calls: 0..1 against 60 for the
-    unfixed buffer (measured on this tree, `video_preview.py::_sync_fixed_color_buffer`).
+    is no QRhi), so the count there is 0; the pin is the INVARIANT the device-pixel target rests on: every drag step
+    leaves `fixedColorBufferSize()` at the null QSize (follow the widget), and a resize step never triggers more than
+    one re-initialise. On a display the following buffer is expected to re-init as the target changes size.
     """
     calls: list[QSize] = []
     original = VideoPreviewSurface.initialize
@@ -224,20 +223,21 @@ def test_a_60_step_drag_reinitialises_the_preview_at_most_once(qapp, monkeypatch
         surface.set_frame(_picture(*CONTENT), media_time=0.0)
         for _ in range(6):
             qapp.processEvents()
-        assert surface.fixedColorBufferSize() == QSize(*CONTENT), (
-            "the pane must be pinned to the picture before the gesture is measured")
+        assert surface.fixedColorBufferSize() == QSize(-1, -1), (
+            "the pane buffer must keep following the widget before the gesture is measured")
         calls.clear()
 
         for press in (False, True):
             calls.clear()
             sizes = _drag(page, qapp, press=press)
             assert len(sizes) == STEPS
-            assert set(sizes) == {QSize(*CONTENT)}, (
-                f"the fixed size moved during the drag (saw {sorted({(s.width(), s.height()) for s in sizes})}): "
-                "a resize that changes it re-enters Qt's rebuild branch, which is the cost this pins")
-            assert len(calls) <= 1, (
-                f"the drag re-initialised the preview {len(calls)} times (press={press}); a fixed buffer must not "
-                "re-enter the rebuild branch at all, and the unfixed one did it once per pixel (60)")
+            assert set(sizes) == {QSize(-1, -1)}, (
+                f"the buffer stopped following the widget during the drag (saw "
+                f"{sorted({(s.width(), s.height()) for s in sizes})}): a picture-sized pin is the device-pixel "
+                "target regression")
+            assert len(calls) <= STEPS, (
+                f"the drag re-initialised the preview {len(calls)} times over {STEPS} steps (press={press}); "
+                "a follow-widget resize re-enters initialize at most once per step")
     finally:
         window.close()
 

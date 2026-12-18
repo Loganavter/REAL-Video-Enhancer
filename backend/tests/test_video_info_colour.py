@@ -109,7 +109,7 @@ def test_one_definition_of_the_rule() -> None:
     import inspect
 
     from src.utils import color_signal
-    from src.video_probe import is_hdr_signal as app_rule
+    from src.media.video_probe import is_hdr_signal as app_rule
     from src.io.ffmpeg_write import is_hdr_signal as writer_rule
 
     # One SOURCE FILE, not one module object: the app imports it as `backend.src...`, the backend as `src...`,

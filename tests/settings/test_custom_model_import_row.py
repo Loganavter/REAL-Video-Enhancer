@@ -104,8 +104,8 @@ def test_both_buttons_are_children_of_the_upscale_stage_card(general):
     panel = general.pipelineDeck.tile("upscale").panel()
     assert panel.objectName() == "upscaleStagePanel"
     for name in IMPORT_BUTTONS:
-        button = general.generalSettings.findChild(Button, name)
-        assert button is not None, f"{name} is not in the page at all"
+        button = panel.findChild(Button, name)
+        assert button is not None, f"{name} is not in the upscale stage panel at all"
         assert panel.isAncestorOf(button), f"{name} is not inside the upscale stage panel"
         assert general.generalUpscaleContainer.isAncestorOf(button), (
             f"{name} is not in the card's parameters container (the panel that holds the model combo)")
