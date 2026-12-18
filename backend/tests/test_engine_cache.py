@@ -303,7 +303,8 @@ def runtime():
     handler = importlib.import_module("backend.src.pytorch.tensor_rt_handler")
     yield SimpleNamespace(handler=handler, torch=torch, torch_tensorrt=torch_tensorrt,
                           tensorrt=tensorrt)
-    for name in ("backend.src.pytorch.tensor_rt_handler", "backend.src.pytorch.torch_utils",
+    for name in ("backend.src.pytorch.RawTRTEngine",
+                 "backend.src.pytorch.tensor_rt_handler", "backend.src.pytorch.torch_utils",
                  "backend.src.utils.backend_detect", "backend.src.utils.Provenance"):
         sys.modules.pop(name, None)
     mp.undo()
@@ -540,3 +541,68 @@ def test_cached_engine_flavors_empty_mapping_or_absent_directory(tmp_path):
     missing = tmp_path / "nope"
     assert cache.cached_engine_flavors(missing, {"standard": _identity()}) == ()
     assert cache.cached_engine_flavors(tmp_path, {}) == ()
+
+
+def test_raw_build_plan_handles_trt11_missing_legacy_flags(runtime, tmp_path, monkeypatch):
+    sys.modules["tensorrt"].DataType = SimpleNamespace(
+        FLOAT=object(), HALF=object(), INT8=object(), BOOL=object())
+    class _Logger:
+        ERROR = 0
+        def __init__(self, level):
+            self.level = level
+    sys.modules["tensorrt"].Logger = _Logger
+    runtime.torch.int8 = object()
+    runtime.torch.bool = object()
+    raw_mod = importlib.import_module("backend.src.pytorch.RawTRTEngine")
+    onnx = tmp_path / "tiny.onnx"
+    onnx.write_bytes(b"fake onnx")
+    plan = tmp_path / "tiny.plan"
+
+    def fake_trt(*, modern):
+        calls = SimpleNamespace(flags=None, set_flag=[])
+        net_flags = type("NetworkDefinitionCreationFlag", (), {})
+        builder_flags = type("BuilderFlag", (), {})
+        if not modern:
+            net_flags.EXPLICIT_BATCH = 0
+            builder_flags.FP16 = 1
+        tiling = SimpleNamespace(NONE=0, MODERATE=1, FULL=2)
+        profiling = SimpleNamespace(DETAILED=1)
+
+        class Builder:
+            def __init__(self, logger):
+                pass
+            def create_network(self, flags):
+                calls.flags = flags
+                return object()
+            def create_builder_config(self):
+                return SimpleNamespace(set_flag=lambda flag: calls.set_flag.append(flag))
+            def build_serialized_network(self, network, config):
+                return b"PLAN"
+
+        class OnnxParser:
+            def __init__(self, network, logger):
+                self.num_errors = 0
+            def parse(self, data):
+                return True
+
+        return SimpleNamespace(Builder=Builder, OnnxParser=OnnxParser,
+                               NetworkDefinitionCreationFlag=net_flags,
+                               BuilderFlag=builder_flags,
+                               TilingOptimizationLevel=tiling,
+                               ProfilingVerbosity=profiling), calls
+
+    modern, modern_calls = fake_trt(modern=True)
+    monkeypatch.setattr(raw_mod, "trt", modern)
+    logs = []
+    monkeypatch.setattr(raw_mod, "log", lambda msg, *a, **k: logs.append(str(msg)))
+    raw_mod.build_plan(str(onnx), str(plan), fp16=True, tiling="full", optimization_level=5)
+    assert modern_calls.flags == 0
+    assert modern_calls.set_flag == []
+    assert plan.read_bytes() == b"PLAN"
+    assert any("no BuilderFlag.FP16" in line for line in logs), logs
+
+    legacy, legacy_calls = fake_trt(modern=False)
+    monkeypatch.setattr(raw_mod, "trt", legacy)
+    raw_mod.build_plan(str(onnx), str(plan), fp16=True, tiling="full", optimization_level=5)
+    assert legacy_calls.flags == 1
+    assert legacy_calls.set_flag == [1]

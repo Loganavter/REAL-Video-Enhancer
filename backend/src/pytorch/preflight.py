@@ -1,9 +1,9 @@
 """Preflight engine-build mode: TensorRT-RTX fast build vs standard TensorRT best runtime.
 
-The measured trade on RTX 4060 Ti (harness trt-opt-levels + 2026-12-17 RTX runs):
+The measured trade on RTX 4060 Ti (harness trt-opt-levels + 2026-12-18 remeasure):
 
     model                 standard TRT build   RTX build   standard ms   RTX ms
-    RealESRGAN Compact    73.5 s                1.35 s      9.45          18.99
+    RealESRGAN Compact    38.03 s               1.43 s      10.82         20.17
     ESRGAN 64nf23nb       1693.2 s              14.3 s      416.70        660.33
     OmniSR 64nf5nr        2636.9 s              14.6 s      278.10        327.04
     SCUNet                1022.3 s              23.9 s      175.86        123.63
@@ -43,7 +43,7 @@ _ANCHOR_PX = 854 * 480
 #: None for best_* means the standard build was never measured (or never finished).
 _PROFILES: dict[str, list[tuple[int, float | None, float | None, float | None, float | None]]] = {
     "RealESRGAN Compact": [
-        (603532, 73.49, 9.45, 1.35, 18.99),
+        (603532, 38.03, 10.82, 1.43, 20.17),
     ],
     "ESRGAN": [
         (16700867, 1693.214, 416.70, 14.32, 660.33),

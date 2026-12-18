@@ -86,6 +86,13 @@ class RawTRTEngine(torch.nn.Module):
         return self._output
 
 
+def _network_flags(trt) -> int:
+    """Explicit-batch flag for this TensorRT API (implicit batch was removed, and old
+    bindings no longer expose ``NetworkDefinitionCreationFlag.EXPLICIT_BATCH``)."""
+    explicit = getattr(trt.NetworkDefinitionCreationFlag, "EXPLICIT_BATCH", None)
+    return 0 if explicit is None else 1 << int(explicit)
+
+
 def build_plan(onnx_path: str, plan_path: str, fp16: bool = True, tiling: str = "full",
                optimization_level: int = 5) -> str:
     """Build a plan from an ONNX file with the raw builder - the path that keeps the fusion."""
@@ -93,7 +100,7 @@ def build_plan(onnx_path: str, plan_path: str, fp16: bool = True, tiling: str = 
               "moderate": trt.TilingOptimizationLevel.MODERATE,
               "full": trt.TilingOptimizationLevel.FULL}
     builder = trt.Builder(_logger)
-    network = builder.create_network(1 << int(trt.NetworkDefinitionCreationFlag.EXPLICIT_BATCH))
+    network = builder.create_network(_network_flags(trt))
     parser = trt.OnnxParser(network, _logger)
     with open(onnx_path, "rb") as handle:
         if not parser.parse(handle.read()):
@@ -103,7 +110,13 @@ def build_plan(onnx_path: str, plan_path: str, fp16: bool = True, tiling: str = 
     config = builder.create_builder_config()
     config.builder_optimization_level = optimization_level
     if fp16:
-        config.set_flag(trt.BuilderFlag.FP16)
+        # TensorRT 11 no longer exposes BuilderFlag.FP16: precision is inferred from the
+        # ONNX graph's tensor dtypes. Older bindings still need the flag explicitly.
+        fp16_flag = getattr(trt.BuilderFlag, "FP16", None)
+        if fp16_flag is None:
+            log("TensorRT API has no BuilderFlag.FP16; precision follows the ONNX tensor dtypes")
+        else:
+            config.set_flag(fp16_flag)
     config.tiling_optimization_level = levels.get(tiling, trt.TilingOptimizationLevel.FULL)
     config.profiling_verbosity = trt.ProfilingVerbosity.DETAILED
     blob = builder.build_serialized_network(network, config)

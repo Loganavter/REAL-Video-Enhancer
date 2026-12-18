@@ -1,6 +1,6 @@
 """Preflight mode policy: explicit fast/best and the rough auto total-time estimate.
 
-The anchors are the measured values in harness trt-opt-levels plus the 2026-12-17 TensorRT-RTX runs.
+The anchors are the measured values in harness trt-opt-levels plus the 2026-12-17/18 TensorRT-RTX runs.
 "auto" compares build wait + frames x per-frame time; unmeasured models/durations default to fast so an
 unknown build wait is never imposed on the user.
 """
@@ -197,9 +197,9 @@ def test_unknown_anchors_and_duration_keep_the_conservative_fallback_with_availa
 def test_pad_dimensions_scale_the_build_and_frame_estimate():
     anchor = resolve_preflight("fast", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 240)
     padded = resolve_preflight("fast", "RealESRGAN Compact", COMPACT_PARAMS, W * 2, H * 2, 240)
-    # 4x pixel count scales the 1.35 s build wait by 4; frame time stays 240 * ms.
+    # 4x pixel count scales the 1.43 s build wait by 4; frame time stays 240 * ms.
     assert anchor.fast_total_s is not None and padded.fast_total_s is not None
-    expected_delta = 1.35 * 3.0
+    expected_delta = 1.43 * 3.0
     assert padded.fast_total_s - anchor.fast_total_s == approx(expected_delta, rel=1e-6)
 
 
