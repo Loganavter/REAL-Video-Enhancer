@@ -1891,13 +1891,17 @@ class Render:
                 named = float(source_pts) if (self.stamped_frames and source_pts is not None) else \
                     self._stream_media_time(frames_rendered)
                 # The identity the pane will show, in the numbers the compare can be checked against: the source time the
-                # picture carries AND the pipe index it came from. A "one frame behind" claim is only decidable when both
-                # sides print their index, so the publish says what it just drew (2026-11-25).
+                # picture carries AND the `.srcpts` line it was written to. A "one frame behind" claim is only decidable
+                # when both sides print their index, so the publish says what it just drew (2026-11-25).
                 if self._displayCounter % 24 == 1:
                     log(f"display: drew source frame {frames_rendered} named {named:.3f}s"
                         f"{'' if source_pts is None else f' (pts {source_pts:.3f}s)'}")
+                # The pair's index is the `.srcpts` line of THIS base picture, not the pipe-slot counter
+                # `frames_rendered`: with interpolation the F-1 interpolated pictures were queued (and named) before
+                # this one, so its line is the next ordinal `_note_written_pts` will append - `len(_out_src_pts)`.
+                # At F == 1 the two agree.
                 self._publish_display(frame, time_s=named, source_frame=source_frame,
-                                      original_index=frames_rendered)
+                                      original_index=len(self._out_src_pts))
 
                 if self.override_upscale_scale:
                     # Source geometry comes from the frame the upscaler returned, never from

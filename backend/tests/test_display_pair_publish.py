@@ -191,6 +191,163 @@ def test_the_forced_seek_frame_stays_single_even_when_a_source_is_handed_over():
 # --- the header --------------------------------------------------------------------------------------
 
 
+# --- the published index names the BASE picture's .srcpts line, interpolation included -------------
+
+
+class _Frame:
+    """A picture the render loop can queue and stage; the index pairing is the only subject here."""
+
+    def __init__(self, payload: bytes, pts: float) -> None:
+        self._payload = payload
+        self.pts = pts
+        self.width = WIDTH
+        self.height = HEIGHT
+
+    def get_frame_bytes(self) -> bytes:
+        return self._payload
+
+
+class _WriteQueue:
+    def __init__(self) -> None:
+        self.items: list[bytes] = []
+
+    def put(self, item) -> None:
+        self.items.append(item)
+
+
+class _PairingStager:
+    """Mimics DisplayStager's pair ownership without a device: the previous pair is what `take` answers."""
+
+    def __init__(self) -> None:
+        self._pending = None
+        self.pairs: list[tuple] = []
+
+    def busy(self) -> bool:
+        return False
+
+    def take(self, force: bool = False):
+        pending, self._pending = self._pending, None
+        return pending
+
+    def submit(self, *args, **kwargs):  # pragma: no cover - a paired render must never take this path
+        raise AssertionError("with a source frame the loop must stage a pair")
+
+    def submit_pair(self, result, source, time_s=None, original_index=None):
+        self.pairs.append((result, source, time_s, original_index))
+        payload = result.get_frame_bytes() + source.get_frame_bytes()
+        self._pending = (payload, 1, WIDTH, HEIGHT, time_s, True, original_index)
+        return True
+
+
+class _Info:
+    def get_is_paused(self) -> bool:
+        return False
+
+    def setFramesRendered(self, _n) -> None:
+        pass
+
+    def stopWriting(self) -> None:
+        pass
+
+
+class _Phases:
+    def first(self, _name: str) -> bool:
+        return False
+
+
+def _run_block(base_payloads, interp_payloads=None, factor=1):
+    """Drive the real render loop over these pictures; returns the queued order and published pairs."""
+    channel, stager = FakeChannel(), _PairingStager()
+    queue = _WriteQueue()
+    render = _render(channel, stager)
+    render._displayHoldUntil = 0.0
+    render.displayBox = None
+    render.writeBuffer = types.SimpleNamespace(writeQueue=queue, outputFile="")
+    render.srcptsPath = None
+    render._out_src_pts = []
+    render._names_handle = None
+    render.informationHandler = _Info()
+    render._phases = _Phases()
+    render._progress = _Phases()
+    render.extraRestorationModels = []
+    render.statusChannel = None
+    render.interpolateFactor = factor
+    render.ceilInterpolateFactor = factor
+    render.upscaleModel = None
+    render.upscaleOption = None
+    render.override_upscale_scale = False
+    render.stamped_frames = True
+    render.fps = 10.0
+    render.totalOutputFrames = len(base_payloads) * factor
+    render._last_source_pts = None
+    render._last_payload = None
+    render._source_has_gaps = True
+    render.temporalReuse = None
+    frames = [_Frame(payload, i / 10.0) for i, payload in enumerate(base_payloads)]
+
+    def take_frame():
+        return frames.pop(0) if frames else None
+
+    render._take_frame = take_frame
+    if interp_payloads is not None:
+        remaining = list(interp_payloads)
+        render.interpolateModel = "fake-interpolator"
+        render.sceneDetect = types.SimpleNamespace(detect=lambda _frame: False)
+        render.interpolateOption = lambda img1=None, transition=False: [
+            remaining.pop(0) for _ in range(factor - 1)
+        ]
+    else:
+        render.interpolateModel = None
+        render.sceneDetect = None
+        render.interpolateOption = None
+    total = render._render_loop()
+    return render, channel, stager, queue, total
+
+
+@pytest.mark.parametrize("factor", [2, 3])
+def test_the_published_index_names_the_base_pictures_srcpts_line_when_interpolating(factor):
+    """With F > 1 the pair's original_index must equal the base picture's .srcpts line, not the first interpolated one.
+
+    The renderer queues the F-1 interpolated pictures BEFORE the base picture, and the sidecar appends one line per
+    queued picture; the base picture's line is therefore `frames_rendered + (F-1)`. The pair was published with
+    `frames_rendered`, naming the first interpolated line instead.
+    """
+    base_payloads = [bytes([0x10 + i]) * PICTURE for i in range(3)]
+    interp_payloads = [bytes([0x80 + n]) * PICTURE for n in range(3 * (factor - 1))]
+    render, channel, _stager, queue, total = _run_block(base_payloads, interp_payloads, factor)
+
+    assert total == 3 * factor
+    assert len(queue.items) == 3 * factor, "F-1 interpolated pictures plus the base picture per source frame"
+    assert len(channel.publishes) == 2, "the first two pairs are published one frame later; the third is staged"
+    for i, publish in enumerate(channel.publishes):
+        base_line = queue.items.index(base_payloads[i])
+        first_interp_line = i * factor
+        assert base_line == first_interp_line + factor - 1
+        assert publish["payload"] == base_payloads[i], "the publication carries this base picture"
+        assert publish["original"] == base_payloads[i]
+        assert publish["original_index"] == base_line, (
+            f"F={factor}: published original_index {publish['original_index']} must name the base picture's "
+            f".srcpts line {base_line}, not the first interpolated line {first_interp_line}"
+        )
+        assert publish["original_index"] != first_interp_line
+        assert render._out_src_pts[base_line] == pytest.approx(i / 10.0)
+
+
+def test_the_single_rate_render_keeps_the_base_picture_line_unchanged():
+    """F == 1 has no interpolated lines before the base picture: the published index is the base line, as before."""
+    base_payloads = [bytes([0x10 + i]) * PICTURE for i in range(3)]
+    _render_obj, channel, _stager, queue, total = _run_block(base_payloads)
+
+    assert total == 3
+    assert len(queue.items) == 3
+    assert len(channel.publishes) == 2
+    for i, publish in enumerate(channel.publishes):
+        base_line = queue.items.index(base_payloads[i])
+        assert base_line == i
+        assert publish["payload"] == base_payloads[i]
+        assert publish["original_index"] == base_line == i
+
+
 def _channel(box=(WIDTH, HEIGHT), name: str | None = None) -> DC.DisplayChannel:
     channel = DC.DisplayChannel(name or _name("ch"), box=box)
     assert channel.attached
