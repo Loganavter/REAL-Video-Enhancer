@@ -25,7 +25,10 @@ building the other stack (unless RVE_TRT_FLAVOR pins a flavor, which is never sw
 
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass
+from numbers import Real
 from typing import Iterable
 
 MODES = ("auto", "fast", "best")
@@ -152,17 +155,133 @@ def _scale(width: int | None, height: int | None) -> float:
     return 1.0
 
 
-def estimate(arch_name: str | None, params: int | None, width: int | None, height: int | None,
-             frames: int | None):
-    """(fast_total_s, best_total_s) for `frames`, or None when the anchor lacks a side."""
-    anchor = _anchor(arch_name, params)
-    if anchor is None or not frames or int(frames) <= 0:
+def _positive_finite(value: object) -> float | None:
+    """A finite positive number, or None for non-finite/non-positive/wrong-type input."""
+    if isinstance(value, bool) or not isinstance(value, Real):
         return None
-    _params, best_build, best_ms, fast_build, fast_ms = anchor
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number) or number <= 0.0:
+        return None
+    return number
+
+
+def _scale_for(value: object, flavor: str) -> float:
+    raw = value.get(flavor) if isinstance(value, Mapping) else value
+    number = _positive_finite(raw)
+    return 1.0 if number is None else number
+
+
+def _measured_for(mapping: object, flavor: str) -> float | None:
+    if not isinstance(mapping, Mapping) or flavor not in mapping:
+        return None
+    raw = mapping.get(flavor)
+    if isinstance(raw, bool) or not isinstance(raw, Real):
+        return None
+    try:
+        number = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number) or number < 0.0:
+        return None
+    return number
+
+
+def _normalized_measured(mapping: object) -> dict[str, float] | None:
+    if not isinstance(mapping, Mapping):
+        return None
+    normalized: dict[str, float] = {}
+    for flavor in FLAVORS:
+        value = _measured_for(mapping, flavor)
+        if value is not None:
+            normalized[flavor] = value
+    return normalized or None
+
+
+def _flavor_components(
+    arch_name: str | None,
+    params: int | None,
+    width: int | None,
+    height: int | None,
+    frames: int,
+    flavor: str,
+    *,
+    build_scale: object = 1.0,
+    runtime_scale: object = 1.0,
+    measured_build_s: object = None,
+    measured_ms_per_frame: object = None,
+) -> tuple[float | None, float | None]:
+    """(build_wait_s, total_s) for one flavor, after scales and measured overrides."""
+    anchor = _anchor(arch_name, params)
+    anchor_build = anchor_ms = None
+    if anchor is not None:
+        _p, best_build, best_ms, fast_build, fast_ms = anchor
+        if flavor == FLAVOR_RTX:
+            anchor_build, anchor_ms = fast_build, fast_ms
+        else:
+            anchor_build, anchor_ms = best_build, best_ms
+
     factor = _scale(width, height)
+    measured_build = _measured_for(measured_build_s, flavor)
+    measured_ms = _measured_for(measured_ms_per_frame, flavor)
+
+    if measured_build is not None:
+        build_s = measured_build
+    elif anchor_build is not None:
+        build_s = anchor_build * factor * _scale_for(build_scale, flavor)
+    else:
+        build_s = None
+
+    if measured_ms is not None:
+        ms = measured_ms
+    elif anchor_ms is not None:
+        ms = anchor_ms * _scale_for(runtime_scale, flavor)
+    else:
+        ms = None
+
+    if build_s is None or ms is None or frames <= 0:
+        return build_s, None
+    return build_s, build_s + frames * (ms / 1000.0)
+
+
+def estimate(
+    arch_name: str | None,
+    params: int | None,
+    width: int | None,
+    height: int | None,
+    frames: int | None,
+    *,
+    build_scale: float | Mapping[str, float] = 1.0,
+    runtime_scale: float | Mapping[str, float] = 1.0,
+    measured_build_s: Mapping[str, float] | None = None,
+    measured_ms_per_frame: Mapping[str, float] | None = None,
+):
+    """(fast_total_s, best_total_s) for `frames`, or None when the anchor lacks a side.
+
+    ``build_scale``/``runtime_scale`` multiply the RTX (fast) and standard (best)
+    reference build/runtime anchors; a mapping keys them by ``standard``/``rtx`` and a
+    missing/invalid/non-positive entry means 1.0. Optional measured-history mappings
+    (flavor -> seconds / milliseconds per frame) override the scaled anchor component
+    and can supply a total for an unmeasured anchor when both components are known.
+    """
+    if not frames or int(frames) <= 0:
+        return None
     n = int(frames)
-    fast_total = (fast_build * factor + n * (fast_ms / 1000.0)) if fast_build is not None and fast_ms is not None else None
-    best_total = (best_build * factor + n * (best_ms / 1000.0)) if best_build is not None and best_ms is not None else None
+    anchor = _anchor(arch_name, params)
+    _fast_wait, fast_total = _flavor_components(
+        arch_name, params, width, height, n, FLAVOR_RTX,
+        build_scale=build_scale, runtime_scale=runtime_scale,
+        measured_build_s=measured_build_s, measured_ms_per_frame=measured_ms_per_frame,
+    )
+    _best_wait, best_total = _flavor_components(
+        arch_name, params, width, height, n, FLAVOR_STANDARD,
+        build_scale=build_scale, runtime_scale=runtime_scale,
+        measured_build_s=measured_build_s, measured_ms_per_frame=measured_ms_per_frame,
+    )
+    if anchor is None and fast_total is None and best_total is None:
+        return None
     return fast_total, best_total
 
 
@@ -177,6 +296,11 @@ def resolve_preflight(
     available_flavors: Iterable[object] | None = None,
     cached_flavors: Iterable[object] | None = None,
     pinned_flavor: object | None = None,
+    build_scale: float | Mapping[str, float] = 1.0,
+    runtime_scale: float | Mapping[str, float] = 1.0,
+    max_build_s: float | None = None,
+    measured_build_s: Mapping[str, float] | None = None,
+    measured_ms_per_frame: Mapping[str, float] | None = None,
 ) -> PreflightDecision:
     """Resolve the requested preflight mode to the concrete "fast" or "best" builder.
 
@@ -187,16 +311,65 @@ def resolve_preflight(
     * ``cached_flavors`` names flavors with a compatible cached engine - a cache hit has
       build_wait 0 and wins before any estimate is computed;
     * ``available_flavors`` restricts the selectable stacks; a missing requested flavor
-      falls back once with a reason naming the missing and used flavors.
+      falls back once with a reason naming the missing and used flavors;
+    * ``build_scale``/``runtime_scale`` calibrate the RTX (fast) and standard (best) build
+      and runtime anchors from another GPU (float or mapping keyed by flavor, default 1.0);
+    * ``measured_build_s``/``measured_ms_per_frame`` mappings override the scaled anchor
+      components (flavor -> seconds / ms per frame) and can give an unmeasured anchor a
+      total when both components are known;
+    * ``max_build_s`` caps auto's selected standard build wait; above it auto falls back
+      to fast with a reason naming the budget. Forced modes, pins and cache hits are not
+      subject to the budget.
     """
     requested = normalize_mode(mode)
     avail = _normalize_flavors(available_flavors)
     cached = _normalize_flavors(cached_flavors) or ()
     pin = normalize_flavor(pinned_flavor)
+    measured_build = _normalized_measured(measured_build_s)
+    measured_ms = _normalized_measured(measured_ms_per_frame)
+    budget = _positive_finite(max_build_s)
+    calibrated = (
+        any(_scale_for(build_scale, f) != 1.0 for f in FLAVORS)
+        or any(_scale_for(runtime_scale, f) != 1.0 for f in FLAVORS)
+        or measured_build is not None
+        or measured_ms is not None
+        or budget is not None
+    )
+
+    def estimate_totals():
+        return estimate(
+            arch_name, params, width, height, frames,
+            build_scale=build_scale,
+            runtime_scale=runtime_scale,
+            measured_build_s=measured_build,
+            measured_ms_per_frame=measured_ms,
+        )
+
+    def build_wait_for(flavor: str) -> float | None:
+        if not calibrated or not frames:
+            return None
+        try:
+            n = int(frames)
+        except (TypeError, ValueError):
+            return None
+        if n <= 0:
+            return None
+        wait, _total = _flavor_components(
+            arch_name, params, width, height, n, flavor,
+            build_scale=build_scale, runtime_scale=runtime_scale,
+            measured_build_s=measured_build, measured_ms_per_frame=measured_ms,
+        )
+        return wait
 
     def decision_for(resolved: str, reason: str, fast_total=None, best_total=None, *,
                      cache_hit: bool = False, flavor: str | None = None) -> PreflightDecision:
         concrete = flavor or pin or MODE_TO_FLAVOR[resolved]
+        if cache_hit:
+            wait = 0.0
+        elif calibrated:
+            wait = build_wait_for(concrete)
+        else:
+            wait = None
         return PreflightDecision(
             requested,
             resolved,
@@ -207,7 +380,7 @@ def resolve_preflight(
             best_total,
             flavor=concrete,
             cache_hit=cache_hit,
-            build_wait_s=0.0 if cache_hit else None,
+            build_wait_s=wait,
             available_flavors=avail,
         )
 
@@ -227,7 +400,7 @@ def resolve_preflight(
         if pin_missing:
             # The pinned stack is not installed: a leftover engine file for it cannot run, so do
             # not report a cache hit; the pin is still never switched.
-            fast_total, best_total = estimate(arch_name, params, width, height, frames) or (None, None)
+            fast_total, best_total = estimate_totals() or (None, None)
             return decision_for(
                 mode_for_pin,
                 f"RVE_TRT_FLAVOR={pin} pinned (pinned flavor is never switched); "
@@ -241,7 +414,7 @@ def resolve_preflight(
                 f"(cache hit, no build wait)",
                 cache_hit=True, flavor=pin,
             )
-        fast_total, best_total = estimate(arch_name, params, width, height, frames) or (None, None)
+        fast_total, best_total = estimate_totals() or (None, None)
         return decision_for(
             mode_for_pin,
             f"RVE_TRT_FLAVOR={pin} pinned (pinned flavor is never switched)",
@@ -260,7 +433,7 @@ def resolve_preflight(
                     f"requested {target} has no cached engine"
                 )
             return decision_for(resolved, reason, cache_hit=True, flavor=hit)
-        fast_total, best_total = estimate(arch_name, params, width, height, frames) or (None, None)
+        fast_total, best_total = estimate_totals() or (None, None)
         if avail is not None and not avail:
             return decision_for(
                 requested, "forced; no TensorRT stack is installed", fast_total, best_total,
@@ -294,7 +467,7 @@ def resolve_preflight(
             f"no frame count for {arch}; conservative fallback (avoiding an unknown build wait)"
         )
     else:
-        totals = estimate(arch_name, params, width, height, frames)
+        totals = estimate_totals()
         if totals is None:
             base_resolved = "fast"
             base_reason = (
@@ -315,6 +488,15 @@ def resolve_preflight(
             else:
                 base_resolved = "fast"
                 base_reason = "standard build wait is not paid back over the clip"
+
+        if budget is not None and base_resolved == "best":
+            standard_wait = build_wait_for(FLAVOR_STANDARD)
+            if standard_wait is not None and standard_wait > budget:
+                base_resolved = "fast"
+                base_reason = (
+                    f"standard build wait {standard_wait:.2f}s exceeds max_build_s budget "
+                    f"{budget:g}s; falling back to fast"
+                )
 
     desired = MODE_TO_FLAVOR[base_resolved]
     if avail is not None and not avail:
