@@ -260,6 +260,7 @@ class UpscaleModelWrapper:
         self.__head_pad = 0
         self.__inference_mode = None
         self.__arch_name = None
+        self.__supports_half = True
         self.load_model()
         # Spandrel hands back train-mode modules and nothing here ever switched them off:
         # harmless for the LayerNorm-only architectures, fatal for DAT, whose BatchNorm2d
@@ -271,8 +272,15 @@ class UpscaleModelWrapper:
         self.__test_model_precision()
 
     def set_precision(self, precision: torch.dtype):
+        if precision == torch.float16 and not self.__supports_half:
+            log("Model declares supports_half=False (spandrel descriptor); using float32 "
+                "instead of float16 for numerical stability")
+            precision = torch.float32
         self.__precision = precision
         self.__model.to(self.__device, dtype=precision)
+
+    def get_precision(self) -> torch.dtype:
+        return self.__precision
 
     def get_model(self):
         return self.__model
@@ -387,6 +395,7 @@ class UpscaleModelWrapper:
                 # what the descriptor claims; the probe below is what the model does
                 self.__scale = model.scale
                 self.__arch_name = model.architecture.name
+                self.__supports_half = bool(getattr(model, "supports_half", True))
                 model = model.model
                 self.__model = model
                 # eval BEFORE the head-padding and scale probes: DAT carries BatchNorm2d
@@ -444,4 +453,13 @@ class UpscaleModelWrapper:
         assert self.inference_helper is not None, "Inference helper is not initialized."
         # no .clone(): the caller (UpscaleTorch -> Frame.set_frame_tensor) already copies,
         # and a second full-HR copy costs ~4.6 ms/frame at 4x
-        return self.inference_helper(*args, **kwargs)
+        first = args[0] if args else None
+        original_dtype = None
+        if isinstance(first, torch.Tensor) and first.dtype != self.__precision:
+            original_dtype = first.dtype
+            args = (first.to(self.__precision),) + args[1:]
+        output = self.inference_helper(*args, **kwargs)
+        if (original_dtype is not None and isinstance(output, torch.Tensor)
+                and output.dtype != original_dtype):
+            output = output.to(original_dtype)
+        return output

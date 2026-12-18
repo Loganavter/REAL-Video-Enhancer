@@ -231,6 +231,10 @@ class UpscalePytorch:
                 device=self.device,
                 precision=self.dtype
             )
+            # A model whose descriptor declares supports_half=False (e.g. NAFNet) falls back
+            # to float32 inside the wrapper; the engine build and input identity must follow
+            # the resolved precision, not the originally requested dtype.
+            self.dtype = self.upscale_model_wrapper.get_precision()
             self.scale = self.upscale_model_wrapper.get_scale()
             
             match self.scale:
