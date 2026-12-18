@@ -104,10 +104,27 @@ def _combo(builder):
     return builder.settingsPage_page.rve_settings_page.font_family
 
 
+def _find_in_shell(window, cls, name: str):
+    """Find a widget in the window tree OR in a stage card's parentless panel (DeckTile attaches on first open)."""
+    from PySide6.QtWidgets import QWidget
+
+    widget = window.findChild(cls, name)
+    if widget is not None:
+        return widget
+    deck = window.findChild(QWidget, "pipelineDeck")
+    for tile in (deck.tiles() if deck is not None else ()):
+        panel = tile.panel()
+        if panel is not None:
+            widget = panel.findChild(cls, name)
+            if widget is not None:
+                return widget
+    return None
+
+
 def _body_label(window):
     from sli_ui_toolkit.widgets import Text
 
-    label = window.findChild(Text, BODY_LABEL)
+    label = _find_in_shell(window, Text, BODY_LABEL)
     assert label is not None, f"the shell did not build the {BODY_LABEL!r} label"
     return label
 
@@ -256,8 +273,7 @@ def test_a_row_choice_is_pending_and_the_apply_effect_repaints_the_built_tree(qa
         page_root = builder.settingsPage
         page = builder.settingsPage_page
         tab = builder.settingsPage_page.rve_settings_page
-        label = window.findChild(Text, BODY_LABEL)
-        assert label is not None, f"the shell did not build the {BODY_LABEL!r} label"
+        label = _body_label(window)
         assert _resolved_family(label) == _resolved_application_family()
 
         family = _other_family(qapp, _application_family())
@@ -274,7 +290,7 @@ def test_a_row_choice_is_pending_and_the_apply_effect_repaints_the_built_tree(qa
 
         assert font_state.family() == family, "the effect did not reach UiFont"
         assert _resolved_family(label) == family, "an already-built label kept the old face"
-        assert window.findChild(Text, BODY_LABEL) is label, "the label was rebuilt instead of repainted"
+        assert _body_label(window) is label, "the label was rebuilt instead of repainted"
         assert builder.settingsPage is page_root
         assert builder.settingsPage_page is page
         assert builder.settingsPage_page.rve_settings_page is tab

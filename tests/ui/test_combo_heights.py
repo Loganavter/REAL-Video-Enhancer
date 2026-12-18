@@ -139,6 +139,12 @@ def _shell(qapp, factor: float):
                 _collect(tab_host.widget(tab), found)
         else:
             _collect(stack.widget(index), found)
+    # The stage panels stay parentless inside the deck until first open (DeckTile._panel_attached), so the
+    # page-root walk cannot see their combos; collect them from the tiles directly.
+    for tile in shell.procPage_page.generalSettings_page.pipelineDeck.tiles():
+        panel = tile.panel()
+        if panel is not None:
+            _collect(panel, found)
     return shell, window, found
 
 

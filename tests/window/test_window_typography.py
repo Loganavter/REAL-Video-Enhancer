@@ -90,10 +90,27 @@ def _settle(qapp, turns: int = 8) -> None:
         qapp.processEvents()
 
 
+def _find_in_shell(window, cls, name: str):
+    """Find a widget in the window tree OR in a stage card's parentless panel (DeckTile attaches on first open)."""
+    from PySide6.QtWidgets import QWidget
+
+    widget = window.findChild(cls, name)
+    if widget is not None:
+        return widget
+    deck = window.findChild(QWidget, "pipelineDeck")
+    for tile in (deck.tiles() if deck is not None else ()):
+        panel = tile.panel()
+        if panel is not None:
+            widget = panel.findChild(cls, name)
+            if widget is not None:
+                return widget
+    return None
+
+
 def _text(window, name: str):
     from sli_ui_toolkit.widgets import Text
 
-    widget = window.findChild(Text, name)
+    widget = _find_in_shell(window, Text, name)
     assert widget is not None, f"the shell did not build the {name!r} label"
     return widget
 
@@ -101,7 +118,7 @@ def _text(window, name: str):
 def _control(window, name: str):
     from sli_ui_toolkit.widgets import Button
 
-    widget = window.findChild(Button, name)
+    widget = _find_in_shell(window, Button, name)
     assert widget is not None, f"the shell did not build the {name!r} button"
     return widget
 
