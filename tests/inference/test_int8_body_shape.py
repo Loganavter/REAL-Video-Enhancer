@@ -267,7 +267,7 @@ def test_a_clean_default_skips_the_sweep():
     between 0.003% and 0.017%, so 0.002% paid for the sweep on models that gain 3-4x on a quantity 6-30x inside
     the bar. It also has to absorb the 3x gap between the pick's six-frame score and the ladder's three-frame one
     (realesr: 0.0165% against 0.0504%), which is why it is not simply the ladder's near-bar number."""
-    assert Int8Body.skip_sweep(0.0002), "Futsuu's K=2 is 0.0002%: nothing to win"
+    assert Int8Body.skip_sweep(0.0002), "Custom's K=2 is 0.0002%: nothing to win"
     assert Int8Body.skip_sweep(0.0000), "an already-clean model must not be swept"
     assert Int8Body.skip_sweep(0.0030), "film clip gains at most 1.05x: not worth a build"
     assert not Int8Body.skip_sweep(0.0504), "realesr's K=2 is 0.0504%: the sweep is what finds K=3"

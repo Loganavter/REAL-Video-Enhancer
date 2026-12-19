@@ -604,7 +604,7 @@ def test_a_strip_press_during_an_export_writes_no_renderer_seek_block():
 def test_a_press_that_replaces_an_unanswered_one_says_so(monkeypatch):
     """Newest wins means an unanswered press is REPLACED, and the log has to show that instead of dropping it.
 
-    The owner's own session (2026-11-24) pressed three times while the renderer was busy: the log showed three
+    The user's own session (2026-11-24) pressed three times while the renderer was busy: the log showed three
     `seek press` lines and ONE close, so a reader could not tell a deliberately superseded request from an answer that
     never came. Two presses through the real routing are enough to pin it.
     """
@@ -633,7 +633,7 @@ def test_a_press_that_replaces_an_unanswered_one_says_so(monkeypatch):
 
 
 def test_four_presses_leave_four_records_and_no_silence(monkeypatch):
-    """The owner's scenario: four strip presses in a session, and not one line about the result.
+    """The user's scenario: four strip presses in a session, and not one line about the result.
 
     Every press now opens a record that states its route and whether that route can answer it, and a replaced press
     says it was replaced. This is the pin for "the log can finally be read instead of reconstructed".
@@ -833,7 +833,7 @@ def test_a_preview_paints_from_its_tail():
 def test_a_held_pane_that_produced_nothing_does_not_repaint_its_strip():
     """`set_progress` repaints unconditionally; with both counters standing still it must not be called at all.
 
-    Measured in the owner's own session (2026-11-24): a paused pane whose render had produced nothing new reported
+    Measured in the user's own session (2026-11-24): a paused pane whose render had produced nothing new reported
     `frames=0 paints=10 int_ms=100` for as long as it sat there - ten repaints a second for a picture and a band that
     had not moved.
     """
@@ -1140,7 +1140,7 @@ def test_the_compare_decoder_is_really_opened_and_then_asked(monkeypatch):
         "queue (measured 2026-11-27: held stayed at 1-3 while the playhead ran 2 s ahead)")
     assert asked[-1][4] == 0.0, (
         "a point ask carried the compare's lead: the walk then starts at target - lead and the pane's moment gate "
-        "refuses the only arrival (the owner's 6.006 s for an ask of 6.467 s, 2026-12-03)")
+        "refuses the only arrival (the user's 6.006 s for an ask of 6.467 s, 2026-12-03)")
 
 
 def test_the_register_answers_only_within_the_tolerance_never_the_nearest():
@@ -1201,7 +1201,7 @@ def test_the_register_is_bounded_and_drops_the_oldest_moments():
 def test_the_register_never_drops_the_moment_the_pane_is_asking_for():
     """A full register must still answer the moment that was last ASKED for - that is what eviction is measured from.
 
-    Owner's report, 2026-11-27: "теперь оригинал умеет пару раз померцать даже без запуска плей". A paused pane asks
+    User's report, 2026-11-27: "теперь оригинал умеет пару раз померцать даже без запуска плей". A paused pane asks
     for one moment on every tick while the fill keeps a decode lead ahead of it; with "drop the oldest" the lead frames
     made the pane's own picture the oldest entry, so the next walk evicted exactly the answer the pane needed - the half
     blanked, came back, blanked again. The register is a cache; it may not evict what it is being asked for.
@@ -1245,7 +1245,7 @@ def test_every_frame_the_decoder_offers_is_counted_as_an_arrival():
     """The fill line's `arrivals` must be written where a picture arrives, or every run reads as a frozen pool.
 
     Deleted in the compare-seam refactor while the line kept printing it: `compare fill asks=11 arrivals=0` looked
-    exactly like the 2026-11-26 bug in a run whose source half was painting (owner's log, 2026-11-27). The counter's
+    exactly like the 2026-11-26 bug in a run whose source half was painting (user's log, 2026-11-27). The counter's
     own behaviour is asserted here, and the decoder's arrival path is pinned to it by source - building a real decoder
     frame would put a `QImage` over a Python buffer in a test that is about a counter.
     """
@@ -1423,7 +1423,7 @@ def _seek_tab(media_time, seek_answer=_NO_FIELD, seek_generation=None, target_s=
             return getattr(self, "_shown_time", None)
 
     class _Reader:
-        #: The block is usable: the owner reads this raw input to answer "which painter owns the pane" (plan P2).
+        #: The block is usable: the user reads this raw input to answer "which painter owns the pane" (plan P2).
         attached = True
 
         def __init__(self, stamp, answer=_NO_FIELD):
@@ -1574,7 +1574,7 @@ def test_the_pane_announces_a_resize_once_and_only_when_it_changed():
 def test_play_on_a_finished_export_uses_its_decoder_not_a_playback_tail(monkeypatch):
     """Once the job is over, the file has a real player; the 120 ms tail must not take the pane back.
 
-    Measured 2026-11-25 on the owner's finished export: the pane delivered 18 frames/s but painted 9, with the drawn
+    Measured 2026-11-25 on the user's finished export: the pane delivered 18 frames/s but painted 9, with the drawn
     index stepping by two and paints 120 ms apart - the playback tail's poll cadence, not the decoder's. The tail is
     the player for a file still being WRITTEN; a finished file is the decoder's timeline (media rate, one frame per
     tick, box-capped).
@@ -1647,7 +1647,7 @@ def test_a_planes_frame_goes_to_the_pane_as_planes_and_an_rgb_frame_as_an_image(
 
 def test_a_press_inside_the_band_but_past_the_tails_flushed_edge_shows_the_plate():
     """The band is the RENDERER's progress; the tail only serves what the muxer flushed. A press between the two used
-    to die inside the tail ("not in the flushed file") while the strip advertised the band as reachable - the owner's
+    to die inside the tail ("not in the flushed file") while the strip advertised the band as reachable - the user's
     own log (2026-11-26) pressed 8.164 s at produced=0.603 and the picture stayed at 4.17 s.
 
     The press is no longer silent and no renderer is asked to decode the missing frame: the unprocessed plate is
@@ -1749,7 +1749,7 @@ def test_a_register_cleared_mid_playback_asks_at_the_lead_edge_which_covers_the_
 
     Measured 2026-11-27, ask-at-the-playhead: of 300 painted moments, the source was already in the register at paint
     time for ZERO - each walk ended where the playhead had been when the ask was made, so the source was structurally
-    one burst behind (the owner's "затерся, а апскейл справа больше не появлялся").
+    one burst behind (the user's "затерся, а апскейл справа больше не появлялся").
     """
     pane = _Pane()
     pane.mode = "sbs"
@@ -1836,10 +1836,10 @@ def test_the_start_hold_is_applied_on_the_gui_thread(qapp):
 def test_a_display_frame_is_dropped_while_the_pane_pans(monkeypatch):
     """A pan runs alone: each feed frame is a full-size upload on the GPU the inference is using.
 
-    Measured from the owner's own log (2026-12-04): the pan ran at 17.7 draws/s during a render and 48.7/s right
+    Measured from the user's own log (2026-12-04): the pan ran at 17.7 draws/s during a render and 48.7/s right
     after it, with the CPU pass at 0.03 ms - the competing work was the feed's 1720x1290 uploads, not the drawing.
     Dropping them for the length of the gesture is safe: the picture the gesture inspects does not move while the view
-    does, and the next publication after the release paints. The refusal now belongs to the owner/sink: one
+    does, and the next publication after the release paints. The refusal now belongs to the user/sink: one
     `sink drop why=panning` line, no host-side `feed dropped` line (review 2026-12-04 section 4.3a/b).
     """
     image = QImage(2, 2, QImage.Format.Format_RGB888)
@@ -1868,7 +1868,7 @@ def test_a_pan_withdraws_the_request_byte_through_the_owner():
     """`wanted` falls with `may_paint`: the renderer must stop paying for pictures nobody shows.
 
     Red before: `may_want` ignored the pane's gesture, so `wants[-1]` stayed True. The page writes through the same
-    `set_wanted` route a pause uses; the pane's gesture is mirrored into the input before the owner is asked. The
+    `set_wanted` route a pause uses; the pane's gesture is mirrored into the input before the user is asked. The
     guarded `end_pan()` is asked on the three endings the review listed (clear, job finish, hidden pane).
     """
     reader = _Reader()
@@ -1892,7 +1892,7 @@ def test_a_pan_withdraws_the_request_byte_through_the_owner():
 def test_a_loan_answer_arriving_mid_pan_still_paints_and_closes_the_press():
     """Review 2026-12-04 section 4.3e: a pan must not swallow the one frame a press asked for.
 
-    The owner keeps `may_paint` for an outstanding loan even while panning; dropping that answer would leave the
+    The user keeps `may_paint` for an outstanding loan even while panning; dropping that answer would leave the
     press that asked for it open with no other route to close it. A streaming frame mid-pan is still refused.
     """
     pane = _Pane()

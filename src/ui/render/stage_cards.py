@@ -1,6 +1,6 @@
 """A stage's `on` switch says whether the stage runs in the processing - never what the user may see or touch.
 
-Owner, 2026-12-04: "убери у любых контроллов отключение при невключенной стадии. Вот этот on должен только означать что
+User, 2026-12-04: "убери у любых контроллов отключение при невключенной стадии. Вот этот on должен только означать что
 апскейл/денойз и т.д. вообще применяется в обработке, а не то будут ли контроллы показаны".
 
 The app used to hide a stage's card while the stage was off and disable the upscale reuse block on top of that, so a

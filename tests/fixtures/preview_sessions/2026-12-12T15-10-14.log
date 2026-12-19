@@ -170,7 +170,7 @@ preview: engine event what=Progressed event_source=- event_serial=- state_source
 preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
 preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
 preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
-preview: sink poster state=request path=Untitled1.mov
+preview: sink poster state=request path=clip1.mov
 preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
 preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
 preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-

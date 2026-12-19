@@ -1,6 +1,6 @@
 """The backend's own terminal stream, kept in a file next to the app's log.
 
-Why this exists (owner, 2026-11-25: "логично тогда иметь условно файл logs-terminal.txt"): the backend's records are
+Why this exists (user, 2026-11-25: "логично тогда иметь условно файл logs-terminal.txt"): the backend's records are
 deliberately NOT copied into `log.txt` - they go to the Logs tab through `ProcessTab`'s readout loop, and only a
 `render failed` summary is re-logged. That was a reasonable split (the pane is a consumer of the stream, not of the
 app's file), but it left a hole the other way: once the window closed, the backend's `seek:`, `display:` and engine

@@ -1,7 +1,7 @@
 """The Render Queue's **Properties…** window: what the selected queue item's file actually is, and what RVE will do
 with it.
 
-Owner, 2026-11-24: *"we could steal the properties window from BlinkTable for a function -- properties in the render
+User, 2026-11-24: *"we could steal the properties window from BlinkTable for a function -- properties in the render
 queue via the context menu (so you can see the video's properties)."* Then, while the first cell was not reading its
 mail: MediaInfo is the preferred probe, the window has **two tabs** (MediaInfo / RVE), and the RVE tab carries the
 queue's own record - position, timestamps, models, coefficients and the run report's numbers.
@@ -40,7 +40,7 @@ user opens this window to inspect, and the timestamps alone never said whether t
 reads the output's size from disk the same way it reads the input's, so a run that has not written its output yet
 shows an em dash rather than ``0 B``.
 
-The report's speed is a CURVE, not an average (owner, 2026-11-28: *"а в чем великий смысл тут у колонки Phases?
+The report's speed is a CURVE, not an average (user, 2026-11-28: *"а в чем великий смысл тут у колонки Phases?
 Показали бы уж лучше какой-нибудь график обработки"*). The tab paints ``report["fps_series"]`` - the backend's sparse
 ``(frame, seconds)`` samples turned into window rates - in a small ``QWidget`` above the document (``FpsChart``). The
 curve carries a crosshair - a vertical rule at the nearest sample, a dot on the line and a time/fps readout that
@@ -1428,7 +1428,7 @@ def _phase_cost_section(report) -> PropertySection | None:
     """The per-phase averages as ordinary rows - the chart's caption, directly under the curve.
 
     These numbers used to live only in the chart's tooltip; a tooltip is not document content (it cannot be
-    selected, copied, read by a screen reader or found by Copy all), so the owner asked for it to go and the
+    selected, copied, read by a screen reader or found by Copy all), so the user asked for it to go and the
     numbers stayed as rows. One row per phase, in the report's own order, with the report's own unit.
     """
     phases = _report_phases(report)
@@ -1445,7 +1445,7 @@ def _speed_caption_section(report) -> PropertySection | None:
 
     The curve is a WINDOW rate (frames/seconds between two samples), so it is not the run's throughput; and until the
     sampler's frame counter is made to agree with the run's (row rve-fps-series-counter), the series can carry more
-    frames than the run produced. Printing both numbers here is what keeps the chart honest: the owner's own run read
+    frames than the run produced. Printing both numbers here is what keeps the chart honest: the user's own run read
     "135 fps" on an axis while its report said 493 frames over 22.17 s (22.2 fps) - and the series' own last frame was
     628. A reader who sees "628 frames / 22.17 s = 28.3 fps (window rate)" can tell that the peak is a window, not the
     model's speed.
@@ -1611,7 +1611,7 @@ FPS_CHART_PEAK_INSET_PX = 4
 FPS_CHART_CLIPPED_MARKER_PX = 2
 
 #: The y axis' TOP, as a percentile of the measured windows. NOT the maximum: the series is a WINDOW rate
-#: (``delta_frames / delta_seconds``), so one short window can sit far above the run's cadence. On the owner's
+#: (``delta_frames / delta_seconds``), so one short window can sit far above the run's cadence. On the user's
 #: 60-frame 160x120 clip the stride is 1, i.e. every window is a single frame - one cheap (gate-skipped) frame or a
 #: sub-frame delta reads as ``1 / 0.0074 s`` ~= 135 fps against a ~16 fps body, and taking the maximum flattened the
 #: whole curve under that one point. The 95th percentile shows the run; the true maximum is still readable through
@@ -1998,7 +1998,7 @@ class QueuePropertiesDialog(ToolkitDialog):
 
         # The toolkit's folder-tab host, never a stock QTabWidget: the app's tabs are painted by the toolkit, and a
         # QTabWidget here would be the one stock strip in a window that is otherwise the toolkit's.
-        # The MAIN WINDOW's strip, not the toolkit default (owner, 2026-11-24: "the tabs are better styled like the main
+        # The MAIN WINDOW's strip, not the toolkit default (user, 2026-11-24: "the tabs are better styled like the main
         # window's"): `tab_style()` + `TabButtonFactory` are the one look the process and settings pages already share, and
         # a dialog with the stock folder tabs would be the third strip look in one app - the exact drift
         # `src/ui/widgets/tab_strip.py` exists to prevent.

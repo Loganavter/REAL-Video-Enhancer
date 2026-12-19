@@ -1,6 +1,6 @@
 """The video-info pane's pipeline ribbon (variant A): the PLAN the pane used to know nothing about.
 
-The owner's report (2026-11-28): the General tab has a dozen render options and the pane knew exactly one of them (the
+The user's report (2026-11-28): the General tab has a dozen render options and the pane knew exactly one of them (the
 `2x upscale` tag). The chosen mockup states the pipeline as a left-to-right chain - Interpolate, Decompress, Denoise,
 Deblur, Upscale - each stage carrying its own switch and its own parameter, plus a footer naming the backend;
 the preset/reuse facts were retired from the card in 2026-12-01 and remain in settings and the command.
@@ -15,7 +15,7 @@ The contracts pinned here, and why each one is a behaviour rather than a shape:
   values still come from the store `build_command` reads; a fact that is not
   on/selected is not painted at all.
 * the idle state (no clip loaded) still shows the plan: it is a configuration, not a measurement. The three filled
-  blocks stay hidden exactly as before, so the owner's "no labelled skeleton" rule is intact.
+  blocks stay hidden exactly as before, so the user's "no labelled skeleton" rule is intact.
 * a language switch repaints the stage names and the footer labels from the catalogue, while the values (model names,
   multipliers, the backend token) stay byte-identical.
 
@@ -79,7 +79,7 @@ CONFIGURED = PipelineFacts(
         PipelineStage("Decompress", False),
         PipelineStage("Denoise", True, "drunet_color.pth"),
         PipelineStage("Deblur", False),
-        PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 2),
+        PipelineStage("Upscale", True, "2x-Custom-Anime(1).pth", 2),
     ),
     backend="tensorrt",
     preset="fast",
@@ -162,7 +162,7 @@ def test_the_ribbon_names_the_enabled_stages_in_render_order(language, qapp):
         "Decompress": ("Decompress", "off", ""),
         "Denoise": ("Denoise", "drunet_color.pth", ""),
         "Deblur": ("Deblur", "off", ""),
-        "Upscale": ("Upscale", "2x-Futsuu-Anime(1).pth", "scale ×2"),
+        "Upscale": ("Upscale", "2x-Custom-Anime(1).pth", "scale ×2"),
     }
     # The accent region is the per-enabled statement: the stage's own accent for one that runs, the neutral track
     # token for one that does not. Every stage carries a 2-region Button (rows + centred ring/dot/underline) and no
@@ -225,13 +225,13 @@ def test_switching_a_stage_off_drops_its_parameter(language, qapp):
             PipelineStage("Decompress", False),
             PipelineStage("Denoise", False),
             PipelineStage("Deblur", True, "nafnet_gopro1x.pth"),
-            PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 4),
+            PipelineStage("Upscale", True, "2x-Custom-Anime(1).pth", 4),
         ),
         backend="pytorch", preset="best", reuse=False, by_cel=False,
     ))
     _settle(qapp)
     assert _ribbon(page)["Deblur"] == ("Deblur", "nafnet_gopro1x.pth", "")
-    assert _ribbon(page)["Upscale"] == ("Upscale", "2x-Futsuu-Anime(1).pth", "scale ×4")
+    assert _ribbon(page)["Upscale"] == ("Upscale", "2x-Custom-Anime(1).pth", "scale ×4")
 
     page.set_pipeline(PipelineFacts(
         stages=(
@@ -294,7 +294,7 @@ def test_the_idle_pane_shows_the_plan_and_no_sentence_about_it(language, qapp):
     assert page.infoPipelineCard.isVisible()
     assert page.infoPipelineCard.height() > 0
     assert not hasattr(page, "infoIdleNote"), "the idle sentence is gone, not merely hidden"
-    # The owner's rule stands: a clip-less pane is not a labelled skeleton - only the plan is painted.
+    # The user's rule stands: a clip-less pane is not a labelled skeleton - only the plan is painted.
     assert not page.infoFilled.isVisible()
     assert page.video_info_text() == "", "the plan must not become a tenth row of the probe's record"
 
@@ -333,7 +333,7 @@ def test_a_language_switch_repaints_the_ribbon(language, qapp):
     # the switch byte-identical; only the catalogue words - the stage names, the `off`/`on` state, `scale` - turn.
     assert ribbon["Interpolate"][1] == "×2"
     assert ribbon["Denoise"][1] == "drunet_color.pth"
-    assert ribbon["Upscale"][1] == "2x-Futsuu-Anime(1).pth"
+    assert ribbon["Upscale"][1] == "2x-Custom-Anime(1).pth"
     assert page.video_info_text() == probe_before
 
     language.emit_language_changed("en")
@@ -357,7 +357,7 @@ def test_stage_hovers_follow_a_pipeline_change(language, qapp):
     assert page.infoStages["Upscale"]["button"].toolTip() == before
 
     page.set_pipeline(PipelineFacts(
-        stages=(PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 3, 2),),
+        stages=(PipelineStage("Upscale", True, "2x-Custom-Anime(1).pth", 3, 2),),
         backend="pytorch", preset="best", reuse=False, by_cel=False,
     ))
     _settle(qapp)
@@ -410,7 +410,7 @@ def _general(**overrides):
         decompressCheckBox=_Switch(False), decompressModelComboBox=_Choice("deH264_RTMoSR.pth"),
         denoiseCheckBox=_Switch(True), denoiseModelComboBox=_Choice("drunet_color.pth"),
         deblurCheckBox=_Switch(False), deblurModelComboBox=_Choice("nafnet_gopro1x.pth"),
-        upscaleCheckBox=_Switch(True), upscaleModelComboBox=_Choice("2x-Futsuu-Anime(1).pth"),
+        upscaleCheckBox=_Switch(True), upscaleModelComboBox=_Choice("2x-Custom-Anime(1).pth"),
         interpolationMultiplierSpinBox=_Spin(3), upscaleScaleSpinBox=_Spin(2),
         backendComboBox=_Choice("tensorrt"),
     )
@@ -450,7 +450,7 @@ def test_the_feed_reads_the_same_settings_the_command_reads():
     assert (by_key["Denoise"].enabled, by_key["Denoise"].model) == (True, "drunet_color.pth")
     assert by_key["Deblur"].enabled is False and by_key["Deblur"].model == ""
     assert (by_key["Upscale"].enabled, by_key["Upscale"].model, by_key["Upscale"].factor) == (
-        True, "2x-Futsuu-Anime(1).pth", 2)
+        True, "2x-Custom-Anime(1).pth", 2)
     assert (facts.backend, facts.preset, facts.reuse, facts.by_cel) == ("tensorrt", "fast", True, True)
 
     # The switches are the truth: an unchecked stage is off AND carries no parameter, whatever its combo still shows.
@@ -507,7 +507,7 @@ def test_the_tick_hands_the_plan_to_the_pane(language, qapp):
     ribbon = _ribbon(page)
     assert ribbon["Interpolate"] == ("Interpolate", "×3", "")
     assert ribbon["Denoise"] == ("Denoise", "drunet_color.pth", "")
-    assert ribbon["Upscale"] == ("Upscale", "2x-Futsuu-Anime(1).pth", "scale ×2")
+    assert ribbon["Upscale"] == ("Upscale", "2x-Custom-Anime(1).pth", "scale ×2")
     assert page.infoPipelineCard.isAncestorOf(page.infoFactsCard)
 
     # The gate: an unchanged configuration repaints nothing (the pane's setter is not called a second time).
@@ -525,13 +525,13 @@ def test_the_tick_hands_the_plan_to_the_pane(language, qapp):
 def test_a_custom_upscale_model_states_no_native_factor():
     """A user-imported model is tabled with a hard-coded scale of 4, which is a placeholder - not a fact.
 
-    Measured live 2026-12-02: `2x-Futsuu-Anime(1).pth` (a custom 2x file) read "4x native" in the hover while the
+    Measured live 2026-12-02: `2x-Custom-Anime(1).pth` (a custom 2x file) read "4x native" in the hover while the
     renderer reads the true factor from the file and refuses a disagreement. A hover must not repeat a placeholder.
     """
     from src.ui.tabs.ProcessTab import ProcessTab
 
     tab = object.__new__(ProcessTab)
-    assert tab._model_native_scale("tensorrt", "2x-Futsuu-Anime(1).pth") is None, "a custom entry claims no factor"
+    assert tab._model_native_scale("tensorrt", "2x-Custom-Anime(1).pth") is None, "a custom entry claims no factor"
     assert tab._model_native_scale("tensorrt", "") is None
     # An unknown backend answers None WITHOUT reaching `getModels`: that function's fallthrough opens a MODAL
     # `RegularQTPopup`, which on a hover path blocks the UI thread forever (a hung test run, 2026-12-02).

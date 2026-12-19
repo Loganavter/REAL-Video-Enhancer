@@ -1,6 +1,6 @@
 """The render-failure sentence: a popup has to say WHAT happened, not "check the logs".
 
-Written from the owner's own failure (2026-11-27): the only thing on screen was
+Written from the user's own failure (2026-11-27): the only thing on screen was
 `Rendering failed! Please check the logs tab!`, while the fact - `earlyoom` sent SIGTERM to the render's ffmpeg and
 then to the backend, because the machine was out of memory - was in `journalctl` and in `log.txt`, where a user does
 not look for a diagnosis.
@@ -20,7 +20,7 @@ def test_a_signal_death_is_named_and_explained_not_printed_as_a_number():
     text = describe_exit(-15)
     assert "SIGTERM" in text and "-15" not in text.replace("SIGTERM", ""), text
     assert "earlyoom" in text or "memory killer" in text, (
-        "the owner's own failure was the memory killer, and the sentence has to say so")
+        "the user's own failure was the memory killer, and the sentence has to say so")
 
 
 def test_the_other_signals_the_app_has_met_say_what_they_mean():
@@ -63,7 +63,7 @@ def test_a_queue_pass_that_fails_more_than_once_says_how_many_and_which_codes():
 
 
 def test_the_message_popup_grows_to_its_message_instead_of_clipping_it():
-    """The second half of the owner's report: a real sentence was CUT OFF inside the dialog.
+    """The second half of the user's report: a real sentence was CUT OFF inside the dialog.
 
     `RegularQTPopup` was `setFixedSize(400, 100)`, so anything longer than two short lines was invisible - which is why
     the failure text had been shortened to "check the logs tab" in the first place. The window now sizes to its text,

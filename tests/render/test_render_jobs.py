@@ -1,4 +1,4 @@
-"""A queue row's state line and its progress: the strings the owner asked for, without a window.
+"""A queue row's state line and its progress: the strings the user asked for, without a window.
 
 The queue rows are painted by the host through `TextListWidget.set_row_painter` (a progress bar and a status line are not
 "text", and putting widgets inside a text list is the wrong shape). The formatting is a pure function of `JobState`, so

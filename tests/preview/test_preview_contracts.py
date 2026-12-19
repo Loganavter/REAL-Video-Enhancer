@@ -51,7 +51,7 @@ from src.preview.use_cases import present  # noqa: E402
 from page_presenter import install_presenter  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
-# The owner table is the single source of truth for scenario 9; import it, never retype it.
+# The user table is the single source of truth for scenario 9; import it, never retype it.
 _TESTS_DIR = str(Path(__file__).resolve().parent)
 if _TESTS_DIR not in sys.path:
     sys.path.insert(0, _TESTS_DIR)
@@ -475,7 +475,7 @@ def test_selecting_the_item_refuses_the_render_and_releasing_repairs_the_render_
     # The render has finished, so its FILE decoder is the painter the pane is handed back to.
     tab = _tab(pane, preview=False, paused=True, alive=False, reader=reader, decoder=render)
     # A DIFFERENT finished item: the one being rendered would hand the pane back to the render's
-    # feed (owner's "нет сравнения" rule), which is not the case under test here.
+    # feed (user's "нет сравнения" rule), which is not the case under test here.
     tab._queue_pane_input = "/in/other.mkv"
     tab._preview_playhead = 3.0
     tab._repaint_render_owner = lambda: ProcessTab._repaint_render_owner(tab)   # the real hand-back
@@ -612,7 +612,7 @@ def test_the_owner_table_and_the_sinks_policy_are_one_decision(shape, fields, ki
                                                                may_paint, may_want, may_seek_any):
     """`accepts(name)` is True for exactly the source the table's page shape hands the pane.
 
-    The expected name is derived from the SAME table columns the owner test asserts (kind,
+    The expected name is derived from the SAME table columns the user test asserts (kind,
     may_paint), and from the render being alive; a second mapping in the sink would diverge here.
     """
     tab = object.__new__(ProcessTab)

@@ -6,7 +6,7 @@ double must now carry the shipped engine - the same `engine.step` the live page 
 `NoPresenter`.
 
 A fresh `ShadowEngine` starts on `NONE`, unheld, with serial 0 and no ask, so an unprimed double would refuse every
-frame. `install_presenter` therefore announces the page's CURRENT facts as the events they already are: the owner
+frame. `install_presenter` therefore announces the page's CURRENT facts as the events they already are: the user
 table's painter, the page's epoch, and the transport hold. The double reads as a page RESUMED mid-session, and every
 later action (a press, a tab hand-over, a mint) reaches the engine through the shipped methods the test calls.
 """

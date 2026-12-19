@@ -95,7 +95,7 @@ def test_a_wheel_notch_scales_by_its_magnitude_not_by_the_event():
     """A burst and N separate notches must give the same zoom: the step is proportional to the delta.
 
     The surface used to multiply by a fixed 1.15 per EVENT, so one notch and an OS-coalesced burst of five looked the
-    same and every step was a 15 % jump - the "jerky" the owner reported, against BlinkTable
+    same and every step was a 15 % jump - the "jerky" the user reported, against BlinkTable
     (`ui/canvas_infra/viewport/zoom.py:135-147`: `1.1 ** (delta / 120)`). The per-notch step here is 1.2 rather than
     their 1.1 because the applied magnification is quantised to whole factors; with 1.1 a step would need four notches.
     """
@@ -132,7 +132,7 @@ def test_the_zoom_is_continuous_and_nearest_covers_every_magnification():
     """BlinkTable's rule: `Nearest` always, and a continuous scale - its own constant says why.
 
     The ladder that made nearest "honest" at whole factors also made one wheel notch do nothing and the next one
-    double the picture; that is the jerky zoom the owner reported ("рванное" = choppy, not jagged). Continuous plus
+    double the picture; that is the jerky zoom the user reported ("рванное" = choppy, not jagged). Continuous plus
     nearest reproduces the reference viewer: the blocks widen smoothly as the wheel turns and the pixels are the real
     ones. Minification keeps the linear sampler - nearest there drops pixels.
     """

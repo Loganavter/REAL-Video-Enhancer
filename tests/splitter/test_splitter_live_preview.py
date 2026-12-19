@@ -2,7 +2,7 @@
 
 *"нужно убрать подход фриза и обновлять постоянно"* - the freeze approach goes away. Every pane keeps painting, the
 two column strips follow the splitter's pane on each pixel, and the General tab and its ribbon reflow from the Resize
-events that follow. The old cut froze the QRhi preview and pinned the tab host and ribbon; the owner saw the QRhi pane
+events that follow. The old cut froze the QRhi preview and pinned the tab host and ribbon; the user saw the QRhi pane
 die mid-drag. This file pins the absence of that machinery, not a speedup (the cost is recorded in
 `test_splitter_drag_cost.py`).
 
@@ -98,7 +98,7 @@ def _range(page) -> tuple[int, int]:
 
 
 def _facts(page, qapp) -> None:
-    """Give the pane the real pipeline the owner's screenshots show.
+    """Give the pane the real pipeline the user's screenshots show.
 
     The ribbon card is HIDDEN while the pane has no facts (`set_pipeline(None)`); a hidden card has no real width
     (100 px placeholder) and `_ribbon_width_known` stays False, so a fixture that skips this measures an empty pane
@@ -112,7 +112,7 @@ def _facts(page, qapp) -> None:
             PipelineStage("Decompress", False),
             PipelineStage("Denoise", True, "drunet_color.pth"),
             PipelineStage("Deblur", False),
-            PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 2),
+            PipelineStage("Upscale", True, "2x-Custom-Anime(1).pth", 2),
         ),
         backend="tensorrt", preset="fast", reuse=True, by_cel=True,
     ))
@@ -194,7 +194,7 @@ def _move_to(page, qapp, target: int) -> None:
 def _drag(page, qapp, start: int, end: int, steps: int, wait_ms: int = 0) -> None:
     """A gesture on the real handle from `start` to `end`, then the save debounce's own settle.
 
-    `wait_ms` above `SPLIT_SAVE_DELAY_MS` is what makes it SLOW in the owner's sense: every move gets its own
+    `wait_ms` above `SPLIT_SAVE_DELAY_MS` is what makes it SLOW in the user's sense: every move gets its own
     event-loop turn AND the page's save debounce fires between moves. The fast case is the same gesture with no wait,
     which Qt delivers as one batch.
     """
@@ -301,7 +301,7 @@ def _oversized(page) -> list[str]:
     """Painted parts that are wider than the box that clips them - a line drawn past its own frame.
 
     The ribbon's stages are grid children of the card: a stage cell wider than the card is a stage painted under the
-    splitter, which is what the owner's screenshot showed. The scroll content has its own box (its viewport) and is
+    splitter, which is what the user's screenshot showed. The scroll content has its own box (its viewport) and is
     checked separately in `_settled`.
     """
     general = page.generalSettings_page
@@ -316,7 +316,7 @@ def _oversized(page) -> list[str]:
 
 
 def _settled(page) -> dict:
-    """The state the owner judges: the tab's own boxes, the strip that states them, and the ribbon's arrangement."""
+    """The state the user judges: the tab's own boxes, the strip that states them, and the ribbon's arrangement."""
     content = _content(page)
     strip = page.bottomMenuSubContainer
     ribbon = _ribbon_state(page)
@@ -339,7 +339,7 @@ def _settled(page) -> dict:
 def test_a_slow_gesture_settles_where_a_fast_one_does(qapp, process_state):
     """A SLOW gesture must settle where a FAST one does, and both on the state the visible width allows.
 
-    Owner report, 2026-12-02 (two screenshots of the same gesture): dragging the preview splitter slowly left with
+    User report, 2026-12-02 (two screenshots of the same gesture): dragging the preview splitter slowly left with
     Upscale on left the General tab at its press width - the ribbon still five wide with elided stage names and the
     Backend / Quality Preset rows cut at the pane's edge - while a fast drag to the same side settled at 4+1 with
     nothing clipped. The state that produced it: `bottomMenuSubContainer` was an ANCESTOR of the card and carried a
@@ -367,7 +367,7 @@ def test_a_slow_gesture_settles_where_a_fast_one_does(qapp, process_state):
         try:
             _facts(page, qapp)
             lo, hi = _range(page)
-            _move_to(page, qapp, hi)      # press at the wide column: the owner's five-wide ribbon
+            _move_to(page, qapp, hi)      # press at the wide column: the user's five-wide ribbon
             _settle(qapp)
             assert page.generalSettings_page._ribbon_columns == len(INFO_STAGE_ORDER), (
                 "the fixture did not start from the five-wide arrangement")
@@ -438,7 +438,7 @@ def test_a_gesture_that_comes_back_to_its_press_width_leaves_the_tab_at_the_pane
         _settle(qapp)
         for target in (press + 40, wide, wide, press + 60, press):
             _move_to(page, qapp, target)
-            QTest.qWait(SPLIT_SAVE_DELAY_MS + 40)          # the owner's slow gesture: the debounce fires in between
+            QTest.qWait(SPLIT_SAVE_DELAY_MS + 40)          # the user's slow gesture: the debounce fires in between
             qapp.processEvents()
         QTest.mouseRelease(handle, Qt.MouseButton.LeftButton, pos=handle.rect().center())
         _settle(qapp)

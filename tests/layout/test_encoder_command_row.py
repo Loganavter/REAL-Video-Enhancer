@@ -164,7 +164,7 @@ def test_the_command_row_has_no_vertical_axis(page_state, theme_name, factor):
     _assert_no_vertical_axis(page, f"{where} after a wheel over the field", at_rest=True)
     assert page.scrollArea_6.verticalScrollBar().value() == 0
 
-    # The owner's screenshot: the strip was reached by the pointer and poked itself back. It must have nothing to
+    # The user's screenshot: the strip was reached by the pointer and poked itself back. It must have nothing to
     # paint even then - the axis is empty, so `paintEvent` returns before drawing a thumb.
     page.scrollArea_6.custom_v_scrollbar.setHoverActive(True)
     _settle(QApplication.instance())

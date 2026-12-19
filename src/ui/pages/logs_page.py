@@ -51,16 +51,16 @@ class LogsPage:
         # Layer B: a log pane is the toolkit's painted console. ConsoleView carries the three QTextEdit calls the glue
         # makes - setPlainText, setHtml (its plain text) and verticalScrollBar().setValue(maximum()) - which is why this
         # widget could finally leave stock (src/ui/tabs/ProcessTab.py:481-485).
-        # SAME PLATE AS THE RENDER QUEUE TAB (owner, 2026-12-09: the two tabs are one page and read as two
+        # SAME PLATE AS THE RENDER QUEUE TAB (user, 2026-12-09: the two tabs are one page and read as two
         # surfaces when empty). The console used to fill with `surface.background` at its own radius while the
         # queue's table fills `dialog.background` at the page's card radius, so an empty tab showed the
         # difference plainly.
         # ...and the same CORNER as the queue's table: the console's own default is the toolkit's 6, the page family's
-        # cards are 10, so a Logs tab beside a Render Queue tab read as two different frames (owner, 2026-12-09: the body
+        # cards are 10, so a Logs tab beside a Render Queue tab read as two different frames (user, 2026-12-09: the body
         # was not clipped to the plate). `corner_radius` makes the plate and its clip follow the family value.
         # THE PLATE IS THE PANEL; THE CONSOLE GETS A CONTENT INSET. The console paints its own rounded plate and lays its
         # text out from (0,0), so the first characters sat in the corner arc and were cut by it - the "everything is
-        # square" the owner kept seeing was a plate whose corners had text in them (2026-12-09). The queue's table does
+        # square" the user kept seeing was a plate whose corners had text in them (2026-12-09). The queue's table does
         # this the right way round: a plate, and content inset from it by the same pad everywhere. So: a SurfacePanel
         # owns the frame, the console paints nothing and sits inside the pad. One pad constant for both tabs.
         self.console_frame = SurfacePanel(self.logs, background_token="dialog.background",
@@ -92,7 +92,7 @@ class LogsPage:
         self.renderOutput.setSizePolicy(sizePolicy10)
         apply(self.renderOutput, SMALL_PT)
         # Content that continues past the pane's edge fades instead of being cut by a hard line, and the log keeps
-        # itself pinned to the bottom while the user has not scrolled away (owner, 2026-11-22). Both live in the console:
+        # itself pinned to the bottom while the user has not scrolled away (user, 2026-11-22). Both live in the console:
         # the fade is one painted gradient, the follow is the console's own scroll state.
         self.renderOutput.set_edge_fade_enabled(True)
         # The same number the page's model keeps (`ProcessTab.LOG_LINES_KEPT`): a console that trims below the

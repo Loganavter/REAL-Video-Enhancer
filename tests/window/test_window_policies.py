@@ -34,7 +34,7 @@ def test_the_window_build_applies_every_window_wide_policy() -> None:
     calls = _calls_in(WINDOW, "build")
     assert "apply_control_fonts" in calls, "the 12 px control type is no longer stated per window"
     assert "apply_wheel_requires_focus" in calls, (
-        "the wheel policy is gone: a wheel over a combo steps its value while scrolling the page (owner report "
+        "the wheel policy is gone: a wheel over a combo steps its value while scrolling the page (user report "
         "2026-11-22)")
     # The edge fade is opt-in (RVE_UI_EDGE_FADE) while the render-time freeze it caused is diagnosed, so the call sits
     # behind a guard - what is pinned is that it still EXISTS and is not wired unconditionally.
@@ -93,7 +93,7 @@ def test_the_window_declares_its_surface_opaque_and_paints_every_pixel() -> None
 
     Every page and panel inside the window is `WA_TranslucentBackground`, and an `ImageLabel` with no pixmap paints
     nothing - so a pixel the app leaves alone carries alpha 0 in the window's buffer and the compositing WM shows the
-    window behind (owner's terminal through the preview pane, 2026-11-22). `WA_OpaquePaintEvent` puts the whole window
+    window behind (user's terminal through the preview pane, 2026-11-22). `WA_OpaquePaintEvent` puts the whole window
     rect into the surface's opaque region; the contract it leans on - "every pixel is painted here" - is the
     `MainWindow.paintEvent` fill below, and the backdrop colour it uses comes from the shell.
     """

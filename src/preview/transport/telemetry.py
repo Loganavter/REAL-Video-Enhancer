@@ -390,7 +390,7 @@ _pair_strict = 0
 _pair_lone = 0
 #: PAIRS that reached the renderer (both halves of one moment), written where the COMMIT happens:
 #: `preview/pair.py::_paint`. A paint-time counter cannot see a hold - the pane can paint a stale pair happily while
-#: every new result is held (owner, 2026-11-27). `pair_commits=0` while results advance IS the defect, in one field.
+#: every new result is held (user, 2026-11-27). `pair_commits=0` while results advance IS the defect, in one field.
 _pair_commits = 0
 #: Of the sub-frame paints: which side of the result the source was on. Alternating values = a wobble, one value = offset.
 _pair_ahead = 0
@@ -402,7 +402,7 @@ _upload: list[float] = []
 _intervals: list[float] = []
 _pass: list[float] = []
 _last_paint: float | None = None
-#: The pan's motion -> paint turnaround, in ms: the SLI the owner's "залипает" is about (review, 2026-12-04).
+#: The pan's motion -> paint turnaround, in ms: the SLI the user's "залипает" is about (review, 2026-12-04).
 _pan_latency: list[float] = []
 #: GUI loop lag, in ms: how late a 10 ms timer actually fired. It separates "the GPU holds the frame" from "the GUI
 #: thread was busy for 100 ms" - a paint interval alone cannot, because both look the same in `int_ms`.
@@ -427,7 +427,7 @@ def note_frame(*, gui_ms: float | None = None, pts: float | None = None, index: 
 
     `media_time` and `generation` are the picture's OWN names, straight from the header that carried it (or from the
     tail frame's PTS). They are printed for every picture, with or without a seek: "which frame was drawn" must be
-    answerable from the log alone (owner, 2026-11-24 - the line used to say only `frame seq=98`).
+    answerable from the log alone (user, 2026-11-24 - the line used to say only `frame seq=98`).
 
     `cleared=True` is the OTHER case: the pane was told to be empty. It does not count as a picture and it forgets the
     name - `frames` used to increment and `shown=` kept naming the last picture after a clear, so an empty pane read as
@@ -504,7 +504,7 @@ def note_pair(*, delta_frames: float | None = None, lone_half: str | None = None
         _pair_off += 1
     elif abs(float(delta_frames)) > 0.5:
         _pair_strict += 1
-        # Which way the half is off. The owner's report - "то на кадр впереди, то на кадр позади" - is this pair of
+        # Which way the half is off. The user's report - "то на кадр впереди, то на кадр позади" - is this pair of
         # counters alternating; one of them alone growing is a constant offset, not a wobble.
         if float(delta_frames) > 0.0:
             _pair_ahead += 1
@@ -529,7 +529,7 @@ def note_paint(*, interval_ms: float | None = None, pass_ms: float | None = None
 
     `pass_ms` is the number that answers "does the GPU hand-off cost anything": `note_upload` can only time the
     enqueue call (`QRhiResourceUpdateBatch.uploadTexture`, microseconds), while the copy itself happens inside the
-    pass - an owner's log showed `up_ms=0.01` for a 0.5 MB frame, i.e. a cost that had simply moved.
+    pass - an user's log showed `up_ms=0.01` for a 0.5 MB frame, i.e. a cost that had simply moved.
     """
     global _paints, _last_paint
     _paints += 1
@@ -560,7 +560,7 @@ def note_seek(turnaround_ms: float, *, target: int | None = None,
     `target` is the frame the press pointed at (`fraction x the strip's total`). `landed` is the pane's own identity for
     the picture it paints - `("frame", n)` where the producer numbers frames, `("seq", n)` where the only real identity
     is the display channel's sequence. It is deliberately NOT the renderer's frame counter: that is a different fact
-    and it produced a wrong reading once (owner, 2026-11-24: the log claimed the picture was already the requested
+    and it produced a wrong reading once (user, 2026-11-24: the log claimed the picture was already the requested
     frame, which the counter could not prove).
     """
     turnaround_ms = float(turnaround_ms)
@@ -574,7 +574,7 @@ def note_seek(turnaround_ms: float, *, target: int | None = None,
         fields["landed_frame" if kind == "frame" else "landed_seq"] = int(number)
     if landed_time is not None:
         # The media time of the picture on screen, and how far it is from where the press pointed. THIS is the number
-        # that answers "did the seek go where it was told" - a sequence number cannot (owner, 2026-11-24).
+        # that answers "did the seek go where it was told" - a sequence number cannot (user, 2026-11-24).
         fields["landed_time"] = f"{float(landed_time):.3f}"
         if target_s is not None:
             fields["delta_s"] = f"{float(landed_time) - float(target_s):+.3f}"
@@ -675,7 +675,7 @@ def note_snapshot(**fields) -> bool:
     be argued from a screenshot. This line carries the same keys the debug dump serves (`kind, duration, produced,
     played, playhead, finished, ticket.open, epoch`), so the file and the control channel describe one pane one way.
 
-    Written at level >= 1 and at most once per `SNAPSHOT_PERIOD_S`; the level-0 file keeps the event lines the owner
+    Written at level >= 1 and at most once per `SNAPSHOT_PERIOD_S`; the level-0 file keeps the event lines the user
     reads (a press, a seek) and gains nothing. The first call only starts the window (a monotonic clock is arbitrary),
     and a boolean prints as `1`/`0`, an unknown value as `-`, a float with three decimals.
     """

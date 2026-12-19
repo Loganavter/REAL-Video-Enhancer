@@ -12,7 +12,7 @@ The rules this module keeps, unchanged from the handlers they replace:
 
 * **Play is the page's one entry** (`ProcessTab._on_preview_pause_toggled`): it is what starts a tail for a job that
   has none, stops a playback tail, holds the feed's `wanted` byte and repaints the button. The adapters therefore call
-  it rather than re-implementing the owner selection - this is the "do not rewrite the tail/decoder logic" line.
+  it rather than re-implementing the user selection - this is the "do not rewrite the tail/decoder logic" line.
 * **Seek is clamped ONCE, in `PreviewSession`.** The controller hands the session the reach and the session refuses a
   target past it before any owner is asked; the adapters carry no ceiling of their own (a second clamp here is exactly
   the drift plan P1 removes). An adapter converts a time to the page's share and returns the ROUTE's answer - True when
@@ -302,7 +302,7 @@ class FinishedFileBackend(_HostBackend):
     # `seek_to` is not overridden (see `LiveTailBackend`): the page's press route is the only one that opens a press
     # ticket, and the open ticket is what keeps the marker on the REQUESTED time until the frame that answers it is
     # painted. Seeking the decoder directly left the marker on the old frame for ~150 ms after every press, i.e. the
-    # thumb jumped back and forth on a finished file too (found in the owner's log, 2026-11-26).
+    # thumb jumped back and forth on a finished file too (found in the user's log, 2026-11-26).
 
     def _direct_seek(self, seconds: float) -> bool:
         if self._decoder is None:

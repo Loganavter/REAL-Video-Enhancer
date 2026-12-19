@@ -3,13 +3,13 @@
 Layout E (owner-approved mockup, 2026-11-25; produced pill removed 2026-11-26):
 
 * **top** - the three view modes and the zoom row (`-` Fit `1:1` `+`) are each a CAPSULE (one SurfacePanel behind the
-  group's buttons). The three mode buttons wear the SAME rounded outline (one recipe for the group, owner 2026-11-28),
+  group's buttons). The three mode buttons wear the SAME rounded outline (one recipe for the group, user 2026-11-28),
   while the checked view mode wears its wash, so the current mode reads as a mark, not only as a fill. The zoom row
   keeps the nested recipe: its first/last buttons round their outer corners by the plate's radius minus its inset, so
   the capsule's corners share one shape. The compare is NOT a button: holding LMB on the picture is the gesture.
   (The row was bare for one day, 2026-12-08; its plate, stroke and Fit/1:1 captions came back on 2026-12-09.)
 * **bottom** - video transport only: play/pause, step, content time `m:ss.mmm / m:ss.mmm`, and the scrubber - all on
-  ONE plate (`SurfacePanel`), so nothing in the row paints on the picture (owner, 2026-12-07: *"нужно у контролов снизу
+  ONE plate (`SurfacePanel`), so nothing in the row paints on the picture (user, 2026-12-07: *"нужно у контролов снизу
   превью сделать подложку"*). The members are the app's normal FILLED buttons, not ghosts (owner, same day, with a
   screenshot of the two top capsules: *"нужно сделать чтобы кнопки на этих контролах были не ghost, а обычного режима
   с заливкой"*), and the plate is the ground those fills read on (`BOTTOM_PLATE_TOKEN`). The run's own numbers (frame,
@@ -57,7 +57,7 @@ from .actions import (BAR_MEMBER_VARIANT, BAR_PLATE_BORDER_TOKEN, BAR_PLATE_TOKE
 BAR_MARGIN = 12
 BAR_GAP = 8
 #: The top bar holds the group capsules, and a plate needs room for its pad above and below its buttons. It is one
-#: design point taller than the 32 it was, on each side, so both backings grow by that point (owner, 2026-11-28:
+#: design point taller than the 32 it was, on each side, so both backings grow by that point (user, 2026-11-28:
 #: "сделать обе подложки ... на 1 пункт больше по размеру").
 TOP_HEIGHT = 40
 #: The transport row is one design point taller than the top bar: its tallest member is the 36 px play control, and the
@@ -68,11 +68,11 @@ BOTTOM_HEIGHT = 46
 #: `GROUP_INSET` is the gutter *and* the base of the radius nesting: a nested button's outer corner is the difference
 #: `GROUP_RADIUS - GROUP_INSET`, so its arc shares the plate's centre and the corner stays even. `CAPSULE_PAD` is the
 #: plate's own padding - one design point more than the gutter, so each plate is `2 * scaled_px(1)` wider and taller
-#: than with the old pad while the buttons keep their size (owner, 2026-11-28).
+#: than with the old pad while the buttons keep their size (user, 2026-11-28).
 GROUP_RADIUS = 10
 GROUP_INSET = 2
 #: The plate's padding around its buttons. It is NOT the gutter: `GROUP_INSET` keeps the buttons apart, `CAPSULE_PAD`
-#: is the reserve between the buttons and the plate's edge. Owner, 2026-11-28: "сама подложка по размерам лишь идеально
+#: is the reserve between the buttons and the plate's edge. User, 2026-11-28: "сама подложка по размерам лишь идеально
 #: вмещает кнопки, а не сохраняет резервное место (нужно немного увеличить подложку)" - 3 design px read as "exactly
 #: fitting" (a 30 px button left 1 px inside a 34 px bar), so the reserve is 5 and `TOP_HEIGHT` grew with it.
 CAPSULE_PAD = 5
@@ -105,7 +105,7 @@ CHECKED_WASH_ALPHA_HOVER = 18
 #: The transport members' paint variant: `ActionSpec`'s own default, the app's NORMAL filled button (`surface`).
 #: A ghost is right INSIDE a capsule, where the group's plate is the backing and a per-button fill would draw the plate
 #: twice; the transport row is ONE plate holding three controls plus the scrubber, so each control carries its own fill
-#: to read as a button (owner, 2026-12-07). The play control is unaffected: `build_button` gives it its accent plate.
+#: to read as a button (user, 2026-12-07). The play control is unaffected: `build_button` gives it its accent plate.
 TRANSPORT_VARIANT = BAR_MEMBER_VARIANT
 
 #: How a capsule's buttons are rounded inside their plate. The recipe belongs to the GROUP and is chosen once when the
@@ -113,7 +113,7 @@ TRANSPORT_VARIANT = BAR_MEMBER_VARIANT
 #: `NESTED` - only the first and last buttons round their OUTER corners, the inner edges stay flat, so the row reads as
 #: one capsule with a single outline.
 #: `UNIFORM` - every button carries the SAME four radii, so each member reads as an identical pill inside the plate
-#: (owner, 2026-11-28: "у выбора сравнения кнопок 3х сделать идентичные скругленную обводку, а не каждую по
+#: (user, 2026-11-28: "у выбора сравнения кнопок 3х сделать идентичные скругленную обводку, а не каждую по
 #: отдельности настраивать").
 CORNER_NESTED = "nested"
 CORNER_UNIFORM = "uniform"
@@ -154,13 +154,13 @@ def transport_spec(spec: ActionSpec) -> ActionSpec:
     return replace(spec, variant=TRANSPORT_VARIANT)
 
 
-#: What the pane states at a moment the upscaler has not produced yet (owner, 2026-12-04: *"на любой позиции должно
+#: What the pane states at a moment the upscaler has not produced yet (user, 2026-12-04: *"на любой позиции должно
 #: писаться что мол 'видео ещё не обработано'"*). A plain literal, not a catalogue key: this string is not part of the
 #: i18n slice this change touches, and an uncatalogued key would fail `check_translations` as a NEW missing key.
 UNPROCESSED_NOTE = "Video is not processed yet"
 
 #: What the same plate says when the shown item's job FAILED: the row's status and the pane's sentence must not
-#: contradict each other (owner's report 2026-12-09: a "Failed" row under "Video is not processed yet").
+#: contradict each other (user's report 2026-12-09: a "Failed" row under "Video is not processed yet").
 FAILED_NOTE = "The render failed - no output was produced"
 
 
@@ -266,7 +266,7 @@ def glyph_ink(spec_id: str, parent: QWidget | None = None, *, variant: str | Non
       `play_plate_palette` stays the one place that decides the plate's colour.
 
     The old copy used one colour for every bar glyph (`dialog.text`), which is white in dark and dark in light: the
-    light theme's step arrows became dark-on-matte (1.0:1) - the owner's "white glyphs on a white plate" read from the
+    light theme's step arrows became dark-on-matte (1.0:1) - the user's "white glyphs on a white plate" read from the
     other side of the same mistake. The fixed matte had the same defect once the pane itself followed the light theme:
     white glyphs on paper, which is why the surface is read from the theme rather than from `PICTURE_MATTE`.
     """
@@ -329,7 +329,7 @@ class CheckedOutlineLayer(Layer):
 
     def applies(self, ctx) -> bool:
         # A checked ring on a control that has nothing to act on is a promise: an empty pane has no mode, no zoom, so the
-        # ring is suppressed while `outlineAllowed` is false (owner, 2026-11-26: "убирать обводку на выбранной кнопки когда
+        # ring is suppressed while `outlineAllowed` is false (user, 2026-11-26: "убирать обводку на выбранной кнопки когда
         # и показывать в превью ещё нечего").
         widget = getattr(ctx, "widget", None)
         if widget is not None and widget.property("outlineAllowed") is False:
@@ -356,7 +356,7 @@ class CheckedOutlineLayer(Layer):
 class MemberCheckedWash(Layer):
     """The ACTIVE bar member's darkening, painted through the toolkit's own layer pipeline.
 
-    Owner, 2026-12-07: "активированная кнопка тоже отображалась нормально - то есть затемнение как и предполагалось".
+    User, 2026-12-07: "активированная кнопка тоже отображалась нормально - то есть затемнение как и предполагалось".
     The variant's plate answers hover and press, but the toolkit's CHECKED path stacks its own LIGHT overlay over a
     custom plate (measured: a member's checked fill painted #efebe1 against an idle #ece7db - lighter than its
     neighbours), so the checked mark is a wash this layer paints itself: a translucent black over the member's fill,
@@ -464,7 +464,7 @@ class PreviewControls(QWidget):
         self._build_top()
         self._build_bottom()
         # The top-right groups start HIDDEN: a pane is built before any state exists, and a bar that waits for its first
-        # `set_state` sat on the empty pane until then (owner, 2026-12-07: "пока не работает твое скрытие"). `set_state`
+        # `set_state` sat on the empty pane until then (user, 2026-12-07: "пока не работает твое скрытие"). `set_state`
         # shows it as soon as a member can be clicked.
         self.top_bar.setVisible(False)
         #: The pane's empty state for an unproduced moment (`position_unprocessed`): a plate over the picture that says
@@ -482,7 +482,7 @@ class PreviewControls(QWidget):
         self._pane.installEventFilter(self)
         self.setGeometry(self._pane.rect())
         # NOT `self.top_bar.show()`: that line undid the hide three lines up, so a pane built before any state existed
-        # showed three disabled modes and four disabled zoom controls over an empty picture (owner's screenshot,
+        # showed three disabled modes and four disabled zoom controls over an empty picture (user's screenshot,
         # 2026-12-09) - and a pane that never ticks never took them away. `set_state` shows the bar the moment a member
         # can be clicked; until then its absence is the truth.
         self.bottom_bar.show()
@@ -520,7 +520,7 @@ class PreviewControls(QWidget):
     def _presented(self, spec: ActionSpec) -> ActionSpec:
         """The spec as a BAR presentations it: every member is a normal FILLED button, never a ghost.
 
-        Owner, 2026-12-07: the transport row first ("нужно сделать чтобы кнопки на этих контролах были не ghost, а
+        User, 2026-12-07: the transport row first ("нужно сделать чтобы кнопки на этих контролах были не ghost, а
         обычного режима с заливкой"), then the top capsules ("почему кнопки ты так и не сделал не гост режима
         сверху-справа у превьювера? Они всё ещё с голубой обводкой и невидимой заливкой. Нам нужно использовать режим
         отображения кнопки самый стандартный из тулкита"). One rule for both bars: a member is the toolkit's standard
@@ -564,7 +564,7 @@ class PreviewControls(QWidget):
         if spec.variant in MEMBER_VARIANTS:
             # The toolkit's own hover for this variant is the base token's HOVER tint, which LIGHTENS the page ground
             # (measured: #eeeadf over #ece7db - a 1.03 step nobody sees). A bar member states its own wash instead: a
-            # translucent black, which is a darkening on the paper ground AND on the dark one (owner, 2026-12-07:
+            # translucent black, which is a darkening on the paper ground AND on the dark one (user, 2026-12-07:
             # "Сделай чтобы ховер был виден на этих кнопках ... затемнение как и предполагалось").
             button.set_hover_color(QColor(0, 0, 0, 40))
         if outline_when_checked:
@@ -606,7 +606,7 @@ class PreviewControls(QWidget):
                    corner_recipe: str = CORNER_NESTED, outline_checked: bool = False,
                    plate: bool = True, filled_members: bool = True,
                    member_variant: str | None = None) -> SurfacePanel:
-        """A group capsule: one toolkit surface behind ghost buttons - the backing the owner asked for.
+        """A group capsule: one toolkit surface behind ghost buttons - the backing the user asked for.
 
         `plate=False` builds a BARE group: the same container and spacing, but no fill and no stroke. No row uses it now
         - the zoom row wore it for one day (2026-12-08) and went back to its capsule on 2026-12-09.
@@ -616,14 +616,14 @@ class PreviewControls(QWidget):
         (measured 2026-12-09: the capsule was right, the filled members were not).
 
         `member_variant` states which presentation a filled member wears; the view-mode capsule asks for the SOFT one,
-        whose rest colour is mixed half-way to the plate (the owner asked for softer colours in the normal state).
+        whose rest colour is mixed half-way to the plate (the user asked for softer colours in the normal state).
 
         The group is ONE unit for the overflow too: a capsule with half its buttons in a menu and half on the bar is
         not a control a person can read. The corners come from `group_corner_radii`, so the shape of every member is
         decided once for the capsule (`corner_recipe`), not per index: `UNIFORM` is the mode row's identical pills,
         `NESTED` is the zoom row's one-outline capsule.
 
-        The plate's padding is `CAPSULE_PAD` (one design point more than the gutter, owner 2026-11-28): the row's
+        The plate's padding is `CAPSULE_PAD` (one design point more than the gutter, user 2026-11-28): the row's
         margins carry that value and the gutter between the buttons stays `GROUP_INSET`, so the plate widens by exactly
         one point on each side while the buttons keep their size and their distance. The top bar grew by the same point
         on each side (`TOP_HEIGHT`), so each plate is two design points wider AND two design points taller than before;
@@ -631,12 +631,12 @@ class PreviewControls(QWidget):
         a 30-px button.
         """
         # The plate wears the STANDALONE surface button's own fill and stroke (the fullscreen button's variant), not the
-        # flyout colour: the modes and the zoom row are the same kind of control as the button beside them, and the owner
+        # flyout colour: the modes and the zoom row are the same kind of control as the button beside them, and the user
         # read the difference as two visual languages in one bar (2026-11-26: "2 группы контролов сверху нужно перекрасить
         # подложку в стиль кнопки fullscreen"). The tokens are the toolkit's, so a theme change moves both together.
         # A capsule whose MEMBERS ARE FILLED cannot wear the fill they paint: a `surface` button is
         # `button.dialog.default.background` itself, so the group plate becomes the page ground the bottom bar uses
-        # (`BAR_PLATE_TOKEN`) and the members read as controls on it (owner, 2026-12-07: they were "с голубой обводкой и
+        # (`BAR_PLATE_TOKEN`) and the members read as controls on it (user, 2026-12-07: they were "с голубой обводкой и
         # невидимой заливкой" - a ghost inside a plate of its own colour).
         panel = SurfacePanel(self.top_bar,
                              background_token=BAR_PLATE_TOKEN if plate else None,
@@ -695,7 +695,7 @@ class PreviewControls(QWidget):
         layout = self.top_bar._row                   # noqa: SLF001
         layout.addStretch(1)
         # No accent OUTLINE on the checked mode: with filled members the toolkit's own checked state is the mark, and
-        # the outline was what the owner read as "голубая обводка" around a button that had no fill at all.
+        # the outline was what the user read as "голубая обводка" around a button that had no fill at all.
         self._add_group(layout, "view_mode", ("mode_single", "mode_sbs", "mode_split"),
                         corner_recipe=CORNER_UNIFORM, member_variant=SOFT_BAR_MEMBER_VARIANT)
         # The zoom row is a CAPSULE again: `-` Fit `1:1` `+` on one plate with its own stroke (measured 2026-12-09;
@@ -871,7 +871,7 @@ class PreviewControls(QWidget):
         if note is None:
             return
         changed = shown != self._unprocessed_shown
-        # TRACE A DRIFT, not only a change: the owner reports the two coming APART now and then ("иногда получается, что
+        # TRACE A DRIFT, not only a change: the user reports the two coming APART now and then ("иногда получается, что
         # они разъединяются"), and when they do, the flag has not changed - one widget was hidden by something else. The
         # check reads each widget's OWN flag (`isHidden`) rather than `isVisible()`, because a hidden overlay makes
         # every child read invisible without anything having drifted. The re-assert below is what repairs it; the line
@@ -880,7 +880,7 @@ class PreviewControls(QWidget):
         screen_own = None if screen is None else screen.isHidden()
         # A TRANSITION is not a drift: on hidden -> shown both widgets are still hidden for one instant, and the very
         # next lines show them. Only a pass whose state did not change can report a widget that moved behind the flag's
-        # back - the first version of this line cried wolf on every transition (measured 2026-12-09 on the owner's log).
+        # back - the first version of this line cried wolf on every transition (measured 2026-12-09 on the user's log).
         if (not changed) and (note_own != (not shown) or (screen is not None and screen_own != (not shown))):
             _log(f"preview unprocessed DRIFT (want_shown={int(shown)}, note_hidden={int(note_own)}, "
                  f"screen_hidden={-1 if screen_own is None else int(screen_own)}) - re-asserting both")
@@ -892,7 +892,7 @@ class PreviewControls(QWidget):
         if shown and screen is not None and screen.geometry() != QRect(0, 0, self.width(), self.height()):
             # The OTHER way the pair can come apart visually: the sentence is up while the matte does not cover the
             # pane, so a bright picture stands behind the words. `_place` repairs the geometry on this same pass; the
-            # line is what says it had to (2026-12-09, owner's report).
+            # line is what says it had to (2026-12-09, user's report).
             _log(f"preview unprocessed DRIFT (screen {screen.geometry().width()}x{screen.geometry().height()} "
                  f"of {self.width()}x{self.height()}) - re-asserting the matte")
         if shown:
@@ -921,7 +921,7 @@ class PreviewControls(QWidget):
     def _top_bar_wanted(self, state: PreviewState) -> bool:
         """Whether the TOP-RIGHT groups belong on screen: only while one of them can be CLICKED.
 
-        Owner, 2026-12-07: first "скрывай контролы сверху-справа у превью, пока не идет инференс или видео которое
+        User, 2026-12-07: first "скрывай контролы сверху-справа у превью, пока не идет инференс или видео которое
         просматривается - ещё не обработано", then the rule that covers every such case: "они в целом должны быть всегда
         скрыты, когда некликабельны". So the bar is not tied to one symptom - it follows the ENABLED state the pass just
         wrote: with no picture, an unprocessed queue item, or anything else that disables every member (`_picture`/
@@ -930,7 +930,7 @@ class PreviewControls(QWidget):
         """
         if output_missing(state):
             # The queue item has written nothing: the picture on screen is the INPUT and there is no result to compare
-            # or zoom against, even though a frame exists (the owner's "видео ... ещё не обработано").
+            # or zoom against, even though a frame exists (the user's "видео ... ещё не обработано").
             return False
         members = [button for button in self._top_members if button is not None]
         # `isHidden()` is the member's OWN flag: `isVisible()` is False while an ancestor (this bar) is hidden, which

@@ -1,6 +1,6 @@
 """`RVE_QUEUE_TRACE=1`: one line per interaction, saying where the queue's milliseconds went.
 
-The owner's instrument: flicking the list from one end to the other is the gesture, and the question "что там
+The user's instrument: flicking the list from one end to the other is the gesture, and the question "что там
 добавляет времени" needs the phases of the pass, not a profiler attached. `queue_trace` accumulates a burst and writes
 one line when it goes quiet; this file pins that the line carries the phases that cost the time, that the decoder's
 counters are on it, and that nothing is measured or written while the flag is off (a timer pair per row paint is real

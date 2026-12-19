@@ -15,7 +15,7 @@ effect, not by comment:
 Every extracted function also has one test that fails if its body is replaced by `pass`, so the delegation cannot go
 silently hollow.
 
-The owner is a `SimpleNamespace` carrying only the attributes the function reads, plus stub methods for the helpers
+The user is a `SimpleNamespace` carrying only the attributes the function reads, plus stub methods for the helpers
 the tab keeps (the shape of `test_display_wiring.py`'s `_tab()` helper, without constructing a page).
 """
 
@@ -64,7 +64,7 @@ from src.preview.use_cases import job, seek, transport  # noqa: E402
 sys.path[:] = _ORIGINAL_SYS_PATH
 
 
-# --- the owner and its collaborators ---------------------------------------------------------------
+# --- the user and its collaborators ---------------------------------------------------------------
 
 class _Register:
     """The compare register's two facts here: what was offered, and that a clear was asked for."""
@@ -746,7 +746,7 @@ def test_the_controller_playhead_does_not_stand_on_a_refused_press(qapp):
 def test_a_paused_finished_file_press_is_answered_by_the_one_shot_seek_too():
     """The decoder's walk is seconds on a long GOP; the one-shot answers the same moment in under one.
 
-    Owner's own 4K output (2026-12-03): keyframes at 8.43 and 15.77 s, presses at 13.3 / 14.8 s measured 2564 / 3232
+    User's own 4K output (2026-12-03): keyframes at 8.43 and 15.77 s, presses at 13.3 / 14.8 s measured 2564 / 3232
     ms, while `ffmpeg -ss` read 607 / 748 ms. The decoder still gets its own seek - playback continues from there - but
     the still the press settles on comes from the one-shot.
     """

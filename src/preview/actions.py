@@ -35,7 +35,7 @@ BOTTOM = "bottom"
 
 def icon(name: str) -> QIcon:
     """The app's glyph as a THEMED VECTOR: `QIcon(path)` answers every size with its own raster size (asked 48, got 24),
-    which is how a glyph ends up small inside its control (owner, 2026-12-05). The resolver renders at the requested size
+    which is how a glyph ends up small inside its control (user, 2026-12-05). The resolver renders at the requested size
     and tints with the theme ink; `themed_glyph` then applies the bar's own ink on top."""
     from ..ui.theme.icons import themed_icon
 
@@ -153,7 +153,7 @@ def actions_for(bar: str) -> tuple[ActionSpec, ...]:
 PLAY_PLATE_VARIANT = "rve_play_plate"
 
 #: A bar MEMBER's plate: the page ground. The capsule behind it is the standalone button's fill
-#: (`button.dialog.default.background`), so the member must be the OTHER colour of the pair - the owner's rule
+#: (`button.dialog.default.background`), so the member must be the OTHER colour of the pair - the user's rule
 #: (2026-12-07: "верни цвет подложки у групп кнопок, и тогда смени цвет у самих кнопок").
 BAR_MEMBER_VARIANT = "rve_bar_member"
 
@@ -186,7 +186,7 @@ def bar_member_palette(theme_manager=None):
     manager = theme_manager or ThemeManager.get_instance()
     base = QColor(manager.get_color("surface.page"))
     # The INK a wash blends toward, from the theme's own text token. `text.primary` is not in this theme's palette and
-    # asking for it (or for a bare "text") logged `unknown theme token: text` on every paint (owner's log, 2026-12-07) -
+    # asking for it (or for a bare "text") logged `unknown theme token: text` on every paint (user's log, 2026-12-07) -
     # the token that exists is `dialog.text`, with the label's muted tone as the fallback.
     ink = manager.try_get_color("dialog.text") or manager.try_get_color("label.text.muted") or base.darker(200)
 
@@ -198,7 +198,7 @@ def bar_member_palette(theme_manager=None):
         )
 
     # The three states a bar member must show on a light ground: hover is a visible wash (6 % was invisible on beige),
-    # the ACTIVE control is DARKER than the rest (owner, 2026-12-07: "активированная кнопка тоже отображалась нормально -
+    # the ACTIVE control is DARKER than the rest (user, 2026-12-07: "активированная кнопка тоже отображалась нормально -
     # то есть затемнение как и предполагалось"), and press is the deepest, sitting between them.
     # The CHECKED base is deeper than the visual target on purpose: the toolkit's checked layer stacks its own light
     # overlay over a member's custom plate (measured: a 0.16 base painted #efebe1, LIGHTER than the idle #ece7db), so
@@ -217,7 +217,7 @@ def bar_member_palette(theme_manager=None):
 def _bar_member_plate(states, theme_manager) -> QColor:
     """The painter hook: the toolkit calls it with the states it is about to draw.
 
-    CHECKED is a state like the others, and it is the one the owner reads as "the active control": darker than its
+    CHECKED is a state like the others, and it is the one the user reads as "the active control": darker than its
     neighbours, not marked by an outline (the ring was removed with the ghost look). A checked member under the pointer
     doubles the darkening so a hover on the active mode still answers.
     """
@@ -240,7 +240,7 @@ def _soft_bar_member_plate(states, theme_manager) -> QColor:
     shape.
 
     Only the rest state softens: hover, press and checked answer through `_bar_member_plate`, because the marks an
-    interaction paints must stay as loud as they were (the owner asked for softer colours in the NORMAL state).
+    interaction paints must stay as loud as they were (the user asked for softer colours in the NORMAL state).
     """
     from sli_ui_toolkit.widgets import ButtonState
 
@@ -315,7 +315,7 @@ def build_button(spec: ActionSpec, parent=None, *,
 
     A control emits exactly ONE verb: a toggle emits its command when it is checked (the family unchecks the rest), and
     a plain button on release. There is no hold/press-and-release pair any more - the compare is the pane's LMB gesture
-    (`VideoPreviewSurface.mousePressEvent`), not a bar button (owner, 2026-11-25: "Зачем нужна кнопка compare?").
+    (`VideoPreviewSurface.mousePressEvent`), not a bar button (user, 2026-11-25: "Зачем нужна кнопка compare?").
     """
     width, height = spec.size
     variant = spec.variant

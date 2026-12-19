@@ -23,7 +23,7 @@ yields to 693 so the preview keeps 320), 1.75 at 1050 (the first stack) and 2.0 
 
 from __future__ import annotations
 
-#: The process column's width in DESIGN px. The research and the owner both name 500 -> 750 -> 1000.
+#: The process column's width in DESIGN px. The research and the user both name 500 -> 750 -> 1000.
 COLUMN_DESIGN_PX = 500
 
 
@@ -32,7 +32,7 @@ COLUMN_DESIGN_PX = 500
 BODY_INSET_PX = 18
 PANE_GAP_PX = 6
 
-#: The preview's usability floor. Below 320 px the picture is a strip, which is the squeeze the owner reported at 1.5.
+#: The preview's usability floor. Below 320 px the picture is a strip, which is the squeeze the user reported at 1.5.
 PANE_FLOOR_PX = 320
 
 #: The column's content floor is its measured content width (the General tab's scroll content) plus this pad - the
@@ -89,7 +89,7 @@ def column_floor_for_factor(factor: float) -> int:
 def layout_decision(factor: float, viewport_px: int, pane_floor_px: int, column_floor_px: int) -> tuple[str, int]:
     """``(mode, column_px)`` for this factor, viewport and the two pane floors.
 
-    The three cases, in the owner's order:
+    The three cases, in the user's order:
 
     1. **side at the desired column** while ``desired + pane_floor + 24`` fits the viewport;
     2. **side with the column capped** at ``viewport - 24 - pane_floor`` while that still covers the column's content
@@ -106,7 +106,7 @@ def layout_decision(factor: float, viewport_px: int, pane_floor_px: int, column_
     desired = scaled_design_px(COLUMN_DESIGN_PX, factor)
     # The FRAME and the GAP are geometry, so they resolve by the factor like every other layout number: added raw, they
     # spent 18 design px at 2.0 while the page they framed spent 36, and the column kept px the layout had already used
-    # (2026-12-04). The two FLOORS are not geometry - they are the usability statements the owner chose against the
+    # (2026-12-04). The two FLOORS are not geometry - they are the usability statements the user chose against the
     # design window (a preview below 320 is a strip; the 1.0 content needs no more than 500) - so they stay as stated,
     # and only the content floor's own design width scales with the text it describes.
     side_cost = scaled_design_px(BODY_INSET_PX, factor) + scaled_design_px(PANE_GAP_PX, factor)

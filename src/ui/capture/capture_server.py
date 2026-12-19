@@ -9,7 +9,7 @@ With ``RVE_UI_CAPTURE_SERVER=<dir>`` the app boots once, warms every page, write
 ``<page>.json`` into ``<dir>/<stamp>/`` and writes ``<dir>/done`` with that stamp. A single page then costs about a
 second instead of a minute, and the process stays up for the next request.
 
-The switch is OPT-IN (owner, 2026-11-24): unset or empty means the channel is not installed at all, ``=1`` installs it
+The switch is OPT-IN (user, 2026-11-24): unset or empty means the channel is not installed at all, ``=1`` installs it
 on the default drop box with no page walk, and a directory installs it there with the warm-up walk. An ordinary launch
 must never create files in the tree or move the pages on its own - see :class:`Mode` for why the empty-but-exported
 case was the one that looked like that.
@@ -81,9 +81,9 @@ class Mode:
 
     `directory is None` means the default (`<app root>/.rve-control`). `walk` is true only for an explicit DIRECTORY:
     a capture run warms every page once so the first grab is settled, while a bare `=1` channel polls immediately and
-    warms a page only when a request asks for it (a walk would switch pages under the owner's hands).
+    warms a page only when a request asks for it (a walk would switch pages under the user's hands).
 
-    Why the enable flag is opt-in (owner, 2026-11-24): an ordinary launch used to start the channel by default, and an
+    Why the enable flag is opt-in (user, 2026-11-24): an ordinary launch used to start the channel by default, and an
     empty-but-exported `RVE_UI_CAPTURE_SERVER=` (a leftover from a copied recipe) was read as "explicit directory" -
     the app then walked all 13 pages in the repo's `.rve-control` and printed `walk restored to page 2`, which looks
     like the app doing work on its own. Empty now means unset, and unset now means off.
@@ -121,7 +121,7 @@ def enabled() -> bool:
 
     Why the instrument exists at all: automation through the keyboard was the wrong instrument on this host -
     `Ctrl+Shift+<letter>` is eaten by the input method (only the modifier's auto-repeats reached the app), so a probe
-    the owner pressed never ran. The reference host answers this with an always-available in-app control server
+    the user pressed never ran. The reference host answers this with an always-available in-app control server
     (`QLocalServer` + JSON lines, BlinkTable `src/core/control/server.py`); this is the same idea over a drop-box
     directory that needs no listener and no clipboard/grab. The harness passes the directory explicitly
     (`src/devtools/live/live.sh`, `harness/scripts/ui_live.py`), so opt-in costs the automation nothing.
@@ -178,7 +178,7 @@ def split_request_verb(wanted: str, request_id: str | None) -> tuple[str, str | 
     """The verb and its answer id, from the two request forms.
 
     `requests/<id>` carries the id in the FILE NAME and its content is the verb verbatim (so a `#` inside it, as in
-    `preview:<clip>#model=futsuu`, is the verb's own). The legacy `request` slot carries it inside the text as
+    `preview:<clip>#model=custom`, is the verb's own). The legacy `request` slot carries it inside the text as
     `verb#<id>`. Parsed BEFORE the handler runs, so the id the answer binds to is the one THIS request carries - the
     `#` suffix used to be read inside `handle`, after the dispatch had already bound its (empty) answer id.
     """
@@ -708,7 +708,7 @@ def drain_requests(root: str, dispatch, *, state: dict | None = None, now: float
     * `request` (legacy single slot): the verb may carry its id as `verb#<id>`, and the text is passed verbatim
       so `handle()` keeps parsing it the way it always has;
     * `requests/<id>`: the file NAME is the id, so two clients publishing with `os.replace` never overwrite each
-      other, and the content is the verb verbatim (a `#` inside it, as in `preview:<clip>#model=futsuu`, is the
+      other, and the content is the verb verbatim (a `#` inside it, as in `preview:<clip>#model=custom`, is the
       verb's own, not an id).
 
     Files are read with replacement characters (see `_read_request`), and an EMPTY file is left in place for the
@@ -1218,7 +1218,7 @@ def install(window) -> None:
             pass
 
     # The warm-up walk exists for measurement runs (every page touched once so the first grab is settled). The bare
-    # `=1` channel must NOT walk: it would switch pages under the owner's hands. It polls immediately and only warms
+    # `=1` channel must NOT walk: it would switch pages under the user's hands. It polls immediately and only warms
     # a page when a request asks for it. The mode decides - never the raw environment again (an empty-but-exported
     # value used to land here as "explicit directory", `Mode` in one place).
     always_on = not channel.walk
@@ -1953,7 +1953,7 @@ def install(window) -> None:
 
         The LMB compare is a hold, not a click: the pane shows the source while the button is down and clears it on
         release (`VideoPreviewSurface.mousePressEvent`/`mouseReleaseEvent`), so a `click:` is unobservable - the flash is
-        gone before a grab and the report would read "nothing happened". Measured 2026-11-24: the owner's compare report
+        gone before a grab and the report would read "nothing happened". Measured 2026-11-24: the user's compare report
         ("a couple of frames of desync, or the current upscale frame") had no instrument at all until this verb existed.
         """
         from PySide6.QtCore import QPoint, Qt
@@ -2071,7 +2071,7 @@ def install(window) -> None:
     def drag(spec: str) -> None:
         """A real drag through the window: `drag:<objectName>@x1,y1>dydx...` - `x1,y1:x2,y2`.
 
-        The rubber band is the gesture the owner asked for, and it cannot be proven any other way: a synthetic move sent
+        The rubber band is the gesture the user asked for, and it cannot be proven any other way: a synthetic move sent
         straight to a widget bypasses the application filter that makes the band keep tracking.
         """
         from PySide6.QtCore import QPoint, Qt
@@ -2330,7 +2330,7 @@ def install(window) -> None:
             window.loadVideo(path)
         out = "/tmp/opencode/live-queue-out"
         _os.makedirs(out, exist_ok=True)
-        # Through the owner (`src/ui/files/output_path.py`), which is the only writer of the path field. The field carries a
+        # Through the user (`src/ui/files/output_path.py`), which is the only writer of the path field. The field carries a
         # PATH, so the folder's own row keeps its name: `addToRenderQueue` takes `dirname(field)` for a batch, and the
         # bare folder used to send the outputs one level up, to `/tmp/opencode`.
         from ..files import output_path as _output_path
@@ -2737,7 +2737,7 @@ def install(window) -> None:
         if callable(scrub_report):
             # A custom-painted control's own answer (the preview's scrubber): fractions, whether a drag is in flight,
             # the last ASK, and its recent actions. `value` above is the thumb alone, which cannot say whether a press
-            # was refused or never arrived (owner, 2026-11-26: "сделай отладку для этого слайдера рядом с отладкой
+            # was refused or never arrived (user, 2026-11-26: "сделай отладку для этого слайдера рядом с отладкой
             # превью").
             try:
                 report["scrub"] = scrub_report()
@@ -2763,7 +2763,7 @@ def install(window) -> None:
         # the string, and hovering under Xvfb does not reliably pop one (measured 2026-11-24).
         # `playhead_fraction` / `played_fraction` are the scrubber's two facts (thumb and fill): a seek's bounce and its
         # fill lag are claims about those numbers, so the channel must be able to read them instead of guessing from a
-        # screenshot (owner, 2026-11-26: the fill "splits exactly at the thumb" and the marker jumped back and forth).
+        # screenshot (user, 2026-11-26: the fill "splits exactly at the thumb" and the marker jumped back and forth).
         # The pointer's SHAPE is a state a text pane declares and no screenshot can show (the framebuffer capture
         # does not include the cursor): "a link has no hand" was reported 2026-12-08 and could not be read back.
         try:
@@ -2792,7 +2792,7 @@ def install(window) -> None:
 
     def handle(wanted: str, request_id: str | None = None) -> None:
         # The legacy single file carries its id inside the verb (`state:x#abc`); a file under `requests/<id>`
-        # carries it in its NAME, and its content is a verb verbatim (so `preview:<clip>#model=futsuu` keeps its
+        # carries it in its NAME, and its content is a verb verbatim (so `preview:<clip>#model=custom` keeps its
         # own `#`). `dispatch` parses the legacy form before it binds the answer id; the split stays here too so a
         # direct call (a test, a future caller) cannot answer under a different id than the one it was given.
         wanted, request_id = split_request_verb(wanted, request_id)
@@ -2955,7 +2955,7 @@ def install(window) -> None:
             return
         if wanted.strip() == "state:preview":
             # The whole preview state in one read (plan P5). Its own branch, never a widget lookup: a widget named
-            # `preview` would answer geometry where the diagnosis needs the session, the paint and the owner.
+            # `preview` would answer geometry where the diagnosis needs the session, the paint and the user.
             report = preview_state_answer(window)
             _finish(report)
             print(f"capture-server: state preview -> {report.get('error') or 'ok'}", flush=True)
@@ -3075,7 +3075,7 @@ def install(window) -> None:
 
         One shared `done` file loses answers when two requests overlap: the waiter sees a payload of the wrong kind,
         deletes it, and then waits for an answer that was already consumed - which looks exactly like the app hanging
-        (measured 2026-11-22: the owner closed the app while a probe client sat on that wait). The request may carry an
+        (measured 2026-11-22: the user closed the app while a probe client sat on that wait). The request may carry an
         id as `verb#<id>`; the answer is then also written to `answers/<id>.json`, and a client that knows its id never
         reads anybody else's reply.
 
@@ -3124,7 +3124,7 @@ def install(window) -> None:
         The gate enables upscale and picks a model whose OWN scale is the one the GUI asks for (`upscaleScaleSpinBox`),
         not simply the first entry. The first entry here is a 4x SPAN, and a 2x request then ran it and downscaled its
         5760x4320 output: measured 668.7 ms/frame against 75.2 ms/frame for the installed 2x model on the same
-        1440x1080 clip (8.9x, owner: "4x SPAN model использовал бы futsuu"). A model's scale is in its name (`2x...`).
+        1440x1080 clip (8.9x, owner: "4x SPAN model использовал бы custom"). A model's scale is in its name (`2x...`).
         """
         import re as _re
 
@@ -3437,7 +3437,7 @@ def install(window) -> None:
             select_a_backend()
             select_a_model()
             if model_hint:
-                # `preview:<clip>#model=futsuu`: the model a measurement runs with is part of the measurement. The
+                # `preview:<clip>#model=custom`: the model a measurement runs with is part of the measurement. The
                 # same clip and resolution gave 75.2 ms/frame on a 2x Anime model and 621.6 ms/frame on a 2x
                 # animation model (measured 2026-11-23) - an unnamed model makes every number unrepeatable.
                 combo = window.page_handles.general.upscaleModelComboBox
@@ -3517,6 +3517,6 @@ def install(window) -> None:
 
     if not always_on:
         # The walk belongs to the capture mode only. Scheduled unconditionally, it walked every page forty seconds
-        # after a bare `=1` boot - under the owner's hands, and over the `ready` file the flag had already written
+        # after a bare `=1` boot - under the user's hands, and over the `ready` file the flag had already written
         # (measured 2026-11-27 by the walk-contract test: "ready (no warm-up walk)" then "ready (1 pages)").
         QTimer.singleShot(delay, lambda: warm(0))

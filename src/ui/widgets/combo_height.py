@@ -1,9 +1,9 @@
 """One design height for every combobox in the app: the toolkit's own.
 
-Owner, 2026-11-28: *"make every combobox's open button the same height in the app"*. Measured on the built shell at
+User, 2026-11-28: *"make every combobox's open button the same height in the app"*. Measured on the built shell at
 1.0, twenty comboboxes carried TWO heights: fourteen at 33 px (their own hint, untouched) and six at 30 px - the six
 the General page capped with its settings-row literal, which is BELOW the toolkit's own ``minimumSizeHint().height()``
-of 33. A field shorter than its own minimum is the squashed chevron the owner saw.
+of 33. A field shorter than its own minimum is the squashed chevron the user saw.
 
 The number is stated once, here, as the toolkit's design height: ``ComboBox.BASE_HEIGHT``. It is the control's
 contract (the plate stroke, the vertical padding and the 12 pt line all live inside it), so the app does not invent a

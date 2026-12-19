@@ -8,7 +8,7 @@ a white field.
 What matters, and what this module owns, is that an icon is resolved the SAME way everywhere:
 
 * **vector, per request**: a `QIcon` built from one rasterized pixmap answers every size with that pixmap (measured:
-  `pixmap(48)` -> 24x24), so at 1.5/2.0 scale the glyph is drawn small and blurry inside its control - the owner's
+  `pixmap(48)` -> 24x24), so at 1.5/2.0 scale the glyph is drawn small and blurry inside its control - the user's
   "иконки не влазят в размеры контролов". The engine below asks the SVG renderer for the size the painter wants.
 * **theme ink**: the glyph is recoloured with the theme's text token, so one file serves both themes.
 
@@ -27,7 +27,7 @@ from PySide6.QtGui import QColor, QIcon, QIconEngine, QPainter, QPixmap
 #: The glyph's stroke weight, in the set's own 24-unit viewBox.
 #:
 #: Every file in `icons/` shipped with `stroke-width="2"`; the original 2.4.x set is the same feathers at `1`, which is
-#: why our glyphs read bolder at every control size (owner, 2026-12-09: "почему у нас все иконки жирнее"). Qt's SVG
+#: why our glyphs read bolder at every control size (user, 2026-12-09: "почему у нас все иконки жирнее"). Qt's SVG
 #: renderer has no knob for it, so the engine rewrites the attribute on the way in - one place, every icon.
 #: `None` keeps whatever the file says.
 ICON_STROKE_WIDTH: float | None = 1.0
@@ -194,7 +194,7 @@ class TintedEngine(QIconEngine):
     applies `QGuiApplication.devicePixelRatio()`, which on a fractionally-scaled host differs from the window's ratio
     (measured on KDE/Wayland: application 2.0, window 1.25). Delegating to it made the source come back at 2x and the
     outer `QIcon` re-tag that pixmap with the painter's 1.0, so a 16 px glyph was drawn 32 px from the control's
-    top-left corner and clipped bottom-right (owner, 2026-12-05: "в 2 раза больше и смещены вправо-вниз"; the rail and
+    top-left corner and clipped bottom-right (user, 2026-12-05: "в 2 раза больше и смещены вправо-вниз"; the rail and
     every `themed_icon` caller were fine because they never went through this engine).
     """
 

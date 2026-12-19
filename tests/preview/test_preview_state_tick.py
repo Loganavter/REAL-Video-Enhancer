@@ -1,11 +1,11 @@
 """The 100 ms tick must publish the preview state, not only a painted frame.
 
-Measured live 2026-11-25 (owner's screenshot): a paused preview showed "produced 20.6 s · 100%" above a strip whose
+Measured live 2026-11-25 (user's screenshot): a paused preview showed "produced 20.6 s · 100%" above a strip whose
 produced band stood at `f 316 / 493` and whose thumb ignored presses. The bar is driven by `PreviewState`, and the
 state was pushed only from `_on_preview_frame` (once per painted frame) and from transport changes - so a paused pane
 with nothing to paint froze both the band and the thumb, while the renderer kept producing.
 
-The tick is the pane's only clock while paused. It is already the owner of the transport, the held progress and the
+The tick is the pane's only clock while paused. It is already the user of the transport, the held progress and the
 display feed, so it publishes the state too; `Controller._emit` drops an unchanged state, so an idle pane repaints
 nothing.
 """
@@ -111,7 +111,7 @@ def test_a_live_export_band_shows_progress_not_the_whole_clip():
     """The blue half of the strip is "upscaled", so a live export at 14 % must be 14 % blue, not all of it.
 
     The DISPLAY_FEED pane used to report `produced = duration` unconditionally, so an export's strip was fully blue
-    from the first frame and the owner's rule ("серая - ещё не проапскейленное") never showed (2026-11-26, screenshot of
+    from the first frame and the user's rule ("серая - ещё не проапскейленное") never showed (2026-11-26, screenshot of
     a render at frame 67/493).
     """
     from src.preview.state import PreviewBackendKind

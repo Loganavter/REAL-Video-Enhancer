@@ -13,7 +13,7 @@ The policy, in full - this module is the only place that decides it, and the onl
 
 * **A compare mode (`sbs`/`split`) paints a PAIR or holds the last one.** While a result's source has not arrived the
   renderer keeps painting the previous matched pair; the pane hands it nothing in between. That hold is what stops a
-  strip drag blanking the left half: measured in the owner's log (2026-11-27), the decoder answered one ask late, every
+  strip drag blanking the left half: measured in the user's log (2026-11-27), the decoder answered one ask late, every
   answer was refused as a near neighbour, and the source half went black for ~1.3 s over 31 draws.
 * **One hard limit: `MAX_PAIR_STALE_S`.** A source that never arrives must not freeze the picture for ever, so after
   that long the newest result is painted alone. That is the ONLY path that paints one half of a compare mode without
@@ -49,7 +49,7 @@ __all__ = ["CommittedPair", "Half", "MAX_PAIR_STALE_S", "PairWriter"]
 #: How long the last matched pair may stand in for a missing partner, in seconds.
 #:
 #: The number comes from the measured defect it answers: a strip drag during a render left the source half blank for
-#: ~1.3 s (31 draws in the owner's log, 2026-11-27) because every answer arrived one frame behind the result and was
+#: ~1.3 s (31 draws in the user's log, 2026-11-27) because every answer arrived one frame behind the result and was
 #: refused as a neighbour. 1.5 s covers that outage with headroom, and is short enough that a decoder which died cannot
 #: freeze the picture noticeably. It also subsumes the old seek valve's stand-down (`PAIR_JUMP_WAIT_S = 1.0`): a seek
 #: holds the old pair for less than this, then paints the new result alone if its source is still missing.
@@ -165,7 +165,7 @@ class PairWriter:
             self._shown_half = "result"
         if mode != "single":
             # ENTERING A COMPARE MODE KEEPS THE PICTURE THAT IS ON SCREEN and waits for its pair - it never blanks the
-            # pane and never paints one half of a new moment. Both extremes were measured on the owner's machine
+            # pane and never paints one half of a new moment. Both extremes were measured on the user's machine
             # (2026-11-27): handing the single-mode result to the compare showed "the upscale, then the original"
             # (`half=lone:result`, 1-9 paints per switch), and clearing the pane for the first pair left "ни одного
             # кадра нет" - blank until a NEW result arrived, which at the END of a finished render never happens.
@@ -319,11 +319,11 @@ class PairWriter:
             if (committed is None or committed.result is None) and not self._result_seen:
                 # No result exists at all AND none has ever been seen: the source is the one picture there is, and a
                 # pane that waits for a result that may never come is blank while a decoded picture sits in hand
-                # (owner, 2026-11-26: "очень долго ждем оригинал на side by side").
+                # (user, 2026-11-26: "очень долго ждем оригинал на side by side").
                 #
                 # `_result_seen` is the guard that keeps the opposite order out: once a result has existed, a source
                 # alone is waiting for its partner, not the only picture there is (measured 2026-11-27: after a seek
-                # the source painted alone and the owner saw the original with an empty right half).
+                # the source painted alone and the user saw the original with an empty right half).
                 self._pending_source = None
                 telemetry.event("pair lone", half="source", why="no-result-on-screen",
                                 half_moment=_moment(source.moment), generation=int(source.generation))
@@ -474,7 +474,7 @@ class PairWriter:
         self.write_registry.record("_committed", "_paint")
         if lone_half is None and result is not None and source is not None:
             # The counter is written AT the commit, not at the paint: a hold never paints, so a paint-time counter
-            # reported a healthy pane while every result was being held (owner, 2026-11-27).
+            # reported a healthy pane while every result was being held (user, 2026-11-27).
             telemetry.note_pair_commit(moment=pair.moment)
             self.write_registry.record("pair_commits", "_paint")
         # Every call here IS a decision (a pair, a lone half, an empty pane, a re-hand): a hold never reaches `_paint`,

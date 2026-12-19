@@ -10,7 +10,7 @@ def read_bounds(start_time, end_time):
     `OpenCVInfo.get_duration_seconds()` = `CAP_PROP_FRAME_COUNT / get_fps()`, and `get_fps()` is rounded to two
     decimals: 9752 frames / 23.98 = 406.672 s while the real 24000/1001 stream lasts 406.740 s and its last frame
     starts at 406.698 s. The `-t 406.672227` reader then dropped that last frame, so a clean render wrote 9751 of
-    9752 pictures and the completeness check failed it (measured 2026-12-14 on `Untitled1.mov`). An unbounded read
+    9752 pictures and the completeness check failed it (measured 2026-12-14 on `clip1.mov`). An unbounded read
     streams to EOF and sees every decodable frame; an explicit trim still passes its own end_time through.
     """
     start = 0 if start_time is None else start_time

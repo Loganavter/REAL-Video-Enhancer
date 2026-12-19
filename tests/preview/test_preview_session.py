@@ -209,7 +209,7 @@ def test_a_press_that_goes_through_the_clock_keeps_ONE_record(monkeypatch):
     """The real seam: `seek_to` opens the record, then the page (via the clock adapter) claims THAT one.
 
     Without the claim the page would open its own record and supersede the fresh one, i.e. one press would leave two
-    tickets and a bogus `seek superseded` line - the telemetry the owner reads must stay one line per press.
+    tickets and a bogus `seek superseded` line - the telemetry the user reads must stay one line per press.
     """
 
     class RoutingClock:

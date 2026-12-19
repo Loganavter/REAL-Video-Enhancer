@@ -321,7 +321,7 @@ def test_poll_without_growth_does_not_open_a_second_container(scratch_dir):
 
 # -- seeking while the file is still being written -----------------------------------------------
 #
-# The owner drags the strip mid-render. Before `TailReader.seek` existed the reader only ever stood at
+# The user drags the strip mid-render. Before `TailReader.seek` existed the reader only ever stood at
 # the written edge, so every emitted frame put the picture back there ("на каждом новом кадре ставим
 # воспроизведение в конец"). A seek must show its target on the very next poll - the tail polls every
 # 120 ms - and following must then continue from the target, once per frame.
@@ -477,7 +477,7 @@ def test_the_live_tail_thread_polls_without_a_caller_clock_and_takes_a_seek(qapp
 
 
 def test_the_loop_sleeps_only_when_a_poll_presented_nothing(qapp, scratch_dir, monkeypatch):
-    """Measured 2026-12-08 (owner's level-2 session): 200 painted, 40 dropped in 10 s, `ahead_ms` median -10.9 ms.
+    """Measured 2026-12-08 (user's level-2 session): 200 painted, 40 dropped in 10 s, `ahead_ms` median -10.9 ms.
 
     The loop slept `_interval_ms` after EVERY poll, including the poll that had just spent wall time pacing a frame,
     so every cycle carried a fixed 20 ms of lateness that the drop rule then absorbed. Sleep belongs to a poll that
@@ -826,7 +826,7 @@ def test_a_run_of_late_frames_catches_up_to_live_instead_of_freezing():
 
     Re-derived 2026-12-08 twice. First the rule stopped the pane after six late frames, which ended a live preview
     while the file had seconds of data ahead (`dropped_late=9 presented=33`, band 13.8 s against a playhead of 5.8).
-    Then, with the stop removed, skipping alone RAN AWAY: the owner's session 13:13 showed the playhead stuck at 9.635,
+    Then, with the stop removed, skipping alone RAN AWAY: the user's session 13:13 showed the playhead stuck at 9.635,
     `present_ms=-` (nothing presented) and `late_ms` growing 116 -> 185 -> 358 ms, because a skip does not move the
     anchor. So a short run of drops catches up: the clock re-anchors on the frame in hand and that frame is presented.
     """
@@ -857,7 +857,7 @@ def test_a_run_of_late_frames_catches_up_to_live_instead_of_freezing():
 
 
 def test_the_drop_tolerance_sits_outside_the_measured_jitter():
-    """Measured 2026-12-08 (owner's level-2 session): 40 of 240 frames dropped in 10 s of content, `ahead_ms` spread
+    """Measured 2026-12-08 (user's level-2 session): 40 of 240 frames dropped in 10 s of content, `ahead_ms` spread
     -58.6..+57.4 ms with a median of -10.9. A 1.5-frame tolerance (62 ms at 24 fps) sat INSIDE that spread, so one
     frame in six was dropped for jitter the eye cannot see and every drop re-buffered the picture. Four intervals
     (167 ms) is outside the spread; a genuinely slow source still catches up. Pins `2ea44a75` - the boundary is the

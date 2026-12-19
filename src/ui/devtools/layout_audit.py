@@ -1,7 +1,7 @@
 """Find the widget that paints a rectangle where it should not be - a layout audit, not a guess.
 
 `debug_keys` answers "is this rectangle painted by anyone?" (repaint vs hide). When a widget IS painted there but is
-clipped - the owner's case: the right ~118 px of a page keeps the previous page's pixels and the current page's controls
+clipped - the user's case: the right ~118 px of a page keeps the previous page's pixels and the current page's controls
 are cut exactly at that edge - neither test names the culprit, because the culprit is a widget whose own rect is SMALLER
 than the children it lays out.
 
@@ -195,7 +195,7 @@ def probe_at(window: QWidget, global_pos=None) -> list[str]:
                      f"widget paints it and the chain above names it.")
     # Anything still mapped ON TOP of the window: a menu or tooltip that did not go away keeps the area under it
     # unrepainted (Qt treats a covered region as somebody else's), and the symptom is "every control stops updating
-    # until I click somewhere" - the owner's words (2026-11-22).
+    # until I click somewhere" - the user's words (2026-11-22).
     lines.append("  popups / top-level windows:")
     try:
         app = QApplication.instance()

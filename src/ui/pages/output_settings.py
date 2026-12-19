@@ -99,9 +99,9 @@ class OutputSettingsPage:
         self.verticalLayout_25 = QVBoxLayout(self.scrollAreaWidgetContents_3)
         self.verticalLayout_25.setObjectName(u"verticalLayout_25")
         # The Encoder page used to carry an "Output folder directory" row: a read-only mirror of the path field.
-        # Removed on the owner's order (2026-12-02): the folder is not a setting there at all - the next export goes
+        # Removed on the user's order (2026-12-02): the folder is not a setting there at all - the next export goes
         # to the LAST export folder, maintained by `src/ui/files/output_path.py::record_export`. A row that only mirrors
-        # one number is a second place for it to be read from, and the owner wants exactly one.
+        # one number is a second place for it to be read from, and the user wants exactly one.
         self.sceneChangeDetectionSettingContainer = QWidget(self.scrollAreaWidgetContents_3)
         self.sceneChangeDetectionSettingContainer.setObjectName(u"sceneChangeDetectionSettingContainer")
         self.horizontalLayout_17 = QHBoxLayout(self.sceneChangeDetectionSettingContainer)

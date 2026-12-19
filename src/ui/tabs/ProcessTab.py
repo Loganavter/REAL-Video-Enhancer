@@ -180,7 +180,7 @@ def queue_menu_entries(queue, render_state: str = "idle"):
         selected_statuses = []
     removable = has_selection and (not selected_statuses or any(s != "rendering" for s in selected_statuses))
     movable = has_selection and all(s != "rendering" for s in selected_statuses)
-    # What the selected row IS decides which of the two transport rows apply (owner, 2026-12-02: pause and cancel for
+    # What the selected row IS decides which of the two transport rows apply (user, 2026-12-02: pause and cancel for
     # every row that is not done). A done/failed row is history: it can be inspected and removed, never paused or
     # cancelled, and a pending row can only be cancelled (there is no render to pause yet).
     status = queue_job_status(queue)
@@ -191,11 +191,11 @@ def queue_menu_entries(queue, render_state: str = "idle"):
         ContextMenuAction("queue.properties", "Properties…", enabled=has_selection),
         ContextMenuSeparator(),
         ContextMenuAction("queue.pause", pause_label, enabled=pausable),
-        # NO `danger` on the queue's destructive rows (owner, 2026-12-03: *"убрать выделение красным"*): the toolkit
+        # NO `danger` on the queue's destructive rows (user, 2026-12-03: *"убрать выделение красным"*): the toolkit
         # paints a danger row's TEXT in its own hardcoded red, and in this menu three rows did, so the menu read as a
         # red list. The rows keep their words and their enabled state; the colour cue is gone.
         ContextMenuAction("queue.cancel", "Cancel", enabled=cancellable),
-        # A cancelled (or failed) row STAYS in the queue and this puts it back to work (owner, 2026-12-03: *"отмену -
+        # A cancelled (or failed) row STAYS in the queue and this puts it back to work (user, 2026-12-03: *"отмену -
         # можно потом вернуть в работу заново"*). Enabled exactly for the states `requeue_selected` accepts.
         ContextMenuAction("queue.requeue", "Put back to work",
                           enabled=has_selection and status in ("cancelled", "failed")),
@@ -204,7 +204,7 @@ def queue_menu_entries(queue, render_state: str = "idle"):
         ContextMenuSeparator(),
         ContextMenuAction("queue.up", "Move Up", enabled=movable),
         ContextMenuAction("queue.down", "Move Down", enabled=movable),
-        # "Clear queue" is GONE (owner, 2026-12-09): one click that empties the whole queue sat at the end of the menu
+        # "Clear queue" is GONE (user, 2026-12-09): one click that empties the whole queue sat at the end of the menu
         # under the move actions, and every row can already be removed one at a time - a destructive action with no
         # undo does not earn a one-line entry next to "Move Down".
     )
@@ -404,7 +404,7 @@ def _queue_field_is_empty(page) -> bool:
     """The Render Queue tab owns the pane and has NOTHING to show there: the field must stay empty.
 
     The predicate itself lives in `preview.decision.queue_field_empty` (B.1/B.7): it is read from the SAME frozen
-    `PreviewInputs` the owner is built from, so the page's raw fields and the adapter's `queue_has_item` can no longer
+    `PreviewInputs` the user is built from, so the page's raw fields and the adapter's `queue_has_item` can no longer
     disagree about what the field holds. Telling the pane to be empty must also take away the right to paint a
     leftover picture back (`CODE_PATTERNS.md` §12) - a decoder the tab closed can still deliver a frame it emitted
     before the close.
@@ -481,7 +481,7 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
     `set_frame` call with the same numbers (it is not the shipped pane, so there is no identity to defend there).
 
     The one refusal made HERE is the empty queue field (`_queue_field_is_empty`): the frame gates above refuse through
-    the owner's kind, and this is the publication point every route passes, so a producer that outlives its owner
+    the user's kind, and this is the publication point every route passes, so a producer that outlives its user
     cannot hand the pane a picture the tab no longer shows anything for.
 
     `epoch` is the producing INSTANCE's stamp (wave W2). The funnel used to MINT the identity here, from the page's
@@ -509,7 +509,7 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
     sink = getattr(page, "_preview_sink", None) if callable(getattr(page, "_preview_sink", None)) else None
     commit = getattr(page, "_commit_result", None)
     if sink is not None and source is not None and callable(commit):
-        # ONE presenter: the sink asks the policy (the owner table) who may paint, refuses a non-active source,
+        # ONE presenter: the sink asks the policy (the user table) who may paint, refuses a non-active source,
         # holds the last picture and supplies the poster fallback. The pane call is the commit below. The picture
         # now carries its own passport: the page's epoch, the producer's publication id and content time, and - for
         # the file-backed sources - the realpath of the file it belongs to.
@@ -546,7 +546,7 @@ def _note_shown_moment(page, pane, offered, source=None) -> None:
     rule, a pair without a moment - the page's marker moved to a moment no picture stood at, and the engine, which had
     admitted the picture before the pane saw it, kept that moment as its baseline too. One picture, two baselines.
 
-    The pane is the owner (`VideoPreviewWidget._shown_time`, written only by `_accept_result`), so this function reads
+    The pane is the user (`VideoPreviewWidget._shown_time`, written only by `_accept_result`), so this function reads
     it back: the pane's shown moment when it can name one, the offer as the fallback for a double that cannot. It also
     tells the engine (`FrameShown`), because the engine's copy is DERIVED from this one.
 
@@ -663,7 +663,7 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
 
 
 def _owner_table_source(tab, inputs=None, owner=None):
-    """The owner table's decision as a sink source name, callable on a real page OR a duck-typed harness page.
+    """The user table's decision as a sink source name, callable on a real page OR a duck-typed harness page.
 
     Same reason as `_owner_of`: the frame routes are called unbound with a `SimpleNamespace` carrying only the fields
     the body reads (`test_a_finished_render_hands_the_pane_to_its_file_not_the_dead_feed` drives it that way).
@@ -674,7 +674,7 @@ def _owner_table_source(tab, inputs=None, owner=None):
     inputs = inputs_of(tab) if inputs is None else inputs
     owner = _owner_of(tab) if owner is None else owner
     if owner.may_paint and inputs.rendering:
-        # `may_paint` is a PERMISSION, not a producer: after the job the block may still be attached and the owner
+        # `may_paint` is a PERMISSION, not a producer: after the job the block may still be attached and the user
         # still says the feed may paint, but the process that wrote it is gone. The snapshot's `rendering` is the ONE
         # read of that fact - the second `poll()` here was A21's defect.
         return FEED
@@ -690,7 +690,7 @@ def _owner_table_source(tab, inputs=None, owner=None):
 
 
 def _named_painter(page, inputs, owner) -> str | None:
-    """The painter's NAME from the ONE snapshot: the engine's source once it has spoken, else the owner table's.
+    """The painter's NAME from the ONE snapshot: the engine's source once it has spoken, else the user table's.
 
     Module-level because the frame routes and `_active_picture_source` are also driven unbound on duck-typed tabs
     (`tests/preview/test_preview_facts.py`), which carry the page's fields but not its methods.
@@ -866,7 +866,7 @@ def _display_commit(page, source: str, moment, image) -> None:
         # Play that replayed from 0.000 s), so the funnel's write is load-bearing.
         # The pair paints together: the source for this moment is already in the pool, so it is handed over in the
         # same repaint instead of letting the source's own arrival repaint the picture a moment later - which is
-        # the "one drawn, then the other" the owner sees (2026-11-26). A publication that carried its own original
+        # the "one drawn, then the other" the user sees (2026-11-26). A publication that carried its own original
         # has already painted both halves above; re-presenting the moment from the register there would replace
         # the publication's picture with a second decode of the same moment (or blank it with a gap).
         if not paired:
@@ -959,7 +959,7 @@ def _note_stream_refusal(page, bridge) -> None:
                        landed_gen=bridge.picture_seek_answer())
 
 
-#: The one word the run card must never state (owner, 2026-12-04: *"нужно не писать idle, когда ещё ничего не
+#: The one word the run card must never state (user, 2026-12-04: *"нужно не писать idle, когда ещё ничего не
 #: обрабатывается"*). The card's numbers have their placeholders before a job; a PHASE word over them claims something
 #: is happening. Kept as a module constant because the harness and the job's freeze both read it.
 IDLE_STATE_WORD = "Idle"
@@ -970,7 +970,7 @@ def run_card_state_word(status) -> str:
 
     The card is the transport's plate, on screen from the first paint, so "Idle" was a claim about a job that does not
     exist. Empty is the honest answer: the plate still shows `frame 0 / —`, `0% · — left`, `— fps`, `0:00:00 elapsed`.
-    A finished job keeps its frozen numbers but not this word either (owner, 2026-12-04: the word may not reach the
+    A finished job keeps its frozen numbers but not this word either (user, 2026-12-04: the word may not reach the
     label in ANY state); `Failed` and the live phases pass through untouched.
     """
     text = str(status or "").strip()
@@ -1081,11 +1081,11 @@ def queue_menu_press_event(tab, event) -> bool:
 
 
 class _QueueMenuPressGuard(QObject):
-    """The press that dismisses the queue menu never re-opens it (owner, 2026-12-04).
+    """The press that dismisses the queue menu never re-opens it (user, 2026-12-04).
 
     The queue menu is an in-window surface, so a press on the row's "..." reaches the button while the menu is up -
     and the toolkit closes the menu on that press (an outside press dismisses a flyout) BEFORE the row's release
-    handler runs. The handler then found "no menu open" and built a fresh one, which is the owner's "the kebab cannot
+    handler runs. The handler then found "no menu open" and built a fresh one, which is the user's "the kebab cannot
     close its own menu, it spawns a new one".
 
     The decision cannot wait for the release: by then the toolkit has already hidden the menu and `isVisible()` can no
@@ -1265,7 +1265,7 @@ class ProcessTab:
 
     # -- the tail/file seam: the page reaches the followers' fields through these names (phase 5b-3) ----
     # `_follower_for` gives an `object.__new__` double a lazy bridge, so assigning one of these fields before
-    # `__init__` still lands in the owner of the fact.
+    # `__init__` still lands in the user of the fact.
 
     @property
     def _tail_bridge(self):
@@ -1352,7 +1352,7 @@ class ProcessTab:
         return self._ensure_host().sink_source()
 
     def pane_visible(self) -> bool:
-        """Whether somebody is there to see the picture - the one widget read the owner may not carry.
+        """Whether somebody is there to see the picture - the one widget read the user may not carry.
 
         A pane that goes away cannot keep a gesture armed: the first hidden answer ends it through the pane's own
         ender (if the pane has one). The transition guard keeps that to one call per hide.
@@ -1491,7 +1491,7 @@ class ProcessTab:
         self.processed_frames = 0
         self.isPreview = False
         self.userKilled = False
-        #: The PASS latches the transport sets (owner, 2026-12-09): `_pass_paused` holds the QUEUE between jobs,
+        #: The PASS latches the transport sets (user, 2026-12-09): `_pass_paused` holds the QUEUE between jobs,
         #: `_pass_cancelled` stops the pass after the job in flight. The backend's own pause flag only stops the job
         #: that is running; without these, a pause did not hold the queue and a kill let the next row start.
         self._pass_paused = False
@@ -1827,7 +1827,7 @@ class ProcessTab:
         self._ensure_job().clear_card()
 
     def _install_page_layout_glue(self) -> None:
-        """The typed edge into the page's layout policy (owner, 2026-11-24).
+        """The typed edge into the page's layout policy (user, 2026-11-24).
 
         The page owns the geometry (mode, column, band height, sticky footer); this glue does the two things the page
         cannot see: it logs the mode when it changes (one line per change, not per resize) and asks for a final pass
@@ -1859,7 +1859,7 @@ class ProcessTab:
         self._note_video_state()
 
     # There is no `setProgressDetail`/`progressDetailText` any more: the caption line under the transport row was
-    # removed by the owner (2026-11-28: "подписи надо убрать было"), and the run card is the ONE place that states the
+    # removed by the user (2026-11-28: "подписи надо убрать было"), and the run card is the ONE place that states the
     # frame counter, percent, remaining time, fps and elapsed clock. Two writers of the same numbers is exactly how
     # they drift apart.
 
@@ -1874,9 +1874,9 @@ class ProcessTab:
         return getattr(getattr(shell, "procPage_page", None), "generalSettings_page", None)
 
     def _paint_idle_card(self, page) -> None:
-        """Paint the idle plate: the numbers at their placeholders and NO phase word (owner, 2026-12-04).
+        """Paint the idle plate: the numbers at their placeholders and NO phase word (user, 2026-12-04).
 
-        `reset_run_status` is the page's idle writer and it states `Idle`; the word is the one thing the owner took off
+        `reset_run_status` is the page's idle writer and it states `Idle`; the word is the one thing the user took off
         the plate, so it is cleared right after the reset. Two public page calls instead of a private field write: the
         page stays the only writer of its own label.
         """
@@ -1900,7 +1900,7 @@ class ProcessTab:
         `("idle",)` means nothing has run in this pass. Otherwise: (frame, total, percent, eta, fps, status, elapsed),
         with one rule about WHOSE numbers they are - a live render's clock (`_render_started_mono`) while one runs, and
         the FINISHED job's frozen snapshot (`_freeze_run_card`) when none does. The finished job's numbers are the state
-        the user asked for (owner, 2026-12-02): `493 / 493, 100 %, 24 fps, 0:12:34 elapsed, Idle` stays on the card
+        the user asked for (user, 2026-12-02): `493 / 493, 100 %, 24 fps, 0:12:34 elapsed, Idle` stays on the card
         until another render starts, the queue is cleared or a clip is loaded - reading "no render is live" as "nothing
         happened" threw exactly those numbers away.
 
@@ -1914,7 +1914,7 @@ class ProcessTab:
             if frozen is None:
                 return ("idle",)
             # The frozen snapshot is the JOB's tuple, and the job states `Idle` when the pass ended cleanly: the card
-            # keeps every number and loses only the word (owner, 2026-12-04).
+            # keeps every number and loses only the word (user, 2026-12-04).
             return frozen[:5] + (run_card_state_word(frozen[5]),) + tuple(frozen[6:])
         total = max(0, int(self.max_value or 0))
         frame = max(0, int(self.currentFrame or 0))
@@ -2019,11 +2019,11 @@ class ProcessTab:
         return MismatchView(source=source, paused=paused, serial=serial, minted=minted)
 
     def _shadow_policy_source(self):
-        """The OWNER table's answer right now (`feed`/`tail`/`file`/`queue`/`None`) - a decision, not a memory.
+        """The USER table's answer right now (`feed`/`tail`/`file`/`queue`/`None`) - a decision, not a memory.
 
         `_shadow_sink_source` answers with the producer of the last picture. For an event that is about WHO
         owns the pane (a tab hand-over, a clear) that is the picture being dropped, so comparing against it would report
-        a disagreement the page does not have; the owner table is the page's answer to the same question the engine's
+        a disagreement the page does not have; the user table is the page's answer to the same question the engine's
         `source` asks.
         """
         # The SEED, not the adopted name: `_active_picture_source` answers the engine once it has spoken, and comparing
@@ -2044,7 +2044,7 @@ class ProcessTab:
             return None
 
     def _shadow_owner_named(self) -> None:
-        """Tell the engine when the OWNER TABLE's painter changed (3d run 6, level 2).
+        """Tell the engine when the USER TABLE's painter changed (3d run 6, level 2).
 
         A job can begin while the queue's field is empty, and the pane's owner flips to `QUEUE_FILE` later, when a
         row fills the field; without this the engine kept the old painter (`source=file->queue`,
@@ -2057,13 +2057,13 @@ class ProcessTab:
             return
         try:
             # The SEED, not the adopted name (3f step 1): after adoption `_active_picture_source` answers the engine,
-            # so reading it here would compare the engine with itself and never report the owner change this exists
-            # for. `_shadow_policy_source` is the owner table's own answer, which is what `OwnerNamed` carries.
+            # so reading it here would compare the engine with itself and never report the user change this exists
+            # for. `_shadow_policy_source` is the user table's own answer, which is what `OwnerNamed` carries.
             source = source_of(self._shadow_policy_source())
             current = shadow.state.source
             # `OwnerNamed.queue_empty` is the OTHER half of the same fact, and it is the engine's only refusal for an
             # empty field: every producer states it rather than leaning on the dataclass default. Read through the one
-            # adapter the owner table itself uses (`inputs.queue_has_item`), so this read and the policy's cannot
+            # adapter the user table itself uses (`inputs.queue_has_item`), so this read and the policy's cannot
             # disagree about what the field holds. Two snapshots and not one because the policy's is built inside
             # `_shadow_policy_source`; both run on the GUI thread with no event-loop turn between them.
             empty = not inputs_of(self).queue_has_item
@@ -2102,7 +2102,7 @@ class ProcessTab:
     def _shadow_display_attached(self) -> None:
         """Tell the engine whether the display block can serve THIS job's pictures (wave W4c2, B.8).
 
-        `JobStarted` carries a start-time snapshot, and for a PREVIEW nothing else names the block (the owner table
+        `JobStarted` carries a start-time snapshot, and for a PREVIEW nothing else names the block (the user table
         answers `NONE` for it by construction), so a late attach was invisible: the job ran with `source=NONE` and the
         block's answer to a press was refused. The fact is live - `inputs_of` reads `display.attached` and the process
         - and the engine keeps it as `feed`, the fallback a failed tail hands the pane to.
@@ -2268,7 +2268,7 @@ class ProcessTab:
                              seek_generation=None):
         """The pane's ONE frozen answer, read from one `PreviewInputs` snapshot.
 
-        The page owns the owner facts (who paints, is the field empty, is the gesture running) and the transport hold;
+        The page owns the user facts (who paints, is the field empty, is the gesture running) and the transport hold;
         the widget owns the epoch and the moment. Every caller of `decision.may_paint` receives this snapshot, so no
         second read of the page can answer a different frame's question.
         """
@@ -2348,14 +2348,14 @@ class ProcessTab:
             pass
 
     def _active_picture_source(self):
-        """The painter's NAME for the sink: the ENGINE's answer once it has spoken, else the owner table's.
+        """The painter's NAME for the sink: the ENGINE's answer once it has spoken, else the user table's.
 
         `may_paint` is the feed's permission (`owner_of`), so it maps to `feed` - including a PREVIEW's one-frame seek
         answer, where the tail owns the pane but the block may paint exactly the frame the press asked for. Without
         that frame the tail's own offers are `tail`/`file`; the queue item's decoder is `queue`.
 
         PLAN 3F STEP 1 (adoption): the engine is fed every owner change (`OwnerNamed`, `JobStarted`,
-        `JobFinished`) and its `source` is the one decision, so it names the painter here once it has one; the owner
+        `JobFinished`) and its `source` is the one decision, so it names the painter here once it has one; the user
         table stays as the SEED for the first frame of a job and for a page that never observed (a harness double).
         `NONE` means "nobody named yet" and falls through - it never means "refuse everything".
 
@@ -2366,7 +2366,7 @@ class ProcessTab:
         return _named_painter(self, inputs, owner_of(inputs))
 
     def _owner_table_source(self):
-        """The OWNER TABLE's decision as a sink source name (`None` = nobody may present now) - the adoption's seed.
+        """The USER TABLE's decision as a sink source name (`None` = nobody may present now) - the adoption's seed.
 
         This is the page's own answer, before the engine is consulted: `_shadow_policy_source` compares the engine
         against this, never against the adopted name (reading `_active_picture_source` there would compare the engine
@@ -2461,7 +2461,7 @@ class ProcessTab:
         page = self._general_settings_page()
         if page is None:
             return
-        # THE FALLBACK (owner, 2026-12-02): a live render must never leave the pane empty. When no source has
+        # THE FALLBACK (user, 2026-12-02): a live render must never leave the pane empty. When no source has
         # painted yet (the engine is loading, a seek publish failed, a block never attached) the sink decodes
         # frame 0 of the input locally and shows it. It stops asking the moment a real source paints.
         process = getattr(self, "renderProcess", None)
@@ -2727,7 +2727,7 @@ class ProcessTab:
         self.page_handles.general.upscaleModelComboBox.addItems(list(upscaleModels.keys()))
         # The first entry is not a default, it is an accident of the file listing: with a 4x model on top, a 2x request
         # ran the 4x forward pass and downscaled its 5760x4320 output - 668.7 ms/frame against 75.2 ms/frame for the
-        # installed 2x model on the same clip (owner, 2026-11-23: "4x SPAN model использовал бы futsuu"). A model whose
+        # installed 2x model on the same clip (user, 2026-11-23: "4x SPAN model использовал бы custom"). A model whose
         # own scale is the requested one costs a fraction and produces the same picture at that scale.
         self.prefer_scale_matched_model()
         self.page_handles.general.deblurModelComboBox.addItems(list(deblurModels.keys()))
@@ -2952,8 +2952,8 @@ class ProcessTab:
     def _open_render_queue_tab_on_start(self, renderQueue) -> bool:
         """A QUEUE render opens on the Render Queue tab; a preview render and a row being added do not.
 
-        Owner (2026-12-02): *"при запуске очереди открывать вкладку очереди рендера автоматически"*. The decision lives
-        here and is called from the ONE place a render starts (`run`), so the three cases the owner separated stay
+        User (2026-12-02): *"при запуске очереди открывать вкладку очереди рендера автоматически"*. The decision lives
+        here and is called from the ONE place a render starts (`run`), so the three cases the user separated stay
         separate:
 
         * **a row added is not a start** - `addToRenderQueue` never calls this;
@@ -3018,7 +3018,7 @@ class ProcessTab:
 
         The 100 ms tick that normally pushes them ends with its job (`startGUIUpdate` is called by the render), so a
         queue change made while nothing renders would otherwise reach the list and stop there: "Put back to work"
-        moved a failed row to `pending` while the pane kept the failed sentence (measured 2026-12-12, the owner's
+        moved a failed row to `pending` while the pane kept the failed sentence (measured 2026-12-12, the user's
         report). One push here is the same read the tick makes, made on demand.
         """
         push = getattr(self, "_push_preview_state", None)
@@ -3040,7 +3040,7 @@ class ProcessTab:
         tab_table = self.page_handles.queue.renderQueueListWidget
         # The pane's COMPACT card is the same table class and the same rows. It used to be wired only for the painter,
         # the tooltip and the thumbnail, so its "..." and its right-click emitted into nothing - the one FUNCTIONAL
-        # difference the compact card had from the tab (owner, 2026-12-04: "the mini version differs, you cannot even
+        # difference the compact card had from the tab (user, 2026-12-04: "the mini version differs, you cannot even
         # click it"). One menu implementation, two hosts.
         sources = [tab_table]
         page = self._general_settings_page()
@@ -3065,7 +3065,7 @@ class ProcessTab:
                 else:
                     self.pauseRender()
             elif action_id == "queue.cancel":
-                # Cancel STOPS the job and KEEPS the row (owner, 2026-12-03 - it must be possible to put it back to
+                # Cancel STOPS the job and KEEPS the row (user, 2026-12-03 - it must be possible to put it back to
                 # work). It used to delete a pending row and let a running one end as `done`; neither could be
                 # rendered again. The model marks the rows cancelled, and a killed process keeps that status.
                 was_rendering = queue_job_status(self.parent.renderQueue) == "rendering"
@@ -3081,7 +3081,7 @@ class ProcessTab:
             self._refresh_pane_after_queue_change()
 
         def show_menu(widget, point) -> None:
-            # A SECOND PRESS ON THE SAME ROW'S "..." CLOSES THE MENU IT OPENED (owner, 2026-12-04). The menu is an
+            # A SECOND PRESS ON THE SAME ROW'S "..." CLOSES THE MENU IT OPENED (user, 2026-12-04). The menu is an
             # in-window surface (`popup_at`, not `exec`), so a press on the button reaches the button while the menu
             # is up: without this, every press opened a fresh menu and the button could never dismiss its own.
             opened = getattr(self, "_queue_menu", None)
@@ -3123,12 +3123,12 @@ class ProcessTab:
             # one, which is what every other menu in that app uses; the popup mode is opt-in and we opted in by accident.
             # Parented to a CONTENT widget that spans the preview - never to the window. Two facts decide this:
             # * the in-window surface clips at its parent, so a menu owned by the 500 px column can never open to the
-            #   right over the preview (owner, 2026-12-02: "почему не открывается вправо поверх превью");
+            #   right over the preview (user, 2026-12-02: "почему не открывается вправо поверх превью");
             # * a menu whose QWidget parent is the top-level window BREAKS this stack's compositing - framework
             #   investigation `inv-2026-10-06-ql-rhi-menu-first` records the one-frame flash on the first open
             #   (OBS-blind), in-window translucent surfaces going opaque and QRhi canvases slowing down; its fix was
             #   to parent the menu to the CARD instead of `card.window()`, and every other menu in this app family
-            #   parents to a content widget. That is also why the owner's symptom is invisible in an OBS capture.
+            #   parents to a content widget. That is also why the user's symptom is invisible in an OBS capture.
             # The splitter holds the settings column AND the preview, so the menu may leave the column while the
             # parent stays a content widget.
             host = widget
@@ -3206,14 +3206,14 @@ class ProcessTab:
         self.page_handles.general.inputFileSelectButton.clicked.connect(self.parent.openInputFile)
         self.page_handles.general.batchSelectButton.clicked.connect(self.parent.openBatchFiles)
         self.page_handles.general.inputFileText.textChanged.connect(self.parent.loadVideo)
-        # A clip loaded anew ends the finished job's card too (owner, 2026-12-02: the numbers stay "until ... a clip is
+        # A clip loaded anew ends the finished job's card too (user, 2026-12-02: the numbers stay "until ... a clip is
         # loaded anew"): they describe the PREVIOUS file, and the pane's own `set_video_info` reset would be re-stated
         # by this glue on the next tick. This is the GUI thread and the event that means "another file".
         self.page_handles.general.inputFileText.textChanged.connect(self._on_input_file_changed)
         self.page_handles.general.outputFileSelectButton.clicked.connect(self.parent.openOutputFolder)
         self.page_handles.general.openOutputFolderButton.clicked.connect(self.openOutputFolderInExplorer)
         # One press handler for the transport (play / pause / resume): it dispatches on `_render_state`, so the button
-        # never has to be re-connected when the job changes state (owner, 2026-11-24: one button, the icon follows).
+        # never has to be re-connected when the job changes state (user, 2026-11-24: one button, the icon follows).
         self.page_handles.proc.startRenderButton.clicked.connect(self._on_transport_pressed)
         # set tile size visible to false by default
         self.page_handles.advanced.tileSizeContainer.setVisible(False)
@@ -3259,7 +3259,7 @@ class ProcessTab:
         )
         # No width is driven from the encoder command's text: the field belongs to its row and scrolls its own text
         # (`src/ui/pages/encoder_options.py`). Sizing it to `fontMetrics().horizontalAdvance(text)` gave it a ~900 px width in a
-        # ~480 px column, so it was painted outside the page and over the preview pane (owner, 2026-11-24; the gate is
+        # ~480 px column, so it was painted outside the page and over the preview pane (user, 2026-11-24; the gate is
         # `tests/test_page_overflow.py`).
         # connect up pausing
         self._set_render_controls("idle")
@@ -3273,7 +3273,7 @@ class ProcessTab:
         self._install_preview_controls()
         self._sync_preview_transport()
 
-    #: Which render button each state leaves USABLE. Visibility never changes (owner, 2026-11-24: "show the cancel
+    #: Which render button each state leaves USABLE. Visibility never changes (user, 2026-11-24: "show the cancel
     #: button always, just inactive while nothing runs") - hiding a button made the row either re-flow at the press or
     #: reserve its box as an empty gap, and a disabled button avoids both while still reading as unavailable.
     RENDER_CONTROLS = {
@@ -3285,7 +3285,7 @@ class ProcessTab:
     def _set_render_controls(self, state: str) -> None:
         """Apply `state`: the transport stays usable and its glyph follows, the cancel follows the job.
 
-        One button carries play, pause and resume (owner, 2026-11-24: "join the pause and play buttons - just change the
+        One button carries play, pause and resume (user, 2026-11-24: "join the pause and play buttons - just change the
         icon"). Checked means "a job is running", i.e. the pause glyph; the press is dispatched by `_render_state`, not
         by the toggle value, because a toggle flips before the handler runs.
         """
@@ -3330,7 +3330,7 @@ class ProcessTab:
 
         The popup shows one of these when the job has one; the weaker `_is_backend_error` line is only the fallback, so
         a message ends with `FFmpeg failed to render the video.` rather than with `[out#0/rawvideo @ ...] Error muxing a
-        packet` - which is what the owner saw cut off in the first live proof (2026-11-27).
+        packet` - which is what the user saw cut off in the first live proof (2026-11-27).
         """
         text = str(line or "")
         for marker in ("RENDER FAILED", "FFmpeg failed", "Traceback", "[Errno", "Broken pipe"):
@@ -3359,7 +3359,7 @@ class ProcessTab:
         return False
 
     def killRenderProcess(self):
-        # The X is ABSOLUTE (owner, 2026-12-09): it cancels this job AND stops the pass, so the next row does not start
+        # The X is ABSOLUTE (user, 2026-12-09): it cancels this job AND stops the pass, so the next row does not start
         # on a queue whose person just said stop. The latch is set first: the worker reads it the moment this job's
         # process ends, before it would take the next row.
         self._pass_cancelled = True
@@ -3370,7 +3370,7 @@ class ProcessTab:
             log("No render process!")
 
     def pauseRender(self):
-        # ABSOLUTE PAUSE (owner, 2026-12-09): the whole inference stops - the running job through the backend's paused
+        # ABSOLUTE PAUSE (user, 2026-12-09): the whole inference stops - the running job through the backend's paused
         # flag, and the QUEUE through this latch, so the next row does not start while the person holds it.
         self._pass_paused = True
         # No paused buffer means no job to pause: a press after a failed render used to raise AttributeError inside the
@@ -3513,7 +3513,7 @@ class ProcessTab:
         """The one-byte paused flag the backend polls - created here, removed by `closePausedSharedMemory`.
 
         `track=False` on purpose. With the default the segment is registered with `multiprocessing`'s resource tracker,
-        whose at-exit sweep then prints two warnings the owner saw on quit (2026-11-22): "1 leaked shared_memory
+        whose at-exit sweep then prints two warnings the user saw on quit (2026-11-22): "1 leaked shared_memory
         objects to clean up" and "No such file or directory: '//paused_state<pid>'" - CPython's `unlink` raises before
         it unregisters, so a segment removed from another path (or by a previous run's cleanup) stays registered and is
         reported as leaked. The name carries the pid, nothing else can own it, and this object releases it explicitly:
@@ -3678,7 +3678,7 @@ class ProcessTab:
     def _prepare_display_state(self) -> None:
         """Allocate the pane's frame block (and the seek block) before the backend starts - GUI thread only.
 
-        The GUI is the owner: the renderer attaches to this name and never creates it, so a render started without a
+        The GUI is the user: the renderer attaches to this name and never creates it, so a render started without a
         window (or after it closed) pays nothing. One block per render pass; `_close_display_state` releases it.
         """
         self._close_display_state()
@@ -3702,7 +3702,7 @@ class ProcessTab:
         )
         # An export's feed renders any frame on demand, so the strip may seek the whole timeline instead of only the
         # produced band (measured live, 2026-11-24: a 30 % drag during a 7.5 %-produced export did nothing). Nothing is
-        # pushed to the pane: the reach is derived from the owner on the next state push (`_preview_seek_ceiling`).
+        # pushed to the pane: the reach is derived from the user on the next state push (`_preview_seek_ceiling`).
 
     def _close_display_state(self) -> None:
         """Release the frame, seek and announced-box blocks; safe twice, and safe when nothing was prepared."""
@@ -3711,10 +3711,10 @@ class ProcessTab:
         self._display_bridge.close()
         # Whoever owns the pane next (a tail, a finished file) decides its own reach: the feed's ceiling must not
         # outlive the feed, or a live tail would accept seeks into frames nobody has written. That reach is derived
-        # from the owner on the next state push (`_preview_seek_ceiling`), not pushed to the pane.
+        # from the user on the next state push (`_preview_seek_ceiling`), not pushed to the pane.
 
     def _display_pane_shown(self) -> bool:
-        """Whether the pane is on screen - the one WIDGET read that is not the owner's.
+        """Whether the pane is on screen - the one WIDGET read that is not the user's.
 
         `owner.may_want` is "the transport wants a frame"; this is "somebody is there to see it". The two are ANDed
         where the request byte is written (`_update_display_wanted`, `_tick_display`): a hidden pane must cost the
@@ -3743,10 +3743,10 @@ class ProcessTab:
     def _update_display_wanted(self) -> None:
         """Re-assert the request byte after anything that changes the answer (pause, job start, page hide).
 
-        The answer is the owner's (`may_want`: paints, the transport is not holding, a render is alive) ANDed with the
+        The answer is the user's (`may_want`: paints, the transport is not holding, a render is alive) ANDed with the
         one widget fact it may not carry (the pane is on screen).
         """
-        # The answer stays the owner's ANDed with the one widget fact; the engine is asked through the ONE writer.
+        # The answer stays the user's ANDed with the one widget fact; the engine is asked through the ONE writer.
         # Refresh the gesture FIRST: a pan withdraws `may_want` just like a pause, and the renderer must be told now.
         _mirror_pane_panning(self)
         self._write_display_wanted(_owner_of(self).may_want and self._display_pane_shown())
@@ -3755,7 +3755,7 @@ class ProcessTab:
         """THE one writer of the renderer's request byte (wave W4c2, B.6).
 
         The page's desire is an event and the ENGINE answers the byte (`PreviewHost.wanted`): a pane nobody may paint
-        - a clear, an empty queue field - wants nothing even when the owner read still says otherwise, and the
+        - a clear, an empty queue field - wants nothing even when the user read still says otherwise, and the
         renderer's staging stops there instead of waiting for an owner read that will never withdraw it. A page with
         no engine writes what it asked for, which is the behaviour every hand-built harness had.
         """
@@ -3944,17 +3944,17 @@ class ProcessTab:
         bridge = self._display_bridge
         if not bridge.installed():
             return
-        # The pane's gesture is a page input, mirrored before the owner answers: the renderer's want must fall on the
+        # The pane's gesture is a page input, mirrored before the user answers: the renderer's want must fall on the
         # first tick of a pan, not when a frame next happens to arrive.
         _mirror_pane_panning(self)
         wanted = _owner_of(self).may_want and self._display_pane_shown()
         if not wanted:
-            # The owner withdrew the request (a hold, a hidden pane, or a pan). Tell the reader through the ONE route,
+            # The user withdrew the request (a hold, a hidden pane, or a pan). Tell the reader through the ONE route,
             # otherwise the renderer keeps paying for full-size pictures nobody shows. The loan renewal below is the
             # only exception: it re-asks the frame a held pane stands on, and never touches `wanted` itself.
             self._write_display_wanted(False)
             # A held start whose FIRST write never went out (the reader was not attached yet right after `Popen`)
-            # has `pending` False, so the owner answers `may_want` False - but the loan is exactly the request that
+            # has `pending` False, so the user answers `may_want` False - but the loan is exactly the request that
             # has to be written. The renewal asks at most three times and sets the chain's own wanted byte when it
             # succeeds; until then there is nothing to poll.
             bridge._renew_start_loan()
@@ -4001,7 +4001,7 @@ class ProcessTab:
     def _seek_fast_frame(self, path: str, seconds: float, source: str) -> bool:
         """Answer a PAUSED press from ffmpeg's own seek, off the GUI thread (see `video/fast_seek.py`).
 
-        A decoder's seek walks from the nearest keyframe; on the owner's own 4K output that is 2.4-3.2 s per press,
+        A decoder's seek walks from the nearest keyframe; on the user's own 4K output that is 2.4-3.2 s per press,
         against 0.3-0.75 s for ffmpeg's `-ss` on the same moments. The picture is painted through the page's ONE
         result funnel, so the sink's source gate and the frame's epoch still decide whether it may be shown.
         """
@@ -4083,7 +4083,7 @@ class ProcessTab:
     def _reposition_after_still(self, source: str, moment: float) -> None:
         """Move the pane's OWN decoder to the moment the still showed, once the picture is on screen.
 
-        Both routes used to seek the decoder in the same breath as the still, and on the owner's 2880x2160 output the
+        Both routes used to seek the decoder in the same breath as the still, and on the user's 2880x2160 output the
         two decoders then read the same 163 frames side by side: the press closed on whichever won (2535 ms), with the
         still arriving afterwards. The picture's answer is the still's; the decoder only has to stand where it stands
         before the next press or a Play, and that walk can happen behind the picture instead of in front of it.
@@ -4158,7 +4158,7 @@ class ProcessTab:
 
         While a press has no answer yet the marker stands on the REQUESTED time. It used to be recomputed from
         `currentFrame / max_value` on every painted frame, so a press was followed by the marker jumping to the produced
-        edge - "увела туда же головку произведения несмотря на паузу" (owner, 2026-11-24).
+        edge - "увела туда же головку произведения несмотря на паузу" (user, 2026-11-24).
         """
         ticket = getattr(self, "_press", None)
         if ticket is not None and ticket.open and ticket.target_s is not None:
@@ -4293,7 +4293,7 @@ class ProcessTab:
         self._ensure_job().request_start_hold(display_fed=display_fed)
 
     def _hold_pane_at_the_start(self, *, display_fed: bool = False) -> None:
-        """A render START leaves the pane a STILL picture at 0 s: no autoplay (owner, 2026-12-02).
+        """A render START leaves the pane a STILL picture at 0 s: no autoplay (user, 2026-12-02).
 
         Logic: `preview/render_job.py::RenderJobController.hold_at_start` (phase 5b-4), body and comments unchanged:
         the transport paused, the playhead at 0, this job's one-frame loan recorded before it is asked, a fresh shadow
@@ -4308,7 +4308,7 @@ class ProcessTab:
     def _on_live_tail_edge(self) -> None:
         """The live tail froze on its last picture because the render has nothing more: show it as PAUSED.
 
-        The tail stops itself at the produced edge (playback is only ever at the original speed, owner 2026-12-08), but
+        The tail stops itself at the produced edge (playback is only ever at the original speed, user 2026-12-08), but
         the transport is the page's state: without this the bar would keep a Play button promising motion the file
         cannot supply. `PreviewHost.set_paused` is the ONE transport entry - it writes the hold, applies it to whichever
         owner paints, and lets the bar observe the change, so this cannot disagree with a press.
@@ -4537,7 +4537,7 @@ class ProcessTab:
         """A pass that stopped before its clip was complete shows its INPUT, whole and unprocessed.
 
         A STOP IS NOT A PAUSE (measured 2026-12-08: a forced stop left the last painted frame on the pane while the
-        plate read "Video is not processed yet"). The 2026-12-08 rule emptied the pane; the owner's rule is finer
+        plate read "Video is not processed yet"). The 2026-12-08 rule emptied the pane; the user's rule is finer
         (2026-12-11): the picture must be the CLIP ITSELF, in the original - so the pane is not blank and the result is
         still absent. Two sources must never stand on it: the pass's partial output (a fragment presented as the clip),
         and the last rendered frame (a result that does not exist).
@@ -4584,7 +4584,7 @@ class ProcessTab:
         whatever the renderer had produced at the moment of the pause - and a seek could not reach what had been
         produced since. The playhead must not move: only the two produced counters are refreshed.
 
-        An EXPORT's pane has no tail (its painter is the display feed, see the owner's `kind`), so "a tail is running"
+        An EXPORT's pane has no tail (its painter is the display feed, see the user's `kind`), so "a tail is running"
         is not the condition: the condition is that the feed owns the pane and left a progress snapshot to refresh. A
         QUEUE item owns its own readout (`QUEUE_FILE`): the render's counters must not repaint over it.
         """
@@ -4603,7 +4603,7 @@ class ProcessTab:
         if (float(progress[0]), float(progress[1])) == produced:
             # Nothing has been produced since the last publish, and `set_progress` repaints unconditionally (it is the
             # strip's only notification). A held pane with nothing new therefore repainted ten times a second for
-            # nothing - measured in the owner's own session (2026-11-24): `frames=0 paints=10 int_ms=100` while the
+            # nothing - measured in the user's own session (2026-11-24): `frames=0 paints=10 int_ms=100` while the
             # picture and both counters stood still.
             return
         playhead, duration = float(progress[2]), float(progress[3])
@@ -4697,7 +4697,7 @@ class ProcessTab:
     def _resume_tail_at_the_pane(self, tail) -> None:
         """On play, continue from where the PANE stands - the seeker position - not from the renderer's head.
 
-        Owner, 2026-11-25: "кнопка play начинает играть видео не с позиции сикера". The previous rule jumped to the
+        User, 2026-11-25: "кнопка play начинает играть видео не с позиции сикера". The previous rule jumped to the
         produced head on purpose, to avoid replaying the backlog a held pane had accumulated; that cured a stall but
         made play ignore the seeker, which is the behaviour a viewer actually relies on. Both are satisfied here: the
         pane's position is the target, clamped into the produced band, so play continues where the picture stands and a
@@ -4792,7 +4792,7 @@ class ProcessTab:
             return
         # The PANE says whether it is still fitted: a 16-unit nudge from a trackpad steps by ~1% and leaves the picture
         # where it was, so reporting "not fitted" on every wheel event latched the view out of Fit for a change nobody
-        # could see - and at the payload's 1:1 that is a crop, not a zoom (owner, 2026-11-26).
+        # could see - and at the payload's 1:1 that is a crop, not a zoom (user, 2026-11-26).
         pane = self.page_handles.proc.previewLabel
         ask = getattr(pane, "zoom_is_fit", None)
         fitted = False
@@ -4898,7 +4898,7 @@ class ProcessTab:
     def _queue_decoder_paints(self) -> bool:
         """Whether the QUEUE ITEM'S OWN DECODER is the pane's painter right now (not the render's feed/tail).
 
-        The owner table answers it, the same answer every frame route asks - the tab's ownership flag alone is not
+        The user table answers it, the same answer every frame route asks - the tab's ownership flag alone is not
         enough: a tab that owns the pane while its item IS the live job is fed by the renderer, and the item's decoder
         existing does not make it the painter.
         """
@@ -4951,7 +4951,7 @@ class ProcessTab:
 
         A finished file is fully produced. Everything else is a live render and the band is its progress - including an
         EXPORT whose pane follows the display feed: that pane used to report the whole clip as produced, so a render at
-        14 % showed the whole bar blue and the grey "not upscaled yet" half never appeared (owner, 2026-11-26,
+        14 % showed the whole bar blue and the grey "not upscaled yet" half never appeared (user, 2026-11-26,
         screenshot of an export at frame 67/493 with a fully blue strip). The feed can seek anywhere on demand, but that
         is the CEILING (`_preview_seek_ceiling`), not the produced share.
         """
@@ -4977,7 +4977,7 @@ class ProcessTab:
         that file exists; until then the pane shows the INPUT and `_queue_pane_output` is None. Reading the field -
         never re-deriving "done" - keeps the answer the same one the pane's file came from. An owner with no item
         path at all has not answered "which file", so it is not treated as a missing output (a harness double that
-        names only the owner must keep the old "a queue item is a finished file" answer).
+        names only the user must keep the old "a queue item is a finished file" answer).
         """
         if not self._queue_owns_pane():
             return False
@@ -5003,7 +5003,7 @@ class ProcessTab:
         if _pass_failed_here(self):
             # A CRASHED pass is not "nothing is being rendered, watch the file": the failure record is the page's own
             # (`render_job`'s `_render_failures`, cleared at every start), and the pane must say so instead of opening
-            # the input over the moment the render died on (measured 2026-12-12 on the owner's log: SIGTERM at 4.5 s
+            # the input over the moment the render died on (measured 2026-12-12 on the user's log: SIGTERM at 4.5 s
             # -> `source_preview` -> the plate hid and the queue decoder took seconds to bring a frame).
             return False
         return str(getattr(self, "_render_state", "idle") or "idle") == "idle"
@@ -5013,7 +5013,7 @@ class ProcessTab:
 
         Read from the ROW's own status by INPUT path (the pane records the input it was opened from), so a requeue or a
         reorder cannot hand this item another row's status. The pane used to promise "Video is not processed yet" under
-        a row that said "Failed" - two statements about one job, and only one of them true (owner's report, 2026-12-09).
+        a row that said "Failed" - two statements about one job, and only one of them true (user's report, 2026-12-09).
         """
         if not self._queue_owns_pane():
             return False
@@ -5076,7 +5076,7 @@ class ProcessTab:
 
         The queue item is a finished file, so its band is the whole clip - right for a file nobody is rendering, and a
         lie while that same item is the live job: the pane then shows the render's output, and the band must be the
-        render's share (owner, 2026-12-02). Compares the two paths, not the row index: a requeue/reorder must not turn
+        render's share (user, 2026-12-02). Compares the two paths, not the row index: a requeue/reorder must not turn
         the answer into "some other item".
         """
         shown = [str(getattr(self, "_queue_pane_path", None) or ""),
@@ -5171,7 +5171,7 @@ class ProcessTab:
             has_frame = False
         # TWO facts, not one. `has_picture` is "a host exists or a frame is up" and it feeds the controller's PHASE (a
         # press on a queue item must be answerable before its first frame). `picture` is "a frame is on the screen NOW" and
-        # it is what the BAR may claim: an empty pane has no mode, so no checked ring (owner, 2026-11-26: "при пустом
+        # it is what the BAR may claim: an empty pane has no mode, so no checked ring (user, 2026-11-26: "при пустом
         # экране можно зажать пустое место и курсор реально сменится" + "убирать обводку ... показывать в превью ещё
         # нечего").
         has_picture = bool(has_frame or owners or rendering)
@@ -5280,10 +5280,10 @@ class ProcessTab:
         """One aggregate `snapshot` line per second (plan P5): the dump's keys, read from the state the bars paint.
 
         The file used to have no per-second reading of the STATE at all - the scrubber's own lines are events (a press,
-        a refusal) and every derived number lived only in a widget. This line names the owner, the clip's length, what
+        a refusal) and every derived number lived only in a widget. This line names the user, the clip's length, what
         is produced, where the picture is and whether a press ticket is open, so "the band says 20.6 s while the picture
         stands at 8.9 s" is a number in the log instead of an argument over a screenshot. Events are untouched: they are
-        the owner's evidence, and telemetry writes them at level 0.
+        the user's evidence, and telemetry writes them at level 0.
         """
         session = self._preview_session_existing()
         ticket = getattr(session, "ticket", None) if session is not None else None
@@ -5364,7 +5364,7 @@ class ProcessTab:
             # The queue tab's field has no recorded item (an empty field, or the hand-over after the job): the
             # RENDER's input is the pane's source whenever the pane is showing that job's picture - while it runs, and
             # after it ends on the finished output ("source decoder: this pane names no source file" killed the LMB
-            # flash at 0.626 s once the render had finished, owner 2026-12-02).
+            # flash at 0.626 s once the render had finished, user 2026-12-02).
             options = getattr(self, "currentRenderOptions", None)
             render_input = str(getattr(options, "inputFile", "") or "")
             if not render_input:
@@ -5409,7 +5409,7 @@ class ProcessTab:
                 # THE OUTPUT ARRIVES LATE: the muxer gives the file its final name after the process exits, and this
                 # runs BEFORE the hand-over (`finish` calls it first so the generation moves while the feed still owns
                 # the picture). A silent return here left the pane on the job's INPUT for ever - the compare then
-                # refused a FINISHED item with "has no produced output yet" (owner's log, 2026-12-04, and the same
+                # refused a FINISHED item with "has no produced output yet" (user's log, 2026-12-04, and the same
                 # sentence is the last line of it). `finish` calls this again after the hand-over.
                 log(f"queue pane: the finished job is not re-shown yet - {output!r} is not readable at this moment")
                 return
@@ -5575,14 +5575,14 @@ class ProcessTab:
         """The EMPTY field: no picture and no markers (the field a queue tab shows before anything was selected).
 
         The render's own playhead is deliberately NOT reset: it is where the render owner stands when the pane is
-        handed back to it, and zeroing it here would lose the position the owner asked to keep. A gesture cannot
+        handed back to it, and zeroing it here would lose the position the user asked to keep. A gesture cannot
         outlive the picture it was inspecting, so the pane's own ender is asked first.
         """
         self._end_pan()
         self._forget_parked_moment("the pane was cleared")
         pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
         if pane is None:
-            # The OWNER's answer, not the sink's: `clear()` empties the sink's painter (`_current_source = None`) by
+            # The USER's answer, not the sink's: `clear()` empties the sink's painter (`_current_source = None`) by
             # definition, so comparing the engine's source with it would report a disagreement the page created itself.
             self._shadow_observe(Cleared(), self._shadow_owner_view())
             return
@@ -5627,7 +5627,7 @@ class ProcessTab:
         superseded decoder's queued picture is refused instead of being re-stamped by this funnel.
 
         The picture's DECLARED origin and instance (stamped by the producer) are forwarded here, and only here: the
-        funnel is a carrier, never a second authority (measured 2026-12-13 on the owner's log: a queue frame reached
+        funnel is a carrier, never a second authority (measured 2026-12-13 on the user's log: a queue frame reached
         the sink with `instance=None` and an origin the sink had to DEFAULT from the source name, because this call
         dropped both stamps and the producer's `image.origin` write had no reader).
         """
@@ -5689,7 +5689,7 @@ class ProcessTab:
         self._shadow_observe(event, view if view is not None else self._shadow_owner_view())
 
     def name_owner(self) -> None:
-        """Name the owner table's painter NOW - the hand-back's frames must meet an engine that already knows."""
+        """Name the user table's painter NOW - the hand-back's frames must meet an engine that already knows."""
         self._shadow_owner_named()
 
     def observe_source_opened(self) -> None:
@@ -5891,7 +5891,7 @@ class ProcessTab:
         return self._ensure_compare().press_session()
 
     def _on_preview_settled(self, settle) -> None:
-        """Format the owner's landing line for a ticket the SESSION closed. Logic: `preview/compare.py::on_settled`."""
+        """Format the user's landing line for a ticket the SESSION closed. Logic: `preview/compare.py::on_settled`."""
         self._ensure_compare().on_settled(settle)
 
     def _tick_press_deadline(self) -> None:
@@ -6060,7 +6060,7 @@ class ProcessTab:
         moment is the one the ask and the routes share - never a page copy of it.
         """
         # A PRESS names the moment before its picture lands: the pane still holds the previous frame, and the pair
-        # would be asked for that frame instead of the one the person scrubbed to (owner, 2026-12-03: "я переключал
+        # would be asked for that frame instead of the one the person scrubbed to (user, 2026-12-03: "я переключал
         # не только на 0" - every flash compared the held 0 s still). While the ticket is open its target is the
         # result's stand, exactly as the marker's own fallback (`_result_playhead`) already reads it; once the answer
         # paints, the pane's own time takes over again.
@@ -6129,7 +6129,7 @@ class ProcessTab:
     def _pane_frame_report(self, stats) -> None:
         """One line per second: what the tail/decoder handed the pane and where it stopped.
 
-        A frame that arrives and paints nothing has three possible reasons (the feed owns the pane, the owner kind
+        A frame that arrives and paints nothing has three possible reasons (the feed owns the pane, the user kind
         refuses it, the pane is not there) and no number existed for any of them - "play does nothing during a render"
         could only be read as a stall.
         """
@@ -6148,11 +6148,11 @@ class ProcessTab:
         picture, one painter - the display feed wins and the tail's frame is dropped here. That is the rule the deleted
         640x360 channel broke: two writers raced for the same surface, so the pane flickered between a thumbnail and a
         decoded frame and neither could be trusted. A preview keeps its tail as the only painter (`wanted` stays 0) -
-        except while the pane waits for the one frame a strip press asked the block for: the owner admits the feed for
+        except while the pane waits for the one frame a strip press asked the block for: the user admits the feed for
         exactly that frame (`may_paint`), so a tail frame arriving in the meantime is dropped here, not painted over it.
 
         `frame_ready` is delivered queued, so a tail stopped at the job's end can still deliver a frame it emitted
-        before the stop. Such a frame has no current owner (the owner's `kind` is `NONE`: the tail is gone, and
+        before the stop. Such a frame has no current user (the user's `kind` is `NONE`: the tail is gone, and
         playback of a finished file installs its own decoder) and is dropped: a zombie painter is the same rule
         violation as an early one.
         """
@@ -6182,7 +6182,7 @@ class ProcessTab:
                 stats["kind"] += 1
                 self._pane_frame_report(stats)
                 # `QUEUE_FILE`: the queue item's own decoder is the pane's one painter while its tab is current; a render
-                # frame arriving here is the second painter the owner's kind exists to rule out.
+                # frame arriving here is the second painter the user's kind exists to rule out.
                 return
         # The page is the one entry: it decides the producer's NAME and the gate; the arrival (the moment, the
         # planes/QImage commit, the playhead and the pair) belongs to the named file follower (phase 5b-3).
@@ -6192,7 +6192,7 @@ class ProcessTab:
             _follower_for(self, "file").on_frame(frame, epoch=epoch)
 
     def onRenderCompletion(self):
-        # `eta`/`fps` are NOT zeroed here any more (owner, 2026-12-02: a finished job must leave its LAST numbers on the
+        # `eta`/`fps` are NOT zeroed here any more (user, 2026-12-02: a finished job must leave its LAST numbers on the
         # run card, "the final rate" included). This runs before `guiChangesOnRenderCompletion` - the thread it stops
         # emits the signal that calls it - so zeroing here destroyed the rate before `_freeze_run_card` could keep it,
         # and the card said `493 / 493, 100 %` with no rate after every run. The card is these fields' only reader, and
@@ -6396,7 +6396,7 @@ class ProcessTab:
         every tick. The toolkit console re-wraps what it is given, so the cost grew with the log: after a couple of
         minutes a single tick took longer than the tick interval and the GUI thread never returned to the event loop -
         the window froze with the render still going and stayed pegged at ~80 % CPU afterwards (py-spy: setPlainText ->
-        set_lines -> _wrap_line, owner 2026-11-22).
+        set_lines -> _wrap_line, user 2026-11-22).
 
         Append what is new, and rebuild only when the log was replaced (a new render, a reset): the prefix check makes
         that decision O(1) on the common path.
@@ -6482,7 +6482,7 @@ class ProcessTab:
         self._reask_parked_moment()
         # The bottom bar reads `PreviewState`, and the state used to be pushed ONLY when a frame was painted - so a
         # paused pane froze the produced band and the thumb at the last frame while the renderer kept producing
-        # (owner, 2026-11-25: the white band stood at f 316/493 under a "100%" pill, and a press on the scrubber moved
+        # (user, 2026-11-25: the white band stood at f 316/493 under a "100%" pill, and a press on the scrubber moved
         # nothing). The tick is the only clock a paused pane has, and `Controller._emit` drops an unchanged state, so
         # this costs nothing until a number actually moves.
         self._push_preview_state()
@@ -6500,7 +6500,7 @@ class ProcessTab:
             # `_append_status_line`): the pane answers "how fast, how long left" in one row a second.
             self._append_status_line()
             # The bar is NOT written here: it is the run card's bar and `_update_run_card` below is its only writer, so
-            # the two can never disagree (owner, 2026-12-02: one bar for one render). A direct write here would also
+            # the two can never disagree (user, 2026-12-02: one bar for one render). A direct write here would also
             # survive the end of a job (`renderTextOutputList` does) and re-state a finished frame after the card has
             # gone back to 0 - the exact stale bar this merge removes.
             self.syncRenderConsole()

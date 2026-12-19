@@ -107,7 +107,7 @@ def preview_page(qapp):
     root.show()
     _settle(qapp)
 
-    # The queue tab: one page row (`widget_22`) with the table as its nested island - the region the owner walks.
+    # The queue tab: one page row (`widget_22`) with the table as its nested island - the region the user walks.
     host = builder.processSettingsContainer
     host.setCurrentIndex(2)
     builder.renderQueueTab_page.renderQueueListWidget.set_rows(["clip-a.mkv", "clip-b.mkv", "clip-c.mkv"])

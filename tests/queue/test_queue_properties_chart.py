@@ -106,7 +106,7 @@ PHASES = {"gate": 0.4, "infer": 41.6, "up_wall": 18.4}
 
 
 def _series(spike_index: int = SPIKE_INDEX) -> properties_module.FpsSeries:
-    """A flat 16-fps run with ONE 135-fps window - the shape the owner saw on the 160x120 clip."""
+    """A flat 16-fps run with ONE 135-fps window - the shape the user saw on the 160x120 clip."""
     seconds = tuple(round(index * 0.0625, 3) for index in range(SAMPLE_COUNT))
     fps = [0.0] + [BODY_FPS] * (SAMPLE_COUNT - 1)
     fps[spike_index] = SPIKE_FPS
@@ -124,7 +124,7 @@ OVERFLOW_PEAK_INDICES = (30, 38, 46, 54)
 
 
 def _overflow_series() -> properties_module.FpsSeries:
-    """A body with four peaks ABOVE its percentile top - the owner's crop, in numbers.
+    """A body with four peaks ABOVE its percentile top - the user's crop, in numbers.
 
     60 measured windows: 56 at the body rate and four at 88..115 fps. The nearest-rank 95th percentile of that mix is
     88, so the 97/106/115 windows sit off the scale - exactly the shape whose tops ran into the plot's upper edge.
@@ -255,7 +255,7 @@ def test_leaving_the_widget_clears_the_crosshair():
 
 
 def test_every_painted_vertex_of_an_over_the_top_series_lies_inside_the_plot_box():
-    """The owner's clip: four peaks above the robust top. Every vertex must stay in the box.
+    """The user's clip: four peaks above the robust top. Every vertex must stay in the box.
 
     This is the geometric statement the crop violated: the old painter mapped each sample straight through
     ``y_at(rate)``, so a 115-fps window in an 88-fps axis painted far above the box and was cut flat by the widget's
@@ -370,7 +370,7 @@ def test_the_curve_does_not_paint_over_the_plots_top_border():
     on_border = [(x, y) for y in (top_row, top_row + 1) for x in columns if painted(x, y)]
     assert not on_border, (
         f"{len(on_border)} curve pixels sit on the plot's top border (y={top_row}/{top_row + 1}, first "
-        f"{on_border[:4]}): that is the cut-off curve the owner reported"
+        f"{on_border[:4]}): that is the cut-off curve the user reported"
     )
 
     peak = max(chart.off_scale_indices(), key=lambda index: chart.series().fps[index])

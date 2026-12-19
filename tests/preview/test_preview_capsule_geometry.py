@@ -214,7 +214,7 @@ def test_both_plates_keep_a_reserve_around_their_buttons():
     controls = _build()
     pad = scaled_px(CAPSULE_PAD)
     gutter = scaled_px(GROUP_INSET)
-    assert CAPSULE_PAD >= 5, "the reserve the owner asked for: at least five design px per side"
+    assert CAPSULE_PAD >= 5, "the reserve the user asked for: at least five design px per side"
     assert pad > gutter, "the plate's padding is not the gutter"
 
     for name in ("view_mode", "zoom"):
@@ -232,7 +232,7 @@ def test_both_plates_keep_a_reserve_around_their_buttons():
         assert panel.height() == scaled_px(TOP_HEIGHT), name
         assert scaled_px(TOP_HEIGHT) >= tallest + 2 * pad, (
             f"{name}: a {tallest} px button in a {panel.height()} px plate with {pad} px pad is clipped, not padded")
-        # ... and the buttons sit CENTRED in it (what the owner saw as "не идеально по центру").
+        # ... and the buttons sit CENTRED in it (what the user saw as "не идеально по центру").
         for button in buttons:
             top_gap = button.mapTo(panel, QPoint(0, 0)).y()
             assert abs(top_gap - (panel.height() - button.height()) / 2) <= 2, (

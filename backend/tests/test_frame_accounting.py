@@ -1,6 +1,6 @@
-"""The frame statistics count source packets, not CFR slots (owner, 2026-11-25: "493/495").
+"""The frame statistics count source packets, not CFR slots (user, 2026-11-25: "493/495").
 
-A container can carry a PTS gap: the owner's clip has 493 video packets with one gap at 20.479 -> 20.604 s, while
+A container can carry a PTS gap: the user's clip has 493 video packets with one gap at 20.479 -> 20.604 s, while
 `duration x fps` (and OpenCV's `CAP_PROP_FRAME_COUNT`) says 495 CFR slots. The renderer's progress is source frames; the
 old probe's total was the slot estimate, so the UI read `493/495` as two lost frames. The writer separately rebuilds CFR
 (495 output frames, two repeats) — a second population that must never be subtracted from the source count.
@@ -35,7 +35,7 @@ def test_the_packet_count_is_exact_and_independent_of_the_cfr_slots(tmp_path):
     gap = str(tmp_path / "gap.mkv")
     _make_clip(source, frames=10)
     # Drop one frame but keep the other frames' own PTS: the container now has 9 packets across a 10-slot timeline,
-    # the same shape as the owner's 493 packets / 495 slots.
+    # the same shape as the user's 493 packets / 495 slots.
     _ffmpeg("-i", source, "-vf", "select='not(eq(n,5))'", "-fps_mode", "passthrough",
             "-c:v", "libx264", "-y", gap)
 

@@ -283,7 +283,7 @@ def test_the_minimum_is_design_space_and_the_page_stacks_at_two_point_zero(qapp,
     lives in the page's own scroll surface. The layout policy is the other half: a 1000 px column plus a 338 px
     preview needs 1362 px of content in a 1009 px viewport, and the capped column (647) is 3 px under the General
     tab's 650 px content floor, so the page STACKS instead of asking for a 353 px horizontal scroll. This pin used to
-    assert the opposite (`horizontalScrollBar().maximum() > 0`); it is rewritten with the owner's 2026-11-24 decision.
+    assert the opposite (`horizontalScrollBar().maximum() > 0`); it is rewritten with the user's 2026-11-24 decision.
     """
     from sli_ui_toolkit.managers import UiScale
 

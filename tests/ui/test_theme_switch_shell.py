@@ -17,7 +17,7 @@ Two more host duties of the same pass are pinned here:
   a widget's own `QEvent.Polish` used to redo the per-widget work for anything repolished. The sweep must run exactly
   once per theme change; a polish only fills in a control built after it.
 
-Everything is offscreen. The live window walk (the owner's screen, the compositor) is the supervisor's instrument, not
+Everything is offscreen. The live window walk (the user's screen, the compositor) is the supervisor's instrument, not
 this file's - `LIVE-PROOF WANTED:` lines are in `DONE.md`.
 """
 
@@ -48,7 +48,7 @@ GUTTER_POINT = QPoint(2, 2)
 #: A point at the window's own corner - the backdrop `MainWindow.paintEvent` fills.
 CORNER_POINT = QPoint(1, 1)
 
-#: Two full round trips: the owner's switch is not one-way, and a hook that only works on the first flip is the bug.
+#: Two full round trips: the user's switch is not one-way, and a hook that only works on the first flip is the bug.
 THEME_SEQUENCE = ("light", "dark", "light", "dark")
 
 #: The dimmed roles whose ink a user reads; the plates are checked through the same helper.
@@ -97,7 +97,7 @@ def _backdrop_token() -> QColor:
     """The colour the theme in force says the WINDOW BODY is - never a literal this file could freeze.
 
     The shell frames the pages with `dialog.background` (the original's `#centralwidget`, #1f232a in the dark look),
-    not with `surface.page`: the pages are `#16191d` and the window edge one step lighter, which is what the owner's
+    not with `surface.page`: the pages are `#16191d` and the window edge one step lighter, which is what the user's
     2.4.x screenshot shows (2026-12-09).
     """
     from src.ui.theme import toolkit_theme

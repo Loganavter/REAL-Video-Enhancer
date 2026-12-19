@@ -71,7 +71,7 @@ def validate_ui_scale(value: str | None) -> str:
     return f"{number:.2f}"
 
 
-#: The looks the app ships (owner, 2026-12-04: a light theme "with a twist"). `dark` is the original; `light` is the
+#: The looks the app ships (user, 2026-12-04: a light theme "with a twist"). `dark` is the original; `light` is the
 #: warm-paper one in `src/ui/theme/toolkit_theme.py`.
 SUPPORTED_THEMES: tuple[str, ...] = ("dark", "light")
 DEFAULT_THEME: str = "dark"
@@ -307,7 +307,7 @@ class Settings:
             # what the gate compares. "mean_abs" is the shipped statistic; "coarse" decides on a 3 px low-pass
             # with the translation compensated, i.e. on the drawing rather than on the film's grain, dust and
             # scan wobble (harness/docs/wsp/verified/reuse-structural-gate.txt). Not the default: it certifies
-            # its own acceptance at that same coarse scale, which is a picture judgement the owner makes.
+            # its own acceptance at that same coarse scale, which is a picture judgement the user makes.
             "temporal_reuse_statistic": "mean_abs",
             # The interface language (`src.ui.text.i18n`). English is the source language of every UI string; `ru` is the
             # one translated language the app ships. Appended, not prepended: an existing `settings.txt` keeps its

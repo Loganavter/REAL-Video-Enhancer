@@ -111,7 +111,7 @@ def test_the_rail_wears_a_visible_rounded_plate_behind_all_four_buttons(shell):
 def test_the_rail_token_is_the_page_dark_and_a_recess_in_the_paper_look():
     """The rail's plate follows the original in the dark look and keeps the paper recess in the light one.
 
-    Archived design: the rail plate had to differ from the page and from the button fill in BOTH looks. The owner's
+    Archived design: the rail plate had to differ from the page and from the button fill in BOTH looks. The user's
     2.4.x screenshot says otherwise for the dark look - `#leftMenuSubContainer` is #16191d, the page itself - so the
     rule is now stated per look instead of for both.
     """
@@ -197,7 +197,7 @@ def test_the_tab_strip_keeps_air_above_it(shell):
 
 
 def test_the_rail_and_page_plate_are_the_page_in_the_dark_look(shell):
-    """The dark look follows the owner's 2.4.x screenshots: the rail and the page plate are the PAGE colour."""
+    """The dark look follows the user's 2.4.x screenshots: the rail and the page plate are the PAGE colour."""
     from src.ui.theme import toolkit_theme
 
     main, _window = shell

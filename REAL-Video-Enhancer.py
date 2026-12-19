@@ -103,7 +103,7 @@ class MainWindow(QMainWindow):
         `MainWindowShell` sets `WA_OpaquePaintEvent`, which tells Qt (and through it the compositor) that every pixel of
         this window is painted by the app. That claim has to hold: every page and panel inside is
         `WA_TranslucentBackground`, so a widget that paints nothing shows whatever is under it - and without this fill
-        the "under it" was the other windows on the desktop (owner's terminal seen through the preview pane,
+        the "under it" was the other windows on the desktop (user's terminal seen through the preview pane,
         2026-11-22).
         """
         from PySide6.QtGui import QPainter
@@ -205,7 +205,7 @@ class MainWindow(QMainWindow):
         # Debug keys for "there is a rectangle on my screen": Ctrl+Shift+R repaints the window, Ctrl+Shift+H hides the
         # widget under the cursor and logs its chain, Ctrl+Shift+D writes a layout audit (clipped children, stale stacked
         # pages), Ctrl+Shift+P probes the pixel under the cursor (what it renders vs what the screen shows). Armed
-        # always: a tool the owner has to remember an env var for is a tool that silently answers nothing.
+        # always: a tool the user has to remember an env var for is a tool that silently answers nothing.
         try:
             from src.ui.devtools import debug_keys
 
@@ -360,7 +360,7 @@ class MainWindow(QMainWindow):
         # The container is part of the derived file NAME (`<name>_<tags>_<fps>fps_<wxh>.<container>`, `output_path.derive`),
         # so choosing another one re-derives the name like every other option that enters it. The Encoder row's own
         # handler only writes the setting; without this line the field kept `.mkv` after the user picked `.mp4`
-        # (owner, 2026-12-02: the name must follow the options, all of them). Connected after the tab, whose handler
+        # (user, 2026-12-02: the name must follow the options, all of them). Connected after the tab, whose handler
         # writes the setting, so the derivation reads the value the user just chose.
         self.page_handles.encoder.video_container.currentIndexChanged.connect(self.updateVideoGUIDetails)
         downloadDeps = DownloadDependencies(False)
@@ -370,7 +370,7 @@ class MainWindow(QMainWindow):
         # No startup fade: the window used to get a QGraphicsOpacityEffect here, BEFORE it was shown. The animation
         # only advances while an event loop runs, and `show()`/`app.exec()` come later - so the first frames were
         # rendered through an offscreen opacity surface that had not been painted yet: a dark window until the first
-        # input (owner report 2026-11-22). A window effect is worse than no animation: it changes how EVERYTHING below
+        # input (user report 2026-11-22). A window effect is worse than no animation: it changes how EVERYTHING below
         # is painted. Page switches are instant for the same reason (see the switchTo* methods).
         self.animationHandler = AnimationHandler()
 
@@ -500,7 +500,7 @@ class MainWindow(QMainWindow):
             scale = self.getUpscaleModelScale(upscaleModelName)
             # The card reads the SAME plan the encoder line is built from (`src/encode_plan.py`), so the
             # two cannot disagree: it used to recompute the depth from the HDR flag and say `8 bit` next to
-            # a command carrying `-pix_fmt yuv420p10le` (owner, 2026-12-09).
+            # a command carrying `-pix_fmt yuv420p10le` (user, 2026-12-09).
             facts = getattr(self.settingsTab, "encode_facts", None)
             plan = getattr(self.settingsTab, "encode_plan", None)
             out_pix_fmt = (facts.pixel_format if facts and facts.known else
@@ -620,7 +620,7 @@ class MainWindow(QMainWindow):
 
         Called from every option change (`updateVideoGUIDetails`). It is the one place an option change may reach the
         path field, and it never replaces a path the user chose FOR THIS INPUT (`src/ui/output_path.py::apply_default`)
-        - which was the owner's report: the derived path used to overwrite the choice made in the previous session, and
+        - which was the user's report: the derived path used to overwrite the choice made in the previous session, and
         a path derived in a session with different stages outlived those stages.
 
         Returns the path the field now carries, or `None` when no video is loaded.
@@ -642,7 +642,7 @@ class MainWindow(QMainWindow):
 
     def updateVideoGUIDetails(self):
         # A stage checkbox says ONE thing: whether that stage runs in the processing. It does not decide what the user
-        # can see or touch (owner, 2026-12-04: "вот этот on должен только означать что апскейл/денойз и т.д. вообще
+        # can see or touch (user, 2026-12-04: "вот этот on должен только означать что апскейл/денойз и т.д. вообще
         # применяется в обработке, а не то будут ли контроллы показаны"). Every stage's settings stay visible and
         # enabled; the flag itself is read where the work is built - `getCurrentRenderOptions` nulls the model of an
         # unchecked stage, so an off stage renders nothing regardless of the values still sitting in its controls.
@@ -940,7 +940,7 @@ class MainWindow(QMainWindow):
 
         # A path this app DERIVED that now exists is stale, not a choice: re-derive it, which is what bumps the
         # `_(n)` suffix past the files already on disk. Without this the field kept the name a previous run wrote, so
-        # queueing the same job again asked "overwrite?" instead of picking the next free name (owner, 2026-11-28:
+        # queueing the same job again asked "overwrite?" instead of picking the next free name (user, 2026-11-28:
         # "почему он не умеет циферку в скобочках сам менять на незанятую"). A path the USER chose for THIS input is
         # never touched; one recorded for another input is stale by the same rule (`output_path.is_choice_for`).
         if output_path and not output_path_io.is_choice_for(self.settings, input_file) and os.path.isfile(output_path):
@@ -1111,7 +1111,7 @@ class MainWindow(QMainWindow):
         service.add_many(pending, overwrite=True)
 
         # The batch STAYS loaded: it used to be cleared right here, so a second "Add to queue" press did nothing at all
-        # and read as "the list reset itself" (owner, 2026-11-22). Pressing again now adds whatever is new and names
+        # and read as "the list reset itself" (user, 2026-11-22). Pressing again now adds whatever is new and names
         # every file it left out, so a shortfall is never just a smaller number.
         NotificationOverlay(
             batch_add_message(added, total=total),
@@ -1184,7 +1184,7 @@ class MainWindow(QMainWindow):
             log(f"render refused: {why}")
             NotificationOverlay(f"Cannot start: {why}", self, timeout=2500)
             return
-        # ASK BEFORE MUTATING ANYTHING (owner, 2026-11-28: the overwrite notice "жестко ебашит интерфейс что тот
+        # ASK BEFORE MUTATING ANYTHING (user, 2026-11-28: the overwrite notice "жестко ебашит интерфейс что тот
         # подвисает"). The confirmation used to arrive AFTER this method had already disabled the page, hidden the
         # QRhi preview and told the transport the job was running - so the person saw the UI switch to "rendering" and
         # stall (hiding a QRhiWidget rebuilds its surface; on Wayland that is exactly where `eglSwapBuffers failed`
@@ -1304,7 +1304,7 @@ class MainWindow(QMainWindow):
         """Apply one finished probe - if the user has not picked another file in the meantime."""
         # A probe that arrives for a file the person has already replaced is dropped SILENTLY: the two prints that
         # named the entry and the drop were diagnostics for the stale-tree bug, and every file selection wrote them
-        # (owner, 2026-12-09: "заглуши эти логи").
+        # (user, 2026-12-09: "заглуши эти логи").
         if generation != getattr(self, "_inputProbeGeneration", 0):
             return
         self.videoProbePending = None
@@ -1591,7 +1591,7 @@ class MainWindow(QMainWindow):
             return
         self._shutdown_done = True
         # QThreads die with their object unless they are joined: the window's close is the last moment they can be.
-        # `QThread: Destroyed while thread is still running` (owner, 2026-11-28) is what an unjoined one prints.
+        # `QThread: Destroyed while thread is still running` (user, 2026-11-28) is what an unjoined one prints.
         try:
             self.homeTab.stop_notes_fetch()
         except Exception:
@@ -1781,7 +1781,7 @@ def main(file_to_open=None):
     # QtWayland/GNOME can end up with a state/frame that disagrees with the surface geometry.
     #
     # `--fullscreen` means MAXIMIZED, not `showFullScreen()`: borderless fullscreen is by definition a window with no
-    # decorations, which the owner called "уродский, буквально без CSD" (2026-11-22). Maximized keeps the title bar and
+    # decorations, which the user called "уродский, буквально без CSD" (2026-11-22). Maximized keeps the title bar and
     # still covers the screen. The borderless case is its own flag, because it is its own thing.
     if "--borderless-fullscreen" in sys.argv:
         window.showFullScreen()
@@ -1805,7 +1805,7 @@ def main(file_to_open=None):
 
     # Warm every remaining stack page AFTER the first frame: a QStackedWidget lays a page out the first time it is
     # shown, and the toolkit settles its text engine/control style on that same first paint, so a cold page showed
-    # one empty frame on switch (owner report). One grab per event-loop turn keeps the work off the visible launch
+    # one empty frame on switch (user report). One grab per event-loop turn keeps the work off the visible launch
     # path and lets input between pages; the visible page was already painted before show.
     _warm_pages: list[object] = []
     _collect_hidden_pages(window, _warm_pages, set())

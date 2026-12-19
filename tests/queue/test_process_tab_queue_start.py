@@ -1,8 +1,8 @@
 """Starting the RENDER QUEUE opens the Render Queue inner tab - and nothing else opens it.
 
-Owner (2026-12-02): *"при запуске очереди открывать вкладку очереди рендера автоматически"*.
+User (2026-12-02): *"при запуске очереди открывать вкладку очереди рендера автоматически"*.
 
-The three cases the owner separated are the three that could silently merge into one "switch on anything queue-ish":
+The three cases the user separated are the three that could silently merge into one "switch on anything queue-ish":
 
 * **a start switches** - `ProcessTab.run`, the ONE place a render starts, asks for the tab before it mutates anything;
 * **a row added does not** - `addToRenderQueue`/`RenderQueue.add` never asks for it;

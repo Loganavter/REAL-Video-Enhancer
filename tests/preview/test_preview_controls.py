@@ -403,9 +403,9 @@ def test_enabled_predicates_read_the_state():
 
 
 def test_the_catalog_carries_the_keyboard_routes():
-    """The owner's map: Space plays, the arrows SEEK, the comma/period step one frame, 1/2/3 pick the comparison.
+    """The user's map: Space plays, the arrows SEEK, the comma/period step one frame, 1/2/3 pick the comparison.
 
-    Changed 2026-12-04 on the owner's words ("пробел это пауза, влево/вправо - перемотка, точка - на кадр вперёд").
+    Changed 2026-12-04 on the user's words ("пробел это пауза, влево/вправо - перемотка, точка - на кадр вперёд").
     Left/Right used to step one frame; a viewer expects them to move through the clip, and the frame step moved to
     the pair that every player uses for it.
     """
@@ -488,7 +488,7 @@ def test_the_top_groups_leave_with_the_picture(controls):
     assert controls.set_state(PreviewState()) is None
     assert bar.isVisible() is False, "an empty pane has no picture to compare or zoom"
 
-    # A queue item with a duration but ZERO produced frames: the owner's "ещё не обработано".
+    # A queue item with a duration but ZERO produced frames: the user's "ещё не обработано".
     controls.set_state(PreviewState(phase=PreviewPhase.READY, duration=10.0, produced=0.0, playhead=0.0,
                                     backend=PreviewBackendKind.QUEUE_FILE))
     assert bar.isVisible() is False, "an unprocessed video must not offer mode/zoom controls"
@@ -611,7 +611,7 @@ def test_resizing_the_pane_repositions_the_bars(controls, pane):
 
 
 def test_a_widget_that_drifts_from_the_not_processed_state_is_named_and_put_back(controls, monkeypatch):
-    """(2026-12-09) the owner reports the caption and the dark screen coming APART now and then.
+    """(2026-12-09) the user reports the caption and the dark screen coming APART now and then.
 
     One flag drives both, and every pass re-asserts them - so a drift has to be something that moved a widget behind the
     flag's back. This pins that (a) the pass repairs it and (b) the log NAMES which widget moved, because a repair that
@@ -667,7 +667,7 @@ def test_the_top_bar_leaves_the_pane_while_nothing_can_be_clicked(controls, pane
 
     The bar was still there on a narrow pane: the collapsed zoom row made the "..." affordance visible, and the
     overflow button - always enabled - was counted as a reason to keep the bar even though every tool behind it was
-    disabled. The rule the owner stated is about the CONTROLS: no picture, nothing to click on, nothing on the pane.
+    disabled. The rule the user stated is about the CONTROLS: no picture, nothing to click on, nothing on the pane.
     """
     from src.preview.state import PreviewPhase, PreviewState
 
@@ -740,7 +740,7 @@ def test_both_top_groups_wear_a_capsule_and_the_zoom_row_keeps_its_captions(cont
 
 
 
-# --- the owner's 2026-11-26 pass: pill removed, checked ring, nested corners -------------------------
+# --- the user's 2026-11-26 pass: pill removed, checked ring, nested corners -------------------------
 
 def test_the_produced_pill_is_gone_from_the_overlay(controls):
     """The produced number stays in the transport/strip; the overlay keeps no readout and no spare surface.
@@ -988,14 +988,14 @@ def test_the_play_glyph_follows_the_state(controls):
     controls.set_state(paused)
 
 
-# --- the owner's 2026-12-07 pass: the transport gets a plate, and its members get a fill ---------------------------
+# --- the user's 2026-12-07 pass: the transport gets a plate, and its members get a fill ---------------------------
 
 @pytest.fixture()
 def rve_look():
     """The app's OWN look for the colour claims below: `surface.page` and `button.dialog.default.*` are RVE's tokens.
 
     The autouse palette fixture registers the toolkit's FLUENT palettes, whose page ground (#f5f5f5) and control plate
-    (#ffffff) are nearly one colour - a pair measured under them would say nothing about the app the owner runs.
+    (#ffffff) are nearly one colour - a pair measured under them would say nothing about the app the user runs.
     """
     from src.ui.theme import toolkit_theme
 
@@ -1098,7 +1098,7 @@ def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(contro
         assert abs(ground.blue() - expected_ground.blue()) <= 2, f"{name}: the plate painted {ground.name()}"
 
         # The member's OWN plate is the page ground (its registered variant), while the BAR behind it is the capsule's
-        # fill: the owner's pair, restored 2026-12-07 ("верни цвет подложки у групп кнопок, и тогда смени цвет у самих
+        # fill: the user's pair, restored 2026-12-07 ("верни цвет подложки у групп кнопок, и тогда смени цвет у самих
         # кнопок"). The play control keeps its accent plate over that same ground.
         from src.preview.actions import BAR_MEMBER_VARIANT
         from src.preview.controls import _member_plate
@@ -1253,7 +1253,7 @@ def test_the_scrubber_has_no_hover_bubble_but_keeps_its_description_for_a_screen
 def test_no_transport_control_is_a_ghost(controls):
     """(2026-12-07).
 
-    A ghost was right inside a capsule while the capsule WAS the backing; the owner then ruled the same for the top
+    A ghost was right inside a capsule while the capsule WAS the backing; the user then ruled the same for the top
     row ("почему кнопки ты так и не сделал не гост режима сверху-справа ... самый стандартный из тулкита"), so a capsule
     is now a GROUND for filled members and no bar entry survives as a ghost - the zoom capsule's members are `bare`
     (no fill in any state, measured 2026-12-09), never `ghost` - see
@@ -1566,7 +1566,7 @@ def test_the_bars_and_the_scrubber_carry_control_names(controls):
 
 
 def test_the_scrubber_writes_its_own_debug_lines_and_reports_what_it_did(controls):
-    """The owner's ask: debug for this slider beside the preview's own.
+    """The user's ask: debug for this slider beside the preview's own.
 
     A press writes `preview: scrub ask …` into the preview's telemetry file and lands in `scrub_report()`, so "the thumb
     did not move" can be answered with numbers instead of a screenshot: what was asked, what the state showed instead,
@@ -1645,7 +1645,7 @@ def test_a_live_tail_seeks_through_the_page_so_a_press_past_the_edge_is_answerab
 def test_every_owner_seeks_through_the_page_not_behind_its_back(kind):
     """The finished-file decoder and the display feed too: the page's press route is what opens the ticket that keeps
     the marker on the requested time. Seeking them directly made the thumb jump back to the old frame for ~150 ms after
-    every press (the owner's log, 2026-11-26)."""
+    every press (the user's log, 2026-11-26)."""
     class Page:
         def __init__(self) -> None:
             self.asked: list[float] = []
@@ -1674,7 +1674,7 @@ def test_every_owner_seeks_through_the_page_not_behind_its_back(kind):
     adapter = backend_for(page, kind, decoder=owner)
     assert adapter.seek_to(10.0) is True
     assert page.asked == [pytest.approx(0.5)], page.asked
-    assert owner.seeks == [], "the page routes the press; the adapter must not seek the owner behind its back"
+    assert user.seeks == [], "the page routes the press; the adapter must not seek the user behind its back"
 
 
 def test_the_strip_is_one_bar_blue_for_produced_grey_for_not(controls):

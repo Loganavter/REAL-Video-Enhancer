@@ -1,6 +1,6 @@
 """What one LIVE drag of the preview splitter costs (2026-12-01).
 
-The owner saw the freeze build and decided: "нужно убрать подход фриза и обновлять постоянно" - remove the freeze
+The user saw the freeze build and decided: "нужно убрать подход фриза и обновлять постоянно" - remove the freeze
 approach and update constantly. The old cut froze the preview's updates and pinned the tab host and ribbon for the
 gesture: it measured 1.96x faster, but the frozen QRhi pane died mid-drag and the column blanked. Speed bought that way
 is not a usable drag, so the freeze is gone. The two strips that carry the fixed width are unpinned for the gesture,
@@ -66,7 +66,7 @@ STEPS = 60
 ROUNDS = 3
 
 #: Recorded live cost: 720 ms for 60 moves (median of 3 rounds, this host). The ceiling is ~1.7x that figure - it
-#: catches a runaway reflow loop, not a speedup: the owner chose constant updates over the frozen, faster drag.
+#: catches a runaway reflow loop, not a speedup: the user chose constant updates over the frozen, faster drag.
 GESTURE_COST_CEILING_MS = 1200.0
 
 
@@ -188,7 +188,7 @@ def _reset(page, qapp) -> None:
 def test_a_live_gesture_records_its_cost_and_follows_the_handle(qapp, process_state):
     """A held drag is recorded under `GESTURE_COST_CEILING_MS` and its strips follow the applied pane width.
 
-    There is no speedup to claim: the owner removed the freeze (2026-12-01), so the held handle does the same reflow
+    There is no speedup to claim: the user removed the freeze (2026-12-01), so the held handle does the same reflow
     work as the per-pixel path (recorded 720 ms vs 738 ms on this host, medians of 3 rounds). The ceiling catches a
     runaway loop; the correctness check is the live strip width, which would stay at the press width if the freeze
     came back. The per-pixel path is still measured on the SAME run and reported in the failure message, not gated.

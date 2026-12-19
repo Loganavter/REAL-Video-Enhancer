@@ -135,7 +135,7 @@ class RveSettingsPage:
         # render, the bundled face first (`src/ui/text/typography.py::available_families`); the item data and the text are
         # the same family name, because unlike a language code a family has no separate endonym. Applying and
         # persisting it is the shell's one builder (`src/ui/shell/window.py`), which also restores it at startup: the
-        # page builds the control, the owner of the setting applies it through `UiFont`.
+        # page builds the control, the user of the setting applies it through `UiFont`.
         self.fontFamilyLayout = QHBoxLayout()
         scale_layout(self.fontFamilyLayout, spacing=10)
         scale_layout(self.fontFamilyLayout, margins=(0, 0, 0, 0))
@@ -157,7 +157,7 @@ class RveSettingsPage:
             self.font_family.addItem(_family, _family)
         self.fontFamilyLayout.addWidget(self.font_family)
         self.verticalLayout_20.addLayout(self.fontFamilyLayout)
-        # The interface SCALE, the two rows above's sibling (owner, 2026-12-04: "сделать как у blinktable").
+        # The interface SCALE, the two rows above's sibling (user, 2026-12-04: "сделать как у blinktable").
         # BlinkTable's control is a FREE slider over the factor, not a preset list: range 50..250 in hundredths (the
         # same 0.5..2.5 `UiScale.set_factor` clamps to), any step available, and a persistent readout of the actual
         # factor on the right. Copied rather than invented, so the two apps answer the same gesture the same way.

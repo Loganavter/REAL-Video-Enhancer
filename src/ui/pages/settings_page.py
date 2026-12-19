@@ -120,7 +120,7 @@ class SettingsPagePage:
                                    pane_inset=(10, 5, 10, 5), chrome_inset=0, tab_radius=8,
                                    pane_fill_token=None, painted_tabs=True, tab_style=strip_style)
         self.tabWidget.setObjectName(u"tabWidget")
-        # Strip order (owner, 2026-12-04): RVE Settings, Output Settings, Render Settings, Advanced. The Advanced page
+        # Strip order (user, 2026-12-04): RVE Settings, Output Settings, Render Settings, Advanced. The Advanced page
         # moved here from the process page's strip; it keeps its builder, widget and object names, so every control and
         # the window's `advanced` handles keep resolving by name.
         #

@@ -460,7 +460,7 @@ def rve_warnings():
 
 
 def test_the_pinned_ring_is_announced_once_per_pool_not_once_per_frame(fake_torch_env, rve_warnings):
-    """Measured 2026-12-08 in the owner's log: `pack: PINNED RING in use - 4 slots x 18662400 bytes per frame`
+    """Measured 2026-12-08 in the user's log: `pack: PINNED RING in use - 4 slots x 18662400 bytes per frame`
     on every pack, dozens of identical lines burying everything else.
 
     The statement is about the POOL - a frame is created per frame, the pool once per geometry

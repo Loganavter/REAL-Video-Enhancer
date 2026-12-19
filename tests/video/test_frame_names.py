@@ -1,7 +1,7 @@
 """The renderer's picture names: `<output>.srcpts`, one SOURCE time per OUTPUT frame.
 
 Why this exists (2026-11-27): the export is CFR, so a source gap is filled with copies of the previous picture
-(493 source pictures -> 495 output pictures on the owner's clip). The file's own PTS is then the muxer's 24 fps grid,
+(493 source pictures -> 495 output pictures on the user's clip). The file's own PTS is then the muxer's 24 fps grid,
 not the source moment the picture carries, and the compare's source half is named by the source's PTS - at the gap the
 two names drifted two frames apart and the pair was refused, which read as "the last frame has no source".
 
@@ -33,7 +33,7 @@ def test_the_sidecar_lives_in_the_service_folder_and_round_trips(tmp_path):
 
 
 def test_a_held_picture_keeps_the_time_of_the_picture_it_holds(tmp_path):
-    """The two extra output pictures of the owner's clip duplicate the source frame before its gap: same name, twice."""
+    """The two extra output pictures of the user's clip duplicate the source frame before its gap: same name, twice."""
     output = str(tmp_path / "clip.mkv")
     write_names(output, [20.479167, 20.604000, 20.604000])
     names = read_names(output)

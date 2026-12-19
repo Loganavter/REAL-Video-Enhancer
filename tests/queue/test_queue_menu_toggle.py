@@ -152,7 +152,7 @@ def _click_with_toolkit_dismiss(qapp, row: QWidget, local: QPoint, menu) -> None
     On a real screen the toolkit hides the flyout on the press that lands outside it (its manager's `_dismiss_passive`
     path) before the row's release runs. Offscreen a synthetic press can land inside the clamped in-window surface's
     hit rect - the menu's own shadow margin - so that dismissal is performed here between the press and the release,
-    which is the order the owner's screenshot shows: press dismisses, release must not re-open.
+    which is the order the user's screenshot shows: press dismisses, release must not re-open.
     """
     QApplication.sendEvent(row, _mouse(row, local, QEvent.Type.MouseButtonPress))
     _settle(qapp)
@@ -177,7 +177,7 @@ def test_a_press_on_the_kebab_with_the_menu_closed_opens_it(qapp, menu_tab):
 def test_the_kebab_closes_its_own_menu_and_leaves_it_closed(qapp, menu_tab):
     """The reported failure: with the menu up, the same kebab closes it and nothing re-opens.
 
-    This is the exact sequence the owner reproduced: open, then press the same "..." again. The toolkit dismisses the
+    This is the exact sequence the user reproduced: open, then press the same "..." again. The toolkit dismisses the
     menu on the press; the handler must not treat the release as a fresh request.
     """
     tab, _, table = menu_tab
@@ -187,7 +187,7 @@ def test_the_kebab_closes_its_own_menu_and_leaves_it_closed(qapp, menu_tab):
     first = getattr(tab, "_queue_menu", None)
     assert first is not None and first.isVisible(), "the first click opens the menu"
 
-    # THE OWNER'S EXACT GESTURE: press dismisses (the toolkit's outside-press rule), release must not re-open.
+    # THE USER'S EXACT GESTURE: press dismisses (the toolkit's outside-press rule), release must not re-open.
     _click_with_toolkit_dismiss(qapp, row, point, first)
     assert not first.isVisible(), "the second click on the same kebab must close the menu it opened"
     assert getattr(tab, "_queue_menu", None) is first, (

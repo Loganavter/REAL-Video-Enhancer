@@ -1,6 +1,6 @@
 """The two rules around reading a video's metadata, kept free of Qt so they can be tested anywhere.
 
-Both rules came from one traceback (owner, 2026-11-22):
+Both rules came from one traceback (user, 2026-11-22):
 
     SettingsTab.updateFFMpegCommand -> VideoLoader.getData -> total_frames / fps -> ZeroDivisionError
 
@@ -71,7 +71,7 @@ def hdr_mode_wanted(auto_hdr: str, is_hdr, bit_depth) -> bool:
 
     A 10-bit clip is not an HDR clip. Treating "more than 8 bits" as HDR made the backend describe the pipe as
     `bt2020nc` while the encoder was told `bt709`, so ffmpeg converted the matrix on the CPU for every frame -
-    measured 2026-12-09 on a 10-bit bt709 clip (`Untitled1.mov`, MediaInfo: bt709): 14 fps through the queue against
+    measured 2026-12-09 on a 10-bit bt709 clip (`clip1.mov`, MediaInfo: bt709): 14 fps through the queue against
     25 fps with the flag off, frame 93.0 vs 40.1 ms, and a file whose HDR tags lied about its own pixels.
 
     `bit_depth` stays in the signature because the callers read it for the DELIVERY decision (10-bit output); this

@@ -2,7 +2,7 @@
 
 P3 of the seam plan moved the file's owner out of `SettingsTab` into `src/ui/settings/settings_store.py`. The tab must keep
 writing the same file, or every existing `settings.txt` starts being rewritten with a different layout (and a
-hand-edited `encoder_command` is the owner's most-reported casualty). The golden below is a capture of the OLD class's
+hand-edited `encoder_command` is the user's most-reported casualty). The golden below is a capture of the OLD class's
 file, taken before the first edit by executing the source at commit eb966ae1
 (`git show HEAD:src/ui/tabs/SettingsTab.py`, the `Settings` class) with `currentDirectory()` and the default output folder
 fixed. It was not produced by the new module.

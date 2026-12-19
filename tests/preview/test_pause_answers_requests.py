@@ -1,6 +1,6 @@
 """A held pane still gets its box announcement, but no frame is rendered on demand for it.
 
-Measured 2026-12-10, the owner's paused 4K export: a strip press wrote its request, the renderer never took it, and
+Measured 2026-12-10, the user's paused 4K export: a strip press wrote its request, the renderer never took it, and
 the press closed with `seek abandoned ... reason=watch-timeout` while the pane stayed on the pre-pause frame; the
 announced 2880x2160 box waited for a frame boundary that a paused render never reaches, so the full-resolution picture
 only appeared after the render was prodded back to life. The renderer no longer takes a seek request at all - a seek
@@ -10,7 +10,7 @@ keeps its short wake cadence.
 The loop itself cannot run here (a render needs a GPU, a reader and a writer), so its ORDER is pinned structurally:
 the two calls come before the pause test, un-nested. The publish gate is pinned on `_publish_display` directly - a
 forced picture answers the pane's own request, and a HELD pane clears `wanted` by design, which is exactly the state
-the owner scrubs in.
+the user scrubs in.
 """
 
 from __future__ import annotations
@@ -206,7 +206,7 @@ def _owner_kind(tab: ProcessTab) -> str:
 def test_a_held_pane_re_asks_its_moment_so_the_new_box_arrives_as_a_picture():
     """A FIT -> ZOOM transition on a PAUSED pane: announce the box AND ask for the moment on screen.
 
-    A held pane gets no streaming frames, so the box alone would wait for a publication that never comes - the owner
+    A held pane gets no streaming frames, so the box alone would wait for a publication that never comes - the user
     saw the full-resolution picture only after prodding the render (measured 2026-12-10). The ask is the same
     one-frame loan a strip press writes, so the answer arrives at the new box.
     """

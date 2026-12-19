@@ -62,9 +62,9 @@ def test_a_small_glyph_paints_its_ink_not_a_ghost(qapp):
 
     Measured 2026-12-05: the bundled set drew a 24-unit viewBox with `stroke-width="1"`, so a 16 px glyph (the preview
     bar; the queue rows ask for 12) was a 0.67 px line antialiased to roughly 30 % - the darkest pixel of a full-ink
-    render was 107 of 255 and the mean 136, which is what the owner saw as "absolutely broken" icons in the light
+    render was 107 of 255 and the mean 136, which is what the user saw as "absolutely broken" icons in the light
     theme. The reference set (BlinkTable, and the toolkit's own `resources/assets/icons`) strokes at 2 on a 24 viewBox.
-    This pins the ink, so a future asset pass that lightens the set fails here instead of on the owner's screen.
+    This pins the ink, so a future asset pass that lightens the set fails here instead of on the user's screen.
     """
     from PySide6.QtGui import QImage
 

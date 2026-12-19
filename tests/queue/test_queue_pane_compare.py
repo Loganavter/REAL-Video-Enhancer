@@ -465,7 +465,7 @@ def test_a_done_job_whose_output_is_missing_still_shows_its_input(tmp_path, fake
 
 
 def test_a_single_mode_arrival_that_misses_the_pane_moment_re_asks_and_presents_the_answer(fake_decoder):
-    """The owner's case: a cold decoder answers 0.000 for a press at 0.200, and `single` must ask again.
+    """The user's case: a cold decoder answers 0.000 for a press at 0.200, and `single` must ask again.
 
     `sbs`/`split` re-asked on the arrival and filled; `single` asked once and the pane stayed on the gap. The register
     holds nothing for 0.200 when the file's first frame lands, the pane's moment guard rightly refuses that frame, and

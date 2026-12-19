@@ -15,14 +15,14 @@ delegators that carry the old names (`ProcessTab._preview_paused`, `_sink`, `_sh
 
 What lives here, and nothing else:
 
-* **the hold** - `_preview_paused`, written by `set_paused` (the transport's entry: the flag, the owner-specific effects,
+* **the hold** - `_preview_paused`, written by `set_paused` (the transport's entry: the flag, the user-specific effects,
   then the shadow's event) and by `set_held` (the state-only write the job start uses, which must not run those effects
   from a worker thread). `paused()` is the only read the bridges and the compare get;
 * **the presenter** - `sink()`, built once from the page's callables (`build_sink`), because the sink is the only thing
   that writes "what is on the pane" and a second construction site would be a second writer;
 * **the shadow** - `shadow()` / `set_shadow()`, and `observe(event)`, the one place an event reaches the engine. The
   engine watches and never performs (see `preview/shadow.py`);
-* **the owner snapshot** - `owner()`, the one frozen read of the page's inputs (`inputs_of`) answered by the pure policy
+* **the user snapshot** - `user()`, the one frozen read of the page's inputs (`inputs_of`) answered by the pure policy
   (`owner_of`). It is NOT cached: a one-frame loan lives for one paint, and a cached owner would go stale exactly there.
 
 There is no Qt widget in here and no import of `ProcessTab`: the page is injected in `__init__` and read through the
@@ -79,7 +79,7 @@ def hold(page, paused: bool = True) -> None:
 def build_sink(page) -> PreviewSink:
     """The pane's ONE presenter (`preview.sink`), wired to the page it presents for.
 
-    Module-level so the page and the host cannot drift into two wiring lists: the sink asks the owner table once per
+    Module-level so the page and the host cannot drift into two wiring lists: the sink asks the user table once per
     picture (`active_source`), the page's epoch (`current_serial`), and commits through the page's one result route.
     """
     port = PreviewHostPort(page)
@@ -98,7 +98,7 @@ def build_sink(page) -> PreviewSink:
 
 
 class PreviewHost(QObject):
-    """The presenter's state for one page: the hold, the sink, the shadow and the owner snapshot."""
+    """The presenter's state for one page: the hold, the sink, the shadow and the user snapshot."""
 
     def __init__(self, page, parent: QObject | None = None, *, paused: bool = True, sink=None,
                  shadow=_FRESH_ENGINE) -> None:
@@ -143,7 +143,7 @@ class PreviewHost(QObject):
         """Write the hold and NOTHING else: the job start's path, which runs on a worker thread.
 
         `set_paused` is the transport's entry and this is its state half. Kept separate because the start's hold must
-        not run the owner-specific effects (stopping a playback tail, resuming a decoder, clearing the request byte)
+        not run the user-specific effects (stopping a playback tail, resuming a decoder, clearing the request byte)
         from the render worker: those are widget-adjacent policy that belongs on the GUI thread, and the start applies
         its own state before the worker exists (`render_job._hold_pane_at_the_start`).
         """
@@ -166,7 +166,7 @@ class PreviewHost(QObject):
         """Flip the hold exactly once - the bar's PLAY_PAUSE, expressed as the state it lands on."""
         self.set_paused(not self._preview_paused)
 
-    # -- the presenter, the shadow, the owner ---------------------------------------------------------
+    # -- the presenter, the shadow, the user ---------------------------------------------------------
 
     def sink(self) -> PreviewSink:
         """The pane's ONE presenter, built on first use (`build_sink`)."""

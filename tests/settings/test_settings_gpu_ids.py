@@ -1,6 +1,6 @@
 """The backend's GPU report is a COUNT, and each count gets an honest control.
 
-Owner report, 2026-11-26: the "NCNN GPU ID" and "PyTorch GPU ID" steppers looked dead while "Upscale Scale" right
+User report, 2026-11-26: the "NCNN GPU ID" and "PyTorch GPU ID" steppers looked dead while "Upscale Scale" right
 below worked. On a one-GPU machine (`PyTorch GPU 0: NVIDIA GeForce RTX 4060 Ti`) the report read 0 - the counter
 started at -1 and clamped - so the field's range was `0..0`: nothing to step. NCNN prints no device line (the
 backend was pytorch) and `max(0, -1)` was ALSO 0, so "no GPU of this backend" and "the only GPU" were the same

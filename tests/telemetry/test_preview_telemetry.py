@@ -1,6 +1,6 @@
 """The preview pane's telemetry: what it counts, when it writes, and where the file goes.
 
-The owner asked for the pane to log what it does so a report can carry measurements instead of guesses. The counters
+The user asked for the pane to log what it does so a report can carry measurements instead of guesses. The counters
 are only useful if the arithmetic is right and if the file is where the reader expects it, so both are pinned here -
 without Qt: the module is deliberately import-free of the app (the test interpreter has no `cpuinfo`), and a fake
 writer/fake clock drives it.
@@ -303,7 +303,7 @@ def test_one_aggregate_snapshot_line_per_second_with_the_dumps_keys(monkeypatch,
 
 
 def test_the_snapshot_line_is_silent_at_level_zero(monkeypatch, fresh):
-    """Level 0 is the owner's file: events only. The state's aggregate is a level-1 instrument."""
+    """Level 0 is the user's file: events only. The state's aggregate is a level-1 instrument."""
     lines, now = fresh
     _level(monkeypatch, "0")
     assert telemetry.note_snapshot(**_snapshot_fields()) is False
@@ -402,11 +402,11 @@ def test_a_long_session_rotates_the_file_on_the_write_path(monkeypatch, tmp_path
 
 
 def test_a_test_run_never_writes_the_owner_s_logs():
-    """The suite drives real renders from the checkout; its lines must not land in the owner's files (2026-12-03).
+    """The suite drives real renders from the checkout; its lines must not land in the user's files (2026-12-03).
 
     `src/Util.log` writes `log.txt` in the CWD and the telemetry writes `preview-log.txt` beside it, so a test that
     renders used to append to the same two files a real session uses - and a seek diagnosis read a test double's
-    `/out/render.mkv` as the owner's output path. `conftest.py` points both at a per-session temp dir at import time
+    `/out/render.mkv` as the user's output path. `conftest.py` points both at a per-session temp dir at import time
     (before `src.Util` rotates its file); this row keeps that true.
     """
     import os

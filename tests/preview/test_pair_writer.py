@@ -3,7 +3,7 @@
 Why this file exists (harness/docs/CODE_PATTERNS.md §2, §5, §7, §9, §12): the pane used to answer "what is on screen" with two
 queues, a valve timer and a predicate that could each disagree with the others, and the renderer was handed the newest
 result ALONE whenever its source was missing - which is the normal state at every refused source, so the compare flashed
-"the upscale, then the original" and the strip drag blanked the left half for ~1.3 s (31 draws in the owner's log).
+"the upscale, then the original" and the strip drag blanked the left half for ~1.3 s (31 draws in the user's log).
 
 Every row here fails on the behaviour the refactor removed: the module-level rows assert on the sink (the renderer's own
 `set_frame`/`set_original` calls), the pane-level rows assert that a real `VideoPreviewSurface` never hands a compare mode
@@ -110,7 +110,7 @@ def _refused(lines: list[str]) -> list[str]:
 
 
 def test_a_late_source_keeps_the_previous_pair_painted():
-    """The owner's drag row, in one row: a result whose source is missing must NOT reach the renderer alone.
+    """The user's drag row, in one row: a result whose source is missing must NOT reach the renderer alone.
 
     Red before: with the old gate (`_commit_newest` on every `_original is None`) the second, third and fourth results
     were each handed over as `set_frame(new)` + `set_original(None)`, so the left half went black and came back when a
@@ -145,7 +145,7 @@ def test_the_pane_never_hands_a_compare_mode_a_lone_result():
     """The same row at the pane level, on the real widget: no compare-mode paint may carry a result without a source.
 
     Red before: `_request_frame_paint`'s `_original is None` branch called `_commit_newest()`, so `set_result` alone
-    produced a `set_frame` + `set_original(None)` pair - which is the flash the owner reported.
+    produced a `set_frame` + `set_original(None)` pair - which is the flash the user reported.
     """
     QApplication.instance() or QApplication([])
     surface = VideoPreviewSurface()
@@ -205,7 +205,7 @@ def test_the_hard_limit_paints_a_half_and_says_which_and_why():
 
 
 def test_a_source_that_is_still_arriving_keeps_the_hard_limit_standing_down():
-    """The owner's log, 2026-11-27: `pair stale ... waited_s=1.50` three times in the first five seconds of media.
+    """The user's log, 2026-11-27: `pair stale ... waited_s=1.50` three times in the first five seconds of media.
 
     Switching to a compare mode mid-render leaves the source decoder walking from zero to the playhead; the valve used
     to expire before its first picture could arrive and the pane painted the result ALONE. While the source side is
@@ -281,7 +281,7 @@ def test_the_pane_honours_the_hard_limit_with_a_dead_source():
 def test_entering_a_compare_mode_keeps_the_picture_and_waits_for_its_pair():
     """A switch from `single` neither blanks the pane nor paints one half of the new moment.
 
-    Two measured extremes on the owner's machine (2026-11-27): handing the single-mode result to the compare drew
+    Two measured extremes on the user's machine (2026-11-27): handing the single-mode result to the compare drew
     `half=lone:result` ("the upscale, then the original", 1-9 paints per switch), and clearing the pane for the first
     pair left "ни одного кадра нет" - blank until a NEW result arrived, which at the END of a finished render never
     happens. The picture that is on screen stays, becomes the next pair's half, and the source that was asked for at the

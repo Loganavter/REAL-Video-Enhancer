@@ -309,7 +309,7 @@ def test_a_paused_sbs_pair_is_one_moment_and_asks_for_nothing():
     """`paused, sbs, pair`: both halves of ONE moment, `compare fill asks=0` over a quiet window, no gap.
 
     Pins `harness/docs/CODE_PATTERNS.md` §5 and `code-patterns.md` §6: a cache may not evict the answer it is being asked for, and a
-    paused pane is asked for one picture at its own moment, never for a decode lead. The defect it pins is the owner's
+    paused pane is asked for one picture at its own moment, never for a decode lead. The defect it pins is the user's
     "the original blinks a couple of times with playback never started" (`asks` climbing while the pane stands still, the
     lead walk evicting the picture on screen).
 
@@ -403,7 +403,7 @@ def test_steady_sbs_playback_paints_every_pair_with_its_source_and_no_frame_delt
 
     Pins `harness/docs/CODE_PATTERNS.md` §2 and the pair queue's contract (`_pick_pair` / `_commit_pair`): the renderer gets a
     result and a source of the SAME moment, whichever half arrived first, and never a half-updated pair. The defect is
-    the 40 ms window of mismatched halves the owner read as flicker: one half committed on its own arrival, the other
+    the 40 ms window of mismatched halves the user read as flicker: one half committed on its own arrival, the other
     on the next.
 
     Breaks it: `_request_frame_paint` committing `_commit_newest()` on every arrival instead of `_commit_pair()`.
@@ -446,7 +446,7 @@ def test_a_strip_drag_holds_the_last_matched_pair_and_bounds_the_gap(clock):
     cannot take the source half away from a picture that is still on screen.
 
     Was RED until `79ea250c`: the refusal path cleared the widget-side source, so the left half went blank for ~1.3 s of
-    drag repaints (owner's log: 31 draws) while the renderer still held a matched pair. It now pins the pair writer's
+    drag repaints (user's log: 31 draws) while the renderer still held a matched pair. It now pins the pair writer's
     policy: the committed pair - source included - stays on screen for every drag step, no `set_frame` without its
     `set_original`, and the hold never expires inside `MAX_PAIR_STALE_S`.
     """
@@ -679,7 +679,7 @@ def test_render_end_opens_a_new_generation_whose_first_pair_is_whole(monkeypatch
     decoder = tab._preview_decoder
     assert isinstance(decoder, _FakeDecoder) and decoder.path == "/tmp/out.mkv", (
         "the finished file became the pane's own player")
-    # The hand-over's POSITION is the owner's rule, not this row's subject: 0 s, held (owner 2026-12-02, "просто сик
+    # The hand-over's POSITION is the user's rule, not this row's subject: 0 s, held (user 2026-12-02, "просто сик
     # на 0 секунде" - the finished file opens at the start, paused, and Play is the only thing that plays it). What
     # this row pins at the seam is the new GENERATION and a whole first pair, below.
     # This is a PREVIEW hand-over, and a preview's finished file opens at 0 s, held (measured 2026-12-02). An EXPORT keeps the render's position - pinned in

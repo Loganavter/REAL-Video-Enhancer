@@ -1,6 +1,6 @@
 """The General tab's two inline button pairs state ONE width rule, and the custom-model row is two lines.
 
-Owner report, 2026-12-05 (two screenshots, one of the settings column, one of the upscale card):
+User report, 2026-12-05 (two screenshots, one of the settings column, one of the upscale card):
 
 * *"у этих инлайнов разная логика настройки своей ширины"* - the input pair ("Select Input File" + "Batch Select") and
   the output pair ("Select Output Folder" + "Open Output Folder") each split a row two ways, but they built that split
@@ -9,7 +9,7 @@ Owner report, 2026-12-05 (two screenshots, one of the settings column, one of th
   input field stopped short of the pair above it while the output field did not.
 * *"очень странная политика по тексту и ширине этих кнопок - нужно её приравнять к остальным кнопкам"* - the
   custom-model row put "Import Custom Upscale Model" and two long model buttons on one line, so the label elided and
-  both buttons clipped their own captions ("Select Model (PyT", "Select Model (NC"). The owner asked for the controls
+  both buttons clipped their own captions ("Select Model (PyT", "Select Model (NC"). The user asked for the controls
   one line down and for the same text/width policy as the page's other buttons.
 
 What this module pins, and why each assertion is a geometry comparison rather than a number:
@@ -73,7 +73,7 @@ PLAN = PipelineFacts(
         PipelineStage("Decompress", False),
         PipelineStage("Denoise", True, "drunet_color.pth"),
         PipelineStage("Deblur", False),
-        PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 2, 2),
+        PipelineStage("Upscale", True, "2x-Custom-Anime(1).pth", 2, 2),
     ),
     backend="tensorrt", preset="fast", reuse=True, by_cel=True,
     slomo=True, ensemble=True, dynamic_flow=False,
@@ -105,7 +105,7 @@ def _page(qapp, language, *, factor: float = 1.0, width: int = 900) -> GeneralSe
     """A real General page at ``factor``, built and shown, with the upscale stage's card open.
 
     The custom-model row lives in that card (`generalUpscaleContainer`), and a closed deck gives every child a
-    placeholder geometry, so the card is opened before anything is measured - the state the owner's screenshot shows.
+    placeholder geometry, so the card is opened before anything is measured - the state the user's screenshot shows.
     """
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
@@ -129,7 +129,7 @@ def _page(qapp, language, *, factor: float = 1.0, width: int = 900) -> GeneralSe
 
 
 def _pair(page, kind: str):
-    """`(container, first, second)` of one inline pair - the two rows the owner compared."""
+    """`(container, first, second)` of one inline pair - the two rows the user compared."""
     if kind == "input":
         return page.inputFileContainer, page.inputFileSelectButton, page.batchSelectButton
     return page.outputFileContainer, page.outputFileSelectButton, page.openOutputFolderButton
@@ -255,7 +255,7 @@ def test_the_custom_model_pair_states_the_inline_pair_rule(factor, language, qap
 def test_the_custom_model_pair_wraps_at_the_cards_own_width(language, qapp):
     """The same widgets wrap by measurement, not by a literal: a 900 px page keeps one line, the column stacks.
 
-    This is the owner's two screenshots in one test: the wide page has room for both captions under the label, the
+    This is the user's two screenshots in one test: the wide page has room for both captions under the label, the
     narrow settings column does not, and the buttons must not shrink into each other there.
     """
     wide = _page(qapp, language, factor=1.0, width=900)

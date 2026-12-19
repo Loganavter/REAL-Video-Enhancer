@@ -159,12 +159,12 @@ def test_two_requests_written_in_the_same_tick_each_get_their_own_answer(tmp_pat
 
 
 def test_a_request_file_takes_its_verb_verbatim_so_an_inline_hash_is_not_an_id(tmp_path):
-    """`preview:<clip>#model=futsuu` uses `#` itself; only the legacy single file may read it as an id."""
-    _write(tmp_path / "requests" / "p1", b"preview:/home/x/clip.mkv#model=futsuu")
+    """`preview:<clip>#model=custom` uses `#` itself; only the legacy single file may read it as an id."""
+    _write(tmp_path / "requests" / "p1", b"preview:/home/x/clip.mkv#model=custom")
     record = _Recorder()
 
     assert capture_server.drain_requests(str(tmp_path), record, now=0.0) == 1
-    assert record.calls == [("preview:/home/x/clip.mkv#model=futsuu", "p1")]
+    assert record.calls == [("preview:/home/x/clip.mkv#model=custom", "p1")]
 
 
 def test_the_legacy_single_file_still_dispatches_alongside_the_directory(tmp_path):

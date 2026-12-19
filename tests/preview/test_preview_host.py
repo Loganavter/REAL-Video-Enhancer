@@ -1,7 +1,7 @@
 """`PreviewHost`: one transport hold, one writer, one presenter (phase 5b-6).
 
 Why this file exists. Phase 5b-6 moved the presenter's state out of `ProcessTab`: the hold (`_preview_paused`), the
-one presenter (`_sink`), the shadow engine and the owner snapshot now live on `PreviewHost`, and the page keeps
+one presenter (`_sink`), the shadow engine and the user snapshot now live on `PreviewHost`, and the page keeps
 delegators under the old names. `harness/docs/CODE_PATTERNS.md` §2 asks for a test that fails when a SECOND writer
 appears, not one that fails when the first one misbehaves - so the proofs here are:
 
@@ -63,7 +63,7 @@ REPO = Path(_ROOT)
 
 
 class _Process:
-    """`subprocess.Popen` as the owner snapshot reads it: one `poll()`, one answer."""
+    """`subprocess.Popen` as the user snapshot reads it: one `poll()`, one answer."""
 
     def poll(self):
         return None
@@ -206,7 +206,7 @@ def test_the_host_owns_the_one_presenter_and_the_page_reaches_it_by_name():
     sink = page._preview_sink()
     assert sink is host.sink() is page._sink, "one presenter, two names, no second construction"
 
-    assert host.owner().kind is not None, "the owner snapshot is read through the host"
+    assert host.user().kind is not None, "the user snapshot is read through the host"
 
 
 # --- 3. the page delegates, and the second transport is gone ----------------------------------------

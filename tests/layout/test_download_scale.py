@@ -54,7 +54,7 @@ from src.ui.pages.encoder_options import (  # noqa: E402
     ENCODER_COMMAND_MIN_WIDTH, ENCODER_HEADER_MAX_HEIGHT_PX, ENCODER_ROW_HEIGHT_PX, EncoderOptionsPage,
 )
 
-#: Today's geometry at 1.0 and the same design values through the factor - the pins the owner asked for.
+#: Today's geometry at 1.0 and the same design values through the factor - the pins the user asked for.
 DOWNLOAD_BOX = {1.0: (50, 45), 1.5: (75, 68), 2.0: (100, 90)}
 HOME_MAX_WIDTH = {1.0: 55, 1.5: 82, 2.0: 110}
 ENCODER_HEADER = {1.0: 100, 1.5: 150, 2.0: 200}
@@ -63,7 +63,7 @@ ENCODER_FLOOR = {1.0: 200, 1.5: 300, 2.0: 400}
 
 #: The document default font of the changelog pane, in px (design 12 px, multiplied once by the factor).
 #: The changelog body's document font per factor. It was 12/18/24 - the toolkit's UNPINNED default, i.e. smaller than
-#: the app's body (12 pt = 16 px at 96 DPI), which is what the owner saw as "the left pane does not follow the app's
+#: the app's body (12 pt = 16 px at 96 DPI), which is what the user saw as "the left pane does not follow the app's
 #: typography" (2026-11-28). The pane now states the app's body size through `RichTextView.setTextPixelSize`
 #: (`label_px(BODY_PT)`), which the toolkit multiplies by the factor exactly once.
 CHANGELOG_DEFAULT_PX = {1.0: 16, 1.5: 24, 2.0: 32}

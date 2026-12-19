@@ -1,6 +1,6 @@
 """The five stage cells answer the pointer and open their card - and the ribbon's bottom rule is gone.
 
-Owner report, 2026-12-04 (with a screenshot of the deck's ribbon footer):
+User report, 2026-12-04 (with a screenshot of the deck's ribbon footer):
 
 * *"нужно у этих 5ти кнопко вернуть ховер и сделать чтобы по клику на них открывалась соотвествующая карточка"*
   - the cells were `bare` (no fill in any state, `toolkit_theme.BARE_VARIANT`) since 2026-12-02, when the toolkit's
@@ -85,7 +85,7 @@ from src.ui.pages.general_settings import (  # noqa: E402
 #: The ribbon's stage keys, in paint order - the order the page builds them in.
 KEYS = [key for key, _share in INFO_STAGE_ORDER]
 
-#: The owner's plan: two stages state a model (and interpolation a factor), three are off - so two stages have hover
+#: The user's plan: two stages state a model (and interpolation a factor), three are off - so two stages have hover
 #: facts and three have none, which is the interesting mix for the rail's tooltips.
 PLAN = PipelineFacts(
     stages=(
@@ -93,7 +93,7 @@ PLAN = PipelineFacts(
         PipelineStage("Decompress", False),
         PipelineStage("Denoise", True, "drunet_color.pth"),
         PipelineStage("Deblur", False),
-        PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 2, 2),
+        PipelineStage("Upscale", True, "2x-Custom-Anime(1).pth", 2, 2),
     ),
     backend="tensorrt", preset="fast", reuse=True, by_cel=True,
     slomo=True, ensemble=True, dynamic_flow=False,
@@ -106,7 +106,7 @@ PLAN_MOVED = PipelineFacts(
         PipelineStage("Decompress", False),
         PipelineStage("Denoise", True, "drunet_color.pth"),
         PipelineStage("Deblur", False),
-        PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 2, 2),
+        PipelineStage("Upscale", True, "2x-Custom-Anime(1).pth", 2, 2),
     ),
     backend="tensorrt", preset="fast", reuse=True, by_cel=True,
     slomo=True, ensemble=True, dynamic_flow=False,
@@ -212,14 +212,14 @@ def _token(name: str):
     return ThemeManager.get_instance().try_get_color(name)
 
 
-# --- 1. the hover the owner asked back ---------------------------------------------------------------
+# --- 1. the hover the user asked back ---------------------------------------------------------------
 
 
 def test_a_pointer_on_a_cell_paints_that_cell_and_no_neighbour(language, qapp):
     """Enter paints ONE cell with the palette's wash; the other four stay untouched.
 
     The plate is `main`'s, and because the rail / rows / chevron share one `group=` the toolkit fills the united cell
-    rect - so this single override is the whole cell the pointer is on, which is what the owner's screenshot marked.
+    rect - so this single override is the whole cell the pointer is on, which is what the user's screenshot marked.
     """
     page = _page(qapp, language)
     wash = _token("list_item.background.hover")
@@ -309,7 +309,7 @@ def test_a_click_opens_that_stages_card_and_a_second_click_closes_it(language, q
 
     `toggle` is the deliberate choice - `open` returns early for the tile that is already open, so the second click
     would be a silent no-op; a card's own summary closing it is what a tile click does. The click is a real
-    `QTest.mouseClick` through the cell's `main` region: the path the owner's window takes (see `_click`).
+    `QTest.mouseClick` through the cell's `main` region: the path the user's window takes (see `_click`).
     """
     page = _page(qapp, language)
     page.set_pipeline(PLAN)
@@ -429,7 +429,7 @@ def test_the_ribbons_bottom_rule_is_gone_with_its_height(language, qapp):
     assert not [plate for plate in plates if plate.background_token() == "separator.color"], (
         "a `separator.color` surface is still in the plan card's layout - that is the underlined bottom")
     # The card holds the frame-chain strip and then the clip block - there is no third row between them, and the
-    # strip is the card's LAST painted band (the owner's screenshot marked the line under it).
+    # strip is the card's LAST painted band (the user's screenshot marked the line under it).
     assert [layout.itemAt(index).widget() for index in range(layout.count())] == [
         page.infoRibbonStrip, page.infoFactsCard], "the ribbon strip is not the card's last band any more"
     assert page.infoRibbonStrip.background_token() == "surface.list"

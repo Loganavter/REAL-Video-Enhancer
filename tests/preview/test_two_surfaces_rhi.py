@@ -31,7 +31,7 @@ colour assertion**, and nothing else skips - an import error, a null-but-present
 colour fails. The comparison itself has its own CPU red run in this file (`test_the_comparison_...`), so a green here
 does not rest on an assertion nobody ever saw fail.
 
-Run it on a leased display (never the owner's screen):
+Run it on a leased display (never the user's screen):
 
     DISPLAY=<leased> QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 RVE_UI_RHI_BACKEND=opengl \\
     RVE_RHI_PROOF_DIR=/path/to/proof \\

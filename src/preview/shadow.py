@@ -66,7 +66,7 @@ __all__ = ["DEDUPE_WINDOW_S", "MismatchView", "ShadowEngine", "source_of"]
 DEDUPE_WINDOW_S = 5.0
 
 #: The sink's source names (and `None`) as the engine's `Source`. POSTER is the sink's own fallback, not a producer
-#: the owner table names, so it reads as NONE here: the engine has no state in which the poster may paint.
+#: the user table names, so it reads as NONE here: the engine has no state in which the poster may paint.
 _SOURCE_NAMES = {name.value: name for name in Source}
 
 
@@ -224,7 +224,7 @@ class ShadowEngine:
             # paints, so the sink still says `feed` while the engine has already named the file - the source belongs
             # to the next frame, which compares it as `frame`/`source`.
             # A FINISH runs before the hand-over paints (the sink still says `feed`); a CLEAR drops the sink's painter
-            # on purpose (`_current_source = None`) while the owner table still names the tab. Neither names a source
+            # on purpose (`_current_source = None`) while the user table still names the tab. Neither names a source
             # disagreement: the next frame's own `source` comparison covers the real thing.
             name = _JOB_EVENT[type(event)]
             if page.source is not None and not isinstance(event, (JobFinished, Cleared)):

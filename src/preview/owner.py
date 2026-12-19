@@ -11,7 +11,7 @@ for a frame. Nine readers of one fact is nine chances to add a tenth; one functi
 
 `owner_of(inputs)` is that function: a pure read of one frozen `PreviewInputs`, in the order a painter is installed.
 `may_paint` answers "who paints the NEXT frame", `may_want` "may the renderer be asked to stage one", `may_seek_any`
-"is every timeline frame reachable on demand", `kind` "who answers the transport". What the owner deliberately does
+"is every timeline frame reachable on demand", `kind` "who answers the transport". What the user deliberately does
 NOT answer is anything that depends on the picture's own identity (the pane's `shown`, a seek generation, a frame
 index): those checks stay in the page, at the frame they are about, because they are about THIS picture and not about
 the pane.
@@ -104,10 +104,10 @@ def owner_of(inputs: PreviewInputs) -> Owner:
 
     * an EMPTY field is one that owns the pane but shows no path and no item player - unless a render is live: then
       the only thing there is to show IS the render, and its feed/tail must paint rather than the empty field
-      swallowing every frame (owner, 2026-12-02: "превью не поехало" on the Render Queue tab at 80 %);
+      swallowing every frame (user, 2026-12-02: "превью не поехало" on the Render Queue tab at 80 %);
     * the field showing the item THAT IS BEING RENDERED falls through too: the pane's only picture with a compare is
       the renderer's own (the feed/tail), not the item's input. Owning it there would hand the pane to the input and
-      the compare would refuse itself ("the input beside itself is not a comparison") - the owner's "нет сравнения"
+      the compare would refuse itself ("the input beside itself is not a comparison") - the user's "нет сравнения"
       (2026-12-02) on the queue tab at 80 %.
     """
     if inputs.queue_owns and not ((not inputs.queue_has_item or inputs.queue_is_live_job) and inputs.rendering):

@@ -119,7 +119,7 @@ def _encoder_scroll(page: GeneralSettingsPage) -> OverlayScrollArea:
 
 
 def test_the_caption_is_plain_encoder_with_a_user_command(language, qapp):
-    """The owner's caption wins: no `(encoder_command)` suffix, in any state of the source."""
+    """The user's caption wins: no `(encoder_command)` suffix, in any state of the source."""
     page = _page(qapp)
     assert page.infoFactLabels["Encoder:"].text() == "Encoder"
 

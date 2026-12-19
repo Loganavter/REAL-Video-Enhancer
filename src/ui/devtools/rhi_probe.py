@@ -4,7 +4,7 @@ Why this exists: the preview surface (plan-rve-video-preview-widget-2026-11-23) 
 would ever contain, and the knowledge plane records what the wrong kind of extra surface does on this Wayland/NVIDIA
 stack ("quality" not assumed: BlinkTable's `inv-2026-10-06-ql-rhi-menu-first.md` - a `Qt.Popup` broke compositing and
 "existing QRhiWidgets slow down"). The question "does RHI initialize and present in *this* window" can only be answered
-on the owner's live display, so this module gives that display a one-verb experiment: the capture server's `rhi:` verb
+on the user's live display, so this module gives that display a one-verb experiment: the capture server's `rhi:` verb
 creates a probe widget inside the running window, renders a few frames, saves a readback and reports what happened.
 
 Nothing here is product code: the probe is created on demand, removed immediately after, and never installed by startup.

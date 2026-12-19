@@ -209,7 +209,7 @@ def status_state_id(pid: int | None = None) -> str:
 def _open_block(name: str, size: int):
     """Attach to a GUI-owned segment, or create it when the GUI has not got there yet.
 
-    Returns `(segment, created)`. The owner of a name is the GUI (see `utils/shm.py`); the backend only
+    Returns `(segment, created)`. The user of a name is the GUI (see `utils/shm.py`); the backend only
     creates as a fallback so a render started before the window has attached still has a block, and it
     remembers that it created it so `close()` can clean up a segment nobody else will.
     """

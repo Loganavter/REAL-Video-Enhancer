@@ -2,7 +2,7 @@
 
 RVE had no in-app answer to "what is that rectangle": the inspector shows one widget at a time and a screenshot shows
 pixels without names. The sibling app ships a Dump widget / Dump window pair in its inspector and this is RVE's analogue
-(owner, 2026-12-02: "добавь в меню инспектора дампы аналогично blinktable"), minus the parts RVE does not have (there is
+(user, 2026-12-02: "добавь в меню инспектора дампы аналогично blinktable"), minus the parts RVE does not have (there is
 no action registry here, so no action binding per node).
 
 Shape, and why each field is there:
@@ -163,7 +163,7 @@ def dump_widget_tree(root: QWidget | None) -> dict:
         "root": node(root),
         # The navigation manager's own sections, by owner class and tag. A keyboard map is PER SECTION (the rail and the
         # page body are separate columns; grouping the whole window into visual rows merged them - measured 2026-12-04),
-        # so the dump has to say which section a control belongs to. Only facts are recorded: the owner's class and the
+        # so the dump has to say which section a control belongs to. Only facts are recorded: the user's class and the
         # tag the app registered it under.
         "sections": _sections(),
     }
@@ -178,7 +178,7 @@ def _sections() -> list[dict]:
         for owner, spec in NavigationManager.get_instance()._sections:
             entry = {"tag": getattr(spec, "_tag", ""), "section": type(spec).__name__,
                      "owner": type(owner).__name__, "owner_name": owner.objectName()}
-            # NESTED sections, by the owner of each island: a deck's open stage, a queue card's table. Without them a
+            # NESTED sections, by the user of each island: a deck's open stage, a queue card's table. Without them a
             # keyboard map cannot tell the queue card's pin from the preview band beside it - they sit in one column at
             # one height (measured 2026-12-04: the map asserted 50 transitions the page never had).
             islands = []

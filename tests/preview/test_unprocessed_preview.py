@@ -244,7 +244,7 @@ def test_an_empty_pane_with_an_unfinished_output_shows_the_pair(qapp, controls):
 def test_a_failed_job_shows_the_plate_even_though_it_is_a_source_preview():
     """A crashed pass is not a file to watch: the source-preview exemption must not swallow the plate.
 
-    Measured 2026-12-12 on the owner's log: `render failed: ... SIGTERM` -> `job=Failed` -> the page announced
+    Measured 2026-12-12 on the user's log: `render failed: ... SIGTERM` -> `job=Failed` -> the page announced
     `SourcePreview` (no output file, the render idle) -> `not_ready` answered False -> the pane kept its last frame
     while the queue decoder took 12 s (`pump n=2 ... ms=11919`) to open the input at that moment. The caption
     already carries the failed sentence; the rule must not hide it.
@@ -259,7 +259,7 @@ def test_a_failed_job_shows_the_plate_even_though_it_is_a_source_preview():
 def test_a_failed_pass_is_not_a_source_preview():
     """The page's own failure record cancels the source-preview exemption, so the plate holds after a crash.
 
-    Measured 2026-12-12 on the owner's log: a SIGTERM at 4.5 s produced `render failed: ... SIGTERM`, and the page
+    Measured 2026-12-12 on the user's log: a SIGTERM at 4.5 s produced `render failed: ... SIGTERM`, and the page
     still announced `source_preview` (the item's output was missing and the render was idle), so the plate that had
     just come up went down again and the queue decoder opened the input over the dead moment.
     """
@@ -284,7 +284,7 @@ def test_a_failed_pass_is_not_a_source_preview():
 def test_the_window_holds_the_queue_the_plate_reads():
     """`_queue_pane_failed` and the video line read `parent.renderQueue` - the page has no `renderQueue` field.
 
-    Measured 2026-12-12 on the owner's log: `row=-` for a whole session and `failed=0` after a killed pass, because
+    Measured 2026-12-12 on the user's log: `row=-` for a whole session and `failed=0` after a killed pass, because
     both readers caught the `AttributeError` and answered "no row". That is also why "Put back to work" moved the
     row while the previewer showed nothing change.
     """

@@ -105,7 +105,7 @@ def test_the_pair_leaving_the_screen_re_clamps_the_pan(surface):
 def test_a_fitted_view_stays_fitted_across_single_split_and_sbs(surface):
     """The reported sequence, read through the plate: sbs + Fit, then single, split, sbs - still Fit, still centred.
 
-    The state is the assertion now: there is no scale plate to read, because the owner removed the fit/1:1 notice
+    The state is the assertion now: there is no scale plate to read, because the user removed the fit/1:1 notice
     entirely (measured 2026-12-08) - what the pane must still get right is the fit flag and the derived scale.
     """
     surface.set_original(_picture("#804020"))

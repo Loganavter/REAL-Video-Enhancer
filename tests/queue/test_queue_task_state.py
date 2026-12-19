@@ -1,6 +1,6 @@
 """One task state, one widget, one clock: the four queue-UI defects of 2026-12-08, pinned.
 
-The owner reported four things about the render queue that all came down to the same habit - each surface keeping
+The user reported four things about the render queue that all came down to the same habit - each surface keeping
 its own copy of one fact:
 
 1. **fps in four places, disagreeing.** The queue cell divided `progress * frames / elapsed` itself, the run card
@@ -19,7 +19,7 @@ its own copy of one fact:
    cursor when a pass took its first task. `RenderQueue.follow_current_task()` moves it once per task (the model owns
    "which task is current"), so the pane follows the row the pass is rendering.
 
-Offscreen only. The pane's own behaviour, the real render and the owner's display are `LIVE-PROOF WANTED:` in
+Offscreen only. The pane's own behaviour, the real render and the user's display are `LIVE-PROOF WANTED:` in
 `DONE.md` - this file proves the calls and the numbers, not the picture.
 """
 

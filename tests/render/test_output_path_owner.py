@@ -1,6 +1,6 @@
 """One owner for the output path: the reported bug, the rule that fixes it, and the five behaviours around it.
 
-Owner report (2026-11-26): *there are two places to set the output folder, one of them hidden in the settings, and the
+User report (2026-11-26): *there are two places to set the output folder, one of them hidden in the settings, and the
 hidden one always wipes the choice made in the previous session.* Measured on the tree before the change:
 
 * the General page's `outputFileText` held a full PATH and nothing persisted it;
@@ -17,7 +17,7 @@ What this file pins, in the order the acceptance names them:
 2. an empty field is filled from the directory default - and only an empty one;
 3. the path persists and restores across a settings round-trip, while an OLD `settings.txt` (no path key) still feeds
    the directory fallback;
-4. the Encoder folder row is GONE (the owner removed it, 2026-12-02) and the default directory is the LAST EXPORT's;
+4. the Encoder folder row is GONE (the user removed it, 2026-12-02) and the default directory is the LAST EXPORT's;
 5. the path's directory is what the open-folder button opens, not the legacy key's.
 
 Red-before (`harness/docs/CODE_PATTERNS.md` §9 - a test that cannot go red pins nothing): removing the `chosen_for`
@@ -191,7 +191,7 @@ def _field_of(window) -> _Field:
 
 
 def test_a_user_path_survives_an_option_change(tmp_path):
-    """The owner's report: changing an option replaced the path chosen last session.
+    """The user's report: changing an option replaced the path chosen last session.
 
     The path is non-empty and stored, so `setDefaultOutputFile` - the handler every option checkbox lands on - must
     return it and leave the field alone, even though the options now derive a different name.
@@ -326,11 +326,11 @@ def test_a_path_with_no_record_is_not_a_choice_and_the_folder_still_migrates(tmp
     settings = _settings(tmp_path)
     folder = tmp_path / "old export"
     folder.mkdir()
-    stale = str(folder / "native1440_20s_drunet_2x-futsuu-anime(6).pth_24.0fps_2880x2160.mkv")
+    stale = str(folder / "clip1440_20s_drunet_2x-custom-anime(6).pth_24.0fps_2880x2160.mkv")
     settings.writeSetting(output_path.KEY_PATH, stale)          # exactly what the old build wrote: the path, no record
     window = _window(tmp_path, field=stale, settings=settings)
 
-    shown = window.setDefaultOutputFile("/videos/native1440_20s.mkv", output_path.stored_directory(settings))
+    shown = window.setDefaultOutputFile("/videos/clip1440_20s.mkv", output_path.stored_directory(settings))
 
     assert "_drunet" not in os.path.basename(shown), f"a disabled stage survives in the name: {shown}"
     assert os.path.dirname(shown) == str(folder), f"the upgraded installation lost its folder: {shown}"
@@ -449,7 +449,7 @@ def test_clearing_the_field_hands_the_name_back_to_the_derivation(tmp_path):
 
 
 def test_the_encoder_folder_row_and_its_handle_are_gone(qapp):
-    """The owner's order (2026-12-02): remove the "Output folder directory" control entirely.
+    """The user's order (2026-12-02): remove the "Output folder directory" control entirely.
 
     No widget, no handle, no picker: the folder is not a setting on that page, so there is nothing to mirror and no
     second place for the value to be read from.
@@ -469,7 +469,7 @@ def test_the_encoder_folder_row_and_its_handle_are_gone(qapp):
     page.build()
 
     assert not hasattr(page, "output_folder_location"), (
-        "the Encoder page still builds the output-folder row the owner asked to remove")
+        "the Encoder page still builds the output-folder row the user asked to remove")
     names = {field.name for field in dataclasses.fields(OutputSettingsHandles)}
     assert "output_folder_location" not in names
 

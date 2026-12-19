@@ -1068,7 +1068,7 @@ class Int8Body:
           0.01 is set from the POPULATION DIFFERENCE, not from the ladder alone: the pick scores six frames the
           certificate does not use, and on realesr that score reads 0.0165% against the ladder's 0.0504% - a 3x
           gap between two honest populations. A threshold at the ladder's own number would therefore skip the
-          model the sweep exists for; 0.01 keeps it in (0.0165 > 0.01) and still skips Futsuu (0.0006%).
+          model the sweep exists for; 0.01 keeps it in (0.0165 > 0.01) and still skips Custom (0.0006%).
         """
         import time as _t
 

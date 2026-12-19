@@ -1,6 +1,6 @@
 """The custom-model import row belongs to the upscale stage card, not the Download page.
 
-Owner report (2026-12-04), with a screenshot of the Download page: *this needs moving to the inference page, inside the
+User report (2026-12-04), with a screenshot of the Download page: *this needs moving to the inference page, inside the
 upscale window.*
 
 The row was the Download page's (`src/ui/pages/download_page.py`: the "Import Custom Upscale Model" label plus the

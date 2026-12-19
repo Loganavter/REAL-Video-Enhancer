@@ -18,10 +18,10 @@ renderer, no PySide6. `PreviewCommand` (Enum) and `PressTicket` (telemetry + pla
 The lifecycle is closed HERE (plan P4): a ticket ends on the picture that answers it (`observe(Painted)`), on the
 deadline a tick reports (`check_deadline`, `SEEK_WATCH_TIMEOUT_S`) or on a job change (`observe(JobChanged)`) - in every
 case `abandon()` is the session's own call, never the page's. The page supplies one callback (`set_settle`) and only
-formats the line the owner reads; `ProcessTab._seek_watch` no longer decides whether a press was answered.
+formats the line the user reads; `ProcessTab._seek_watch` no longer decides whether a press was answered.
 
 `dump()` is the debug layer's ONE read of the pane (plan P5): the snapshot (this session's facts plus the state numbers
-the page feeds through `set_dump_source`), the ticket, the epoch, the scrubber's last paint and the owner decision. The
+the page feeds through `set_dump_source`), the ticket, the epoch, the scrubber's last paint and the user decision. The
 control channel serves it as the preview verb and `preview-log.txt` writes the same state numbers once a second; a dump
 never writes the session, the ticket or a widget.
 """
@@ -128,7 +128,7 @@ class PreviewSession:
         self._opened_at: float | None = None
         self._refusal: str | None = None
         self._refusal_was_reach = False
-        #: The page's one read of what the session cannot see (P5): the state's numbers, the scrubber's paint, the owner.
+        #: The page's one read of what the session cannot see (P5): the state's numbers, the scrubber's paint, the user.
         self._dump_source: Callable[[], dict] | None = None
         #: The page's one formatter for the landing line (P4): the session owns the closure, the page owns the words.
         self._settle = settle
@@ -141,7 +141,7 @@ class PreviewSession:
         self._settle = settle
 
     def set_dump_source(self, source: Callable[[], dict] | None) -> None:
-        """Point `dump()` at the page's one read of the state's numbers, the scrubber's paint and the owner.
+        """Point `dump()` at the page's one read of the state's numbers, the scrubber's paint and the user.
 
         Idempotent, and a plain assignment on purpose: the page re-points it on every session access, so a tab wired by
         hand and a tab with a controller both answer with their own page's facts. The source is only CALLED by `dump()`;
@@ -194,7 +194,7 @@ class PreviewSession:
         return self._last_painted
 
     def watch(self, seconds: float | None) -> None:
-        """Record the time the press actually asked the OWNER for.
+        """Record the time the press actually asked the USER for.
 
         The tail maps a strip share onto its own timeline (the flushed edge when the clip length is unknown), so the
         asked time can differ from the ticket's `target_s`. The closure compares the painted picture with THIS number;
@@ -373,7 +373,7 @@ class PreviewSession:
 
         `now` is a `time.perf_counter()` reading; omitted, the current one is used. The ticket is abandoned through the
         same `abandon()` a job change uses - the only difference is that the page is told the picture it stood on, so
-        the owner's landing line can say the seek gave up. True when this call closed a ticket.
+        the user's landing line can say the seek gave up. True when this call closed a ticket.
         """
         ticket = self._ticket
         if ticket is None or not ticket.open:

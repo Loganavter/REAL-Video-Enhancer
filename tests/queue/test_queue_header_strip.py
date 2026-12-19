@@ -1,6 +1,6 @@
 """The queue's column band: ONE `QueueHeaderStrip`, its three names on the rows' own columns, and the card's pin.
 
-The owner (2026-12-02, screenshot of the Render Queue tab): *"Также в обычном табе очереди почему-то нет названия
+The user (2026-12-02, screenshot of the Render Queue tab): *"Также в обычном табе очереди почему-то нет названия
 колонок."* and, of the compact card, *"сделать закругления у окна и отступ сверху"*.
 
 What this file pins, and why it is written against the WIDGET and not against a list of strings:

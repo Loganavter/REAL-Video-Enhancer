@@ -78,7 +78,7 @@ def _wheel(widget, point: QPointF, delta: int = 120) -> QWheelEvent:
 
 def test_the_default_mode_is_single_and_its_flash_is_unchanged(surface):
     """`single` is the pane this file shipped: an LMB press asks the host for the source at the playhead, the release
-    drops it again. A mode API that changed that would have silently redefined the compare the owner knows."""
+    drops it again. A mode API that changed that would have silently redefined the compare the user knows."""
     assert VIEW_MODES[0] == "single"
     assert surface.view_mode() == "single"
 
@@ -254,7 +254,7 @@ def test_sbs_puts_the_result_right_and_the_original_left_at_one_scale(surface):
 
 
 def test_a_seam_belongs_to_a_pair_not_to_the_mode_name(surface):
-    """The owner's screenshot, 2026-11-27: a line down the middle of a SINGLE upscale while `sbs` waited for its source.
+    """The user's screenshot, 2026-11-27: a line down the middle of a SINGLE upscale while `sbs` waited for its source.
 
     The layout already draws one picture full-size when only one is in hand; the HUD must ask the same question, or the
     pane claims a division it does not have - the "a datum asserting a conclusion" class this pane keeps re-learning.
@@ -328,7 +328,7 @@ def test_split_clips_the_original_to_the_left_of_the_divider(surface):
 
 
 def test_the_wheel_zooms_from_either_half_and_moves_both_pictures(surface):
-    """REVISED, owner 2026-11-26: "в режиме side by side по оригиналу не работает зумирование, почему-то можно только
+    """REVISED, user 2026-11-26: "в режиме side by side по оригиналу не работает зумирование, почему-то можно только
     на upscale".
 
     The invariant the old rule protected still holds - the original has no zoom of ITS OWN, it is drawn at the result's
@@ -457,7 +457,7 @@ def test_the_draw_line_names_the_half_and_whether_this_pass_uploaded_it(surface,
 
 
 def test_a_compare_opened_on_an_EMPTY_pane_still_asks_for_the_source_and_fits_it(surface):
-    """The owner's log, 2026-11-26: `transport paused=1`, `produced=0.0000`, `hold on playhead=0.000`, then `view mode=sbs`
+    """The user's log, 2026-11-26: `transport paused=1`, `produced=0.0000`, `hold on playhead=0.000`, then `view mode=sbs`
     and NOT ONE `compare:` line - the source half waited for a picture nobody had asked for.
 
     Two faults, both here: the ask required a result frame (`not self._has_picture()`), and with no result `_image_size`
@@ -477,7 +477,7 @@ def test_a_compare_opened_on_an_EMPTY_pane_still_asks_for_the_source_and_fits_it
     box = surface._frame_rect()
     assert not box.isEmpty(), "the source defines the box while there is no result"
     # ONE picture fills the pane, and the compare layout starts when there are TWO. A half-empty compare pane is the
-    # hole the owner reported ("с дырой на месте где должен был быть оригинал", 2026-11-27), and the same rule covers
+    # hole the user reported ("с дырой на месте где должен был быть оригинал", 2026-11-27), and the same rule covers
     # this symmetric case: the source alone is a whole picture, not half of a pair.
     assert abs(box.width() - surface.width()) < 1.5, (
         f"the lone picture fills the pane, not a half: box {box}, pane {surface.width()}")
@@ -489,7 +489,7 @@ def test_a_compare_with_no_result_paints_the_source_alone(surface):
     """The gate hands the renderer the source when there is no result, and `render()` must choose the source-only pass.
 
     The pair rule is not weakened: it still owns every paint where both halves exist. This is the third state - the one
-    the owner's log hit (`transport paused=1`, `produced=0.0000`, `view mode=sbs`, no `compare:` line at all), where the
+    the user's log hit (`transport paused=1`, `produced=0.0000`, `view mode=sbs`, no `compare:` line at all), where the
     pair could never form and the pane therefore painted NOTHING while a decoded source sat in hand.
     """
     surface.set_frame(None)
@@ -534,7 +534,7 @@ def test_a_compare_with_a_result_still_paints_the_pair(surface):
 def test_the_lmb_compare_asks_the_shown_pictures_time_not_the_stale_marker(surface):
     """`_progress` moves only when a frame paints, so a strip press leaves it behind; the picture names itself.
 
-    Measured 2026-11-25 in the owner's log: "compare: asked for the source at 2.383s (pane playhead 9.827s)" - the
+    Measured 2026-11-25 in the user's log: "compare: asked for the source at 2.383s (pane playhead 9.827s)" - the
     compare decoded a frame seven seconds away from the picture on screen, which is the desync he reported.
     """
     asked: list[float] = []
@@ -824,7 +824,7 @@ def test_a_cleared_pane_stays_cleared_when_a_late_source_arrives(surface):
 
     `set_result(None)` reset the picture but kept the queued results, and with `shown_moment()` None the source guard
     had nothing to compare against, so a late source re-keyed itself by its own moment and painted half a picture onto
-    the cleared pane - the "previous file's frame after the render ended" the owner saw.
+    the cleared pane - the "previous file's frame after the render ended" the user saw.
     """
     surface.set_view_mode("sbs")
     surface.set_progress(0.0, 0.0, playhead=1.0, duration=10.0)

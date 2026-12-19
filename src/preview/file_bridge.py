@@ -223,7 +223,7 @@ class _FileFollower(QObject):
             PreviewHostPort(self._host).set_shown_moment(moment, why="shown")
             # ... and a painted frame IS a moment - frame 0 included. Without this the flag stayed False for a
             # preview render (only the feed path set it) and the queue tab's hand-back seeked the pane to the
-            # produced edge on the way out (measured 2026-12-09: the owner's log, `playhead 0.000s -> 4.963s`).
+            # produced edge on the way out (measured 2026-12-09: the user's log, `playhead 0.000s -> 4.963s`).
             self._host_set("_pane_moment_known", True)
             stats = getattr(self._host, "_pane_frame_stats", None)
             if stats is not None:
@@ -233,7 +233,7 @@ class _FileFollower(QObject):
             if callable(paint_pair):
                 paint_pair()          # the pane's own time: the picture that has just been painted
             # The press is CLOSED by the session (plan P4), not here: `observe(Painted)` decides whether this picture
-            # is the one that was asked for (two frames' slack) and calls the page's formatter for the owner's landing
+            # is the one that was asked for (two frames' slack) and calls the page's formatter for the user's landing
             # line. The page's `_seek_watch` timeout no longer decides anything - a press nothing answers is abandoned
             # by the session's deadline (`check_deadline`, called from the 100 ms tick), and a late frame then only
             # updates the picture. The frame's own index travels with the event - the tail numbers frames, so the
@@ -330,7 +330,7 @@ class TailBridge(_FileFollower):
                                                      epoch=self.epoch_now())))
             tail.error.connect(lambda message: log(f"preview tail: {message}"))
             # A press the file could not answer must be legible in log.txt: "it did nothing" and "it snapped to the
-            # end of the upscale" are the same silence from the outside (owner, 2026-11-24).
+            # end of the upscale" are the same silence from the outside (user, 2026-11-24).
             tail.seek_unavailable.connect(lambda message: log(f"preview tail: {message}"))
             # The tail stops itself when the render has written nothing for a while (playback is 1x only, so a slow
             # render freezes the picture rather than playing in slow motion). The transport is the page's state, so it
@@ -461,7 +461,7 @@ class FileBridge(_FileFollower):
             # A finished preview file is a new source: its frames are a new generation.
             self._call("_next_result_generation")
             # CONTENT time: this decoder reads the render's OWN output, whose container timeline starts at the
-            # encoder's B-frame delay (0.083 s on the owner's clip) while its first frame is the source's first.
+            # encoder's B-frame delay (0.083 s on the user's clip) while its first frame is the source's first.
             # Without this the pane's times, its strip and the LMB compare are all two frames late.
             # Native-size frames (the preview output), not the pane's fit box: a 500x374 frame made the 1:1 and 5x
             # views upsample the pane-sized picture, which reads as a constant smear even when the target and pan are
@@ -529,7 +529,7 @@ class FileBridge(_FileFollower):
         self._call("_next_result_generation")
         self._set("_preview_duration", float(duration) or 0.0)
         # The compare's decoder is opened HERE, in the quiet moment after a file opens, so the first switch to
-        # side-by-side costs one seek instead of an open plus a seek (owner, 2026-11-26: "в первый раз при переключении на
+        # side-by-side costs one seek instead of an open plus a seek (user, 2026-11-26: "в первый раз при переключении на
         # side by side - пролаг больше секунды").
         self._call("_warm_source_decoder")
 

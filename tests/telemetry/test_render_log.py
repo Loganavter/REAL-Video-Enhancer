@@ -1,6 +1,6 @@
 """The Logs tab filter: what a person reads, and what stays out of the pane.
 
-Every literal in `SAMPLE` was taken from a real backend run (6 s clip, SPAN 4x, tensorrt, the owner's settings) - the
+Every literal in `SAMPLE` was taken from a real backend run (6 s clip, SPAN 4x, tensorrt, the user's settings) - the
 pane showed 106 lines for it, of which the events were a minority. The filter's job is stated as behaviour here: the
 per-frame telemetry and the live progress line never reach the console, the events do, warnings/errors keep their level,
 and nothing disappears without a counted closing line.
@@ -88,7 +88,7 @@ def test_the_unprefixed_cli_dump_and_its_argument_row_are_dropped():
     """The backend prints its own argv with `show_backend=False`, so the header has no `BACKEND: ` prefix.
 
     The filter knew only the prefixed spelling, so the FIRST dump's argument row - a 200-character python list - stayed
-    in the pane while every later dump vanished (measured 2026-12-08 in the owner's `logs-terminal.txt`).
+    in the pane while every later dump vanished (measured 2026-12-08 in the user's `logs-terminal.txt`).
     """
     kept = _kept([
         "CLI Arguments:",
@@ -164,7 +164,7 @@ def test_a_blank_line_and_the_bare_backend_prefix_do_not_leave_empty_rows():
 def test_a_phase_renders_as_one_rule_row_with_the_phase_in_it():
     """The milestone treatment: box-drawing rule + the phase on ONE row, painted bold accent by LEVEL_PHASE.
 
-    A separate rule line above the phase was the owner's first sketch ("====== ... хотя наверное лучше было бы
+    A separate rule line above the phase was the user's first sketch ("====== ... хотя наверное лучше было бы
     по-другому придумать"); one row means a cluster of phases costs no rows that say nothing.
     """
     header = phase_header("BACKEND: Rendering")

@@ -3,7 +3,7 @@
 RVE's 25 pt display size (`src/ui/text/typography.py::DISPLAY_PT`) is used by the Home page's heading, which explicitly
 asks for the family `Fira Mono` (the Download page's heading uses the same 25 pt size on the UI face). On a host that
 only has **Fira Code** installed, `fc-match "Fira Mono"` answers `NotoSans-Regular` and the Home heading silently
-renders in the wrong face. The owner's decision (2026-11-24) is to ship the face with the application instead of
+renders in the wrong face. The user's decision (2026-11-24) is to ship the face with the application instead of
 accepting the fallback or removing the family from the type scale.
 
 Files, all from the upstream [mozilla/Fira](https://github.com/mozilla/Fira) release (Fira Mono 3.206):

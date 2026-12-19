@@ -1,6 +1,6 @@
 """Radical bisection of the window's widget tree, so a visual artifact can be localised in a few runs.
 
-The owner's rule: stop probing with look-alike windows and cut the real one down - all at once, then by halves. A
+The user's rule: stop probing with look-alike windows and cut the real one down - all at once, then by halves. A
 look-alike window can only say "some other window is clean"; the same window with nothing inside says it about *this*
 window, this surface and this process, which is the fact that ends the guessing.
 

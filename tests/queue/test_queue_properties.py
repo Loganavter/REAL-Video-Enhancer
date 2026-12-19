@@ -919,7 +919,7 @@ def test_mediainfo_wins_over_ffmpeg_when_both_could_answer(tmp_path):
 
 
 def test_the_dialog_tabs_use_the_main_windows_strip_style(tmp_path):
-    """The owner asked for the main window's tabs, not the toolkit default.
+    """The user asked for the main window's tabs, not the toolkit default.
 
     `src/ui/widgets/tab_strip.py` exists because the process and settings strips drifted into two looks; a dialog that
     builds its host without `tab_style()`/`TabButtonFactory` is the third look. The default host builds `TopTabButton`;

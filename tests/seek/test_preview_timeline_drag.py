@@ -15,7 +15,7 @@ answer was implicit: `sliderMoved` moved it and *any* state pass rewrote it. Thr
   press is unanswered that playhead is the REQUESTED time, so the thumb lands on a place the finger has already left;
 * a state pass that arrives while a move is outstanding is free to pull the thumb off the drag;
 * nothing bounds a drag whose release signal never arrived: `_scrubbing` stays true and no state can ever move the
-  thumb again (the "pinned" the owner saw).
+  thumb again (the "pinned" the user saw).
 
 What this module pins, in the order the task names them (each row is red on the pre-fix tree, proven by reverting the
 guard - see `DONE.md`):
@@ -180,7 +180,7 @@ def test_a_press_with_no_move_asks_once_at_the_pressed_fraction(timeline):
 def test_four_moves_ask_four_times_and_the_thumb_follows_the_last(timeline):
     """Every move is its own ask at its own fraction, and the release leaves the thumb on the last one.
 
-    A drag that asked once (at the press) and then let the state own the thumb is the owner's "the seeker is
+    A drag that asked once (at the press) and then let the state own the thumb is the user's "the seeker is
     disconnected from the gesture": the host is never asked for the moment the finger is on.
     """
     seen = _asks(timeline)

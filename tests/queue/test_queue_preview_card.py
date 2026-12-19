@@ -1,6 +1,6 @@
 """The video-info pane's compact Render Queue card: one Button per row, four visible, a column band, a pin.
 
-The owner (2026-11-28): *"добавить тот же самый виджет отображения очереди, но под карточками информации о прогоне в
+The user (2026-11-28): *"добавить тот же самый виджет отображения очереди, но под карточками информации о прогоне в
 виде виджета куда 4 строки влазеет + пролистывание, а также сверху справа пин который при нажатии открывает таб с
 полным списком"* - and then (2026-12-02, two screenshots): *"в виджете queue нужно тоже всё переделать на кнопки"*
 with the three-column design (Exports / Properties / Status). Both are this card: four rows that scroll, a pin that
@@ -22,7 +22,7 @@ What is pinned, and why no assertion is a snapshot:
   (`ProcessTab.refreshQueueRows`), not through a build-time copy;
 * **selection is the model's.** A press on a row selects that row in `RenderQueue`, which is what `selectedRows()` -
   the queue menu's Properties/Pause/Cancel/Remove - reads; a press on "..." asks the tab's list for ITS menu.
-* **the row is ONE plate.** Selection and hover are a single full-row region behind the content (the owner: "Лучше
+* **the row is ONE plate.** Selection and hover are a single full-row region behind the content (the user: "Лучше
   чтобы вся ячейка уж тогда имела общий ховер"), and the empty area below the four rows clears the model's selection
   through the tab's own `clearSelection()`;
 * **the catalogue follows a language switch without rebuilding the rows.** The row widget object and its title are
@@ -412,7 +412,7 @@ def _button_label(button) -> str:
 
 @pytest.mark.parametrize("factor", (1.0, 1.5, 2.0))
 def test_the_all_button_uses_the_shared_control_height(qapp, language, factor_state, factor):
-    """The owner's "normal size" is the app's control height, not a new 16 px literal."""
+    """The user's "normal size" is the app's control height, not a new 16 px literal."""
     from sli_ui_toolkit.managers import scaled_px
     from src.ui.widgets.combo_height import COMBO_HEIGHT_PX
 

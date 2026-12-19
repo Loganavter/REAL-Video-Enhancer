@@ -1,6 +1,6 @@
 """The preview's keyboard contract: what a viewer's hands expect on the picture.
 
-The owner's words (2026-12-04): "пробел это пауза, влево - назад, вправо - вперёд, точка - на кадр вперёд", and the
+The user's words (2026-12-04): "пробел это пауза, влево - назад, вправо - вперёд, точка - на кадр вперёд", and the
 comparison variants on their own keys. These are `WidgetShortcut` routes on the PANE, so they fire where the preview
 holds the keyboard - never while a path field elsewhere does.
 

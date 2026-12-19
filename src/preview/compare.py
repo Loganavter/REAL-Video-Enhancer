@@ -40,7 +40,7 @@ __all__ = ["CompareController", "COMPARE_LEAD_FRAMES", "COMPARE_POOL_FRAMES"]
 #: throughput: a source frame costs 12.5 ms to decode (measured on the 1440p HEVC source: 48 frames in 0.60 s, an 80 fps
 #: ceiling against a 24 fps stream), so three frames ahead cost 37 ms once and 12.5 ms per 41.7 ms after that - ~30 % of
 #: one core, and in exchange the frame the pane is about to show is already decoded when the result arrives, so both
-#: halves change in ONE repaint (owner, 2026-11-26: "нам в теории наоборот с запасом надо сделать сразу").
+#: halves change in ONE repaint (user, 2026-11-26: "нам в теории наоборот с запасом надо сделать сразу").
 #: How far ahead of the playhead the source half is kept, in frames.
 #:
 #: TWELVE, not one (measured 2026-11-27). A one-frame lead is not a buffer: the fill walks to `playhead + 1 frame`,
@@ -115,7 +115,7 @@ class CompareController(QObject):
         self._seek_target_frame = None
         #: Why the last source open FAILED, as ``(reason, path)``; None when it succeeded. The preview log's
         #: `compare source ask failed` line reads it, because the open verdict and the source path used to live only in
-        #: `log.txt` - which is why the owner's failing session could not say whether the ask ever reached the decoder.
+        #: `log.txt` - which is why the user's failing session could not say whether the ask ever reached the decoder.
         self._source_open_failure = None
         #: The moments already reported as an ask that could not go out (the log's dedupe, not a decision: the fill
         #: retries a failing target up to `COMPARE_FILL_MAX_TRIES` times, and three identical lines measure the retry
@@ -197,10 +197,10 @@ class CompareController(QObject):
 
         `mode_entry` says the pane's `originalRequested` came from ENTERING a compare mode (the toolbar or the `2`
         shortcut - both the same `SET_MODE`), not from its playhead moving. That distinction is the whole of a defect
-        the owner named as "то работает, то не работает": a compare-mode ask used to be discarded and delegated to the
+        the user named as "то работает, то не работает": a compare-mode ask used to be discarded and delegated to the
         fill, which spends its three-ask budget in ~240 ms and stands down - so a switch onto a cold or failed source
         painted the retained result alone until a scrub minted a new generation, while the same switch onto a warm
-        register paired instantly (owner's log, 2026-12-02: `view mode=sbs`, one `compare fill asks=1 ... held=0`, then
+        register paired instantly (user's log, 2026-12-02: `view mode=sbs`, one `compare fill asks=1 ... held=0`, then
         `asks=0` for 3 000 records). The delegation stays for PLAYBACK asks (it keeps one ask in flight and the fill's
         lead - a direct ask there overwrote the span and left the source permanently a frame behind); the gesture asks
         once, now, for the source of the pane's OWN moment.
@@ -251,7 +251,7 @@ class CompareController(QObject):
             # The queue tab's picture is the JOB's result; its input beside itself would not be a comparison. A job
             # that has produced nothing yet has nothing to compare against, and this says so once instead of faking a
             # second picture (the old body refused EVERY queue ask for this reason, even with a finished result on
-            # the pane - which threw away a correct source, the owner's "почему ... только одно без сравнения").
+            # the pane - which threw away a correct source, the user's "почему ... только одно без сравнения").
             if not self._host._queue_pane_shows_result():
                 self._host._log_queue_compare_no_result()
                 return
@@ -267,10 +267,10 @@ class CompareController(QObject):
         # close it, so the deadline needs a start (`transport.COMPARE_WATCH_DEADLINE_S`). The generation travels with
         # the ask because an arrival after a seek's `_next_result_generation` answers the PREVIOUS ask: stamping it with
         # the tab's current generation made a picture of the previous moment answerable in the new one, and the paused
-        # pane then held the result alone (`pair hold half=result why=no-source`, owner 2026-12-02).
+        # pane then held the result alone (`pair hold half=result why=no-source`, user 2026-12-02).
         self._compare_watch_at = time.monotonic()
         self._compare_ask_generation = self.generation()
-        # The compare's own instrument: what was asked, and (in `on_frame`) what came back. The owner's
+        # The compare's own instrument: what was asked, and (in `on_frame`) what came back. The user's
         # report was "a couple of frames after the right one" and neither number existed anywhere before this line.
         if not self._compare_from_tick:
             pane = self.pane()
@@ -292,7 +292,7 @@ class CompareController(QObject):
             # A step FORWARD from the latest picture the register holds is one decode (12.5 ms measured on this 1440p
             # source, an 80 fps ceiling); a jump pays a keyframe rewind (median 176 ms, p95 321). The compare asks once
             # per playhead step, and at the rewind price the pair ran at a quarter of real time with the halves arriving
-            # apart (owner, 2026-11-26: "прям видно как сначала один рисуется, а затем другой"). Forward motion is the
+            # apart (user, 2026-11-26: "прям видно как сначала один рисуется, а затем другой"). Forward motion is the
             # one case that can be cheap, so only it skips the seek; a scrub backwards still rewinds.
             # FORWARD OR REWIND IS THE DECODER'S ANSWER, not the register's. It used to be decided here from
             # `register.newest_moment()` - a fact about what the GUI has already OFFERED, which lags the decoder's own
@@ -300,7 +300,7 @@ class CompareController(QObject):
             # keyframe rewind, and published only the target's frame: measured 2026-11-27, `held` stayed at 1-3 while
             # the playhead ran two seconds ahead, `rewind` 12 times per window and every paint a `compare gap
             # why=tolerance nearest_moment=0.0`. `_step_and_publish` already falls back to the rewind when the target is
-            # behind its read position, so `seek=False` states "cheap if you can" and lets the owner of the read position
+            # behind its read position, so `seek=False` states "cheap if you can" and lets the user of the read position
             # answer. `tail_s` is the compare's lead: a rewind to the lead edge still hands over the frame on screen.
             # EXACT only for a press: its target is a frame's own name, and "the frame before it" is the desync the
             # exactness rule was written for. The register's asks walk a live grid (the tail's content times are derived,
@@ -315,10 +315,10 @@ class CompareController(QObject):
             # after `target - tail_s`), which is pinned by `test_the_compare_decoder_is_really_opened_and_then_asked`.
             # That is also why an ask's FIRST arrival is the moment `target - lead` and not the answer: the walk starts
             # there on purpose. The instrument tells the two apart (`transport.on_original_frame`: only a frame at or
-            # after the asked moment closes the ask), so the owner's `6.048s for an ask of 6.548s` line was the walk's
-            # start being read as a miss, not a decoder that answered half a second late (owner, 2026-12-02).
+            # after the asked moment closes the ask), so the user's `6.048s for an ask of 6.548s` line was the walk's
+            # start being read as a miss, not a decoder that answered half a second late (user, 2026-12-02).
             # A POINT ask (the LMB flash) names ONE frame: the target's own timestamp. Handing it the compare's LEAD
-            # was the walk starting at `target - lead` (the owner's `6.006s for an ask of 6.467s`, 11 frames early),
+            # was the walk starting at `target - lead` (the user's `6.006s for an ask of 6.467s`, 11 frames early),
             # so the pane's moment gate refused the only arrival and the flash stayed empty (2026-12-03). The lead is
             # the CONTINUOUS fill's instrument (a span ask keeps the next pair's source decoded); it is not a bound on
             # what a single asked frame means.
@@ -351,11 +351,11 @@ class CompareController(QObject):
         return self._port.playhead()
 
     def _note_ask_failure(self, seconds: float, reason: str, *, path: str = "", detail: str = "") -> None:
-        """Say in the PREVIEW log WHY an ask has no answer - one line, for the owner's attached file.
+        """Say in the PREVIEW log WHY an ask has no answer - one line, for the user's attached file.
 
         `present._note_ask` already names the register's side (`compare source ask ... answer=<moment>/decoder` or
         `answer=none`), but it cannot say whether the decoder was ever ASKED: the open verdict, its path and a request
-        that raised live only in `log.txt`. The owner's failing session (2026-12-02) could therefore not be decided
+        that raised live only in `log.txt`. The user's failing session (2026-12-02) could therefore not be decided
         between "the decoder never opened" and "it opened and answered late" - the recon's own kill condition. This
         line closes that hole at the exits themselves: `no-source-file` (the pane names no input), `cannot-open` (the
         container refused the file), `request-failed` (the decoder's slot raised after the open), `no-decoder` (the
@@ -419,7 +419,7 @@ class CompareController(QObject):
         The fill line exists to tell "never asked" from "asked and never answered", so the counter must be written
         where a picture actually arrives. It was deleted in the compare-seam refactor while the line kept printing it,
         and every run then read as a frozen pool (`asks` climbing, `arrivals` a permanent 0) - including runs where the
-        source half was painting correctly (owner's log, 2026-11-27). A counter nobody writes is worse than none.
+        source half was painting correctly (user's log, 2026-11-27). A counter nobody writes is worse than none.
         """
         stats = self._compare_fill_stats
         if stats is None:
@@ -440,7 +440,7 @@ class CompareController(QObject):
         """Open the compare's source decoder (own thread, pane-boxed, content time). True when one is ready.
 
         Factored out of `ask` so the FIRST switch to a compare mode does not pay for it: opening a
-        1440p file costs a few hundred milliseconds on top of the first seek, which the owner felt as "пролаг больше
+        1440p file costs a few hundred milliseconds on top of the first seek, which the user felt as "пролаг больше
         секунды" when switching to side by side (2026-11-26). `warm_source_decoder` opens it while the preview settles.
 
         The body must stay OUTSIDE the early-return guard. The first cut of this split left it indented under
@@ -516,7 +516,7 @@ class CompareController(QObject):
         The thread is started BEFORE the file is opened (the decoder has to live in its own event loop for the walk to
         pump), so an unreadable path left a running `QThread` that nobody owns: a `QThread` destroyed while running is a
         hard abort, and every retry built another one. The fill's own budget made that visible - three failed opens at
-        one moment and the compare stood down for the session (owner's log 2026-12-02: `asks=0 arrivals=0 held=0`).
+        one moment and the compare stood down for the session (user's log 2026-12-02: `asks=0 arrivals=0 held=0`).
         """
         try:
             thread.quit()
@@ -566,7 +566,7 @@ class CompareController(QObject):
         """The pane's session with THIS page's landing-line formatter attached (plan P4).
 
         The session owns the closure (a painted answer, the deadline, a job change); the page only formats the one line
-        the owner reads. Idempotent: `set_settle` is a plain assignment, so every access re-points it at the same bound
+        the user reads. Idempotent: `set_settle` is a plain assignment, so every access re-points it at the same bound
         method of this page.
         """
         session = self._host._preview_session()
@@ -576,10 +576,10 @@ class CompareController(QObject):
         return session
 
     def on_settled(self, settle) -> None:
-        """Format the owner's landing line for a ticket the SESSION closed - the page decides nothing here.
+        """Format the user's landing line for a ticket the SESSION closed - the page decides nothing here.
 
         `asked` / `landed` / the turnaround come from the session (the picture's own time and the moment the ticket
-        ended); the text below is the same line, with the same numbers, the owner has read since 2026-11-24. A deadline
+        ended); the text below is the same line, with the same numbers, the user has read since 2026-11-24. A deadline
         that closed the press says so with the same `NOT the asked frame (gave up)` tail.
         """
         asked = getattr(settle, "asked", None)

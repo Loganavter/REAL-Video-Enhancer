@@ -175,7 +175,7 @@ class PinnedSlotPool:
 
         A frame object is created per frame; the pool is created once per geometry and shared by every frame of a
         render (`TorchUtils.pinned_slots`). An "already logged" flag carried by the FRAME therefore re-announces the
-        same ring on every pack: measured 2026-12-08, the owner's log tab filled with the identical
+        same ring on every pack: measured 2026-12-08, the user's log tab filled with the identical
         `pack: PINNED RING in use - 4 slots x 18662400 bytes per frame` line, dozens of them, every useful line
         buried. A new geometry is a new pool and does get its own line.
         """

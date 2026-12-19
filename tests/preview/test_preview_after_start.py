@@ -297,7 +297,7 @@ def test_a_display_fed_export_start_holds_without_asking_the_renderer_for_frame_
 def test_the_job_end_hand_over_opens_the_finished_file_held_and_only_play_starts_it(monkeypatch, tmp_path, preview):
     """`on_job_finished` opens the output HELD; a Play is the only thing that starts it.
 
-    The POSITION differs by job, and that is the owner's own rule: a PREVIEW's finished file opens at 0 s, while an
+    The POSITION differs by job, and that is the user's own rule: a PREVIEW's finished file opens at 0 s, while an
     EXPORT is held WHERE THE RENDER STOOD (2026-11-25: "the finished file is the pane's source, held at the position the
     render stood on") - today's request (2026-12-02: "не включать автоматическое воспроизведение") removes the PLAYBACK,
     not that position. Breaks it: the pre-fix branch that started playing on the hand-over.
@@ -332,7 +332,7 @@ def test_the_job_end_hand_over_opens_the_finished_file_held_and_only_play_starts
 
 
 def test_the_hand_over_keeps_the_moment_that_was_on_screen_not_the_produced_edge(monkeypatch, tmp_path):
-    """The owner's report (2026-12-04): a scrub during the render was lost when the render ended.
+    """The user's report (2026-12-04): a scrub during the render was lost when the render ended.
 
     A person who drags the strip to 10 s while the render still writes sees that picture; the finished file belongs
     at that moment. The produced edge is only the FALLBACK - it is what saves the case where nothing is named (a
@@ -530,11 +530,11 @@ def test_the_queue_panes_decoder_names_content_time_like_the_compare_source(monk
 
 
 def test_the_hold_shows_a_plate_that_names_the_original_and_the_moment(qapp):
-    """The flash is REAL and, on a faithful upscale, invisible: measured 2026-12-04 at the owner's pane size,
+    """The flash is REAL and, on a faithful upscale, invisible: measured 2026-12-04 at the user's pane size,
     2.59 % of pixels above 8 levels (0.00 % on a small pane). A state the eye cannot verify reads as "it did not
     switch", so the pane states it - a plate in the corner while the button is down, naming the moment compared.
 
-    Breaks it: a flash that paints but says nothing (the owner's report: "абсолютно всегда заедает на апскейльнутом
+    Breaks it: a flash that paints but says nothing (the user's report: "абсолютно всегда заедает на апскейльнутом
     варианте"), or a plate that outlives the release.
     """
     from PySide6.QtCore import QPoint, Qt
@@ -692,7 +692,7 @@ def test_an_empty_press_arms_nothing_and_a_lost_release_ends_a_real_pan(qapp):
 def test_a_pan_the_clamp_ate_costs_no_repaint(qapp):
     """A queue item is decoded at the pane's box, so at Fit and 1:1 the pan is pinned to zero already.
 
-    Every drag over such a picture was a full RHI pass for a movement that never happened (the owner's "лёгкая
+    Every drag over such a picture was a full RHI pass for a movement that never happened (the user's "лёгкая
     операция подлагивает"). Breaks it: `pan_by` that calls `update()` before asking whether anything moved.
     """
     pane = VideoPreviewSurface()
@@ -715,7 +715,7 @@ def test_a_pan_the_clamp_ate_costs_no_repaint(qapp):
 def test_pan_motions_accumulate_and_one_pass_applies_all_of_them(qapp):
     """The mouse reports faster than the pane paints, so a per-event pan threw the deltas between two paints away.
 
-    The owner's drag measured 85 motion/s against 6-17 passes/s; with one `pan_by` per event, every delta that
+    The user's drag measured 85 motion/s against 6-17 passes/s; with one `pan_by` per event, every delta that
     arrived between two paints moved the view for a fraction of a frame and was then overwritten by the next.
     `pan_motion` accumulates and `_apply_pending_pan` (called at the start of a pass) folds them in, so the picture
     follows the HAND, not the event rate (review 2026-12-04, "frame-locked coalescing").

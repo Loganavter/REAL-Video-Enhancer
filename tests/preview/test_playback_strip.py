@@ -1,6 +1,6 @@
 """The compare boundary's colours: the toolkit's own tokens, resolved at paint time.
 
-The owner's report (2026-11-24): *"bring the playback strip with the seeker to the toolkit design ... and for some
+The user's report (2026-11-24): *"bring the playback strip with the seeker to the toolkit design ... and for some
 reason there is no basic time display there."* The answer shipped in two parts, and only ONE of them still lives in
 the pane:
 

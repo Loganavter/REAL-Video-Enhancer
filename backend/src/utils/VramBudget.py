@@ -1,4 +1,4 @@
-"""A VRAM headroom budget for the render backend (trial, owner 2026-12-07).
+"""A VRAM headroom budget for the render backend (trial, user 2026-12-07).
 
 The desktop freezes while the backend infers. Neither Windows nor Linux gives one
 process a VRAM quota, so this follows the mechanism other projects actually use:
@@ -22,7 +22,7 @@ import os
 from .util import log
 
 GIB = 1024 ** 3
-#: Keep at least this much for the desktop (ComfyUI's floor is smaller; the owner's
+#: Keep at least this much for the desktop (ComfyUI's floor is smaller; the user's
 #: trial starts here so the line itself says what was reserved).
 FLOOR_BYTES = int(1.5 * GIB)
 #: Fraction of total VRAM that is reserved when no override is given (chaiNNer's
@@ -67,7 +67,7 @@ def probe() -> tuple[int, int] | None:
         if not torch.cuda.is_available():
             return None
         # ``mem_get_info`` returns ``(free, total)`` - PyTorch's own docstring says "free and total"
-        # (``torch/cuda/memory.py``), and the measured tuple on the owner's card is (14536 MiB free,
+        # (``torch/cuda/memory.py``), and the measured tuple on the user's card is (14536 MiB free,
         # 15992 MiB total) matching ``get_device_properties().total_memory``. The tuple is re-ordered
         # here so this module's contract stays ``(total, free)``.
         free, total = torch.cuda.mem_get_info()

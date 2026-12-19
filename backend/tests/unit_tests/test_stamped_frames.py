@@ -1,6 +1,6 @@
 """The reader can name every frame with its SOURCE time - the one thing a counter cannot do.
 
-Why (measured 2026-11-25, owner's clip): the export's pipe is CFR-converted by default and yields **495 frames from a
+Why (measured 2026-11-25, user's clip): the export's pipe is CFR-converted by default and yields **495 frames from a
 493-frame container**; the two inserted frames exist in no source frame, so `frames_rendered / fps` names the picture
 after the first gap with the wrong frame's time, permanently. With `stamp_pts` the reader switches the pipe to
 `-fps_mode passthrough`, adds `showinfo`, and pairs one `pts_time` line per chunk BY COUNT (stderr runs ahead of the

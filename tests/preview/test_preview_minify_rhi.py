@@ -8,7 +8,7 @@ in-process, `grabFrame()`, after the event loop has let the widget expose and re
 
 What this file does, per process:
 * draws a 1440x1080 HIGH-FREQUENCY chart (1-px checker + fine vertical ramps: a minification's worst case) into the
-  pane at the fit scale for a 421x512 pane, which is the owner's real 3.42x case;
+  pane at the fit scale for a 421x512 pane, which is the user's real 3.42x case;
 * grabs the pane twice: at fit, and at fit * 1.0005 (a half-output-pixel scale step - the temporal phase pair);
 * saves both PNGs under `RVE_RHI_PROOF_DIR` (arm name from `RVE_MIP_MINIFY`), so a second run with the other value
   produces the other arm and `harness/scripts/minify_ab.py` compares them.
@@ -35,7 +35,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from src.ui.render.rhi_surface import configure_rhi_widget  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface, mip_minify_enabled  # noqa: E402
 
-#: The owner's real case: a 1440x1080 frame in a 421-wide pane is 3.42x minification (`_fit_scale` = 0.2924).
+#: The user's real case: a 1440x1080 frame in a 421-wide pane is 3.42x minification (`_fit_scale` = 0.2924).
 FRAME_SIZE = (1440, 1080)
 PANE_SIZE = (421, 512)
 

@@ -307,7 +307,7 @@ class JobState:
     and wall clock for "18hr ago" (a monotonic origin means nothing to a human).
     """
 
-    #: `cancelled` is a STOPPED job that is still in the queue: the owner's rule (2026-12-03) is that a cancel
+    #: `cancelled` is a STOPPED job that is still in the queue: the user's rule (2026-12-03) is that a cancel
     #: keeps the row and it can be put back to work (`requeue_selected`). It is terminal for the pass
     #: (`take_next_pending` takes `pending` only) and it outranks the process's own exit code - a killed render must
     #: not become `done`/`failed` behind the user's back.
@@ -371,7 +371,7 @@ class JobState:
 class RenderQueue:
     """The render queue STORE: the options, the names, their job states, and the render lock.
 
-    Selection is the manager's business now: the page has no Remove / Move Up / Move Down buttons (owner, 2026-11-22),
+    Selection is the manager's business now: the page has no Remove / Move Up / Move Down buttons (user, 2026-11-22),
     the actions live in the right-click menu and operate on everything selected - which is what makes a rubber-band
     selection worth having.
 
@@ -729,7 +729,7 @@ class RenderQueue:
     def current_task_state(self) -> JobState | None:
         """The state the run card describes: the task in flight, else the one that finished last.
 
-        The card keeps a finished job's numbers (owner, 2026-12-02) while stating the LIVE task's while one runs.
+        The card keeps a finished job's numbers (user, 2026-12-02) while stating the LIVE task's while one runs.
         Both answers are one object - the job's own `JobState`, whose `fps` and `elapsed()` are per task - so the
         card, the row and the log cannot describe two different moments of the same render.
         """
@@ -802,7 +802,7 @@ class RenderQueue:
         The transport's cross stops a pass without cancelling the row first, and the exit code alone cannot say
         "the person stopped it": with `ok` reading only the code + the backend's broken-pipe line, that row became
         `failed` (a failure it was not), and with the pass verdict saying "a stop is not a failure" it became `done`
-        - "finished at 4% of its frames" (measured 2026-12-12 on the owner's run). A stop is its own terminal
+        - "finished at 4% of its frames" (measured 2026-12-12 on the user's run). A stop is its own terminal
         state: the numbers it reached stay, and `requeue_selected` puts it back.
         """
         with self._lock:
@@ -826,7 +826,7 @@ class RenderQueue:
             return []
 
     def cancel_selected(self) -> int:
-        """Mark the selected pending/rendering rows CANCELLED - the rows STAY in the queue (owner, 2026-12-03).
+        """Mark the selected pending/rendering rows CANCELLED - the rows STAY in the queue (user, 2026-12-03).
 
         Cancelling a row used to delete it when it had not started yet and leave a running one to end as `done`, so
         neither could be rendered again. A cancelled row is terminal for the pass, keeps its place and its numbers,

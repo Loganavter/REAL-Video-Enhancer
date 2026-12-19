@@ -1,13 +1,13 @@
 """The render-buttons row: every button is always in the row, and only its enabled state changes.
 
-This file changed sides twice on the owner's calls, and the three states are the history worth keeping:
+This file changed sides twice on the user's calls, and the three states are the history worth keeping:
 
 1. **Morning, 2026-11-24** - "the buttons row re-flows when a job starts": pause/kill were hidden at idle and shown
    when a render began, so the progress bar gave up their width at the press. The cure was
    `setRetainSizeWhenHidden(True)`.
 2. **Evening, 2026-11-24** - the cost of that cure: "why is there a left indent - the bar got shorter and the button
    stepped after it". Retention keeps the row stable by reserving the hidden pair's 84 px, which reads as an empty
-   gap. The owner chose the longer idle bar over the stable row.
+   gap. The user chose the longer idle bar over the stable row.
 3. **Same evening, final** - "better show the cancel button always, just inactive while nothing runs". That is the
    contract below: no button is ever hidden, so the row has ONE geometry in every state, and nothing is reserved
    because nothing is missing. `ProcessTab._set_render_controls` is the single place a state is applied, and the
@@ -184,7 +184,7 @@ def _reveal_proc_page(app: QApplication, window) -> None:
 
 
 def _row_rects(proc, row: QWidget) -> dict[str, QRect]:
-    """The four controls from the owner's report, in the row's own coordinate space.
+    """The four controls from the user's report, in the row's own coordinate space.
 
     `startRenderButton` lives inside `widget_24` while pause/kill belong to `widget_13`, so their local geometries are
     not comparable: a moved `widget_24` would leave the button's own geometry unchanged and the user still sees it move.

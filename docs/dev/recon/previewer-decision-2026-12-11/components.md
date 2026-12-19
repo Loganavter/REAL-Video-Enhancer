@@ -254,7 +254,7 @@ halves — with a handful of mixed functions (`QConnect` 2765-2856, `installQueu
 
 ## E. Verdict — is `src/preview` one module?
 
-**No.** It is one *package of five layers* plus a 4 200-line host that is still the owner of the pane's
+**No.** It is one *package of five layers* plus a 4 200-line host that is still the user of the pane's
 lifecycle, and the package's own boundary is a `getattr` surface on that host.
 
 ### E.1 Can it be imported and driven without `ProcessTab` and without a window?

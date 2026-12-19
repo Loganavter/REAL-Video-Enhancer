@@ -6,7 +6,7 @@ row, plus an empty `progressDetail` caption line that reserved a whole line of h
 fill on the column body, the row (`widget_13`) wears the rounded plate itself, it cannot stretch - and the caption line
 is GONE, not hidden: the run card already states those numbers (measured 2026-11-28).
 
-**2026-12-02 - the row IS the run card.** The owner merged the card and the transport (mockup
+**2026-12-02 - the row IS the run card.** The user merged the card and the transport (mockup
 (mockup `projects/rve/docs/design/mockups/panel-2026-12-02/panel.html`): the plate now holds the frame counter and
 remaining-time caption on
 one row, the ONE progress bar on the next, and the transport's play/kill buttons beside fps/status/elapsed on the third.
@@ -107,7 +107,7 @@ def _shell(qapp, *, show: bool = True):
 def test_the_row_sits_on_the_column_one_content_plate(qapp):
     """One rounded content plate carries the tab strip, the tab's content and the inference controls.
 
-    The plate lives on the column's container (`bottomMenuSubContainer`), not on the row: the owner asked for the block
+    The plate lives on the column's container (`bottomMenuSubContainer`), not on the row: the user asked for the block
     to be a continuation of the content's plate rather than a card of its own, so the row paints nothing and the plate
     above it is rounded at both ends.
     """
@@ -120,7 +120,7 @@ def test_the_row_sits_on_the_column_one_content_plate(qapp):
         body = page.bottomMenuSubContainer
 
         assert body.background_token() == CONTENT_PLATE_TOKEN, (
-            "the column's container wears the content plate token, which is switched off for now (owner, 2026-12-09)")
+            "the column's container wears the content plate token, which is switched off for now (user, 2026-12-09)")
         assert body.radius() > 0, "the radius stays so the plate can be switched back on without a second edit"
         assert row.background_token() is None, (
             "the original's transport sits ON the column (#16191d); a card here is a surface it does not have")
@@ -162,7 +162,7 @@ def test_the_row_cannot_stretch_to_swallow_the_columns_leftover_height(qapp):
             f"+ gap {scaled_px(INFO_RUN_GAP_PX)} + bar {scaled_px(INFO_BAR_HEIGHT_PX)} "
             f"+ gap {scaled_px(INFO_RUN_GAP_PX)} + transport row {general.infoRunFoot.sizeHint().height()})")
         # A ceiling as well: the merge added exactly two rows, and a third one appearing under the controls would be a
-        # different card than the one the owner asked for.
+        # different card than the one the user asked for.
         assert row.sizeHint().height() <= 2 * scaled_px(INFO_CARD_INSET_PX) + 3 * scaled_px(40), (
             f"the card hint grew to {row.sizeHint().height()} px - more rows than the mockup's three")
     finally:

@@ -31,7 +31,7 @@ if "resources_rc" not in sys.modules:
 WINDOW = (1163, 900)
 
 #: The longest model name the app ships with, so the ribbon's value column is realistic.
-MODEL = "2x-Futsuu-Anime(1).pth"
+MODEL = "2x-Custom-Anime(1).pth"
 
 #: A long auto-generated output path: the other thing a real session carries.
 OUTPUT = "/workspace/clip_1440_20s_2x_general_model(1).pth_24.0fps_2880x2160_(12).mkv"
@@ -114,7 +114,7 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
     This is the case the scrollbar/empty-pane gates missed. The old pinned-size gesture (`13fb148a`) held the tab host
     at its press width while the boundary moved: the card's effective width was the column's narrow one but its
     geometry (and the ribbon host's) stayed at the 500 px design box, so a filter on the host's Resize alone could not
-    see the change and the ribbon kept five elided cells. The owner removed the freeze (2026-12-01): the strips now
+    see the change and the ribbon kept five elided cells. The user removed the freeze (2026-12-01): the strips now
     follow the pane on every pixel, so the host, the card and the ribbon reflow during the drag itself. The gate
     measures the actual card (`infoPipelineCard`) and its ribbon cells at the narrow splitter, both while the handle
     is held and after it is released.
@@ -138,7 +138,7 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
 
     shell, window, page = _shell(qapp, 1.0)
     try:
-        # The owner's screenshot is the English caption set (the Russian one is longer than the 82 px floor).
+        # The user's screenshot is the English caption set (the Russian one is longer than the 82 px floor).
         i18n.emit_language_changed("en")
         _settle(qapp)
         general = page.generalSettings_page
@@ -150,13 +150,13 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
         assert general._ribbon_columns == 4       # shipped host: ~424 usable, 4+1 with whole names
 
         # The policy's 500 px floor is the General tab's content floor; this gate deliberately drives the splitter to
-        # 320 px (the narrow card the owner screenshotted), which a live drag can reach with a wider content floor.
+        # 320 px (the narrow card the user screenshotted), which a live drag can reach with a wider content floor.
         page.processContainer.setMinimumSize(0, 0)
         policy = page.processContainer.sizePolicy()
         policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
         page.processContainer.setSizePolicy(policy)
 
-        column = 350        # a ~298 px card after the column's insets - the owner's narrow-ribbon screenshot
+        column = 350        # a ~298 px card after the column's insets - the user's narrow-ribbon screenshot
         page._begin_split_drag()
         splitter.setSizes([column, splitter.width() - column - splitter.handleWidth()])
         _settle(qapp)

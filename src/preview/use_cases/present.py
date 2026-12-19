@@ -50,7 +50,7 @@ def sync_compare_source(tab, *, paint: bool = False) -> None:
         return
     # Tell the pair writer whether the source side is alive, on EVERY sync (a paint and an arrival both come through
     # here): while it is, the hard limit holds rather than painting the result alone - at the start of a render the
-    # decoder is still walking to the playhead and the valve used to expire first (owner's log 2026-11-27: three
+    # decoder is still walking to the playhead and the valve used to expire first (user's log 2026-11-27: three
     # `pair stale ... waited_s=1.50` in the first five seconds of media).
     note_alive = getattr(pane, "note_source_alive", None)
     if callable(note_alive):
@@ -133,7 +133,7 @@ def _note_ask(tab, pane, moment, *, moment_was_named: bool, snapshot, generation
 
     The three values that decide whether a flash can paint at all, and the only ones that separate "the arrival is
     late" from "the pane and the source name the SAME picture differently": a gap whose held newest is a couple of
-    frames behind the wanted moment is a clock disagreement, not a slow decoder (owner's live capture, 2026-12-02:
+    frames behind the wanted moment is a clock disagreement, not a slow decoder (user's live capture, 2026-12-02:
     `asked 0.083s` answered by a `0.000s idx=0` arrival -> gap, and the pane never painted the source).
 
     Level 2 only, and deduped like the gap line: this function runs on every arrival and every painted result, so an

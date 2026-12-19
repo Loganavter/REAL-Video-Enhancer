@@ -146,7 +146,7 @@ def test_the_report_counts_gpus_and_reads_the_half_precision_flag():
     """N device lines are N devices.
 
     The loop used to start each counter at -1 and clamp, so one line per device read as N-1: a one-GPU machine
-    reported 0 and the settings page gave the stepper the range 0..0 (the owner's dead "GPU ID" arrows, 2026-11-26).
+    reported 0 and the settings page gave the stepper the range 0..0 (the user's dead "GPU ID" arrows, 2026-11-26).
     The report carries counts now, and a count of 1 means "one device", never "no devices".
     """
     report = startup.parse_backend_report(

@@ -1,7 +1,7 @@
 """One frame at one moment, by ffmpeg's OWN seek: the press path for a long-GOP file.
 
-Why this exists (owner, 2026-12-03). A press on a paused pane asks the file decoder for one still, and the decoder
-walks from the nearest KEYFRAME - cheap on a short GOP, seconds on a long one. The owner's own 2880x2160 output has
+Why this exists (user, 2026-12-03). A press on a paused pane asks the file decoder for one still, and the decoder
+walks from the nearest KEYFRAME - cheap on a short GOP, seconds on a long one. The user's own 2880x2160 output has
 keyframes at 0.08 / 5.09 / 6.55 / 8.43 / 15.77 / 20.44 s, so his presses at 4.7 / 13.3 / 14.8 s measured 2393 / 2564
 / 3232 ms. `ffmpeg -ss <t> -i <file> -frames:v 1` answers the same three moments in 580 / 607 / 748 ms on that file:
 the demuxer's index plus all decoder threads, instead of one frame-threaded walk.

@@ -365,7 +365,7 @@ def test_start_prepares_the_block_holds_and_spawns_exactly_one_worker(monkeypatc
     worker can paint into the gap.
 
     Breaks it: a start that spawns before `_prepare_display_state` (the worker would `Popen` into an unallocated
-    block), one that leaves the transport playing (autoplay, owner 2026-12-02), one that spawns twice, and one that
+    block), one that leaves the transport playing (autoplay, user 2026-12-02), one that spawns twice, and one that
     reaches any of it after the person said "No" to the overwrite question.
     """
     _Thread.made.clear()
@@ -390,7 +390,7 @@ def test_start_prepares_the_block_holds_and_spawns_exactly_one_worker(monkeypatc
     _Thread.made[0].target()
     assert ran == [queue], f"the worker target does not run the pass for this queue: {ran}"
 
-    # THE REFUSED QUESTION: none of the above, not even the tab (owner 2026-11-28: a "No" leaves the window as it was).
+    # THE REFUSED QUESTION: none of the above, not even the tab (user 2026-11-28: a "No" leaves the window as it was).
     _Thread.made.clear()
     controller, host = _job()
     asked: list = []
@@ -449,7 +449,7 @@ def test_finish_stops_the_painters_freezes_the_card_and_hands_over_in_that_order
 def test_a_failed_pass_names_the_cause_in_one_popup(monkeypatch):
     """The popup is the page's (`notify_failure`), and the sentence is the job's: the code's meaning plus the line.
 
-    Breaks it: a finish that keeps the old "check the logs" text (owner 2026-11-27: a `-15` kill read as nothing at
+    Breaks it: a finish that keeps the old "check the logs" text (user 2026-11-27: a `-15` kill read as nothing at
     all), and one that shows a popup per failed row instead of one per pass.
     """
     controller, host = _job()

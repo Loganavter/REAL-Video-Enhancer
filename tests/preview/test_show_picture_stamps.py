@@ -1,6 +1,6 @@
 """The host's `show_picture` is a CARRIER: it forwards the picture's declared origin and instance to the sink.
 
-Measured 2026-12-13 on the owner's own log: a queue frame reached the sink as
+Measured 2026-12-13 on the user's own log: a queue frame reached the sink as
 `arbitrate queue instance=None t=131.359 origin=RESULT`, i.e. the sink had to DEFAULT the origin from the source name
 and had no instance identity at all, although the queue pane declared both and the frame verdict's inputs are exactly
 those two facts. The stamps were written on the picture and nothing read them: `show_picture` called `_pane_result`

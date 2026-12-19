@@ -34,7 +34,7 @@ def test_the_module_imports_without_pyav():
 def test_a_name_whose_millisecond_rounding_goes_up_still_finds_its_own_frame():
     """The compare's one-frame desync, as arithmetic (measured 2026-11-25).
 
-    Containers store PTS in whole milliseconds; the pane names a frame by an exact rational. On the owner's clip frame
+    Containers store PTS in whole milliseconds; the pane names a frame by an exact rational. On the user's clip frame
     77 is named `77/23.976024 = 3.21154s` and stored as `3.212s`, so a plain `pts <= name` published frame 76 (3.170s)
     while the render's own `-ss` path (ceil) returned 3.212s - one frame earlier, on half of all presses. The slack is
     the exact inverse of that rounding, not a fudge: half a millisecond.
@@ -51,7 +51,7 @@ def test_a_one_off_request_picks_the_same_frame_the_render_returns():
     """The compare and the render must agree on WHICH frame a between-frames time names.
 
     The render's seek is `-ss` (ceil); the compare's one-off request must use the same rule, or the original sits one
-    frame behind the upscale forever. Measured on the owner's clip (2026-11-25): ask 8.105s, frames at 8.091 and 8.133;
+    frame behind the upscale forever. Measured on the user's clip (2026-11-25): ask 8.105s, frames at 8.091 and 8.133;
     the result was the 8.133 frame while the compare showed 8.091.
     """
     from src.preview.transport.decode import frame_at_or_after, frame_belongs_to

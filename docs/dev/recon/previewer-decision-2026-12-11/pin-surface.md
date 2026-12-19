@@ -59,7 +59,7 @@ M = implementation assertion inside the file.
 | 25 | `tests/preview/test_preview_inputs.py` | 4 | one adapter, one read per field, no hidden defaults | pure | I |
 | 26 | `tests/preview/test_preview_keyboard.py` | 10 | the viewer's key map | offscreen | B |
 | 27 | `tests/preview/test_preview_minify_rhi.py` | 1 | fit minification is not black; two phase grabs differ | display | B |
-| 28 | `tests/preview/test_preview_owner.py` | 15 | the owner table; one owner read per snapshot | pure | I |
+| 28 | `tests/preview/test_preview_owner.py` | 15 | the user table; one user read per snapshot | pure | I |
 | 29 | `tests/preview/test_preview_picture_ownership.py` | 7 | one writer per pane picture fact; counter where the pair commits | pure | I |
 | 30 | `tests/preview/test_preview_playhead_held.py` | 4 | a held pane reports its held moment, not the produced edge | pure | B |
 | 31 | `tests/preview/test_preview_session.py` | 17 | one clamp, one ticket, one epoch per press | pure | I |
@@ -197,7 +197,7 @@ user-visible promise changed — they would be rewritten against the pure functi
 **(c) Would not break at all — a gate with no pin.** `ProcessTab.sink_accepts` (`ProcessTab.py:5171`)
 is used only by `QueuePaneController._may_paint` (`queue_pane.py:514-518`). No test constructs the real
 page method: `tests/queue/test_queue_pane_controller.py:261` supplies a fake that returns `True`.
-Deleting the gate changes no test. Likewise the owner table's `may_seek_any` is asserted through
+Deleting the gate changes no test. Likewise the user table's `may_seek_any` is asserted through
 `owner_of` directly (`tests/seek/test_seek_ceiling.py:182-193,219,240,262`), so moving the reach into
 the pure function is invisible to every pin.
 

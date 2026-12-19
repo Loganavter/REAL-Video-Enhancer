@@ -25,7 +25,7 @@ What this module owns:
   generation - no ask is written any more.
 
 What it may NOT touch: widgets, signal connections, the pane's picture APIs, or any state of its own. Every helper it
-calls is a method with its current name on the tab (the owner), and the tab keeps a delegator with the old name.
+calls is a method with its current name on the tab (the user), and the tab keeps a delegator with the old name.
 """
 
 from __future__ import annotations
@@ -163,7 +163,7 @@ def _announce_close(tab, why: str) -> None:
 def ping_source_half(tab, seconds: float) -> None:
     """Tell the compare's SOURCE decoder the target NOW, in parallel with the result's own seek.
 
-    Measured on the owner's finished file (2026-11-27): a press at 61.7% seeks the finished-file decoder, which lands
+    Measured on the user's finished file (2026-11-27): a press at 61.7% seeks the finished-file decoder, which lands
     2943-3112 ms later (a GOP of 2880x2160 10-bit HEVC), and the compare's source half was only asked for the new moment
     AFTER that - so the pane held the previous pair, the pair valve expired, the result painted alone and the left half
     stayed empty for ~3.5 s. The source decoder needs ~0.5 s for the same target, so asking it at press time puts its
@@ -268,7 +268,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
     # before any route was chosen, so a press the pane could not serve invalidated the picture identity and cleared
     # the compare register while nothing on screen moved (audit 2026-11-27 §6.3, probe B: a refused press took
     # generation 7 -> 8 and the register 3 -> 0, and every source offer was refused as the wrong generation until
-    # the next result arrived - the owner's blank left half after a press). Every route below bumps when it asks.
+    # the next result arrived - the user's blank left half after a press). Every route below bumps when it asks.
     bumped = False
 
     def bump_generation() -> None:
@@ -279,7 +279,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
     # The press clock comes from the session, not from a second `perf_counter()` here: the session stamps it when the
     # ticket opens, just below, and `open_press` reads that one number back. See `open_press`.
     # The press names the FRAME it points at, not only the share: a turnaround in milliseconds says nothing about
-    # whether the picture is the one asked for (owner, 2026-11-24: "write where the seek went and what is shown").
+    # whether the picture is the one asked for (user, 2026-11-24: "write where the seek went and what is shown").
     total_frames = float(getattr(tab, "max_value", 0) or 0)
     if total_frames <= 0:
         # The render publishes its total late; the CLIP's own frame count is known from the probe at load time and
@@ -313,7 +313,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
                         target_frame=target_frame, at=f"{standing:.3f}")
     # One record per press, created BEFORE a route is chosen: the intent, the route it took, whether that route
     # can answer it, and (from whichever painter answers) the picture. Without this a press could end in silence -
-    # the owner's three sessions pressed four times each and left no line about the result at all (2026-11-24).
+    # the user's three sessions pressed four times each and left no line about the result at all (2026-11-24).
     # The record lives in the pane's press session now (plan P1): a press that came through the controller already
     # owns one, and `press()` hands that back instead of opening a second; a direct press opens its own.
     # The produced edge in SECONDS is the band the strip paints, read from the page's ONE derivation. A second
@@ -422,7 +422,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
             target = fraction * duration
             tab._press_session().watch(target)
             # The same one-shot as the finished file's route, for the same reason: a walk from the nearest KEYFRAME.
-            # Measured live on the owner's own 2880x2160 output (2026-12-03): a press at 14.968 s sits behind a 6.5 s
+            # Measured live on the user's own 2880x2160 output (2026-12-03): a press at 14.968 s sits behind a 6.5 s
             # GOP, 1257 ms on the queue reader with four frame threads, and `ffmpeg -ss` answers that file's moments
             # in 580-748 ms. Asked only for the job's FINISHED output - a file still being written has no index yet,
             # so a decoder holding it is the only safe answer.
@@ -455,7 +455,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
         f"tail={'yes' if live is not None else 'no'}, preview={bool(getattr(tab, 'isPreview', False))})", level="debug")
     # Two edges, not one: the band is the RENDERER's progress (`currentFrame / max_value`) and the tail can only
     # serve what the muxer has FLUSHED - a preview at 60% whose file holds 20% refused every press between them
-    # inside the tail ("not in the flushed file"), with the strip advertising the whole 60% as reachable (owner's
+    # inside the tail ("not in the flushed file"), with the strip advertising the whole 60% as reachable (user's
     # log, 2026-11-26: press at 8.164 s with produced=0.603, no seek record, the thumb stayed at 4.17 s).
     tail_edge = float(getattr(live, "produced_seconds", 0.0) or 0.0) if live is not None else 0.0
     tail_tolerance = 0.5 / max(1.0, float(getattr(tab, "fps", 0) or 0.0) or 24.0)
@@ -511,7 +511,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
         target = fraction * duration
         ping_source_half(tab, target)
         tab._press_session().watch(target)
-        # A PAUSED pane wants ONE still, and a keyframe walk on a long GOP costs seconds (the owner's own 4K output:
+        # A PAUSED pane wants ONE still, and a keyframe walk on a long GOP costs seconds (the user's own 4K output:
         # 2393-3232 ms at presses 4.7 / 13.3 / 14.8 s, keyframes at 8.43 s and 15.77 s). ffmpeg's own `-ss` answers
         # those moments in 580-748 ms, so the still is decoded from there and the decoder is repositioned BEHIND it
         # for playback's sake. A playing pane keeps the decoder alone: its frames are seconds apart from a walk.
@@ -521,7 +521,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
         if callable(fast) and playback_paused and path \
                 and not _is_a_cheap_step(getattr(tab, "_preview_playhead", 0.0), target, decoder):
             # The still alone, and the decoder is repositioned AFTER the picture lands (`_paint_fast_frame`). Both at
-            # once was measured on the owner's 2880x2160 output (2026-12-04): the two decoders reading the same 163
+            # once was measured on the user's 2880x2160 output (2026-12-04): the two decoders reading the same 163
             # frames competed, the press closed on the decoder at 2535 ms, and the still arrived afterwards - the
             # one-shot paying for the walk twice over. Alone it answers that press in ~750 ms.
             fast(path, target, FILE)

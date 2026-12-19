@@ -1,6 +1,6 @@
 """The queue's air: one inset around the rows, one gap between them, and a band that can start in either.
 
-Three observations from the owner (2026-12-10) are one geometry: the rows did not reach the plate's edges, so the
+Three observations from the user (2026-12-10) are one geometry: the rows did not reach the plate's edges, so the
 edge fade washed empty surface instead of the rows that continue past it; the cells sat glued to each other and to the
 frame; and because every point of the list was a cell, a rubber band could only start in the tail after the last row.
 

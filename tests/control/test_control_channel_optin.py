@@ -55,7 +55,7 @@ def test_an_unset_or_off_switch_installs_nothing(switch, value):
 
 @pytest.mark.parametrize("value", ["1", "true", "yes", "on", "ON"])
 def test_a_bare_on_flag_uses_the_default_box_and_does_not_walk(switch, value):
-    """`=1` is the diagnosis channel: it must not switch pages under the owner's hands."""
+    """`=1` is the diagnosis channel: it must not switch pages under the user's hands."""
     channel = switch(value)
     assert channel.on is True
     assert channel.directory is None

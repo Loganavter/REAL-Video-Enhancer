@@ -2,7 +2,7 @@
 # live.sh — a private, self-serve live instance of RVE (the RVE analogue of BlinkTable's MCP control surface).
 #
 # Why this exists: the offscreen platform has no QRhi and re-renders on grab(), so it cannot answer "does this paint",
-# "does this composite", "is the frame stale" — and the owner is not always at the machine to be the instrument. This
+# "does this composite", "is the frame stale" — and the user is not always at the machine to be the instrument. This
 # script boots the real app on a PRIVATE X display nobody else uses, exposes the app's own control channel, and takes
 # screen-truth screenshots, so a supervisor can test without a human.
 #
@@ -17,7 +17,7 @@
 #   live.sh type "<text>"       type text
 #
 # Traps this script encodes (each cost a session once):
-#   * never the owner's display (:0/:1 and their Wayland socket): the display is leased from :90 up, and a lease that is
+#   * never the user's display (:0/:1 and their Wayland socket): the display is leased from :90 up, and a lease that is
 #     already in use is skipped;
 #   * kill by PID from the pid files — `pkill -f live_boot.py` matches the shell that runs it and SIGTERMs itself;
 #   * `xcb` needs a real X server and software GL: `LIBGL_ALWAYS_SOFTWARE=1` is what lets QRhi/OpenGL initialise on
@@ -104,7 +104,7 @@ cmd_up() {
         die "an app is already running (pid $(cat "$prev/app.pid"), state $prev) — live.sh down first"
     fi
     # A lease coordinates with the other lanes on this machine (and owns its Xvfb); the picker below is the fallback
-    # for a host without the tool. Never :0 — the owner's screen is not ours.
+    # for a host without the tool. Never :0 — the user's screen is not ours.
     if [ -z "$display_number" ] && command -v live-lease >/dev/null 2>&1; then
         lease="$(live-lease alloc --lane "$LANE" --task "$TASK" 2>/dev/null | tail -1)"
         if [ -n "$lease" ] && eval "$(live-lease env "$lease" 2>/dev/null)"; then

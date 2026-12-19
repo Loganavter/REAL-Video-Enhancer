@@ -1,6 +1,6 @@
 """The custom-model pair is ONE keyboard row while it is laid out as one line.
 
-Owner report (2026-12-05), screenshot of the two "Select Model (...)" buttons side by side: *"разметка кривая на
+User report (2026-12-05), screenshot of the two "Select Model (...)" buttons side by side: *"разметка кривая на
 клавиатуре, он почему-то считает, что они расположены столбцом, а не строкой"*. The pair lays out as one row at the
 shipped width, but the arrow walk treated it as a column.
 

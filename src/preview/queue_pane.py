@@ -91,7 +91,7 @@ class QueuePaneController(QObject):
 
         A property of the selection's lifetime, not of the visible tab: raised by `show_item`/`on_row_changed`,
         dropped by `release_pane` when the remembered item is no longer queued. `inputs()` reads it as the
-        `queue_owns` fact the owner table decides from.
+        `queue_owns` fact the user table decides from.
         """
         return bool(getattr(self, "_queue_pane_owns", False))
 
@@ -110,7 +110,7 @@ class QueuePaneController(QObject):
         """The five queue facts `inputs_of` reads: owns, path, input, output, decoder.
 
         OWNED here, never written on the host: one frozen read of each field means a selection landing between two
-        reads cannot make the owner decision from two different frames.
+        reads cannot make the user decision from two different frames.
         """
         return (bool(self._queue_pane_owns), self._queue_pane_path, self._queue_pane_input,
                 self._queue_pane_output, self._queue_pane_decoder)
@@ -186,7 +186,7 @@ class QueuePaneController(QObject):
         """The remembered item left the queue: stop its decoder and hand the pane back to the render owner.
 
         The hand-back's first frames must meet an engine that has already adopted the render owner, so the new
-        owner is named (the host's `name_owner`: the owner table's answer, read after ownership dropped) BEFORE
+        user is named (the host's `name_owner`: the user table's answer, read after ownership dropped) BEFORE
         anything repaints - the same order the tab-era `TabChanged` kept. The position is remembered first, so
         re-adding or re-selecting the file lands where it stood. The pause stays: it is the hand-back's own hold
         (the render's picture comes back held, at ITS position), not a tab rule - and flag and decoders must
@@ -221,7 +221,7 @@ class QueuePaneController(QObject):
         if tail is not None:
             # Follow the live edge only when the pane has NO moment of its own. `standing <= 0` treated "the render
             # stands on frame 0" as "no moment yet" and seeked the pane forward to the produced edge on the way out of
-            # the queue tab (measured 2026-12-09 from the owner's log: `playhead 0.000s -> 4.963s`, leaving_queue=1).
+            # the queue tab (measured 2026-12-09 from the user's log: `playhead 0.000s -> 4.963s`, leaving_queue=1).
             # A non-zero standing IS a moment (the old rule, and a host that does not report the flag at all keeps
             # it); the flag adds the case a number cannot express - the pane stood on frame 0 on purpose.
             trying_head = not (bool(getattr(facts, "pane_moment_known", False)) or standing > 0.0)
@@ -277,7 +277,7 @@ class QueuePaneController(QObject):
         # BOTH paths for the selected row: the job's input is the compare's source, the shown path is what the pane
         # opens. `_queue_pane_path` stays the path ACTUALLY opened - it is the per-path playhead key. Recording the
         # selection IS the capture now: ownership follows the item, not the open tab, so the pane shows it from
-        # any settings page (and the owner table's live-render exceptions still take it back while the job runs).
+        # any settings page (and the user table's live-render exceptions still take it back while the job runs).
         self._queue_pane_input = input_path
         self._queue_pane_output = (shown_path or None) if shown_path != input_path else None
         self._queue_pane_path = shown_path
@@ -340,7 +340,7 @@ class QueuePaneController(QObject):
         # The instrument: which file was asked for, which file opens, and where. A finished job arrives as its INPUT
         # and resolves to its OUTPUT - a different path with no memory of its own - so the caller that KNOWS the moment
         # (the finish hand-over) states it instead of leaving the pane to open at 0 s, which reads as "at the end of
-        # the render it seeks itself back to the start" (owner, 2026-12-04).
+        # the render it seeks itself back to the start" (user, 2026-12-04).
         log(f"queue pane: show_item {path!r} asked={asked!r} remembered={remembered!r} "
             f"position={position:.3f}s ({landing})")
         if self._queue_pane_decoder is None or self._queue_pane_decoder_path != path:
@@ -398,7 +398,7 @@ class QueuePaneController(QObject):
             decoder.seek(position)
         except Exception as exc:
             log(f"queue pane: seek to {position:.3f}s failed ({exc})")
-        # The owner changed with the field: re-assert the request byte for the item now on the pane.
+        # The user changed with the field: re-assert the request byte for the item now on the pane.
         self._host.update_wanted()
 
     def new_decoder(self):
@@ -569,7 +569,7 @@ class QueuePaneController(QObject):
         # on it, the same closure the tail and the finished file use (plan P4).
         self._host.observe_painted(moment, index)
         # The queue's numbers reach the bar through the SNAPSHOT: the pane's hidden strip is fed from that same
-        # snapshot inside the host's state push, so no queue-specific `set_progress` overwrites the next owner's.
+        # snapshot inside the host's state push, so no queue-specific `set_progress` overwrites the next user's.
         self._host.push_state()
 
     def _epoch_now(self) -> int | None:

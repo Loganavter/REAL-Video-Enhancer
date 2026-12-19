@@ -2,7 +2,7 @@
 
 The 18 rows below are one crafted fact set per rule: each asserts the rule it was built for wins, that the
 painter is the one that rule names, and that ``inputs`` contains exactly the keys that rule declared it
-reads (never the whole bag). The case study is kept as its own test because its disagreement - the owner
+reads (never the whole bag). The case study is kept as its own test because its disagreement - the user
 route was available while the grey band parked - is the reason this module exists.
 """
 

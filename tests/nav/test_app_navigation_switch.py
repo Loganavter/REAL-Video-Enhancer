@@ -213,7 +213,7 @@ def test_switch_from_a_non_rail_source_focuses_the_new_page(qapp, qtbot, clean_n
 
     built["stub"].switchToHomePage()
     assert _label() == "homer0c0", "the switch must land on the new page's first row"
-    owners = [owner for owner, _ in NavigationManager.get_instance()._sections]
+    owners = [user for user, _ in NavigationManager.get_instance()._sections]
     assert built["pages"]["home"] in owners, "the new page must be registered"
     assert built["pages"]["proc"] not in owners, "the page being left must be unregistered"
 

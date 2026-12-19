@@ -1,6 +1,6 @@
 """One picture, one presenter: the pane's sink.
 
-Why this module exists (owner, 2026-12-02: *"Так это всё элементы одной системы - показать на экране изображение,
+Why this module exists (user, 2026-12-02: *"Так это всё элементы одной системы - показать на экране изображение,
 почему мы не сделаем нормальную архитектуру и ебёмся с какими-то таблицами?"*). The pane grew five producers - the
 render's display feed, the preview's live tail, the queue item's decoder, the finished file's decoder - and each of them
 decided for itself whether it may paint. Every wave of fixes added a flag to that decision, and the failure mode when no
@@ -158,7 +158,7 @@ class PreviewSink(QObject):
             source = self._active_source()
         except Exception:
             source = None
-        # PERMANENT: one line per CHANGE of who may paint (owner, 2026-12-02: full logging, always on). Emitted HERE
+        # PERMANENT: one line per CHANGE of who may paint (user, 2026-12-02: full logging, always on). Emitted HERE
         # because the sink is the presenter and its telemetry path is the one every producer already reaches.
         if source != getattr(self, "_last_active_source", "unset"):
             self._last_active_source = source
@@ -235,7 +235,7 @@ class PreviewSink(QObject):
         """Whether the ONE comparison admits a picture of `source` right now (a non-paint producer's question).
 
         `present` asks the same function when it paints; a producer that has non-paint work to do (side effects that
-        belong to a picture, like a playhead) asks this first instead of re-deriving the owner table. The default
+        belong to a picture, like a playhead) asks this first instead of re-deriving the user table. The default
         picture carries the page's current epoch, so only the source/permission/field rules can refuse it - this is a
         name question, not a picture's identity.
         """
@@ -543,7 +543,7 @@ class PreviewSink(QObject):
     def _show_poster(self, generation: int) -> None:
         """Paint the fallback; its passport's serial IS the generation the page passed, never a second counter.
 
-        The poster keeps its own commit (the owner table never names POSTER, so `present`'s policy gate would refuse
+        The poster keeps its own commit (the user table never names POSTER, so `present`'s policy gate would refuse
         it), but it is minted like every other picture: one identity, one source name, one epoch.
         """
         frame = self._poster_frame

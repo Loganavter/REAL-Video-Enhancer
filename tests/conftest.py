@@ -83,7 +83,7 @@ def _isolate_terminal_log(tmp_path, monkeypatch):
     """Tests that drive `RenderJobController.worker` must not reset the LIVE app's `logs-terminal.txt`.
 
     `TerminalLog` erases the previous session's stream on its first construction in a process and writes to the cwd
-    unless `RVE_TERMINAL_LOG_FILE` says otherwise. Running the suite while the owner's app was rendering wiped its
+    unless `RVE_TERMINAL_LOG_FILE` says otherwise. Running the suite while the user's app was rendering wiped its
     backend stream at the exact minute a render ended early (2026-12-14), leaving no reader error to diagnose.
     """
     monkeypatch.setenv("RVE_TERMINAL_LOG_FILE", str(tmp_path / "logs-terminal.txt"))

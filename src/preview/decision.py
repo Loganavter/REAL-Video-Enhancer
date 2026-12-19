@@ -3,7 +3,7 @@
 Why this module exists. "May this picture paint" was answered in four places with four different rules, each reading
 the same handful of facts in a different order:
 
-* `PreviewSink.present` asked the owner table for a NAME and compared it, then compared the picture's epoch in a second
+* `PreviewSink.present` asked the user table for a NAME and compared it, then compared the picture's epoch in a second
   branch (`sink.py`);
 * `ProcessTab._active_picture_source` ANDed `owner_of(...).may_paint` into that name, so a pan stood the feed down with
   a `None` the sink could only report as `why=source` (`ProcessTab.py`);
@@ -14,7 +14,7 @@ the same handful of facts in a different order:
 Four readers of one triple is four chances to answer differently, and the audit records are exactly the frames where
 two of them did (`3791f9e8`, `48455ff9`, `f17cbfff`, `b3e4b7b1`). This module is the single reader.
 
-What it is NOT. It is not the owner policy: `owner_of(inputs)` still answers WHICH producer owns the pane, and its
+What it is NOT. It is not the user policy: `owner_of(inputs)` still answers WHICH producer owns the pane, and its
 `may_paint` field is an INPUT here (`permitted`). It is not the engine: the engine's `step(state, event)` is the
 event-driven state machine that is adopted as the presenter, and W3b removes its `None` fallback. This module is the
 one question the page, the sink and the pane ask about one picture - *is its own triple the pane's current one* - so a
@@ -25,9 +25,9 @@ sink's path). The pane's state is one frozen `PaneState`: who paints, which epoc
 is open. The rules, each one the rule a deleted site held:
 
 * **the field has no item** - an EMPTY queue field refuses every publication (`queue_field_empty`); the predicate is
-  read from the same `PreviewInputs` the owner is built from, so it cannot be one event old against it;
+  read from the same `PreviewInputs` the user is built from, so it cannot be one event old against it;
 * **this source is the painter** - the sink's name gate and the engine's rule 1, one comparison;
-* **the owner permits it** - `may_paint` is the DISPLAY FEED's permission, and a pan stands it down. The refusal keeps
+* **the user permits it** - `may_paint` is the DISPLAY FEED's permission, and a pan stands it down. The refusal keeps
   the gesture as its REASON (`panning`), because a name erased to `None` cannot say why;
 * **not an epoch the pane has left** - `picture.epoch < pane.epoch` is the pane's "older generation" (and the sink's
   passport rule);
@@ -101,7 +101,7 @@ class PaneState:
     """The pane's current answer, frozen once: who paints, which epoch, which moment, which ask is open.
 
     `painter` is the name the page adopted (`_active_picture_source`): the engine's source once it has spoken, the
-    owner table's seed before that. `permitted` is the owner's `may_paint` for the DISPLAY FEED - the one permission
+    user table's seed before that. `permitted` is the user's `may_paint` for the DISPLAY FEED - the one permission
     the policy carries; a pan or a playing tail sets it false. The remaining facts are the pane's own (epoch, moment)
     and the transport's (held, the open ask).
     """
@@ -136,7 +136,7 @@ def queue_field_empty(inputs: PreviewInputs) -> bool:
     """Whether the queue tab owns an EMPTY field - the one predicate `_queue_field_is_empty` used to spell.
 
     B.1/B.7: the rule used the page's raw fields in one place and the adapter's `queue_has_item` in another. It is read
-    from the SAME snapshot the owner is built from, so "owns the pane" and "has an item" cannot be one event apart.
+    from the SAME snapshot the user is built from, so "owns the pane" and "has an item" cannot be one event apart.
     A live render is the exception: an empty field with a render running shows the render, so the feed's frames must
     reach the pane.
     """
@@ -169,7 +169,7 @@ def may_paint(picture: Picture, pane: PaneState) -> Verdict:
         # The sink's one name gate, and the engine's rule 1: a stranger's picture is not this pane's.
         return Verdict(False, "source", "source")
     if not pane.permitted:
-        # The owner's permission is the DISPLAY FEED's. A pan is the gesture's own reason, not an erased name.
+        # The user's permission is the DISPLAY FEED's. A pan is the gesture's own reason, not an erased name.
         return Verdict(False, "panning" if pane.panning else "source", "panning" if pane.panning else "source")
     if int(picture.epoch) < int(pane.epoch):
         return Verdict(False, "epoch", "older generation")

@@ -216,14 +216,14 @@ def pack_frame(frame, index: int, pixel_format: str = "rgb24",
     if size is not None:
         # Convert AND scale in one step, at the size the pane can actually show. Measured cost of not doing it: an
         # RGB24 picture of a 2880x2160 upscale is 24.9 MB per frame, and the pane draws about 504x378 of it - the
-        # packing and the QImage in the pane moved 43x more bytes than the screen can use (owner, 2026-11-25: the
+        # packing and the QImage in the pane moved 43x more bytes than the screen can use (user, 2026-11-25: the
         # playback path should be the cheap one). Never upscales: a frame already smaller than `size` is left alone.
         #
         # THE ASPECT IS KEPT, because `size` is the PANE's box, not the video's. Handing the box straight to
         # `reformat` squashed a 4:3 frame into the pane's 1260x896 shape (5.5 % vertically, measured live 2026-11-26),
         # and the pane then read that squashed size as the picture's aspect - so sbs drew both halves SMALLER during a
         # render (the result's 1260x896 became a 630x448 box and the 4:3 source letterboxed into it as 597x448) and
-        # full-size after it (the finished file's frames are 4:3: 630x474). The owner's words: "во время рендера
+        # full-size after it (the finished file's frames are 4:3: 630x474). The user's words: "во время рендера
         # почему-то оба видео меньше, а после - целиком заполняют необходимое пространство". `decode.py`'s fit and the
         # backend's `DisplayStager.fit_box` already work this way - this was the one copy that stretched.
         target_w, target_h = max(1, int(size[0])), max(1, int(size[1]))

@@ -30,7 +30,7 @@ fails §1's settings.txt test; removing the glued-field guard from `addToRenderQ
 string as the row's output.
 
 Runs offscreen only: the window methods are the shipped source, extracted by AST and bound to a stand-in (the pattern
-`test_output_path_owner.py` and `test_render_queue_add_during_run.py` use), and the owner's record is exercised through
+`test_output_path_owner.py` and `test_render_queue_add_during_run.py` use), and the user's record is exercised through
 real `Settings` files in `tmp_path`.
 """
 

@@ -218,7 +218,7 @@ class PreviewController(QObject):
 
         The session gets the four inputs it cannot see (the selected backend as its clock, the clip's length, the
         reach, one frame's interval) and answers with the accepted target or one refusal reason. A refusal past the
-        reach is the owner's line - both numbers, so "it did nothing" and "it clamped somewhere else" are not the same
+        reach is the user's line - both numbers, so "it did nothing" and "it clamped somewhere else" are not the same
         silence; a clock that cannot show the time keeps the controller's own refusal wording unchanged.
         """
         reach = max(0.0, state.seekable_ceiling())
@@ -228,7 +228,7 @@ class PreviewController(QObject):
             asked = max(0.0, float(target))
             reason = self._session.refusal() or f"nothing can show {asked:.3f} s"
             if self._session.refused_for_reach():
-                # The owner's line, byte for byte as before: both numbers, so "it did nothing" and "it clamped
+                # The user's line, byte for byte as before: both numbers, so "it did nothing" and "it clamped
                 # somewhere else" are not the same silence. The produced share is the state's fact; the reach is the
                 # session's decision - neither is recomputed here.
                 self.status.emit(f"seek {asked:.3f} s refused: {reason} ({state.produced:.1%} produced)")
@@ -409,7 +409,7 @@ class PreviewController(QObject):
         """One line per dispatched command - per-call detail, gated by the shared policy (`diagnostics`).
 
         The line answers "the button did nothing", which is a debugging question: at the default level it buried the
-        pane (79 `preview command` rows in one scrub of the owner's strip, measured 2026-12-08). `RVE_LOG_DEBUG=1`
+        pane (79 `preview command` rows in one scrub of the user's strip, measured 2026-12-08). `RVE_LOG_DEBUG=1`
         brings it back unchanged.
         """
         from .diagnostics import debug_enabled

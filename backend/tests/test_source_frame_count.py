@@ -3,7 +3,7 @@
 Four readings were in use (measured 2026-12-09): an exact packet count, the container's `nb_frames`, `duration x fps`
 (`FFMpegInfoWrapper.get_total_frames`) and, for the length, the container's `Duration` beside a `frames / fps`
 re-derivation. Each consumer picked its own, so the pane, the properties dialog and the renderer could name one file
-three ways - the owner's `493/495`.
+three ways - the user's `493/495`.
 
 `MediaCount.source_frame_count` is the one read. Its order is the plan's decision (container declaration, else the
 packet count, else the slots estimate) and the answer carries `measured`, because a header count and an estimate are
@@ -49,7 +49,7 @@ def _clip(path: str, frames: int = 10, fps: int = 10) -> None:
 
 
 def _gap_clip(tmp_path) -> str:
-    """A file with 9 packets across a 10-slot timeline: the owner's clip in miniature.
+    """A file with 9 packets across a 10-slot timeline: the user's clip in miniature.
 
     The frame at index 5 is dropped and the others keep their own PTS, so the container carries 9 pictures over
     1.00 s at 10 fps - `duration x fps` says 10, the demux pass finds 9.

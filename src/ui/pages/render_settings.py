@@ -18,7 +18,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `ComboBox` for a `QComboBox`,
 # `CheckBox` for a `QCheckBox` and `DoubleSpinBox` for a `QSpinBox`. Every stepped value in the app uses the toolkit's
 # VERTICAL step gutter (`DoubleSpinBox(show_step_buttons=True)`, the shape Qt's own `QSpinBox` has) - the wide
-# two-button `Stepper` is no longer built anywhere (owner, 2026-12-04: one app, two stepper shapes). Nothing here
+# two-button `Stepper` is no longer built anywhere (user, 2026-12-04: one app, two stepper shapes). Nothing here
 # needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import CheckBox, ComboBox, DoubleSpinBox, SurfacePanel, Text
@@ -277,7 +277,7 @@ class RenderSettingsPage:
         own rows - the glue passes numbers, never widgets:
 
         * ``0`` devices -> the whole row (label and stepper) is disabled, and the tooltip names the backend. An
-          enabled arrow over the old empty range is exactly the "dead stepper" the owner reported, and a live field
+          enabled arrow over the old empty range is exactly the "dead stepper" the user reported, and a live field
           would invite an id the backend cannot use.
         * ``1`` device -> the id is fixed at ``0``: the stepper is disabled but still shows the value, so it reads
           as "the only GPU", not as an arrow that cannot move.

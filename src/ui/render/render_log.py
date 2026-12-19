@@ -6,12 +6,12 @@ The backend prints three kinds of lines, and only one of them is a log:
   reads, and it is what this filter keeps.
 * **telemetry** - ``host timeline: upload 0.04 ... model-call 0.21 ...`` once per frame, ``fp16 engine GPU: 0.68
   ms/frame (last 8)`` every eight, and ``BACKEND: reuse: 0.0% of 250 frames`` every 250. Measured on a 6 s clip: 106
-  of the 106 lines the old pane showed were 40 events and 66 telemetry rows (owner, 2026-11-22: "каждый кадр
+  of the 106 lines the old pane showed were 40 events and 66 telemetry rows (user, 2026-11-22: "каждый кадр
   рапортует об отрисовке кадра"). The numbers are still recorded in the run report and in `log.txt`.
 * **the live progress line** - ``FPS: 29 Current Frame: 120 ETA: 0:03:19``, reprinted twice a second. The process page
   already shows FPS, ETA and the progress bar from the same line, so the log copy is pure duplication.
 
-Three more rules make the pane read like a status report rather than a profiler dump (owner, 2026-11-28: "логи вообще
+Three more rules make the pane read like a status report rather than a profiler dump (user, 2026-11-28: "логи вообще
 не для человека пишутся ... лучше бы там условно раз в секунду писали сколько к/с обработано за это время и ETA
 оставшееся ... нету выделения действительно важных этапов"):
 
@@ -126,7 +126,7 @@ class RenderLogFilter:
             # The backend prints a bare `BACKEND:` separator before some blocks; on its own it is an empty row.
             return self._drop("blank")
         # A line that names a CAUSE is read even when it happens to carry a telemetry shape: a profiler line that
-        # says `failed`/`WARN` is the one line a reader must not lose (owner's rule: the filter hides numbers, never
+        # says `failed`/`WARN` is the one line a reader must not lose (user's rule: the filter hides numbers, never
         # reasons). Only the telemetry rules below are bypassed; the dumps and DEBUG rules keep their own lines.
         if not (_ERROR.search(text) or _WARN.search(text)):
             if _PROGRESS.search(text):
@@ -193,7 +193,7 @@ PHASE_HEADER_WIDTH = 64
 def phase_header(text: str, *, width: int = PHASE_HEADER_WIDTH) -> str:
     """A phase as one rule row: ``── BACKEND: Rendering ──────────────────────────────────────────``.
 
-    The owner's first sketch was a bare ``======`` line above the phase, then "хотя наверное лучше было бы по-другому
+    The user's first sketch was a bare ``======`` line above the phase, then "хотя наверное лучше было бы по-другому
     придумать". A separate rule row costs a line that says nothing (and a phase cluster - Building, engine built,
     Building - turns into six rows), so the rule carries the phase itself: the same single ConsoleLine the filter
     would have emitted, painted bold/accent by its LEVEL_PHASE, with the horizontal rule extending past it. A phase

@@ -14,7 +14,7 @@ derive a fraction and call `pane.set_seek_ceiling(1.0 | None)` from `_apply_seek
 on the shipped surface and a second copy of the reach was the defect (CODE_PATTERNS §11). What SURVIVES, and what is
 pinned here, is the one SECONDS authority:
 
-* `ProcessTab._preview_seek_ceiling(owner, duration)` answers the whole clip whenever the owner may seek any frame
+* `ProcessTab._preview_seek_ceiling(user, duration)` answers the whole clip whenever the user may seek any frame
   (a usable display block, a finished file, a queue item) and the produced edge in seconds for a growing tail;
 * the value that reaches the BAR is that fact, published through `PreviewState.seek_ceiling`
   (`ProcessTab._push_preview_state`); `PreviewState.seekable_ceiling()` falls back to `produced` when it is `None`,
@@ -157,7 +157,7 @@ def _reach(tab: ProcessTab, duration: float = CLIP_SECONDS) -> float:
 def test_a_usable_block_lifts_the_ceiling_for_both_job_kinds(monkeypatch):
     """(c) The page says what can serve a frame: with a usable block both panes reach the whole timeline.
 
-    A preview's *painter* is still its tail (the owner's `may_paint` stays False until a strip press asks the block
+    A preview's *painter* is still its tail (the user's `may_paint` stays False until a strip press asks the block
     for one frame), but the block answers a press past the produced band with that requested frame, so the reach is the
     whole clip (see `test_preview_frame_on_demand.py`).
     """

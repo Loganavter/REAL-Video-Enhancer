@@ -261,9 +261,9 @@ def _restate_shell_surfaces(window, gutter, plate) -> bool:
 
     The colour is the WINDOW BODY (`dialog.background`), not the page: the original puts `#centralwidget` at #1f232a
     around a page of #16191d, so the rearmost surface is one step LIGHTER than the pages it frames (measured on the
-    owner's 2.4.x screenshot: the 9 px band left of the rail is #1f232a while the rail and the column are #16191d).
+    user's 2.4.x screenshot: the 9 px band left of the rail is #1f232a while the rail and the column are #16191d).
     Painting `surface.page` here made the window edge and the page the same colour, which is a look the original never
-    has (owner, 2026-12-09: "не прописали правильный самый задний фон").
+    has (user, 2026-12-09: "не прописали правильный самый задний фон").
 
     Returns `False` when the palette has neither token; the build path treats that as a broken startup order.
     """
@@ -646,11 +646,11 @@ class MainWindowShell:
         QMetaObject.connectSlotsByName(window)
         # The window paints the page colour itself. Every surface inside is token-painted, and a surface that fails to
         # paint (a missing token, a widget built before the theme) then shows the DESKTOP through a compositing WM -
-        # observed 2026-11-22 on the owner's screen as a ghost window. An opaque backdrop makes that impossible.
+        # observed 2026-11-22 on the user's screen as a ghost window. An opaque backdrop makes that impossible.
         if not _restate_shell_surfaces(window, self.stackedWidget, self.page_plate):
             # Loud, not silent: with no backdrop the window is only opaque where its children happen to paint, and a
             # compositing WM shows whatever is behind through every surface that does not (a "ghost window" on the
-            # owner's screen, 2026-11-22). The theme is mandatory before the window is built, so a missing token here
+            # user's screen, 2026-11-22). The theme is mandatory before the window is built, so a missing token here
             # means the startup order broke - fail with the reason instead of shipping a see-through window.
             raise RuntimeError(
                 "window backdrop: the theme has no `surface.page` token, so the window would have no opaque "
@@ -659,7 +659,7 @@ class MainWindowShell:
         # Paint the backdrop ourselves - the reference host's `OpaqueFillHost` pattern: an explicit `paintEvent` fill
         # with `WA_TranslucentBackground` off and `autoFillBackground` off, and NO `WA_OpaquePaintEvent` (that flag is
         # for leaf widgets that fill their own rect; on a container whose children skip painting it leaves their areas
-        # unrepainted, which is the stale-fragment bug this comment used to prescribe). The see-through the owner saw
+        # unrepainted, which is the stale-fragment bug this comment used to prescribe). The see-through the user saw
         # through the preview pane turned out to be environment-level - it reproduces in BlinkTable and in Telegram
         # Desktop on the same mutter/NVIDIA session and never in a screenshot (session note §20) - so it must not be
         # bought with a flag that breaks repainting.
@@ -668,7 +668,7 @@ class MainWindowShell:
         # the picture is identical, but the compositor has to blend it instead of trusting the opaque region. That is the
         # scanout test - and it must not touch the decorations. (Marking the window translucent did force compositing,
         # but Qt gives a translucent window NO frame, so the title bar - the only place to grab the window - vanished;
-        # owner, 2026-11-22.)
+        # user, 2026-11-22.)
         import os as _os
 
         if _os.environ.get("RVE_UI_NO_BACKDROP_PAINT"):
@@ -680,7 +680,7 @@ class MainWindowShell:
             # the anti-pattern the reference host spells out - "that flag plus a skipped/disabled update punches
             # see-through holes through the window chrome" (BlinkTable `ui/widgets/shelf/widget.py`, OpaqueFillHost).
             # Here it cost stale pixels: a sub-tab switch or a render start left fragments of the previous page because
-            # nothing repainted the area the new content did not cover (owner, 2026-11-22, healed by a window resize).
+            # nothing repainted the area the new content did not cover (user, 2026-11-22, healed by a window resize).
             # The canopy below is the reference host's pattern instead: the widget paints its own rect, the flag that
             # tells Qt "I paint everything, do not repaint for me" is NOT set.
             window.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
@@ -692,11 +692,11 @@ class MainWindowShell:
         # The nav stack needs the same guarantee `TopTabHost` gives its sub-tabs: `QStackedLayout` in StackOne mode lays
         # out only the page it shows, so `procPage`/`settingsPage`/`downloadPage` sat at Qt's 640x480 while hidden and
         # the audit caught exactly that (2026-11-22). Showing one then clips its content at the old width until a window
-        # resize - the owner's "the right 15 % never repaints".
+        # resize - the user's "the right 15 % never repaints".
         from PySide6.QtCore import QEvent, QObject
 
         # Bisect switches: the "fit every page + settle" pass is the newest geometry work in the shell and a Resize ->
-        # layout -> resize feedback loop would look exactly like the owner's staircase after a resize. Each switch
+        # layout -> resize feedback loop would look exactly like the user's staircase after a resize. Each switch
         # removes one half so the loop can be attributed instead of guessed.
         import os as _fit_env
 
@@ -732,7 +732,7 @@ class MainWindowShell:
                 # not the stack's outer rect: the outer size is 2*PAGE_INSET_H wider and 2*PAGE_INSET_V taller than the
                 # box `QStackedLayout` actually gives a page. Laying every page out for the outer size (and leaving it
                 # where it was) meant the first painted frame of a page carried content laid out for a box 20 px wider
-                # and 10 px taller than the page it sits in, and Qt's own layout pass then corrected it - the owner's
+                # and 10 px taller than the page it sits in, and Qt's own layout pass then corrected it - the user's
                 # "content of every new page jumps up 5-10 px to the right place as soon as I touch it" (2026-11-23).
                 # `contentsRect()` is exactly the rect the stacked layout will apply, so the settle pass below lays the
                 # page out for its final box and the first frame is already right.
@@ -814,7 +814,7 @@ class MainWindowShell:
 
         apply_wheel_requires_focus(window)
         # The clipped-edge fade: content that continues past a scroll area's edge fades out by alpha instead of being cut
-        # by a hard line (owner's ongoing requirement). It was switched off while the render-time freeze was being
+        # by a hard line (user's ongoing requirement). It was switched off while the render-time freeze was being
         # diagnosed; the freeze turned out to be the render log re-wrapping itself (§24), and the fade is a cheap painted
         # overlay again (24 px fill per edge, no QGraphicsEffect - an effect renders the whole widget per paint). So it is
         # ON by default; `RVE_UI_EDGE_FADE=0` turns it off for an A/B.
@@ -1004,7 +1004,7 @@ class MainWindowShell:
         # The product name, not the Qt context: the field used to read "MainWindow" in the title bar of BOTH languages
         # (the source string doubled as the context). A product name is not translated, so no catalogue key is added.
         self._window.setWindowTitle("REAL Video Enhancer")
-        # Owner, 2026-12-04 ("нужно добавить этим 4м кнопкам тултипы"): each rail button names its page on hover. The
+        # User, 2026-12-04 ("нужно добавить этим 4м кнопкам тултипы"): each rail button names its page on hover. The
         # strings go through the catalogue like every tab title; the four words are not in `TRANSLATIONS` yet, so a
         # Russian UI shows the English word until the catalogue carries them (falling back to the source is the
         # table's stated rule - a second translation table here would be the drift this seam exists to prevent).

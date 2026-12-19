@@ -1,6 +1,6 @@
 """What a file name may advertise: the stages the RENDER runs, never the state of a widget that will not run.
 
-Owner report (2026-12-02, a crop of the General tab): the output field read
+User report (2026-12-02, a crop of the General tab): the output field read
 
     clip_1440_20s_drunet_custom-model(6).pth_24.0fps_2880x2160.mkv
 
@@ -19,11 +19,11 @@ That leaves the name: Deblur was missing from the tag list entirely (a stage tha
 stage whose combo reads `None` was named `_none` (a stage that cannot run and is named), and a name derived in a
 session with Denoise on was frozen in the field by the storing rule (`test_output_path_owner.py` §3). This file pins
 the rule the tags follow - `_active_stages`: the switch is checked AND the combo names a model, visibility irrelevant,
-Deblur included - and the owner's own screen as a derivation, never against a live window.
+Deblur included - and the user's own screen as a derivation, never against a live window.
 
 Red-before (`harness/docs/CODE_PATTERNS.md` §9): dropping the `isChecked()` test makes the first test green with a
 `_drunet` tag again; dropping the `"None"`/`""` test names a stage the backend cannot run; dropping Deblur from
-`_output_stages` loses `_nafnet-gopro`; taking the model from the raw combo without the switch reads the owner's name
+`_output_stages` loses `_nafnet-gopro`; taking the model from the raw combo without the switch reads the user's name
 straight off his screenshot. Runs offscreen only (`qapp` is not needed: the fixture is data).
 """
 
@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _owner_screen(tmp_path, *, field: str = "", settings=None, denoise: bool = False):
-    """The owner's crop as data: `clip_1440_20s`, Upscale on with his custom 2x model, no restoration stage.
+    """The user's crop as data: `clip_1440_20s`, Upscale on with his custom 2x model, no restoration stage.
 
     The models are the ones his name carries: the upscale combo is a CUSTOM file (`custom-model(6).pth`, which
     `getModelDisplayName` lower-cases verbatim - it has no " (" to cut), and the denoise combo is the DRUNET entry a
@@ -74,7 +74,7 @@ class _ComboText:
 
 
 def test_an_unchecked_stage_contributes_no_tag(tmp_path):
-    """The owner's screenshot: Denoise's combo still says DRUNET, the switch is off, and the name must not care."""
+    """The user's screenshot: Denoise's combo still says DRUNET, the switch is off, and the name must not care."""
     window = _owner_screen(tmp_path, denoise=False)
 
     assert window._output_path_tags() == ("_custom-model(6).pth",), window._output_path_tags()
@@ -95,7 +95,7 @@ def test_a_checked_stage_whose_combo_names_no_model_is_not_named(tmp_path):
     """The combo's `None`/"" entry is the absence of a model (`ProcessTab.pipeline_facts.chosen` reads it so).
 
     `getCurrentRenderOptions` hands that text to the backend as the model, so such a stage cannot run; naming it was
-    the mirror image of the owner's complaint - a stage in the name that no render would perform.
+    the mirror image of the user's complaint - a stage in the name that no render would perform.
     """
     window = _owner_screen(tmp_path)
     general = window.page_handles.general
@@ -155,7 +155,7 @@ def test_the_render_options_gate_a_stage_on_its_switch():
         assert f"{stage} = None" in body, stage
 
 
-# --- 3. the order, and the owner's name as a derivation --------------------------------------------------------
+# --- 3. the order, and the user's name as a derivation --------------------------------------------------------
 
 
 def test_every_running_stage_is_named_in_the_file_name_s_own_order(tmp_path):
@@ -177,7 +177,7 @@ def test_every_running_stage_is_named_in_the_file_name_s_own_order(tmp_path):
 def test_an_existing_file_moves_the_suffix_and_never_the_base_name(tmp_path):
     """The folder's file is an answer to the collision, not the name: the base stays the one the options derive.
 
-    This is the second half of the owner's sentence - *"имя он почему-то всегда берет то которое существует в папке,
+    This is the second half of the user's sentence - *"имя он почему-то всегда берет то которое существует в папке,
     вместо нового"*: the name a render already wrote must come back one counter higher, with the current stage tags.
     """
     window = _owner_screen(tmp_path)

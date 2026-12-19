@@ -132,7 +132,7 @@ def state_text(state, *, now: float | None = None) -> str:
         reason = failure_reason(state.error)
         return f"{line} {reason}" if reason else line
     if state.status == "cancelled":
-        # The row stays in the queue: say how far it got and what to do next (owner, 2026-12-03).
+        # The row stays in the queue: say how far it got and what to do next (user, 2026-12-03).
         return (f"Cancelled at {percentage(state)}% after {short_duration(state.elapsed())}. "
                 f"Put it back to work from the queue menu.")
     if state.status == "done":

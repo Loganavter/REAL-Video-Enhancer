@@ -3,7 +3,7 @@
 Why this exists: the Home page's 25 pt display label asks for the family ``Fira Mono``
 (``src/ui/text/typography.py::DISPLAY_PT``, ``src/ui/pages/home_page.py``). A host that has Fira **Code** installed but
 not Fira **Mono** answers ``fc-match "Fira Mono"`` with ``NotoSans-Regular``, and Qt then paints the heading in the
-wrong face without a word. The owner decided to bundle the face rather than accept the fallback.
+wrong face without a word. The user decided to bundle the face rather than accept the fallback.
 
 ``ensure()`` is the one entry point. It is idempotent: the first call loads the bundled TTFs with
 ``QFontDatabase.addApplicationFont`` and caches the family names Qt reports; every later call returns the same tuple

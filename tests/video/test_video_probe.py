@@ -62,7 +62,7 @@ def test_nonsense_values_do_not_raise():
 def test_hdr_mode_follows_the_signal_not_the_bit_depth():
     """A 10-bit bt709 clip is not HDR; queuing it as HDR cost half the frame rate (2026-12-09).
 
-    The queue passed `--hdr_mode` for `videoBitDepth > 8`, so `Untitled1.mov` (10-bit, MediaInfo: bt709) ran a
+    The queue passed `--hdr_mode` for `videoBitDepth > 8`, so `clip1.mov` (10-bit, MediaInfo: bt709) ran a
     bt2020 pipe that the bt709 encoder converted back on the CPU: 14 fps against 25 with the flag off, frame 93.0 vs
     40.1 ms per frame. The bit depth still decides the DELIVERY (10-bit output); it must not decide this.
     """

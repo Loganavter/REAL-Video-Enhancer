@@ -70,7 +70,7 @@ def test_a_resize_does_not_leave_a_correction_for_the_next_turn():
     for _ in range(6):
         app.processEvents()
     after = [stack.widget(index).geometry().getRect() for index in range(stack.count())]
-    assert before == after, "a page's geometry changed after the resize settled - that is the jump the owner sees"
+    assert before == after, "a page's geometry changed after the resize settled - that is the jump the user sees"
     _assert_pages_fill_the_contents_rect(window)
     window.close()
 
@@ -98,6 +98,6 @@ def test_a_page_switch_leaves_nothing_to_correct_on_the_next_turn():
         after = snapshot(page)
         assert before == after, (
             f"page {index} ({type(page).__name__}) still changed its contents after the switch settled - that is the "
-            "one-frame geometry the owner sees as content moving"
+            "one-frame geometry the user sees as content moving"
         )
     window.close()

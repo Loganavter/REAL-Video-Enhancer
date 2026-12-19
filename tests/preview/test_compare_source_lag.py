@@ -1,6 +1,6 @@
 """The compare's source ask: which arrival answers it, which is only a walk frame, and which generation it belongs to.
 
-The owner's 2026-12-02 log is the brief, and its numbers are the fixtures:
+The user's 2026-12-02 log is the brief, and its numbers are the fixtures:
 
 * ``compare: the source frame is 6.048s idx=145 for an ask of 6.548s (delta -0.500s, 12.0 frames at 24.00 fps)`` -
   6.048 is exactly ``6.548 - COMPARE_LEAD_FRAMES / 24 fps``. It is the FIRST frame of the walk the decoder publishes
@@ -47,7 +47,7 @@ from src.preview.use_cases import job, present, supply, transport  # noqa: E402
 
 FPS = 24.0
 LEAD_FRAMES = 12                     # ProcessTab.COMPARE_LEAD_FRAMES
-ASK = 6.548                          # the owner's ask, and the moment the pane shows
+ASK = 6.548                          # the user's ask, and the moment the pane shows
 WALK = 6.048                         # the first frame of the ask's walk: ASK - 12 frames / 24 fps
 
 
@@ -171,7 +171,7 @@ def test_another_moment_keeps_the_ask_generation():
 
 
 def test_a_walk_frame_behind_the_ask_does_not_consume_the_watch(monkeypatch):
-    """The owner's exact numbers: an ask at 6.548, a walk frame at 6.048, and 6.548 already in the register.
+    """The user's exact numbers: an ask at 6.548, a walk frame at 6.048, and 6.548 already in the register.
 
     The 6.048 frame is the first picture of the ask's own walk (`ASK - lead`). It is a real picture of an earlier
     moment and must still reach the register, but it is NOT what the ask asked for: the watch stays open, no gap line
@@ -319,7 +319,7 @@ class _RecordingDecoder:
 
 
 def test_a_point_ask_names_its_own_frame_and_a_span_ask_keeps_the_lead():
-    """The owner's 11-frame case (2026-12-03): `the source frame is 6.006s for an ask of 6.467s`.
+    """The user's 11-frame case (2026-12-03): `the source frame is 6.006s for an ask of 6.467s`.
 
     A point ask (the LMB flash) names ONE frame; handing it the compare's LEAD made the walk start at
     `target - lead`, and the pane's moment gate refused the only arrival - the flash stayed empty. A SPAN ask
@@ -403,7 +403,7 @@ def test_the_two_halves_are_distinct_pictures_although_the_32x18_hash_can_collid
 
     # The limitation, stated: a plain nearest 2x resample is invisible to the 32x18 point sample.
     assert fingerprint(nearest_twice) == fingerprint(source), (
-        "the hash changed for a plain resample - then the owner's equal line would mean something else")
+        "the hash changed for a plain resample - then the user's equal line would mean something else")
     assert fingerprint(fitted_source) == fingerprint(source)
 
     # A detail-adding 2x result does hash differently - so the hash cannot be told to be an identity test in general.

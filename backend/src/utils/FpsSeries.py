@@ -2,7 +2,7 @@
 
 Why a series and not the per-phase averages: `phases_ms_per_frame` is one number per stage, averaged over the whole
 run. Averaging is exactly what erases the thing a curve is for - a model swap mid-run, a stall while the writer
-drains, a section where the pipeline fell apart - and the owner asked for the shape of the run instead of its mean
+drains, a section where the pipeline fell apart - and the user asked for the shape of the run instead of its mean
 (2026-11-28: "а в чем великий смысл тут у колонки Phases? Показали бы уж лучше какой-нибудь график обработки").
 
 What is stored
@@ -19,7 +19,7 @@ the same number the report publishes as ``run.frames`` and divides every ``phase
 
 It used to be the loop's ``frames_rendered``, which is a different quantity: that one advances by
 ``ceilInterpolateFactor`` per delivered frame and again for every CFR hold copy the VFR fix inserts, so it counts PIPE
-SLOTS, not frames. Measured on the owner's 2026-12-02 run: 493 frames processed, a series ending at frame 628
+SLOTS, not frames. Measured on the user's 2026-12-02 run: 493 frames processed, a series ending at frame 628
 (1.274x) over the same 22.17 s clock - every window rate inflated by that ratio, and a batch of held copies read as a
 135 fps burst in a pipeline that delivers 22. The two counters cannot share one axis, and the frames the model
 produced are ``profile["frames"]``. ``next_sample_frame`` therefore takes the profile and nothing else: a caller has

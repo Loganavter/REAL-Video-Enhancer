@@ -57,7 +57,7 @@ from ..layout.layout_metrics import scale_layout
 #: defaults to centre, which would move every value to the middle of its box.
 SPIN_ALIGNMENT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 
-#: The process column's width in DESIGN px (owner, 2026-11-24): the desired width grows with the UI factor - 500 ->
+#: The process column's width in DESIGN px (user, 2026-11-24): the desired width grows with the UI factor - 500 ->
 #: 750 at 1.5 -> 1000 at 2.0 - and `layout_policy` decides whether it fits beside the preview or the page stacks. It is
 #: a design value, so every resolve goes through `scaled_px()`/`layout_decision()` at apply time, never at import.
 PROCESS_COLUMN_PX = COLUMN_DESIGN_PX
@@ -66,26 +66,26 @@ PROCESS_COLUMN_PX = COLUMN_DESIGN_PX
 #: one family of surfaces instead of cards plus a square band.
 TRANSPORT_PLATE_RADIUS_PX = 10
 
-#: The plate's gap to the splitter in DESIGN px (owner, 2026-12-01): the same six the layout policy already reserves
+#: The plate's gap to the splitter in DESIGN px (user, 2026-12-01): the same six the layout policy already reserves
 #: between the two panes, so the plate stops one pane-gap short of the handle instead of painting flush against it.
 #: It is the ROW LAYOUT's right margin (`_apply_plate_pad`), resolved at the factor in force - never a width written
 #: onto the plate, so a narrow pane shrinks the plate with it and nothing has to be re-stated after a gesture.
 TRANSPORT_PLATE_PAD_PX = PANE_GAP_PX
 
-#: The air above the tab strip (owner, 2026-12-09: the four tab buttons needed a gap at the top). The strip is the
+#: The air above the tab strip (user, 2026-12-09: the four tab buttons needed a gap at the top). The strip is the
 #: first thing in the settings column, so with a zero top margin its buttons' rounded plates were cut by the column's
 #: edge and read as a band rather than as chips. One page margin (9) is the same distance the rows below already keep.
 TAB_STRIP_TOP_INSET_PX = 9
 
 #: The preview column's plate radius. The same family value as the column's card: a plate the picture sits in, with the
-#: picture surface clipped to it so the four corners are round rather than painted over (owner, 2026-12-09).
+#: picture surface clipped to it so the four corners are round rather than painted over (user, 2026-12-09).
 PREVIEW_PLATE_RADIUS_PX = 10
 
-#: The column CONTENT plate's radius (owner, 2026-12-09). One surface for the tab strip, the tab's content and the
+#: The column CONTENT plate's radius (user, 2026-12-09). One surface for the tab strip, the tab's content and the
 #: inference controls, rounded top and bottom like the deck's own cards; the shell's page plate is the ground behind it.
 CONTENT_PLATE_RADIUS_PX = 10
 
-#: The content plate's TOKEN - switched OFF on purpose (owner, 2026-12-09: "а лучше временно заглуши ту подложку").
+#: The content plate's TOKEN - switched OFF on purpose (user, 2026-12-09: "а лучше временно заглуши ту подложку").
 #: With `None` the column paints nothing and the tab strip, the tab's content and the inference controls sit straight on
 #: the shell's page plate (`surface.page`), which is then the column's ground. The radius above stays, so restoring
 #: the plate is this one line: put `"surface.page"` back. The host's top inset stays either way, so the chips keep their
@@ -107,7 +107,7 @@ TRANSPORT_BUTTON_MAX_HEIGHT_PX = 55
 TRANSPORT_GLYPH_WIDTH_PX = 40
 TRANSPORT_GLYPH_HEIGHT_PX = 45
 
-#: The preview band's aspect ratio (owner, 2026-11-24): in stacked mode the preview's height is 16:9 of its width,
+#: The preview band's aspect ratio (user, 2026-11-24): in stacked mode the preview's height is 16:9 of its width,
 #: never a share of the window. 16/9 is width/height, so the height is width * 9 / 16.
 PREVIEW_BAND_ASPECT_W = 16
 PREVIEW_BAND_ASPECT_H = 9
@@ -163,7 +163,7 @@ class _PageLayoutFilter(QObject):
 
 # --- the tab strip's geometry policy (host side) ------------------------------------------------
 #
-# Owner, 2026-11-21: "the Log label is clipped and scroller arrows appear". Both halves of that are the strip's
+# User, 2026-11-21: "the Log label is clipped and scroller arrows appear". Both halves of that are the strip's
 # geometry, and the strip is a host component here: the toolkit's `TopTabBar` fixes each tab to its own `sizeHint`
 # and the strip to the sum, so a bar narrower than that sum draws its last tabs past its own edge - they are not
 # reachable at all, because the overflow bar is a HOVER-only affordance (it cannot be found by a user who does not
@@ -234,7 +234,7 @@ class TabButtonFactory:
     re-created in the new order. So the list is NOT the tab order by itself - `live()` is, and every question the host
     asks (how wide is the strip, which button is index N, which one carries the selection) must go through it. The
     Settings strip inserts RVE Settings at index 0, which is exactly how it came to answer for three dead `' '` buttons
-    while the inference strip answered correctly (owner, 2026-12-04: the Settings chips painted no label).
+    while the inference strip answered correctly (user, 2026-12-04: the Settings chips painted no label).
     """
 
     def __init__(self) -> None:
@@ -482,7 +482,7 @@ class TabStripHost(QObject):
             else:
                 button.set_override_bg_color(None)
             # ... and the plate is the tab's STATE, not a hover target: without this the variant's hover layer is
-            # appended ON TOP of the override and the active tab loses its plate under the pointer (owner, 2026-12-02:
+            # appended ON TOP of the override and the active tab loses its plate under the pointer (user, 2026-12-02:
             # "у активированной кнопки ховер снимал эффект активации"). `bg_locked` returns the base only, so the
             # selected tab keeps the plate while an INACTIVE tab still answers hover. The toolkit's `top_tab` variant
             # solved the same symptom for its own bars by composing checked+hover in the resolver - RVE's strip is a
@@ -633,7 +633,7 @@ class ProcPagePage:
         # source all four nav pages show. A page-level fill here would cover that plate and square off its corners.
         self.procPage = SurfacePanel(background_token=None)
         self.procPage.setObjectName(u"procPage")
-        # The page body scrolls (owner, 2026-11-24). At a raised factor the content is taller than the window and the
+        # The page body scrolls (user, 2026-11-24). At a raised factor the content is taller than the window and the
         # process column wider than the page, so the alternative to a scroll surface is squeezing (which is what the
         # owner reported) or clipping. The surface is the toolkit's own `OverlayScrollArea`, not a stock `QScrollArea`:
         # this page paints from tokens and a stock area brings the widget style back. `content_inset=0` because there is
@@ -642,7 +642,7 @@ class ProcPagePage:
         # bar is up or not. The invariant is "the width never depends on the scroll position", and an overlay bar gets
         # it for free while a reserved strip pays for it with a permanent gutter (measured 2026-12-09: a strip costs 10
         # design px of every page, and this area's bar only comes up on the tallest ones).
-        # The 8 px the owner saw was NOT this area: it was the General tab's own scroll area (`scrollArea_4`), whose bar
+        # The 8 px the user saw was NOT this area: it was the General tab's own scroll area (`scrollArea_4`), whose bar
         # took its strip from the rows. This page's bar never came up in that session (`procPageScroll` max=0 in both
         # the closed and the open state).
         self.pageScroll = OverlayScrollArea(self.procPage, content_inset=0, reserve_scrollbar_space=False,
@@ -661,7 +661,7 @@ class ProcPagePage:
         # rich-text panes are the toolkit's `RichTextView`, which carries its own plate.
         self.gridLayout_3 = QGridLayout(self.pageScrollBody)
         self.gridLayout_3.setObjectName(u"gridLayout_3")
-        # The preview column is a PLATE (owner, 2026-12-09: "подложку у превьювера тоже нужно сделать скруглённые
+        # The preview column is a PLATE (user, 2026-12-09: "подложку у превьювера тоже нужно сделать скруглённые
         # углы"): `dialog.background` - the original's `#previewSubContainer` - with the family's 10 px radius. Its
         # children are masked to that rounded rect (`_RoundedClip` below), because the picture surface paints an opaque
         # matte and would otherwise square the corners off.
@@ -822,7 +822,7 @@ class ProcPagePage:
         sizePolicy5.setVerticalStretch(0)
         sizePolicy5.setHeightForWidth(self.processContainer.sizePolicy().hasHeightForWidth())
         self.processContainer.setSizePolicy(sizePolicy5)
-        # The column is STATED at the factor in force, not merely capped: the owner asked for 500/750/1000 exactly, and
+        # The column is STATED at the factor in force, not merely capped: the user asked for 500/750/1000 exactly, and
         # the content's own hint at 1.5 (668 px) is narrower than 750, so a maximum alone would leave the column short.
         # A narrower window is carried by the page scroll area above, not by squeezing this column.
         # The width is now the SPLIT's to state (`_apply_split_sizes`): the design 500 is the default split, and a drag
@@ -835,7 +835,7 @@ class ProcPagePage:
         self.verticalLayout_7.setObjectName(u"verticalLayout_7")
         scale_layout(self.verticalLayout_7, margins=(0, 10, 0, 0))
         # NO fill on the column body: the only thing that ever showed of it was the band behind the transport row
-        # (owner, 2026-11-28: "сделай подложку скругленной и убери снизу лишний пад"). The row carries its own rounded
+        # (user, 2026-11-28: "сделай подложку скругленной и убери снизу лишний пад"). The row carries its own rounded
         # plate now (`widget_13`), so a full-height `dialog.background` under it would paint a square band with dead
         # space below the controls.
         # The column's content plate, currently OFF (`CONTENT_PLATE_TOKEN`): the tab strip, the tab's content and the
@@ -849,7 +849,7 @@ class ProcPagePage:
         #: hint is the five tab labels (measured 668 px at 1.0 against a 500 px column), so `MinimumExpanding` made the
         #: hint the strip's minimum and the column's - the page then had to pin the strip to the pane with
         #: `setFixedWidth` after every gesture, and a pin that outlived its pane laid the whole tab out at a width nobody
-        #: could see (the owner's clipped rows after a slow drag). The policy says it once; the width is the layout's.
+        #: could see (the user's clipped rows after a slow drag). The policy says it once; the width is the layout's.
         sizePolicy6 = QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         sizePolicy6.setHorizontalStretch(0)
         sizePolicy6.setVerticalStretch(0)
@@ -880,7 +880,7 @@ class ProcPagePage:
             tab_style=strip_style,
             chrome_inset=0, tab_radius=4, pane_fill_token=None)
         self.processSettingsContainer.setObjectName(u"processSettingsContainer")
-        # The chips are their own rounded plates (owner, 2026-12-09): the host's top margin was hardcoded to 0, which
+        # The chips are their own rounded plates (user, 2026-12-09): the host's top margin was hardcoded to 0, which
         # put the first row against the column's edge and cut its top corners. `chrome_inset` stays 0 (it also states
         # the pane's side inset); only the air above is added.
         self.processSettingsContainer.layout().setContentsMargins(0, scaled_px(TAB_STRIP_TOP_INSET_PX), 0, 0)
@@ -888,7 +888,7 @@ class ProcPagePage:
         self.processSettingsContainer.setSizePolicy(sizePolicy3)
         self.processSettingsContainer.setMinimumSize(QSize(0, 0))
         self.processSettingsContainer.setMaximumSize(QSize(16777215, 16777215))
-        # The run card and the transport are ONE card (owner, 2026-12-02, mockup
+        # The run card and the transport are ONE card (user, 2026-12-02, mockup
         # projects/rve/docs/design/mockups/panel-2026-12-02/panel.html). Its plate is built HERE, before the General page,
         # because that
         # page fills it - the counters, the ONE bar and the fps/status/elapsed readouts - while the transport's two
@@ -926,9 +926,9 @@ class ProcPagePage:
         self.verticalLayout_24.addWidget(self.processSettingsContainer)
         # The settings block TAKES the column's leftover height (stretch 1), and the transport row keeps its own height
         # at the bottom: the content area reaches the row instead of stopping at its hint and leaving a gap
-        # (owner, 2026-11-28: "почему-то окно контента не уехало вслед за виджетом вниз ... не растянулось").
+        # (user, 2026-11-28: "почему-то окно контента не уехало вслед за виджетом вниз ... не растянулось").
         self.verticalLayout_21.addWidget(self.widget_2, 1)
-        # NO panel behind the transport row (owner, 2026-11-27: "нужно ещё линию под контролами убрать - она инфу
+        # NO panel behind the transport row (user, 2026-11-27: "нужно ещё линию под контролами убрать - она инфу
         # дублирует"). The row is a control strip, not a card of its own: the plate it wears IS the run card now, and
         # `bottomMenuSubContainer` paints nothing at all.
         self.widget_24 = QWidget(self.widget_13)
@@ -954,7 +954,7 @@ class ProcPagePage:
         # QPushButton's own policy: as wide as it needs, exactly as tall as its hint - the toolkit button would
         # otherwise fill the cell and grow past the Designer's 55 px ceiling in a taller row.
         self.startRenderButton.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        # ONE transport button (owner, 2026-11-24): play and pause are the same control seen twice - the glyph is the
+        # ONE transport button (user, 2026-11-24): play and pause are the same control seen twice - the glyph is the
         # ACTION the press performs, exactly like the preview's own transport (`icon=(play, pause)` = unchecked,
         # checked). Checked means "a job is running"; `ProcessTab._set_render_controls` is the one writer of that state.
         # Both glyphs are paint-time handles: the bundled art is white and the card's plate is the theme's surface, so a
@@ -987,13 +987,13 @@ class ProcPagePage:
         self.killRenderButton.setIconSize(QSize(TRANSPORT_GLYPH_WIDTH_PX, TRANSPORT_GLYPH_HEIGHT_PX))
         self.onRenderButtonsContiainer.addWidget(self.killRenderButton)
         self.generalSettings_page.infoRunActions.addLayout(self.onRenderButtonsContiainer)
-        # NO retained boxes (owner, 2026-11-24, asked directly): keeping the boxes of the hidden pause/kill pair made
+        # NO retained boxes (user, 2026-11-24, asked directly): keeping the boxes of the hidden pause/kill pair made
         # the row stable across states, but it also reserved their 84 px - and nothing is hidden in any state now, so no
         # policy may claim a box (`tests/test_render_row_geometry.py` pins all three states).
         #
         # ONE bar, and it is the run card's (`GeneralSettingsPage.infoProgress`, row 2 of the card): the page's
         # `_render_run_status` is its only writer, from the same frame/total pair the card's counter line states. The
-        # transport's own `ToastProgressBar` is GONE - two bars showing one render could disagree (owner, 2026-12-02).
+        # transport's own `ToastProgressBar` is GONE - two bars showing one render could disagree (user, 2026-12-02).
         # The handle keeps its name and its type's read API (`value()`/`maximum()`, what the control channel samples).
         self.progressBar = self.generalSettings_page.infoProgress
         # The transport row's CELL: a horizontal layout whose right margin is the pane gap. The plate is its only item
@@ -1008,7 +1008,7 @@ class ProcPagePage:
         self._render_row_in_flow = True
         self.verticalLayout_21.addLayout(self.renderRowBox)
         # There is no status line here. A `progressDetail` caption lived under the row (2026-11-22) and then under the
-        # render card, and the owner has now removed it for good (2026-11-28: "подписи надо убрать было"): the run
+        # render card, and the user has now removed it for good (2026-11-28: "подписи надо убрать было"): the run
         # card already states the frame counter, the percent, the remaining time, fps and the elapsed clock, so the
         # line was a duplicate under the controls. `ProcessTab` no longer produces it.
         #
@@ -1054,13 +1054,13 @@ class ProcPagePage:
         self._base_grid_bottom = self.gridLayout_3.contentsMargins().bottom()
         # The boundary between the preview and the column: ONE live splitter, rebuilt when a mode needs the other
         # orientation (Qt cannot re-orient a `QSplitter`). Its sizes are re-applied on every policy pass, so a resize
-        # and a scale change both keep the split. `_settings` is the owner the window hands over; a page built without
+        # and a scale change both keep the split. `_settings` is the user the window hands over; a page built without
         # one keeps the design split and stores nothing.
         self._split = None
         self._split_orientation = None
         self._applying_split = False
         #: The boundary's gesture: the handle is under the mouse. Nothing about the geometry is bracketed by it - both
-        #: panes and the settings tab follow the splitter live (owner, 2026-12-01) - it only closes the persistence
+        #: panes and the settings tab follow the splitter live (user, 2026-12-01) - it only closes the persistence
         #: bracket, so a drag writes its split once on release instead of once per pixel.
         self._split_drag = False
         self._pending_split: dict[str, str] = {}
@@ -1131,7 +1131,7 @@ class ProcPagePage:
 
     def _tab_page(self, index: int):
         # The tab strip's order: General, Encoder Options, Render Queue, Logs. Advanced moved to the settings page
-        # (owner, 2026-12-04); this tuple follows the host's own order, so it is four entries, not five.
+        # (user, 2026-12-04); this tuple follows the host's own order, so it is four entries, not five.
         builders = (
             self.generalSettings_page,
             self.encoder_options_page,
@@ -1161,7 +1161,7 @@ class ProcPagePage:
     def preview_nav_rows(self):
         """The preview column's own rows, in reading order: bar → scrubber → time codes.
 
-        The BAR is the one navigable row the owner asked for: every transport/zoom/mode button of the pane's
+        The BAR is the one navigable row the user asked for: every transport/zoom/mode button of the pane's
         `PreviewControls` (built by the process tab, so it is discovered here at key time, never enumerated at build).
         The SCRUBBER is the pane's `PreviewTimeline`; Down from the bar lands on it and Up returns. The TIME-CODE band
         is last: `DoubleSpinBox` is a typed field, so Up/Down stay navigation keys (the toolkit's value-edit contract,
@@ -1325,7 +1325,7 @@ class ProcPagePage:
                 self._column_floor_px(),
             )
             # A collapsed band is the same cascade with the preview out of the sum: the column takes the body's whole
-            # content width. In side mode this is the candidate the owner asked for (the column widens); in stack mode
+            # content width. In side mode this is the candidate the user asked for (the column widens); in stack mode
             # it was already full width, and collapsing reclaims the vertical space.
             if self._preview_collapsed:
                 mode = STACK
@@ -1383,7 +1383,7 @@ class ProcPagePage:
                             handle_width=self._split_handle_design_px(), children_collapsible=False)
         splitter.setObjectName(u"previewSplitter")
         # The two panes sit on ONE ground (the shell's page plate), so the
-        # handle must not draw a bar between them - it still drags (owner, 2026-12-09: "сплиттер стоит сделать
+        # handle must not draw a bar between them - it still drags (user, 2026-12-09: "сплиттер стоит сделать
         # невидимым"). `set_divider_visible` is the toolkit's spelling; the width stays, so the gesture keeps its grab
         # area.
         splitter.set_divider_visible(False)
@@ -1410,7 +1410,7 @@ class ProcPagePage:
         Nothing is clamped after the fact: `QSplitter` honours its children's minimum sizes, so a drag that would
         collapse either side simply stops there. In `side` the floors are widths - the preview's 320 px usability floor
         and the column's own content floor (the width the General tab needs to stop scrolling inside itself) - and the
-        panes keep the column's mode-dependent VERTICAL policy (owner, 2026-11-24: the render row and the status line
+        panes keep the column's mode-dependent VERTICAL policy (user, 2026-11-24: the render row and the status line
         must always be visible). `Minimum` has no ShrinkFlag, so `qSmartMinSize` takes the column's size hint as its
         minimum: in `side` the column shares its row with the preview and can yield to the tab pane's own scroll
         (`Preferred`, which has ShrinkFlag), while in `stack` it IS the page's height and keeps `Minimum`. In `stack`
@@ -1512,7 +1512,7 @@ class ProcPagePage:
                 gap = splitter.handleWidth()
                 applied = self._side_column(column, extent, gap)
                 splitter.setSizes([applied, max(1, extent - gap - applied)])
-                # TRACE the width statement when it CHANGES: the owner reports the column growing (and the tab's
+                # TRACE the width statement when it CHANGES: the user reports the column growing (and the tab's
                 # content narrowing) when a stage card opens (2026-12-09). The line names every input this decision
                 # read - the policy's column, the floor, the saved split, the extent - so "who widened it" is answered
                 # by the log instead of by two screenshots.
@@ -1526,7 +1526,7 @@ class ProcPagePage:
                 return applied
             natural_preview, natural_column = self._stack_natural_split()
             # A collapsed band is not part of the page's height: it is hidden, its handle is hidden with it, and the
-            # column takes the whole split (this is the "collapsing reclaims the vertical space" half of the owner's
+            # column takes the whole split (this is the "collapsing reclaims the vertical space" half of the user's
             # rule). Reserving the hidden pane's height would make a collapsed 1.0 page scroll for a band nobody sees.
             if self._preview_collapsed:
                 natural_total = natural_column
@@ -1550,7 +1550,7 @@ class ProcPagePage:
         always exactly one gap short of its cell without anyone stating its width.
 
         The stacked footer is the page viewport's full width while the column is the body's (18 px narrower), and the
-        plate kept its gap there too (owner, 2026-12-01) - so the footer's margin pays the body frame as well.
+        plate kept its gap there too (user, 2026-12-01) - so the footer's margin pays the body frame as well.
         """
         pad = self._transport_plate_pad_px()
         self.renderRowBox.setContentsMargins(0, 0, pad, 0)
@@ -1570,7 +1570,7 @@ class ProcPagePage:
     def _begin_split_drag(self) -> None:
         """The handle is under the mouse: close the persistence bracket, and nothing else.
 
-        Owner, 2026-12-01: "нужно убрать подход фриза и обновлять постоянно". The earlier cut froze the preview's
+        User, 2026-12-01: "нужно убрать подход фриза и обновлять постоянно". The earlier cut froze the preview's
         updates and pinned the tab host's size for the gesture; both are gone, and so is the second half of the same
         idea - releasing and re-pinning the column's strips. There is nothing to release: the strips answer their
         layout, so the splitter's own per-pixel resize reaches the preview, the tab host, the card and the ribbon

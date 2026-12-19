@@ -5,7 +5,7 @@ reach, and the `f done / total` readout. No Qt, no widget, no host object: every
 the page already holds, so the numbers can be checked with no window and no render.
 
 Why they live outside `ProcessTab`. The same quantity used to be computed in two places and the copies drifted; the
-owner's 2026-11-26 screenshot is the case that named the class - an export at frame 67 of 493 with a fully blue strip,
+user's 2026-11-26 screenshot is the case that named the class - an export at frame 67 of 493 with a fully blue strip,
 because the pane reported the whole clip as produced for a `DISPLAY_FEED` while the render stood at 14 %. One
 derivation per number, one caller per derivation, is the guard that cannot drift apart.
 
@@ -53,13 +53,13 @@ def produced_seconds(kind: PreviewBackendKind, *, fraction: float, duration: flo
 
     A finished file is fully produced - and so is a queue item, which is a finished file the queue owns (its whole
     length exists the moment it opens). EXCEPT while that very item is the live render: then the pane is showing the
-    render's output, and the queue file's own length would paint the whole bar blue at 37 % (owner, 2026-12-02:
+    render's output, and the queue file's own length would paint the whole bar blue at 37 % (user, 2026-12-02:
     "голубая линия абсолютно до конца доходит, а пишется что у нас лишь 37 % готово" - on the Render Queue tab,
     where the queue pane owns the surface and `kind` is QUEUE_FILE). `queue_rendering` is the page's answer to "is
     the shown item the job?", and only then does the band fall back to the render's share. Everything else is a live
     render and the band is its progress - including an EXPORT whose pane follows the display feed: that pane used to
     report the whole clip as produced, so a render at 14 % showed the whole bar blue and the grey "not upscaled yet"
-    half never appeared (owner, 2026-11-26, screenshot of an export at frame 67/493 with a fully blue strip). The feed
+    half never appeared (user, 2026-11-26, screenshot of an export at frame 67/493 with a fully blue strip). The feed
     can seek anywhere on demand, but that is the CEILING (`reach_seconds`), not the produced share.
     """
     if duration <= 0.0:

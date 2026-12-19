@@ -1,6 +1,6 @@
 """The encoded stream is described by the SOURCE, not by a toggle or a hard-coded encoder line.
 
-What was measured (2026-12-09, the owner's `Untitled1.mov`, MediaInfo: bt709, 10-bit HEVC): with `--hdr_mode` the
+What was measured (2026-12-09, the user's `clip1.mov`, MediaInfo: bt709, 10-bit HEVC): with `--hdr_mode` the
 pipe was `rgb48le`/bt2020 while the encoder line said bt709, so ffmpeg inserted a matrix conversion on the CPU -
 frame 73.9 ms against 29.5 with the flag off, and the file's HDR tags lied about its own pixels. A control on plain
 ffmpeg reproduced it: the same write with `bt709` output cost 74.5 ms/frame, with `bt2020nc` 13.2 ms/frame.

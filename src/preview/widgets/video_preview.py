@@ -81,7 +81,7 @@ MAX_ZOOM = 8.0
 #: One physical wheel notch. Qt reports wheel deltas in 120ths of a notch on every platform, so the factor is
 #: `WHEEL_ZOOM_PER_NOTCH ** (delta / 120)` - a coalesced burst of N notches and N separate notches then produce the
 #: same total zoom, which a fixed per-EVENT step cannot do (BlinkTable: `ui/canvas_infra/viewport/zoom.py:135-147`,
-#: the reference the owner named). 1.1 per notch is that reference's step.
+#: the reference the user named). 1.1 per notch is that reference's step.
 WHEEL_UNITS_PER_NOTCH = 120.0
 WHEEL_ZOOM_PER_NOTCH = 1.2
 #: How far the pointer must travel before an LMB press becomes a pan instead of the compare flash.
@@ -93,7 +93,7 @@ PAN_THRESHOLD_PX = 3.0
 #: NEAREST on every magnification, like the reference viewer. BlinkTable's own constant says why in one line:
 #: `DEFAULT_INTERPOLATION_METHOD = "NEAREST"` - "it is the only filter whose result is the real pixels (blocks you can
 #: count), and every other choice is a taste for smoothing". Its zoom is CONTINUOUS, so the blocks widen smoothly as
-#: the wheel turns; a ladder is what makes that look jerky (owner, 2026-11-25: "почему у нас зум очень неплавный? У
+#: the wheel turns; a ladder is what makes that look jerky (user, 2026-11-25: "почему у нас зум очень неплавный? У
 #: нас заданы большие шаги" + "напомни как blinktable всегда делает nearest"). Minification (fit and below) keeps the
 def pair_distance_frames(source_s: float, result_s: float, frame_seconds: float) -> float:
     """How far apart two moments are, in the PANE's own frames.
@@ -118,7 +118,7 @@ def wheel_zoom_factor(angle_delta: float | None) -> float | None:
 
     Proportional to the magnitude: `120` is one notch (`x1.1`), `240` is two (`x1.21`), `60` is half (`x1.0488`). A
     fixed step per event - what this surface used to do - makes the gesture depend on how many notches the OS happened
-    to bundle, which is exactly the "jerky" zoom the owner reported (owner, 2026-11-24: "посмотри почему у нас
+    to bundle, which is exactly the "jerky" zoom the user reported (user, 2026-11-24: "посмотри почему у нас
     зуммирование какое-то рванное, эталон - blinktable").
     """
     if not angle_delta:
@@ -148,8 +148,8 @@ PAIR_SYNC_SLACK_S = 0.0625
 #: `PAIR_SYNC_SLACK_S / 3` (= one frame at 24 fps) rather than a second hand-picked number.
 SOURCE_HALF_FRAME_S = PAIR_SYNC_SLACK_S / 3.0
 
-#: The divider fades out this long after the pointer leaves it (owner, 2026-11-26: "фейд до 1 секунды срезать"), and the grip that stays is this visible: a rule at zero
-#: alpha would leave nothing to aim at, and a rule at full alpha would sit over the picture for ever (owner, 2026-11-26:
+#: The divider fades out this long after the pointer leaves it (user, 2026-11-26: "фейд до 1 секунды срезать"), and the grip that stays is this visible: a rule at zero
+#: alpha would leave nothing to aim at, and a rule at full alpha would sit over the picture for ever (user, 2026-11-26:
 #: "после того как курсор ушел - фейдом пропадало в течение 2 секунд (только ручка была видна с альфой 20%)").
 DIVIDER_FADE_S = 1.0
 DIVIDER_REST_ALPHA = 0.2
@@ -203,7 +203,7 @@ class VideoPreviewSurface(QRhiWidget):
         #: for the HUD-less draw log and for the standing-source ask (`_request_standing_original`).
         self._progress = (0.0, 0.0, 0.0, 0.0)
         self._panning = False
-        #: Pan delta accumulated since the last paint. A mouse reports faster than the pane paints (the owner's drag
+        #: Pan delta accumulated since the last paint. A mouse reports faster than the pane paints (the user's drag
         #: measured 85 motion/s against 6-17 passes/s), so applying one pan per EVENT throws the rest away between
         #: frames. Accumulating and applying once per pass is what makes the picture follow the hand instead of the
         #: event rate (review 2026-12-04, "frame-locked coalescing").
@@ -213,7 +213,7 @@ class VideoPreviewSurface(QRhiWidget):
         self._pan_anchor = QPointF()
         self._showing_original = False
         #: The LMB compare's own label. The flash paints the SOURCE, and on a faithful upscale that picture differs
-        #: from the result by only a few levels per channel - measured 2026-12-04 at the owner's pane size: 2.59 % of
+        #: from the result by only a few levels per channel - measured 2026-12-04 at the user's pane size: 2.59 % of
         #: pixels above 8 levels, 0.00 % on a small one. A state the eye cannot verify reads as "it did not switch",
         #: so the pane says it: a plate in the corner while the hold is on, with the moment being compared.
         self._original_badge = QLabel(self)
@@ -261,7 +261,7 @@ class VideoPreviewSurface(QRhiWidget):
         self._divider_timer = None
         #: The identity of the source picture the host handed over (`("frame", n)`, its media time) and the moment the
         #: pane asked for it. The compare's "last step" is the DRAW, and a draw that cannot name both halves cannot
-        #: answer "what was on screen when the offset happened" (owner, 2026-11-25).
+        #: answer "what was on screen when the offset happened" (user, 2026-11-25).
         self._original_shown: tuple[str, int] | None = None
         self._original_time: float | None = None
         self._original_ask_time: float | None = None
@@ -348,7 +348,7 @@ class VideoPreviewSurface(QRhiWidget):
             # An EMPTY publication is "nothing this tick", NEVER "clear". The explicit `set_result(None)` (no object at
             # all) is the only way to empty the pane. A decoder publishes an empty frame at a seek, and treating it as a
             # clear dropped the painted pair: the compare then had no result to pair with, the source that arrived a
-            # moment later (asked at press time since `dde970ca`) painted ALONE, and the owner saw the original with an
+            # moment later (asked at press time since `dde970ca`) painted ALONE, and the user saw the original with an
             # empty right half - the mirror image of the same defect (measured 2026-11-27: `frame gui_ms=-` then
             # `pair lone half=source why=no-result-on-screen` and `draw mode=sbs half=lone:source`).
             return
@@ -690,9 +690,9 @@ class VideoPreviewSurface(QRhiWidget):
         if not present and not original_shown:
             return   # nothing was drawn: no line (the caller already knows about planes, see `_on_rhi_draw`)
         # `half` is a CLAIM and it is derived, not assumed: the line used to say "pair" for every compare paint, and in
-        # the owner's 14:22 session it said `half=pair` for two paints whose `result_fp` was `-` (no right half on
+        # the user's 14:22 session it said `half=pair` for two paints whose `result_fp` was `-` (no right half on
         # screen). A log that asserts a pair it does not have is the same defect as a pair gate that trusts a number
-        # (owner, 2026-11-27: "затерся, а апскейл справа больше не появлялся"). Say which half is missing, always.
+        # (user, 2026-11-27: "затерся, а апскейл справа больше не появлялся"). Say which half is missing, always.
         # Both halves are judged by the CALLER's verdicts, which know what the renderer actually drew: a YUV result has
         # no QImage, and a held pair's source has no snapshot, yet both are on screen (measured 2026-11-27: lines saying
         # `lone:source`/`lone:result` for draws whose every moment had `painted pair` behind it).
@@ -713,7 +713,7 @@ class VideoPreviewSurface(QRhiWidget):
         fields["generation"] = int(self._painted_generation)
         fields["result_fp"] = "-" if result is None or result.isNull() else self._fingerprint(result)
         # GEOMETRY, because "one half is smaller during the render and full after it" is a number, not an impression
-        # (owner, 2026-11-26: "во время рендера почему-то оба видео меньше, а после - целиком заполняют"). The pane fits
+        # (user, 2026-11-26: "во время рендера почему-то оба видео меньше, а после - целиком заполняют"). The pane fits
         # `_image_size()` into the view rect, so the drawn size depends on the PICTURE's pixel size: a live tail frame
         # and the finished file's frame can differ by a whole factor of two, and then the fit (and the letterbox the eye
         # reads as "smaller") changes with the source of the picture.
@@ -769,7 +769,7 @@ class VideoPreviewSurface(QRhiWidget):
                 why = "moment"
             elif snapshot is not None:
                 why = "accepted"
-        # PERMANENT DECISION LINE (owner, 2026-12-02: full logging, always on): one line per CHANGE of this answer,
+        # PERMANENT DECISION LINE (user, 2026-12-02: full logging, always on): one line per CHANGE of this answer,
         # never per paint. It names the three numbers that decide whether an LMB flash can paint - what moment is on
         # screen, what generation the pane holds, and what the producer offered - so "the flash did nothing" is
         # answered from the file instead of a one-off probe.
@@ -822,7 +822,7 @@ class VideoPreviewSurface(QRhiWidget):
         cheapest interpolation there is, and the only one that adds no information. The comparison then shows two
         pictures of the same pixel size, so every difference on screen is one the upscaler produced rather than a
         smoothing artefact of the viewer, and the source pixel at (x, y) lands on the same screen point in both states
-        (owner, 2026-11-23). In `sbs` that same step is what makes the half-width original the same size as the
+        (user, 2026-11-23). In `sbs` that same step is what makes the half-width original the same size as the
         result, i.e. the same apparent scale with no second zoom to keep in sync.
         """
         if snapshot is None:
@@ -874,7 +874,7 @@ class VideoPreviewSurface(QRhiWidget):
             # number independently (`fit_box`), so a 4:3 source in a 421x512 pane becomes a 420x314 payload whose
             # aspect is 0.32 % wide; scaling the source into it with `KeepAspectRatio` gave 418x314 and the draw
             # then stretched that back to 420 - a further 0.48 %. The original therefore sat on a DIFFERENT pixel
-            # grid than the result, which reads as "the frame is a bit wider" (owner, 2026-11-25). Within rounding
+            # grid than the result, which reads as "the frame is a bit wider" (user, 2026-11-25). Within rounding
             # noise the source is scaled to the frame EXACTLY: same grid, honest compare, no invented geometry.
             source_aspect = picture.width() / float(picture.height())
             frame_aspect = target.width() / float(target.height())
@@ -934,7 +934,7 @@ class VideoPreviewSurface(QRhiWidget):
         # The view rect flips between the whole pane (single/split) and the RIGHT HALF (sbs with a pair), so its fit
         # scale halves or doubles. Zoom is a source-pixel scale, so keeping the number made the same picture read as
         # half the magnification relative to fit: 1:1 in sbs (4x the half's fit) landed on 2x the single fit - the
-        # owner's "100% zoom in sbs is 50% in single, half-way back from fit" (2026-12-14). Carry the RELATIVE zoom
+        # user's "100% zoom in sbs is 50% in single, half-way back from fit" (2026-12-14). Carry the RELATIVE zoom
         # (factor / fit) across the mode switch; a fitted view stays fitted, and a resize keeps its absolute factor.
         old_fit = float(self._fit_scale())
         old_zoom = float(self.zoom())
@@ -970,7 +970,7 @@ class VideoPreviewSurface(QRhiWidget):
         # RE-FEED the renderer, do not just ask for a repaint: a mode change made while the job that owned the pictures
         # had already released its RHI resources left the result half BLACK - the pane still held the picture (and its
         # size, which is why the rects were right) but the renderer's texture was gone and a repaint re-drew nothing
-        # (owner, 2026-11-26: in sbs the right half stayed empty until a new frame arrived). Handing the painted pair
+        # (user, 2026-11-26: in sbs the right half stayed empty until a new frame arrived). Handing the painted pair
         # over again marks the upload dirty and rebuilds it.
         if self._pair.refresh():
             self.update()
@@ -1101,13 +1101,13 @@ class VideoPreviewSurface(QRhiWidget):
         """
         # A picture, not an image: on the YUV playback path `_frame` is ALWAYS None (the pixels are the three planes),
         # so keying this guard on `_frame` meant the compare modes never asked for the source there - the standing
-        # original was simply never fetched and sbs/split painted the result half with nothing beside it (owner's
+        # original was simply never fetched and sbs/split painted the result half with nothing beside it (user's
         # screenshot, 2026-11-26: "ещё side by side почему-то мертв").
         if self._view_mode == "single":
             return
         # NO `_has_picture()` GUARD. It used to require a result frame, so a compare opened on an EMPTY pane (a queue item
         # with `produced=0`, a finished render whose tick has stopped, a preview that never played) asked nobody: the
-        # owner's log shows the mode switch and then not one `compare:` line, and the source half waited for a picture
+        # user's log shows the mode switch and then not one `compare:` line, and the source half waited for a picture
         # that would never come (2026-11-26: "почему мы не можем отобразить одновременно два кадра, а очень долго ждем
         # оригинал"). The source is the one picture that CAN be shown; ask for it at the playhead the pane stands on.
         _, _, playhead, _ = self._progress
@@ -1193,7 +1193,7 @@ class VideoPreviewSurface(QRhiWidget):
 
     def wheelEvent(self, event) -> None:  # noqa: N802 - Qt spelling
         if not self._over_picture(event.position()):
-            # Outside the picture there is nothing to zoom: the empty pane is not the gesture's zone (owner, 2026-11-27).
+            # Outside the picture there is nothing to zoom: the empty pane is not the gesture's zone (user, 2026-11-27).
             event.ignore()
             return
         angle = event.angleDelta().y()
@@ -1206,7 +1206,7 @@ class VideoPreviewSurface(QRhiWidget):
         if factor is None:
             event.accept()
             return                      # a zero delta is not a zoom; a pixel-only device answers `zoom raw` above
-        # ONE scale for both halves, so the wheel means the same thing wherever it is turned (owner, 2026-11-26: "в
+        # ONE scale for both halves, so the wheel means the same thing wherever it is turned (user, 2026-11-26: "в
         # режиме side by side по оригиналу не работает зумирование, почему-то можно только на upscale"). In `sbs` the
         # anchor is MIRRORED into the result's half: the pan is shared, so anchoring where the pointer is on the left
         # would slide the result's content out from under a pointer that is not on it - and the mirrored point keeps
@@ -1303,13 +1303,13 @@ class VideoPreviewSurface(QRhiWidget):
             self._panning = True
             self._pan_anchor = position
             # The hand belongs to the GESTURE, not to one button: a middle-button pan that kept the arrow read as
-            # "the picture did not take the press" (owner, 2026-12-04: "курсор на руку то не меняется").
+            # "the picture did not take the press" (user, 2026-12-04: "курсор на руку то не меняется").
             self._set_pan_cursor(True)
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton:
             # The `split` divider is a CONTROL and the only thing in a compare mode that takes a press: grabbing it must
-            # happen before the compare consumption below, or the divider can never be moved (owner, 2026-11-26:
+            # happen before the compare consumption below, or the divider can never be moved (user, 2026-11-26:
             # "было бы неплохо добавить видимый сплитер который передвигать можно").
             if self._divider_hovered(position):
                 self._dragging_split = True
@@ -1317,7 +1317,7 @@ class VideoPreviewSurface(QRhiWidget):
                 event.accept()
                 return
             # A compare mode has nothing to "flash" - the source already stands beside the result - and there the
-            # picture IS a draggable surface: ONE policy in every compare mode (owner, 2026-11-26: "во всех режимах
+            # picture IS a draggable surface: ONE policy in every compare mode (user, 2026-11-26: "во всех режимах
             # сравнения должна быть одинаковая политика взаимодействия - лкм - оригинал (если один кадр), лкм+зажатие -
             # панарамирование со сменой курсора на руку"). The middle button keeps working everywhere for the habit it
             # already built, and the divider (above) stays the one control that takes a press before the picture does.
@@ -1408,7 +1408,7 @@ class VideoPreviewSurface(QRhiWidget):
                     event.accept()
                     return
                 # The compare stays ON while the drag runs: panning moves the view over the same picture, so the
-                # original is exactly what the eye wants to inspect there (owner, 2026-11-25: "чтобы во время
+                # original is exactly what the eye wants to inspect there (user, 2026-11-25: "чтобы во время
                 # панорамирования показывался оригинал, а не апскейл"). The release ends it, like any hold; the
                 # geometry is shared, so the result appears where the drag left the picture.
                 self._left_press = None
@@ -1429,7 +1429,7 @@ class VideoPreviewSurface(QRhiWidget):
 
         A LOST RELEASE is also handled here: a hold that leaves the pane and ends outside it gets no
         `mouseReleaseEvent`, and the pane then stayed on the original for ever - the transport read the source's
-        duration (0:00) and the next presses changed nothing (owner, 2026-12-02: "лог врёт - ничего не
+        duration (0:00) and the next presses changed nothing (user, 2026-12-02: "лог врёт - ничего не
         переключается", two identical pictures at 0:00.626 / 0:00.000). If the button is no longer down, the hold
         ends with the pointer.
         """
@@ -1469,7 +1469,7 @@ class VideoPreviewSurface(QRhiWidget):
             if self._showing_original:
                 # The drag KEEPS the compare on (it inspects the original), so the release is what ends it. Without
                 # this the pane stayed on the original for ever: `_panning` took the early return above, and the only
-                # place that clears the flag and calls `set_original(None)` was never reached (owner, 2026-11-25:
+                # place that clears the flag and calls `set_original(None)` was never reached (user, 2026-11-25:
                 # "после отжимания панорамирования кадр к апскейлу не возвращается").
                 self._showing_original = False
                 self._update_original_badge()
@@ -1505,7 +1505,7 @@ class VideoPreviewSurface(QRhiWidget):
 
         * the CLEAR colour, which is the theme's picture surface (a dark matte in dark, the page's paper in light) -
           without this the letterbox and the empty pane keep the previous look, and the light theme's whole previewer
-          reads dark (owner, 2026-12-05);
+          reads dark (user, 2026-12-05);
         * the ORIGINAL badge's QSS string (`_style_original_badge`), whose plate/ink pair is rebuilt from the new
           tokens - and the zoom plate's, which wears the same recipe.
 
@@ -1520,7 +1520,7 @@ class VideoPreviewSurface(QRhiWidget):
     def samples_nearest(self) -> bool:
         """Whether the view is magnified (or exactly 1:1) and therefore sampled with `Nearest` AT REST.
 
-        Magnification is where the owner wants crisp source pixels; below 1 the linear sampler averages, because
+        Magnification is where the user wants crisp source pixels; below 1 the linear sampler averages, because
         nearest-neighbour MINIFICATION is aliasing, not sharpness. The FIT view draws at `_fit_scale()`, not at
         `_zoom`, so it is the effective scale that decides - a fit of a frame SMALLER than the pane does magnify.
 
@@ -1549,7 +1549,7 @@ class VideoPreviewSurface(QRhiWidget):
         """The manual floor: 1:1 for a frame that fits at or above native, else the whole-frame fit.
 
         Frames are now handed to the pane at their own size, so a 2880x2160 result in a ~420 px pane fits at ~0.15.
-        Flooring every manual step at 1:1 put the whole frame a factor of seven away from the wheel: in the owner's
+        Flooring every manual step at 1:1 put the whole frame a factor of seven away from the wheel: in the user's
         session 270 wheel-out notches all answered `zoom=1.000 fit=0` and only the Fit button could show the picture
         (measured 2026-12-14). The floor is `min(1:1, fit)`: a manual step can walk back to the whole frame, never past
         it into gutters, and 1:1 stays reachable when the frame is SMALLER than the pane (fit > 1.0).
@@ -1623,7 +1623,7 @@ class VideoPreviewSurface(QRhiWidget):
 
         The host reads it to keep the LIVE FEED off the pane while the gesture runs (`ProcessTab._on_display_frame`):
         each feed frame is a full-size upload (1720x1290, 8.9 MB) on the same GPU the inference is saturating, and
-        during a drag those uploads are pictures of the moment the eye is not on (owner, 2026-12-04: the pan ran at
+        during a drag those uploads are pictures of the moment the eye is not on (user, 2026-12-04: the pan ran at
         17.7 draws/s during a render against 48.7/s right after it, with the CPU pass at 0.03 ms - the cost was the
         feed's uploads, not the drawing).
         """
@@ -1658,7 +1658,7 @@ class VideoPreviewSurface(QRhiWidget):
     def _set_pan_cursor(self, panning: bool) -> None:
         """The pan's cursor, in one place: the hand while the gesture runs, the pointer's own cursor after it.
 
-        Two bugs came from setting it ad hoc (owner, 2026-12-04): a middle-button pan never took the hand at all, and
+        Two bugs came from setting it ad hoc (user, 2026-12-04): a middle-button pan never took the hand at all, and
         a hold that ended OUTSIDE the widget left `_panning` armed - the next move over the pane then painted a hand
         with no button down and moved the picture under it.
         """
@@ -1723,10 +1723,10 @@ class VideoPreviewSurface(QRhiWidget):
 
         The clamp is not a corner case: a queue item is decoded AT THE PANE'S BOX, so at Fit and at 1:1 the picture is
         exactly the pane and `_clamp_pan` pins the pan to zero - every drag over it was a full RHI pass for a movement
-        that never happened (owner, 2026-12-04: "панорамирование сильно подлагивает хотя операция должна быть крайне
+        that never happened (user, 2026-12-04: "панорамирование сильно подлагивает хотя операция должна быть крайне
         лёгкой"; his own stats show the pass is 0.03-0.05 ms, so the cost was the repaints, not the drawing).
         """
-        # THE SLI the owner's complaint is about: how long between the mouse moving and the picture showing it. The
+        # THE SLI the user's complaint is about: how long between the mouse moving and the picture showing it. The
         # stamp is taken per motion and consumed by the next pass (`_on_rhi_draw`), so a wide frame rate with a low,
         # even latency reads differently from the same rate with a 100 ms tail (review, 2026-12-04).
         self._pan_moved_at = time.perf_counter()
@@ -1737,7 +1737,7 @@ class VideoPreviewSurface(QRhiWidget):
         if (self._pan[0], self._pan[1]) == before:
             return False
         # Level 2 only: one line per motion event is a flood, and a pan that LOOKS slow is either "the moves are not
-        # arriving" or "the clamp swallowed them" - both are visible here and nowhere else (owner, 2026-12-04).
+        # arriving" or "the clamp swallowed them" - both are visible here and nowhere else (user, 2026-12-04).
         if telemetry.level() >= 2:
             telemetry.event("pan", dx=f"{float(dx):.1f}", dy=f"{float(dy):.1f}",
                             x=f"{self._pan[0]:.1f}", y=f"{self._pan[1]:.1f}",
@@ -1830,9 +1830,9 @@ class VideoPreviewSurface(QRhiWidget):
 
         Read from the PANE's own pictures, not from the writer: `set_source` refuses a snapshot further than half a
         frame from the result on screen, so a source in hand IS that result's partner. While it is missing, `sbs` keeps
-        drawing the one picture it has, at FULL size - a two-half layout with an empty half is a hole the owner reads as
+        drawing the one picture it has, at FULL size - a two-half layout with an empty half is a hole the user reads as
         a defect ("с дырой на месте где должен был быть оригинал", 2026-11-27), and the picture that is there is a whole
-        picture, not half of a pair (measured in the owner's own log: `draw mode=sbs half=pair_held ... rect=950,289,950,713`
+        picture, not half of a pair (measured in the user's own log: `draw mode=sbs half=pair_held ... rect=950,289,950,713`
         - the result alone in its half, the other half empty).
         """
         if self._has_picture() and self._original is not None and not self._original.isNull():
@@ -1928,7 +1928,7 @@ class VideoPreviewSurface(QRhiWidget):
         # THE RESULT'S SCREEN BOX, with the source's own ASPECT. `set_original` scales the source to the result when it
         # arrives, but a picture that arrived BEFORE a result existed (or before a size change) keeps its own pixel size,
         # and a source from the render block arrives at the block's allocation box - so the two halves were laid out at
-        # wildly different sizes, each centred in its half: the "huge empty gap" between them (owner, 2026-11-26: "оба
+        # wildly different sizes, each centred in its half: the "huge empty gap" between them (user, 2026-11-26: "оба
         # видео сделают между собой огромный пустой промежуток места"). The invariant `set_view_mode` states is one
         # SCALE and each picture at its own aspect, so the box is the result's drawn size and a source with a different
         # aspect is fitted INTO that box (it letterboxes there instead of overflowing its half).
@@ -2057,7 +2057,7 @@ class VideoPreviewSurface(QRhiWidget):
         # A COMPARE MODE DRAWS TWO HALVES ONLY WHEN THEY ARE ONE COMMITTED PAIR. The writer holds (paints nothing) while
         # a result waits for its source, and the renderer used to keep drawing the standing source texture beside the
         # retained result - two pictures of DIFFERENT moments presented as a pair (measured live 2026-11-27: `half=pair_held`
-        # with the left half a wide frame and the right a close-up of the same scene, the owner's "пара не та"). The
+        # with the left half a wide frame and the right a close-up of the same scene, the user's "пара не та"). The
         # held state shows ONE picture - the one that was on screen - until a pair commits.
         source = self._source_size()
         if self._view_mode != "single" and not self._pair_on_screen():
@@ -2163,7 +2163,7 @@ class VideoPreviewSurface(QRhiWidget):
 
         A gesture that promises to move the view is a claim about the pane's state, and an empty pane has none: the
         compare press used to arm a pan and show `ClosedHandCursor` over nothing, and `pan_by` then clamped to zero
-        (owner, 2026-11-26: "при пустом экране можно зажать пустое место и курсор реально сменится - это неверно").
+        (user, 2026-11-26: "при пустом экране можно зажать пустое место и курсор реально сменится - это неверно").
         The pair writer's painted half is the other fact: a compare mode with only the source on screen IS a picture.
         """
         return self._has_picture() or self._pair.painted() is not None
@@ -2206,7 +2206,7 @@ class VideoPreviewSurface(QRhiWidget):
                                     dpr=round(float(self.devicePixelRatioF()), 2), mode=self._view_mode)
         rhi = self.rhi()
         if rhi is None:
-            # The platform has no QRhi at all (measured 2026-11-23 on the owner's Wayland/NVIDIA session: Qt prints
+            # The platform has no QRhi at all (measured 2026-11-23 on the user's Wayland/NVIDIA session: Qt prints
             # `QRhiWidget: No QRhi` after `eglSwapBuffers failed with 0x300d` and the widget is never composited).
             # Building anything here is meaningless and calling into a null RHI is how a paint path crashes; the pane
             # stays an empty plate and the log says which fallback exists (`RVE_UI_RASTER_PREVIEW=1`).
@@ -2320,7 +2320,7 @@ class VideoPreviewSurface(QRhiWidget):
             middle = self.width() / 2.0
             picture = self._frame_rect()
             # A seam belongs to a PAIR - and to a PICTURE: an empty pane draws nothing at all, and a pane with ONE
-            # picture is not divided (the owner's screenshot, 2026-11-27: a line down the middle of a single upscale
+            # picture is not divided (the user's screenshot, 2026-11-27: a line down the middle of a single upscale
             # while `sbs` waited for its source). The layout and the HUD ask the same question.
             if floor > 0 and not picture.isEmpty() and self._pair_on_screen():
                 top = max(0.0, picture.top())
@@ -2336,12 +2336,12 @@ class VideoPreviewSurface(QRhiWidget):
                 # An OUTLINED rule in TOOLKIT pixels: 1 px light, 2 px dark core, 1 px light. Narrower than the first
                 # cut (7/4 read heavy), scaled by `scaled_px` so a HiDPI window gets the same physical weight (owner,
                 # 2026-11-26). It fades out after the pointer leaves and leaves only the grip at 20 %, so the picture is
-                # never permanently divided by a line the owner is not using.
+                # never permanently divided by a line the user is not using.
                 alpha = self.divider_alpha()
                 side = float(scaled_px(1))
                 core = float(scaled_px(2))
                 rule = side + core + side
-                # A SEAM, not a highlight: a bright white rule at 0.90 glared over the picture (owner, 2026-11-26:
+                # A SEAM, not a highlight: a bright white rule at 0.90 glared over the picture (user, 2026-11-26:
                 # "линия крайне яркая"). The light edges carry the contrast at 0.38 and the dark core does the reading
                 # at 0.78, so the line is legible over a bright sky and a dark tree without being the brightest thing
                 # on screen - the GRIP is what says "control", and it is deliberately the softer of the two.
@@ -2350,7 +2350,7 @@ class VideoPreviewSurface(QRhiWidget):
                     rects.append((x - core / 2.0, top, core, bottom - top,
                                   rgba(colours["divider_outline"], 0.78 * alpha)))
                     rects.append((x + core / 2.0, top, side, bottom - top, rgba(colours["divider"], 0.38 * alpha)))
-                # The grip's own alpha runs from the owner's 20 % at rest to 55 % under the pointer: `max(0.2, alpha)`
+                # The grip's own alpha runs from the user's 20 % at rest to 55 % under the pointer: `max(0.2, alpha)`
                 # multiplied the tone-down's 0.55 into 11 % and the resting handle stopped reading as one.
                 grip_alpha = DIVIDER_REST_ALPHA + (0.55 - DIVIDER_REST_ALPHA) * alpha
                 grip_h = min(float(scaled_px(36)), max(float(scaled_px(24)), (bottom - top) * 0.12))

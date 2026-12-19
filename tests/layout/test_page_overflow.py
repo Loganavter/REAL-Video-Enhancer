@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 #: The size the other layout gates (`tests/test_page_fit_box.py`) measure the shell at.
 DEFAULT_SIZE = (1163, 900)
 
-#: The control the owner's report is about. It is pinned separately, below, because the generic gate names a row and
+#: The control the user's report is about. It is pinned separately, below, because the generic gate names a row and
 #: the row must stay recognisable.
 ENCODER_COMMAND = "EncoderCommand"
 
@@ -192,7 +192,7 @@ def _encoder_field(app, window) -> QWidget:
 def test_the_gate_still_names_the_shape_it_was_written_for():
     """A gate that cannot fail is a comment. Re-state the defect on the live field and require the gate to name it.
 
-    This is the record of the owner's report kept as a test: the field with a 900 px floor in a ~480 px column is
+    This is the record of the user's report kept as a test: the field with a 900 px floor in a ~480 px column is
     `EncoderCommand needs 900 px, box is 404 px`, and the gate has to say so.
     """
     app, window = _boot()
@@ -212,7 +212,7 @@ def test_the_gate_still_names_the_shape_it_was_written_for():
 
 
 def test_the_encoder_command_field_follows_its_column():
-    """The control from the owner's report: at layout width, expanding, and its long text readable inside that width."""
+    """The control from the user's report: at layout width, expanding, and its long text readable inside that width."""
     from PySide6.QtCore import Qt as QtCore_Qt
 
     app, window = _boot()

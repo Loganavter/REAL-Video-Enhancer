@@ -404,7 +404,7 @@ def test_a_probe_that_never_answers_falls_back_to_one_spawn_per_seek(monkeypatch
 def test_the_grid_is_fitted_not_a_median_and_the_frame_names_itself():
     """The container quantises PTS to milliseconds; a median of adjacent deltas inherits that error, a fit does not.
 
-    Measured 2026-11-25 on the owner's clip: 13 probed frames of a 23.976 source read back as a 42.000 ms pitch against
+    Measured 2026-11-25 on the user's clip: 13 probed frames of a 23.976 source read back as a 42.000 ms pitch against
     a true 41.708. Over a 20 s clip that is ~4 frames of drift, and it is why the pane could not name the frame it
     decoded - the request was published as the picture's time instead (`delta_s` structurally zero).
     """

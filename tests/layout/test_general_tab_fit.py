@@ -1,6 +1,6 @@
 """The General tab fits its column: no field is clipped at the column's edge, and a page return does not widen it.
 
-Owner report, 2026-11-24: with a clip loaded and upscaling enabled, going to Settings and back to Inference broke the
+User report, 2026-11-24: with a clip loaded and upscaling enabled, going to Settings and back to Inference broke the
 middle of the layout - the path field, the model combos and the queue button were cut at the column's edge.
 
 Two independent causes, both measured on this tree:
@@ -33,7 +33,7 @@ from PySide6.QtWidgets import QMainWindow  # noqa: E402
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-#: The page the owner ships at 1.0: a 500 px column in the design window.
+#: The page the user ships at 1.0: a 500 px column in the design window.
 WINDOW = (1163, 900)
 
 #: A path as long as the app's own auto-generated one - the string that used to set the pane's minimum width.
@@ -157,7 +157,7 @@ def test_the_cap_follows_the_pane_not_the_row_it_sizes(shell, qapp):
     label = Text(parent=row)
     label.setText("Upscale model")
     combo = ComboBox(row)
-    combo.addItem("2x-FutsuuAnime_Compressed_Lite_v1.0_2024-01-31.pth")
+    combo.addItem("2x-CustomAnime_Compressed_Lite_v1.0_2024-01-31.pth")
     row_layout.addWidget(label)
     row_layout.addWidget(combo)
     column.addWidget(row)

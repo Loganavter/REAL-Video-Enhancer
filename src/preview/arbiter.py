@@ -102,7 +102,7 @@ def _decide(rules: tuple[Rule, ...], facts: Mapping[str, object]) -> Verdict:
 
 
 def decide_seek(facts: Mapping[str, object]) -> Verdict:
-    """Which route answers this press: a refusal, the owner's route, or the total serve."""
+    """Which route answers this press: a refusal, the user's route, or the total serve."""
     return _decide(SEEK_RULES, facts)
 
 

@@ -58,14 +58,14 @@ _DELETED_GATES = (
 
 
 class _Reader:
-    """`DisplayReader` as the owner reads it: the block's attachment and nothing else."""
+    """`DisplayReader` as the user reads it: the block's attachment and nothing else."""
 
     def __init__(self, attached: bool = True) -> None:
         self.attached = bool(attached)
 
 
 class _Process:
-    """`subprocess.Popen` as the owner reads it: `poll()` is None while the renderer can answer."""
+    """`subprocess.Popen` as the user reads it: `poll()` is None while the renderer can answer."""
 
     def __init__(self, alive: bool = True) -> None:
         self.alive = bool(alive)
@@ -82,7 +82,7 @@ class _NeverCalledPane:
 
 
 def _page(**fields) -> SimpleNamespace:
-    """A page with the raw inputs the owner reads, at the defaults of an idle, unowned pane."""
+    """A page with the raw inputs the user reads, at the defaults of an idle, unowned pane."""
     values = dict(
         _queue_pane_owns=False,
         _queue_pane_decoder=None,
@@ -279,7 +279,7 @@ def test_inputs_of_maps_the_page_double_to_the_snapshot():
     """The ONE adapter: every raw field lands in the snapshot, including the `realpath` job identity.
 
     The item shown is spelled `/x/./a.mkv` and the render's input `/x/a.mkv`: the same file, so `queue_is_live_job`
-    is True even though the strings differ (the owner's "нет сравнения" case from 2026-12-02).
+    is True even though the strings differ (the user's "нет сравнения" case from 2026-12-02).
     """
     tail, decoder, queue_decoder, feed, pane = (object() for _ in range(5))
     display = _Reader()
@@ -350,7 +350,7 @@ def test_the_queue_items_decoder_is_its_clock_and_its_pane_is_the_surface():
 
 
 def test_an_empty_queue_field_with_a_live_render_is_the_feed_and_paints():
-    """The owner's "превью не поехало" (2026-12-02): Render Queue tab, 80 %, an EMPTY field holding every frame.
+    """The user's "превью не поехало" (2026-12-02): Render Queue tab, 80 %, an EMPTY field holding every frame.
 
     The queue tab owns the pane and shows no item - but a render is running, so the only thing there is to show IS
     the render. Falling through to the ordinary selection makes the export's feed the painter (and, for a preview,
@@ -370,7 +370,7 @@ def test_an_empty_queue_field_with_a_live_render_is_the_feed_and_paints():
 
 
 def test_the_queue_tab_showing_the_live_job_is_the_feed_and_can_compare():
-    """The owner's "нет сравнения" (2026-12-02): the queue tab at 80 % handed the pane to the item's INPUT.
+    """The user's "нет сравнения" (2026-12-02): the queue tab at 80 % handed the pane to the item's INPUT.
 
     With the item being rendered, the pane's picture with a compare is the renderer's own (the feed/tail), and the
     source is the job's input. A DIFFERENT finished item keeps the queue ownership (its decoder is the painter).
@@ -464,7 +464,7 @@ def test_a_pan_stands_the_feed_down_and_takes_its_want_with_it():
                              is_preview=False, paused=False, rendering=True, panning=True))
     assert (calm.may_paint, calm.may_want) == (True, True)
     assert (panning.may_paint, panning.may_want) == (False, False), (
-        "a pan must stand the feed down through the owner, and the renderer must stop producing its pictures")
+        "a pan must stand the feed down through the user, and the renderer must stop producing its pictures")
     assert panning.kind is calm.kind, "no new owner kind for a gesture - the same decision, one more input"
 
     loan = owner_of(_snap(display_attached=True, display=_Reader(), is_preview=True, paused=True,
@@ -576,10 +576,10 @@ def test_the_page_answers_the_backend_and_the_reach_from_one_decision(monkeypatc
     assert len(set(controller.kinds)) == 1, (
         f"the backend registered and the backend selected came from two decisions: {controller.kinds}")
     assert controller.kinds == [calls[0].kind, calls[0].kind], (
-        "the backend registered and selected is the owner's kind, read off the one decision")
+        "the backend registered and selected is the user's kind, read off the one decision")
     assert controller.observed is not None
     assert controller.observed["seek_ceiling"] == pytest.approx(0.5), (
-        "the reach is the owner's `may_seek_any`, not a second reader of the block")
+        "the reach is the user's `may_seek_any`, not a second reader of the block")
 
 
 # --- the queue item's own numbers (plan P3) ---------------------------------------------------------

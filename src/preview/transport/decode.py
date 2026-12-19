@@ -64,7 +64,7 @@ NO_PYAV = "PyAV is not installed: the file player needs `pip install av`"
 
 #: Containers store PTS rounded to whole milliseconds; the names this decoder is asked to find are exact (`n/fps`, or
 #: a request's seconds). Half a millisecond of slack is the exact inverse of that rounding: without it the frame whose
-#: stored PTS rounded UP reads as "after the target" and the PREVIOUS frame is published. Measured on the owner's clip
+#: stored PTS rounded UP reads as "after the target" and the PREVIOUS frame is published. Measured on the user's clip
 #: (2026-11-25): the name 3.21154s is stored as 3.212s, so `pts <= name` published 3.170s - one frame early, on half of
 #: all presses, while the render's own path (`-ss`, ceil) returned 3.212s. That one frame is the compare's desync.
 PTS_QUANTISATION_S = 0.0005
@@ -119,7 +119,7 @@ class VideoDecoder(QObject):
                  max_size: tuple[int, int] | None = None, content_time: bool = False,
                  color_space: str | None = None, color_range: str | None = None) -> None:
         super().__init__(parent)
-        #: Off until the owner asks for the level-2 `trace` lines (see `set_trace`).
+        #: Off until the user asks for the level-2 `trace` lines (see `set_trace`).
         self._trace_on = False
         self._rewind_walk: list[FrameRef] = []
         if pixel_format not in FORMATS:
@@ -356,7 +356,7 @@ class VideoDecoder(QObject):
         from the current read position instead of rewinding to a keyframe - the difference is measured, not stylistic:
         on a 1440p HEVC source an exact request with the rewind costs a median of 176 ms (p95 321) against 12.5 ms for
         one frame decoded in sequence (48 frames in 0.60 s, an 80 fps ceiling), and a compare asks once per playhead
-        step. At the old price the pair ran at a quarter of real time and arrived in two halves (owner, 2026-11-26:
+        step. At the old price the pair ran at a quarter of real time and arrived in two halves (user, 2026-11-26:
         "прям видно как сначала один рисуется, а затем другой - при воспроизведении ещё хуже"). A target BEHIND the read
         position still rewinds, so a press/scrub is unchanged.
         """
@@ -550,7 +550,7 @@ class VideoDecoder(QObject):
         # ONE resample, not two. `_fit` scaled the picture (YUV -> YUV) and `pack_frame` then converted it to the
         # requested pixel format - two full passes over the pixels to produce one picture. `pack_frame(size=)` does
         # both in a single swscale call, and the split instrument says the resample is the wall, not the codec:
-        # measured 2026-11-27 on the owner's 1440p source, 38.8 ms of every 66.7 ms frame was the pack against
+        # measured 2026-11-27 on the user's 1440p source, 38.8 ms of every 66.7 ms frame was the pack against
         # 27.8 ms of decode. `size` keeps the aspect and never upscales, the same rules `_fit` applied.
         return pack_frame(decoded, index, self._pixel_format, pts=pts, size=self._max_size,
                           color_space=self._color_space, color_range=self._color_range)

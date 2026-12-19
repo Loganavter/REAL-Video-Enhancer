@@ -1,4 +1,4 @@
-"""The queue row's PROPERTIES line, its badge, its path band and its resolution line - the owner's 2026-12-02 batch.
+"""The queue row's PROPERTIES line, its badge, its path band and its resolution line - the user's 2026-12-02 batch.
 
 Three crops, one row. What this file pins, each against a real `QueueRowButton` built by the production table:
 
@@ -83,10 +83,10 @@ def _toolkit(qapp):
 
 
 def _job(**overrides):
-    """One queued job with the fields a row states; a custom entry is tabled at a 4x placeholder (the owner's case)."""
+    """One queued job with the fields a row states; a custom entry is tabled at a 4x placeholder (the user's case)."""
     job = types.SimpleNamespace(
-        inputFile="D:/videos/native1440_20s.mkv",
-        outputPath="D:/out/native1440_20s.mkv",
+        inputFile="D:/videos/clip1440_20s.mkv",
+        outputPath="D:/out/clip1440_20s.mkv",
         videoWidth=1440,
         videoHeight=1080,
         videoFps=23.976,
@@ -175,16 +175,16 @@ def test_the_properties_tooltip_names_the_model_file_the_job_will_run(qapp):
     Two entries can share the factor; the file name is the only identity the job carries. The tooltip region the
     pointer lands on (the properties column) must carry it, and so must the painted line - both are `text.props`.
     """
-    job = _job(overrideUpscaleScale=2, upscaleModelFile="D:/models/Futsuu-Anime-Compact.pth")
+    job = _job(overrideUpscaleScale=2, upscaleModelFile="D:/models/Custom-Anime-Compact.pth")
     text = queue_row_text(job)
 
-    assert text.props == "● Interpolate 2x (interp.pth)  ● Upscale 2x (Futsuu-Anime-Compact.pth) · MKV", text.props
+    assert text.props == "● Interpolate 2x (interp.pth)  ● Upscale 2x (Custom-Anime-Compact.pth) · MKV", text.props
     facts = dict(text.region_tooltips)
-    assert "(Futsuu-Anime-Compact.pth)" in facts[QUEUE_REGION_PROPS], facts
+    assert "(Custom-Anime-Compact.pth)" in facts[QUEUE_REGION_PROPS], facts
 
     _table, _queue, row, _job_ = _table_row(qapp, overrideUpscaleScale=2,
-                                            upscaleModelFile="D:/models/Futsuu-Anime-Compact.pth")
-    assert "Futsuu-Anime-Compact.pth" in row.tooltip_for_region(QUEUE_REGION_PROPS), (
+                                            upscaleModelFile="D:/models/Custom-Anime-Compact.pth")
+    assert "Custom-Anime-Compact.pth" in row.tooltip_for_region(QUEUE_REGION_PROPS), (
         "the row's own hover for the properties column dropped the model")
 
 
@@ -291,7 +291,7 @@ def test_the_meta_line_wraps_to_two_rows_at_the_cards_narrow_column(qapp):
 
     rows = row.region_rows(QUEUE_REGION_TITLE)
     assert len(rows) == 3, f"the title block paints {len(rows)} rows: {[item.text for item in rows]}"
-    assert rows[0].text == "native1440_20s", "the name is not the first row"
+    assert rows[0].text == "clip1440_20s", "the name is not the first row"
     assert [item.text for item in rows[1:]] == ["1440 × 1080px,", "23.976 FPS"], (
         f"the resolution line broke as {[item.text for item in rows[1:]]}")
     for item in rows[1:]:
@@ -363,7 +363,7 @@ def _wait_for_decodes(qapp, timeout_ms: int = 5000) -> None:
 
 
 def test_a_real_middle_frame_replaces_the_thumbnail_plate(qapp):
-    """The owner's 2026-12-02 follow-up: *"нужно убрать заглушки ... и ставить реальное превью-кадр ... из середины"*.
+    """The user's 2026-12-02 follow-up: *"нужно убрать заглушки ... и ставить реальное превью-кадр ... из середины"*.
 
     The provider is the glue's decoder; the cache calls it ONCE per path, on a pool thread (never the GUI thread that
     paints), and the row's 64x36 region paints the returned frame with `image_fill="cover"` instead of the plate.
@@ -558,12 +558,12 @@ def _job_with_models(**overrides):
                 denoiseModelFile="D:/models/drunet_color.pth",
                 deblurModelFile="D:/models/deblur-anime.pth",
                 interpolateModelFile="D:/models/rife-4.25.pth",
-                upscaleModelFile="D:/models/2x-Futsuu-Anime(1).pth",
+                upscaleModelFile="D:/models/2x-Custom-Anime(1).pth",
                 overrideUpscaleScale=2, **overrides)
 
 
 def test_every_stage_that_runs_names_its_own_model():
-    """REPORTED 2026-12-11: the line read `Denoise, Deblur, Upscale 2x (2x-Futsuu-Anime(1...` - only the upscaler
+    """REPORTED 2026-12-11: the line read `Denoise, Deblur, Upscale 2x (2x-Custom-Anime(1...` - only the upscaler
     named its model, so the row said nothing about WHICH denoiser or deblurrer the job will run.
 
     Every enabled stage now states its model FILE (the identity the job carries), and the container keeps its place.
@@ -571,7 +571,7 @@ def test_every_stage_that_runs_names_its_own_model():
     text = queue_row_text(_job_with_models())
 
     assert text.props == ("● Denoise (drunet_color.pth)  ● Deblur (deblur-anime.pth)  "
-                          "● Interpolate 2x (rife-4.25.pth)  ● Upscale 2x (2x-Futsuu-Anime(1).pth) · MKV"), text.props
+                          "● Interpolate 2x (rife-4.25.pth)  ● Upscale 2x (2x-Custom-Anime(1).pth) · MKV"), text.props
     assert text.props_short == ("● Denoise  ● Deblur  ● Interpolate 2x  "
                                 "● Upscale 2x · MKV"), text.props_short
     facts = dict(text.region_tooltips)
@@ -588,7 +588,7 @@ def test_the_model_names_fall_back_when_even_cut_names_do_not_fit(qapp):
     painted = [row_.text for row_ in row.region_rows(QUEUE_REGION_PROPS)]
     assert painted == ["● Denoise  ● Deblur  ● Interpolate 2x  ● Upscale 2x · MKV"], (
         f"a narrow column painted the model names anyway: {painted}")
-    assert "2x-Futsuu-Anime(1).pth" in row.tooltip_for_region(QUEUE_REGION_PROPS), (
+    assert "2x-Custom-Anime(1).pth" in row.tooltip_for_region(QUEUE_REGION_PROPS), (
         "the tooltip must still name the model the row could not print")
 
 
@@ -612,7 +612,7 @@ def test_model_names_are_elided_one_by_one_when_the_column_is_tight(qapp):
     assert ".pth" not in line, f"the painted line still spends width on extensions: {line!r}"
     assert _props_line_fits(line, row._props_column_width(), row._metrics.meta_font), (
         f"the fitted line does not fit its column ({row._props_column_width()}px): {line!r}")
-    assert "2x-Futsuu-Anime(1).pth" in row.tooltip_for_region(QUEUE_REGION_PROPS)
+    assert "2x-Custom-Anime(1).pth" in row.tooltip_for_region(QUEUE_REGION_PROPS)
 
 
 def test_stage_dots_are_coloured_on_the_left_without_arrows(qapp):
@@ -660,4 +660,4 @@ def test_a_wide_column_paints_the_model_names(qapp):
     table, _queue, row, _job_ = _table_row(qapp, width=1600, **_job_with_models().__dict__)
     painted = [row_.text for row_ in row.region_rows(QUEUE_REGION_PROPS)]
     assert painted == ["● Denoise (drunet_color)  ● Deblur (deblur-anime)  "
-                       "● Interpolate 2x (rife-4.25)  ● Upscale 2x (2x-Futsuu-Anime(1)) · MKV"], painted
+                       "● Interpolate 2x (rife-4.25)  ● Upscale 2x (2x-Custom-Anime(1)) · MKV"], painted

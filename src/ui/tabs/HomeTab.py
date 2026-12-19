@@ -80,7 +80,7 @@ class HomeTab:
         """Refresh the CACHE; never replace text the user is looking at.
 
         The fetch runs on a thread and lands a few seconds after the window opens, and replacing the pane then re-laid
-        the whole notes block under the reader (owner report 2026-11-22: the left pane "unexpectedly updates"). The
+        the whole notes block under the reader (user report 2026-11-22: the left pane "unexpectedly updates"). The
         shipped changelog is what the panel shows; the fetched copy is what the NEXT start shows.
         """
         try:

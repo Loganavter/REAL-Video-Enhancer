@@ -1,6 +1,6 @@
 """The pane's sink: one presenter, one policy, and the fallback that makes "empty" impossible by accident.
 
-The owner's question (2026-12-02) is the requirement: the pane is one system - "show a picture on the screen" - so a
+The user's question (2026-12-02) is the requirement: the pane is one system - "show a picture on the screen" - so a
 producer may hand a picture over, but only the sink decides whether it paints. These rows pin the three behaviours the
 five-painter design could not give:
 
@@ -344,7 +344,7 @@ def test_the_two_result_helpers_mint_the_picture_passport():
 def test_a_pan_refusal_is_named_by_the_sink_with_one_counter():
     """The gesture stand-down is a named reason of the ONE comparison, not a second logger in the page.
 
-    Red before: the sink took a page `refusal_reason` callable beside the owner's name, so the gesture had two
+    Red before: the sink took a page `refusal_reason` callable beside the user's name, so the gesture had two
     spellings (`_active_picture_source` returned `None` AND the page named the reason). Now the snapshot carries
     `panning` and `preview.decision.may_paint` answers `why=panning`; the sink only counts and logs it. Repeated frames
     still write one line per (source, active, why) change.

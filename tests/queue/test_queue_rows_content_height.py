@@ -275,7 +275,7 @@ def test_install_queue_rows_hands_one_middle_frame_provider_to_both_views(qapp, 
 def test_a_queue_that_changes_under_the_pool_thread_answers_a_plate(qapp, monkeypatch):
     """The provider runs OFF the GUI thread, so it walks a snapshot and never the live model.
 
-    Owner's queue is edited while a thumbnail decode is queued: a provider that iterated the live list could raise
+    User's queue is edited while a thumbnail decode is queued: a provider that iterated the live list could raise
     `RuntimeError: list changed size during iteration` on the pool thread and the row would keep its film plate with
     no clue why. A plate is acceptable; an exception on a decoder thread is not.
     """

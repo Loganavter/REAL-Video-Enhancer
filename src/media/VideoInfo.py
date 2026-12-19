@@ -29,7 +29,7 @@ class RVEBackendWrapper:
         # Try both stdout and stderr
         self.rve_backend_output = stdout_output if stdout_output else stderr_output
         # A SUCCESSFUL probe says nothing: the per-file dump made every folder read write a block per file into the
-        # log (owner, 2026-12-09: "заглуши эти логи"). What stays is the case that needs a reader - a probe that got NO
+        # log (user, 2026-12-09: "заглуши эти логи"). What stays is the case that needs a reader - a probe that got NO
         # usable output - because that is the shape of "the backend would not start" and it must name its reason.
         if not stdout_output:
             log(f"RVE Backend Output (rc={result.returncode}, no stdout):\n{stderr_output[:400] or self.rve_backend_output}")

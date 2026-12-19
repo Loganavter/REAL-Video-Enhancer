@@ -19,7 +19,7 @@ What each pin proves:
   and not once after. That is the premise behind the follow-widget contract, so it is measured rather than quoted;
   offscreen (no QRhi) it SKIPS, like `test_two_surfaces_rhi.py`.
 
-Run the display arm on a leased Xvfb, never the owner's screen:
+Run the display arm on a leased Xvfb, never the user's screen:
 
     DISPLAY=<leased> QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 RVE_UI_RHI_BACKEND=opengl \\
     python3 -m pytest tests/test_splitter_fixed_buffer.py -q -o addopts="" -p no:cacheprovider

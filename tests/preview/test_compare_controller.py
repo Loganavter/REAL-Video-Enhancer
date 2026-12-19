@@ -63,7 +63,7 @@ from src.preview.transport import telemetry  # noqa: E402
 sys.path[:] = _ORIGINAL_SYS_PATH
 
 FPS = 24.0
-ASK = 6.548                                   # the owner's ask, and the moment the pane shows
+ASK = 6.548                                   # the user's ask, and the moment the pane shows
 LEAD_S = COMPARE_LEAD_FRAMES / FPS
 
 
@@ -279,7 +279,7 @@ def test_entering_a_compare_mode_asks_for_the_source_at_the_panes_own_moment(mon
 
     Red before: `CompareController.ask` discarded a compare-mode ask and delegated to the fill
     (`compare.py:186-202` of the recon's HEAD), so a switch onto a cold register spent the fill's three asks in
-    ~240 ms and stood down - the owner's `view mode=sbs` / `compare fill asks=1 ... held=0` / then `asks=0` for 3 000
+    ~240 ms and stood down - the user's `view mode=sbs` / `compare fill asks=1 ... held=0` / then `asks=0` for 3 000
     records, with the pair appearing only when a scrub 50 minutes later minted a generation. The cold switch is the row
     below; this one pins the moment and the ask's SHAPE: the transport's clock (0.042 here) is NOT the picture's own
     moment (6.548), the ask must name the latter or every lookup would miss the pane's half, and it must go out even
@@ -334,7 +334,7 @@ def test_a_mode_entry_re_arms_the_fill_and_a_late_answer_still_completes_the_pai
     assert len(decoder.requests) == supply.COMPARE_FILL_MAX_TRIES, f"the budget did not spend: {decoder.requests}"
     assert tab._source_fill_tries[1] == supply.COMPARE_FILL_MAX_TRIES
 
-    # A fourth ask at the SAME moment and generation is refused: that is the stand-down the owner saw.
+    # A fourth ask at the SAME moment and generation is refused: that is the stand-down the user saw.
     tab._source_fill(ASK)
     tab._source_fill_pending = None
     assert len(decoder.requests) == supply.COMPARE_FILL_MAX_TRIES, "the spent budget did not bound the fill"
@@ -363,7 +363,7 @@ def test_a_source_that_cannot_open_says_why_in_the_preview_log():
     """`answer=none` with a REASON: the log must decide "never published" from "published late".
 
     The open verdict and the source path lived only in `log.txt` (`compare.py:382-392` of the recon's HEAD), so the
-    owner's failing session could not say whether the ask ever reached the decoder - the recon's own kill condition.
+    user's failing session could not say whether the ask ever reached the decoder - the recon's own kill condition.
     A pane that names no input is the deterministic branch of that exit; the line carries the reason, the moment and
     the generation, so one grep on the next run's `preview-log.txt` answers it.
     """
@@ -409,7 +409,7 @@ def test_a_refused_press_opens_no_ticket_and_mints_nothing():
     assert minted == [], "a refused press minted a result generation"
     assert tab._result_generation == 3, "a refused press moved the result token"
     ticket = tab._compare.ticket()
-    assert ticket is not None, "the attempt was not recorded at all (the owner needs the line)"
+    assert ticket is not None, "the attempt was not recorded at all (the user needs the line)"
     assert ticket.open is False, "the refused press left an OPEN ticket: the marker would stand on it"
     assert ticket.refused_for == "no-render-and-no-file-decoder", ticket.refused_for
     assert len(register) == 1, "a refused press emptied the compare register"

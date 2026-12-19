@@ -26,7 +26,7 @@ from ..text import i18n
 from ..theme.icons import themed_lazy
 from ..layout.layout_metrics import scale_layout
 
-#: The icon buttons' design box and glyph, in DESIGN px (owner, 2026-11-24): the box grows with the UI factor, the
+#: The icon buttons' design box and glyph, in DESIGN px (user, 2026-11-24): the box grows with the UI factor, the
 #: glyph is resolved by the toolkit at paint time (`Button.setIconSize` stores a design value and the style bridge
 #: multiplies it exactly once) - so this page must NOT pre-scale the icon, only the box around it.
 ICON_BUTTON_MAX_WIDTH_PX = 50

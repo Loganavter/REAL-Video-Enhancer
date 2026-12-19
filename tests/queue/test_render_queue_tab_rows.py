@@ -1,6 +1,6 @@
 """The Render Queue tab builds the SAME table widget as the video-info card - one renderer, not two.
 
-The owner (2026-12-02, screenshot of the Render Queue tab): *"ты на вкладке render queue оставил прошлый дизайн. То
+The user (2026-12-02, screenshot of the Render Queue tab): *"ты на вкладке render queue оставил прошлый дизайн. То
 есть то что в process tab это не то же самое, что в render queue tab? Это что за выполнение двойной работы? Нужно
 исправлять и выделять это в отдельный виджет в аппе с апи каким-никаким"*.
 
@@ -12,7 +12,7 @@ hosts build `RenderQueueTable` now. What this file pins:
 * **a row states the job.** Title, resolution/frame rate, the pipeline and its container, the status column - from the
   queue's own fields, not from a string that happens to be on screen;
 * **one plate per row.** Selection is ONE full-row region behind the content - not one capsule per column (the
-  owner's "а нахер оно всё выделяется когда контекстное меню открыто?") - and the way out of a selection is the
+  user's "а нахер оно всё выделяется когда контекстное меню открыто?") - and the way out of a selection is the
   list's own `clearSelection()`, reached by a press below the rows. The POINTER paints nothing on the cell: the row's
   only hover plates are the folder glyph and the "...", each on its own region (2026-12-02, reversing the
   previous wave's common row hover);
@@ -304,7 +304,7 @@ def test_a_cancelled_row_states_itself_and_has_no_chip(qapp):
 
 
 def test_shift_extends_ctrl_toggles_and_a_wobble_is_not_a_band(qapp):
-    """(2026-12-09) the owner's report: shift "sometimes extends, sometimes collapses", and several rows could be
+    """(2026-12-09) the user's report: shift "sometimes extends, sometimes collapses", and several rows could be
     selected with no modifier at all.
 
     Three behaviours, each its own failure: a plain press collapses to one row and becomes the anchor; a Shift press
@@ -806,7 +806,7 @@ def test_the_folder_glyph_reveals_the_videos_folder(qapp, tmp_path, monkeypatch)
     """
     from src.ui.queue import queue_rows
 
-    video = tmp_path / "native1440_20s.mkv"
+    video = tmp_path / "clip1440_20s.mkv"
     video.write_bytes(b"")
     tab_page, table, queue = _wired_tab(qapp)
     queue.add(_job(str(video)))
@@ -1043,7 +1043,7 @@ def _badge_region(row):
 
 
 def _running_job(name: str, percent: float = 0.4):
-    """A job whose state ALREADY states `percent` before any row is built for it (the owner's 40 % case)."""
+    """A job whose state ALREADY states `percent` before any row is built for it (the user's 40 % case)."""
     from src.ui.render.RenderQueue import JobState
 
     job = _job(name)
@@ -1344,7 +1344,7 @@ def test_the_selected_row_carries_white_text_on_the_highlight():
 
     Two widgets used to share `list_item.background.focused` (the row and the fps chip) - a change for one repainted the
     other - so the row's plate is `queue.row.selected` now (2026-12-09). Whatever the plate, the row's ink is the theme's
-    own text colour and the pair must clear the text bar: white on light grey is what the owner kept seeing.
+    own text colour and the pair must clear the text bar: white on light grey is what the user kept seeing.
     """
     from src.ui.theme import toolkit_theme
 

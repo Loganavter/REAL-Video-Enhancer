@@ -234,7 +234,7 @@ def pad_head_channels(model: torch.nn.Module, multiple: int = HEAD_PAD_MULTIPLE)
     # is detectable by inspection: SPAN's head is a Conv3XC that concatenates its 3x3 and 1x1 weights
     # (`torch.cat` along the channel axis), so widening one branch makes the pair 8 against 3, and any
     # model that adds a copy of its input to its output sees 8 channels against 3. Ten of the 78
-    # models in the owner's collection are one of those; reverting here costs a 32x32 forward.
+    # models in the user's collection are one of those; reverting here costs a 32x32 forward.
     try:
         with torch.inference_mode():
             model(torch.zeros(1, channels, 32, 32, dtype=widened.weight.dtype,

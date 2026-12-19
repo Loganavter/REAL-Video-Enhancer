@@ -2,7 +2,7 @@
 
 Every toolkit control that steps a value from the wheel inherits `WheelScrollPolicyMixin`, and its flag is off by
 default: the first tick over a combo (or a spin box) focuses it and changes the value. RVE's pages are long columns
-with a scroll area, so the pointer crosses combos on the way down and scrolling silently rewrote settings - the owner
+with a scroll area, so the pointer crosses combos on the way down and scrolling silently rewrote settings - the user
 called it "tons of misclicks" (2026-11-22).
 
 `WheelScrollPolicyMixin` already carries the fix (`wheel_requires_focus`): with it set, `shouldHandleWheelEvent` ignores
@@ -51,7 +51,7 @@ def apply_wheel_requires_focus(root) -> int:
 
     Two layers: the walk over what exists now, and an application-wide filter for controls created later (dialogs,
     rebuilt combos) - otherwise a control made after this call kept the toolkit default and stepped on the wheel while
-    the page scrolled (owner, 2026-11-22: "not every combo obeys the no-scroll policy").
+    the page scrolled (user, 2026-11-22: "not every combo obeys the no-scroll policy").
 
     Idempotent: a control that already states the policy is skipped, so a second walk costs nothing.
     """

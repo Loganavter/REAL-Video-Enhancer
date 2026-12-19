@@ -76,7 +76,7 @@ def test_the_two_tabs_wear_one_plate_token(shell):
     """The Logs console and the Render Queue table are one frame: the SAME token, not two surfaces.
 
     Archived design (2026-12-09, first revision): each plate was rounded and the test asked the corner to show the page
-    through it. The owner then asked for one token across the two tabs, and the plates turned out to be square - so the
+    through it. The user then asked for one token across the two tabs, and the plates turned out to be square - so the
     corner is the plate, not a hole. What still matters is the unity: two tabs of one page cannot be two colours.
     """
     from sli_ui_toolkit.theme import ThemeManager

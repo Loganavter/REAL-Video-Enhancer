@@ -2,7 +2,7 @@
 
 `test_control_channel_optin.py` pins the mode table (`=1` -> walk: no), but it only asks `mode()`. The walk itself is
 scheduled at the END of `install()` (`QTimer.singleShot(delay, lambda: warm(0))`), outside every `always_on` branch,
-so on a real boot the bare flag walked every page forty seconds in - switching pages under the owner's hands, wiping
+so on a real boot the bare flag walked every page forty seconds in - switching pages under the user's hands, wiping
 the `ready` file and contradicting the module's own comment ("It polls immediately and only warms a page when a request
 asks for it").
 

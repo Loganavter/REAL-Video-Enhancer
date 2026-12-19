@@ -1,4 +1,4 @@
-"""The two strip moves the owner reported on 2026-12-04, asserted on the REAL shell.
+"""The two strip moves the user reported on 2026-12-04, asserted on the REAL shell.
 
 * "вкладку advanced нужно из инференса увести в настройки" - the inference strip keeps General, Encoder Options,
   Render Queue and Logs; Advanced is built by the settings page, last on its strip, and still exposes the same

@@ -138,7 +138,7 @@ def test_the_origin_refusal_names_its_why_once(monkeypatch):
 
 
 class _QueueHost:
-    """The three calls `on_frame` makes: the owner's permission, the page epoch, the publication hooks."""
+    """The three calls `on_frame` makes: the user's permission, the page epoch, the publication hooks."""
 
     def __init__(self, generation: int) -> None:
         self.generation_value = generation
@@ -266,7 +266,7 @@ def _page_generation_writers():
 def test_only_next_result_generation_writes_the_pages_result_generation():
     """The page's epoch has ONE writer; same-named fields on OTHER objects are not this fact.
 
-    Three attributes share the name but not the owner, and are deliberately left for W4's ownership census:
+    Three attributes share the name but not the user, and are deliberately left for W4's ownership census:
     ``src/preview/widgets/video_preview.py:247,440`` (the widget's painted-generation cadence counter),
     ``src/jobs/render_job.py:126`` (the job controller's backing field, initialised once), and
     ``src/ui/tabs/ProcessTab.py:1703`` (the descriptor that exposes that backing field as the page's attribute).

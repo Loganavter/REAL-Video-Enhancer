@@ -221,14 +221,14 @@ def _feed_tab() -> tuple:
 def test_a_cleared_pane_leaves_the_renderer_staging_for_nobody():
     """B.6's red, measured on the page: the empty queue field writes the byte for a live feed, then clears the pane.
 
-    `QueuePaneController.take_the_empty_field` asks the owner for the byte FIRST (`may_want` is True: a live render and
+    `QueuePaneController.take_the_empty_field` asks the user for the byte FIRST (`may_want` is True: a live render and
     an empty field is the feed's pane) and then clears. Nothing clears the byte afterwards - `_clear_pane` touches no
     byte - so the renderer keeps paying for full-size pictures that `_queue_field_is_empty` refuses. The engine now
     answers the byte from its own state, where a clear means nobody paints.
     """
     tab, writes = _feed_tab()
     tab._update_display_wanted()
-    assert writes == [True], "the fixture must have a pane the owner wants pictures for"
+    assert writes == [True], "the fixture must have a pane the user wants pictures for"
 
     tab._clear_pane()
     assert writes == [True], (
@@ -320,7 +320,7 @@ def test_a_block_that_attaches_after_the_start_is_named_by_the_engine():
     """B.8's red: `JobStarted` snapshots `display_attached`, and for a PREVIEW nothing else names the block.
 
     The start happens before the renderer's block exists (the engine build alone is tens of seconds), so the engine
-    named `NONE`. Today a later attach reaches the engine only as `OwnerNamed(FEED)` from the tick - and the owner
+    named `NONE`. Today a later attach reaches the engine only as `OwnerNamed(FEED)` from the tick - and the user
     table answers NONE for a preview's block by construction (`display_attached and not is_preview`), so for the job's
     whole life the engine keeps `NONE`. `DisplayAttached` is the fact kept live.
     """
@@ -395,14 +395,14 @@ def test_the_page_reports_the_live_attach_and_not_the_starts_snapshot():
 def test_a_preview_keeps_the_block_the_owner_table_names_no_clock_for():
     """The tick's `OwnerNamed(NONE)` must not take a painter the block owns (B.8).
 
-    A preview with no tail has no ownership OBJECT, so the owner table answers `NONE` - and the tick reports that name
+    A preview with no tail has no ownership OBJECT, so the user table answers `NONE` - and the tick reports that name
     on every push. Letting it move the engine is what kept a started preview at `source=NONE`: the block was installed,
     `JobStarted` had named it, and the next owner read took it back. "No transport object" is not "no painter".
     """
     started, _ = step(EngineState(), JobStarted(preview=True, display_attached=True, rendering=True))
     assert started.source is Source.FEED and started.feed is True
     kept, effects = step(started, OwnerNamed(source=Source.NONE))
-    assert kept is started and effects == (), "the owner table took a painter the block owns"
+    assert kept is started and effects == (), "the user table took a painter the block owns"
 
     # ... and without a block there is nothing to keep: the table's answer is the only one there is.
     bare, _ = step(EngineState(), JobStarted(preview=True, display_attached=False, rendering=True))

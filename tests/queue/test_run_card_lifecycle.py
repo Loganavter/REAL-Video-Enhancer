@@ -156,12 +156,12 @@ def _card_tab(page, *, jobs=None):
 def test_a_finished_job_leaves_its_last_numbers_on_the_card(language, qapp):
     """493 / 493, 100 %, the final rate and the total elapsed stay after the process ended - and NO phase word.
 
-    The 2026-12-02 decision pinned an `Idle` word beside those numbers; the owner removed that word on 2026-12-04
+    The 2026-12-02 decision pinned an `Idle` word beside those numbers; the user removed that word on 2026-12-04
     (*"нужно не писать idle, когда ещё ничего не обрабатывается"*). The NUMBERS are unchanged - that is the part of
     the decision this row still guards - and the word is now empty, because a finished pass is not a phase either.
 
     Breaks it: the pre-fix card, whose `_run_card_values` answered `("idle",)` as soon as `_render_started_mono` was
-    cleared and whose completion path then called `reset_run_status()` - the owner's screenshot (`frame 0 / 493`,
+    cleared and whose completion path then called `reset_run_status()` - the user's screenshot (`frame 0 / 493`,
     `0 %`, `Idle`, `0:00:00 elapsed` right after a 493-frame run). It also breaks if the freeze renames the job's
     outcome: `Rendering` after the process is gone is the stale word this path exists to prevent.
     """
@@ -211,7 +211,7 @@ def test_the_completion_path_keeps_the_final_rate_for_the_card(language, qapp):
     """`onRenderCompletion` runs BEFORE the freeze (it stops the thread whose signal calls it) - it must not eat the rate.
 
     Breaks it: the pre-fix body, which zeroed `self.eta`/`self.fps` as its first two statements. The freeze then found a
-    rate of 0 and the card read `493 / 493, 100 %` with no rate - the owner's "the final rate" was the one number of
+    rate of 0 and the card read `493 / 493, 100 %` with no rate - the user's "the final rate" was the one number of
     the three that never survived. The counters are the job's last write; only `_start_run_card` states the next one.
     """
     page = _page(qapp)
@@ -289,7 +289,7 @@ def test_the_finished_card_is_reset_only_by_a_cleared_queue_or_a_new_clip(langua
 
 
 def test_no_state_puts_the_idle_word_on_the_card(language, qapp):
-    """The owner's 2026-12-04 rule: the run card never says `Idle` - before a job, during one, or after one.
+    """The user's 2026-12-04 rule: the run card never says `Idle` - before a job, during one, or after one.
 
     Breaks it: the constructor's `setStatus("Idle")` (and the page's own built-in idle plate), the live tuple's
     `str(self.status)` while the job is over, and the frozen snapshot the job writes with `freeze_card("Idle")` -
@@ -673,7 +673,7 @@ def _fill_tab(pane, register, *, generation: int = 2, paused: bool = True) -> Pr
 
 
 def test_a_paused_pane_asks_its_own_moment_again_in_a_new_generation():
-    """The owner's log line, reproduced from the ASKS: an EMPTY register at 3.003, paused, budget spent in generation 1.
+    """The user's log line, reproduced from the ASKS: an EMPTY register at 3.003, paused, budget spent in generation 1.
 
     `compare fill asks=0 arrivals=0 held=0 playhead=3.003 held_newest=- target=3.003 span=0` repeating, with
     `generation=2` on the pane - the three asks at 3.003 belonged to generation 1 (the cold source open), the seek
@@ -741,7 +741,7 @@ def test_a_queue_pane_with_no_produced_output_still_stands_down_with_one_line(mo
     """A pending/rendering queue item's INPUT beside itself is not a comparison: one line, no ask, no decoder.
 
     `supply_compare_source` stands down when the queue owns the pane and the file on it is not the job's produced
-    output - the one stand-down the owner's report 3 does NOT license touching (a source decoder opened there could
+    output - the one stand-down the user's report 3 does NOT license touching (a source decoder opened there could
     never paint a half). The line is the tab's own (`_log_queue_compare_no_result`) and it is said ONCE per picture,
     however many ticks ask: a per-tick line would be the same unreadable wall the fill's own counters exist to end.
 

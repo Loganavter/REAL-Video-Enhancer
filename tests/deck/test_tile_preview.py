@@ -44,7 +44,7 @@ from src.ui.widgets.tile_preview import (  # noqa: E402
 
 TILE_SIZE = (260, 160)
 #: The deck's face slot: the card is 190 wide with 8 px of face padding each side, and the slot is SQUARE
-#: (`deck.FACE_SLOT`), so 174x174 - the size the owner's 2026-12-05 and 2026-12-07 reports both describe.
+#: (`deck.FACE_SLOT`), so 174x174 - the size the user's 2026-12-05 and 2026-12-07 reports both describe.
 FACE_SIZE = (174, 174)
 #: The open stage's header slot, read from the deck itself so the two sides cannot drift: it is 3:2, the wide
 #: loop's OWN ratio, so a 240x160 render lands whole (measured 2026-12-07).

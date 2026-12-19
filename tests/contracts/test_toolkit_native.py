@@ -50,7 +50,7 @@ KNOWN_GENERATED_NAMES: dict[str, int] = {
     "proc_page.py": 18,
     "render_queue_tab.py": 3,
     "settings_page.py": 4,
-    # 19 -> 17 (2026-12-02): the Output Settings page's "Output folder directory" row is removed on the owner's
+    # 19 -> 17 (2026-12-02): the Output Settings page's "Output folder directory" row is removed on the user's
     # order; `encoderLabel_3`, `output_folder_location`, `outputFileLocationContianer` and `horizontalLayout_19` go
     # with it. Deliberate lowering measured on the source, nothing replaced the names.
     "output_settings.py": 16,

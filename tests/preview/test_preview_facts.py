@@ -1,6 +1,6 @@
 """The preview's numbers are derived in ONE place (`src/preview/facts.py`), and this pins each derivation.
 
-The owner's 2026-11-26 screenshot is the case: an export at frame 67 of 493 with a fully blue strip and "finished"
+The user's 2026-11-26 screenshot is the case: an export at frame 67 of 493 with a fully blue strip and "finished"
 above it, because the pane reported the whole clip as produced for a `DISPLAY_FEED` while the render stood at 14 %.
 The class behind it is "the same number, two definitions"; the fix is not a branch on `rendering` somewhere else but
 ONE function per number, called by the page.
@@ -48,7 +48,7 @@ from src.preview.state import PreviewBackendKind, PreviewState  # noqa: E402
 sys.path[:] = _ORIGINAL_SYS_PATH
 
 _PROBE = SimpleNamespace(videoFrameCount=493, videoFps=24.0)
-_CLIP = 493 / 24.0                      # 20.5416... s, the owner's clip
+_CLIP = 493 / 24.0                      # 20.5416... s, the user's clip
 
 
 # -- duration ------------------------------------------------------------------------------------
@@ -102,7 +102,7 @@ def test_the_same_export_after_the_render_is_fully_produced():
 
 
 def test_a_queue_item_that_is_the_live_job_shows_the_render_band_not_the_whole_file():
-    """The owner's 37 % screenshot: on the Render Queue tab the queue owns the pane, so `kind` is QUEUE_FILE.
+    """The user's 37 % screenshot: on the Render Queue tab the queue owns the pane, so `kind` is QUEUE_FILE.
 
     A queue item is a finished file and its band is the whole clip - but while THAT item is the live render, the
     pane is showing the render's output and a whole-clip band paints the blue line to the end at 37 % ("голубая
@@ -156,7 +156,7 @@ def test_the_page_names_the_live_job_by_path_not_by_row():
 def test_a_finished_render_hands_the_pane_to_its_file_not_the_dead_feed():
     """`may_paint` is a permission, not a producer: after the job the feed's process is gone.
 
-    The owner still says the feed may paint (the block is attached, the job was an export), and the sink handed the
+    The user still says the feed may paint (the block is attached, the job was an export), and the sink handed the
     pane to it - so the finished file's decoder was refused for ever, the pane kept the last feed frame and its result
     generation never moved; the LMB flash's answer then looked like "another generation" and was thrown away
     (2026-12-02). A live process is what makes the feed an owner.
@@ -223,7 +223,7 @@ def test_a_finished_export_is_re_shown_on_the_queue_pane(tmp_path):
     ProcessTab._show_finished_job_on_queue_pane(_tab(playhead=10.306))
     assert calls == ["/in/clip.mkv"], f"the finished output was not re-shown: {calls}"
     # THE MOMENT TRAVELS WITH THE HAND-OVER: the produced file is a new path with no playhead of its own, and opening
-    # it at 0 s is exactly the "it seeks itself back to the start at the end of a render" the owner reported.
+    # it at 0 s is exactly the "it seeks itself back to the start at the end of a render" the user reported.
     assert moments == [pytest.approx(10.306)], f"the hand-over must pass the moment on the pane: {moments}"
 
     calls.clear()
@@ -233,7 +233,7 @@ def test_a_finished_export_is_re_shown_on_the_queue_pane(tmp_path):
     assert calls == [], f"a case that must not touch the pane did: {calls}"
 
     # THE OUTPUT ARRIVES AFTER THE FIRST CALL. `finish` re-shows once the hand-over has run, and that is the call
-    # that actually finds the file - the owner's log ended with a FINISHED item being refused as "has no produced
+    # that actually finds the file - the user's log ended with a FINISHED item being refused as "has no produced
     # output yet" because the early call (before the muxer renamed the file) was the only one (2026-12-04).
     late = tmp_path / "late.mkv"
     assert [c for c in calls] == []
@@ -294,7 +294,7 @@ def test_the_compare_reads_the_sink_not_a_second_owner_answer():
 
 
 def test_the_compare_accepts_the_live_job_on_the_queue_tab():
-    """The owner's "нет сравнения": the live job on the queue tab has a result to compare (the render itself).
+    """The user's "нет сравнения": the live job on the queue tab has a result to compare (the render itself).
 
     The guard used to answer "input, not the produced output" and refuse every mode - including a direct switch to
     sbs/split - while the feed was painting the renderer's own picture. The source of that compare is the job's

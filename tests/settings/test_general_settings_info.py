@@ -126,7 +126,7 @@ def test_set_video_info_fills_every_block_and_none_empties_the_pane(language, qa
     assert page.infoSizeOut.text() == "2880x2160"
     assert "24.0" in page.infoMetaIn.text() and "493" in page.infoMetaIn.text()
     assert "48.0" in page.infoMetaOut.text() and "986" in page.infoMetaOut.text()
-    # The "Nx upscale" tag is gone (owner, 2026-12-09): the row states both resolutions and the tag restated one of
+    # The "Nx upscale" tag is gone (user, 2026-12-09): the row states both resolutions and the tag restated one of
     # them. The two attributes stay None so a caller that asks gets "there is no tag", not an AttributeError.
     assert page.infoTag is None and page.infoTagPlate is None
     # facts grid: the Encoder row states the PAIR (source codec -> encoder) exactly as Container states `mov -> mkv`;
@@ -314,7 +314,7 @@ def test_the_tick_feeds_the_run_card_and_idle_returns_it_to_the_placeholder(lang
 def test_the_fps_plate_does_not_move_when_the_number_grows(language, qapp):
     """1 -> 19 -> 100 must not resize the plate: the column is reserved, not fitted to the current text.
 
-    Owner 2026-12-02: "нужно изначально иметь запас у подложки на 3 цифры". A plate that fits '9' and grows at '19'
+    User 2026-12-02: "нужно изначально иметь запас у подложки на 3 цифры". A plate that fits '9' and grows at '19'
     moves the status beside it on the very tick the render starts producing numbers.
     """
     from PySide6.QtGui import QFontMetrics
@@ -337,7 +337,7 @@ def test_the_fps_plate_does_not_move_when_the_number_grows(language, qapp):
 
 
 # --- 6. the queue card's columns: the NARROW case is the one that is defined -------------------------
-# Owner (2026-12-02): *"только над пропорциями надо поработать, ибо у нас не полная ширина доступна обычно"*. The
+# User (2026-12-02): *"только над пропорциями надо поработать, ибо у нас не полная ширина доступна обычно"*. The
 # compact card lives in the video-info column: ~448 px in the shipped window, and narrower after a splitter drag. So
 # the row's decision is stated narrow-first (`queue_row_columns`), and these are its numbers at 1.0:
 #
@@ -365,7 +365,7 @@ def _queue_card_page(qapp):
 
     page = _page(qapp)
     queue = RenderQueue(TextListWidget(row_height=20))
-    job = types.SimpleNamespace(inputFile="D:/vIDEOS/Untitled_project.mkv", outputPath="D:/out/o.mov",
+    job = types.SimpleNamespace(inputFile="D:/vIDEOS/clip_project.mkv", outputPath="D:/out/o.mov",
                                 videoFrameCount=6900, videoFps=60, videoWidth=1944, videoHeight=2160,
                                 modelScale=2, interpolateTimes=2, upscaleModelFile="m.pth",
                                 interpolateModelFile="i.pth", debounce=None)
@@ -519,7 +519,7 @@ def test_the_rows_on_screen_follow_that_decision(language, qapp, unit_factor):
 def test_the_row_paints_a_thumbnail_the_size_of_its_region(language, qapp, unit_factor):
     """The mockup's tile is a 64x36 rounded crop, so the region must be FILLED - not a 16 px glyph in its middle.
 
-    Owner 2026-12-02: the captured row showed a small placeholder glyph where the design draws a thumbnail. A queued job
+    User 2026-12-02: the captured row showed a small placeholder glyph where the design draws a thumbnail. A queued job
     has no frame yet, so the placeholder is a plate of the region's own size; the assertion is on the painted pixmap,
     because a rect of the right size with a tiny glyph inside is exactly the failure that shipped.
     """
@@ -545,7 +545,7 @@ def test_the_row_paints_a_thumbnail_the_size_of_its_region(language, qapp, unit_
 def test_the_queue_card_states_its_own_radius_and_top_inset(language, qapp, unit_factor):
     """The card is ONE rounded plate and its band sits one design inset below the rounded top edge.
 
-    Owner 2026-12-02, over the compact queue widget: *"сделать закругления у окна и отступ сверху"*. The page already
+    User 2026-12-02, over the compact queue widget: *"сделать закругления у окна и отступ сверху"*. The page already
     stated `INFO_CARD_RADIUS_PX` through `scaled_px` and `_apply_info_scale` already set the inset, so the defect was
     not the numbers: measured on the built page, the card painted its 6 px radius and held its 12 px margins, but the
     table's body painted an OPAQUE SQUARE `dialog.background` block 12 px inside it, and that block - not the card - is

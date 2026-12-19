@@ -214,7 +214,7 @@ def test_the_page_body_is_the_toolkits_scroll_area(qapp, process_state):
         assert page.pageScrollBody.layout() is page.gridLayout_3, (
             "the columns must be laid out inside the scroll surface, not beside it")
         # Both columns are in the scrolling body - through the splitter that now owns the boundary between them
-        # (2026-11-28: the owner asked for a draggable divider, and a `QSplitter` must own its panes).
+        # (2026-11-28: the user asked for a draggable divider, and a `QSplitter` must own its panes).
         assert page.preview_splitter is not None, "the preview/column boundary has no splitter"
         for pane, name in ((page.processContainer, "column"), (page.processInfoContainer, "preview")):
             node = pane.parentWidget()

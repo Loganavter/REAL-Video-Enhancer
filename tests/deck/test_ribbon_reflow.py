@@ -80,14 +80,14 @@ from src.ui.pages.general_settings import (  # noqa: E402
 )
 from sli_ui_toolkit.managers import scaled_px  # noqa: E402
 
-#: The owner's own pipeline: a 2x interpolation, a denoiser and a 2x upscale model - the screenshot's ribbon.
+#: The user's own pipeline: a 2x interpolation, a denoiser and a 2x upscale model - the screenshot's ribbon.
 CONFIGURED = PipelineFacts(
     stages=(
         PipelineStage("Interpolate", True, "rife-v4.26", 2),
         PipelineStage("Decompress", False),
         PipelineStage("Denoise", True, "drunet_color.pth"),
         PipelineStage("Deblur", False),
-        PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 2, 2),
+        PipelineStage("Upscale", True, "2x-Custom-Anime(1).pth", 2, 2),
     ),
     backend="tensorrt", preset="fast", reuse=True, by_cel=True,
     slomo=True, ensemble=True, dynamic_flow=False,
@@ -97,7 +97,7 @@ CONFIGURED = PipelineFacts(
 #: 494 px card (the old separate-chevron grid held five from 482). The app's shipped 448 px host is 4+1 either way, and
 #: `test_pipeline_pane_fit` pins that one; this fixture is the five-wide arrangement the reflow must keep whole.
 SHIPPED_PX = 560
-#: The narrowed column the owner drags the splitter to: three stages on the first band, two on the second.
+#: The narrowed column the user drags the splitter to: three stages on the first band, two on the second.
 NARROW_PX = 320
 
 #: Every stage is ONE widget: the rows and the track are its regions, not grid children.
@@ -524,7 +524,7 @@ def test_a_hover_plates_the_cell_under_the_pointer_only(language, qapp):
       variant wash a plate over all three - but a ghost hover on the shared parent washed ALL FIVE cells at once
       ((2026-12-02) );
     * the cell therefore wears RVE's `bare` variant (`toolkit_theme.BARE_VARIANT`, `test_bare_variant.py`), which paints
-      no fill in ANY state - and the owner's correction of 2026-12-04 (*"нужно у этих 5ти кнопко вернуть ховер"*) is
+      no fill in ANY state - and the user's correction of 2026-12-04 (*"нужно у этих 5ти кнопко вернуть ховер"*) is
       that the pointer must still SEE a plate, just on the one cell it is on.
 
     So the plate is the PAGE's now (`_RibbonStageHoverFilter` -> `main`'s `override_bg_color`, see
@@ -625,7 +625,7 @@ def test_the_column_arithmetic_reflows_at_the_stated_minimum():
     assert ribbon_row_spans(1, 5) == ((0, 4),)
 
 
-# --- 7. the footer facts and per-stage hover (supervisor steer, owner 2026-12-01) ------------------
+# --- 7. the footer facts and per-stage hover (supervisor steer, user 2026-12-01) ------------------
 
 
 def test_the_card_has_no_footer(language, qapp):
@@ -640,7 +640,7 @@ def test_the_card_has_no_footer(language, qapp):
 
 
 def test_a_hover_states_only_what_the_cell_cannot(language, qapp):
-    """Three rules the owner set on 2026-12-02, one per kind of stage.
+    """Three rules the user set on 2026-12-02, one per kind of stage.
 
     * a stage whose only parameter is the model it paints gets NO hover - repeating the cell teaches the reader to
       stop opening hovers;

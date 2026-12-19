@@ -415,7 +415,7 @@ TABLE = (
              half_frame=0.02), (), False,
     ),
     (
-        "rule 3: a close of another owner's ask is that owner's fact",
+        "rule 3: a close of another user's ask is that user's fact",
         LOANED_TAIL, LoanClosed(Source.FEED),
         dict(loan_pending=True, loan_source=Source.TAIL), (), True,
     ),
@@ -449,7 +449,7 @@ TABLE = (
         replace(HELD_FILE, source=Source.QUEUE, covered=Source.FILE), SourceOpened(Source.QUEUE),
         dict(source=Source.QUEUE, open_frame=Source.QUEUE, paused=True, moment=4.25), (), False,
     ),
-    # --- W5a: the hand-back, the owner's other names, and the hold ---------------------------------------
+    # --- W5a: the hand-back, the user's other names, and the hold ---------------------------------------
     (
         "rule 4: handing back names a preview that is STILL WRITING (the covered TAIL)",
         replace(HELD_FILE, source=Source.QUEUE, covered=Source.TAIL),
@@ -474,7 +474,7 @@ TABLE = (
         dict(source=Source.FILE), (), True,
     ),
     (
-        "rule 8: the owner table's NONE does not take the pane from a block that paints this job",
+        "rule 8: the user table's NONE does not take the pane from a block that paints this job",
         replace(PLAYING_FEED, feed=True), OwnerNamed(source=Source.NONE),
         dict(source=Source.FEED, feed=True), (), True,
     ),
@@ -1043,7 +1043,7 @@ def test_an_owner_change_is_carried_by_owner_named():
     state = EngineState(source=Source.FILE, serial=4, paused=True, has_picture=True, moment=0.042)
     next_state, effects = step(state, OwnerNamed(source=Source.QUEUE))
 
-    assert next_state.source is Source.QUEUE, "the owner table's answer is the engine's painter"
+    assert next_state.source is Source.QUEUE, "the user table's answer is the engine's painter"
     assert next_state.serial == 4 and next_state.moment == 0.042, "an owner change names no new epoch and moves no picture"
     assert next_state.covered is Source.NONE, "naming a painter covers nothing"
     assert any(isinstance(effect, SetSource) and effect.source is Source.QUEUE for effect in effects)
@@ -1055,7 +1055,7 @@ def test_an_owner_change_is_carried_by_owner_named():
 def test_the_field_filling_admits_the_items_first_picture():
     """A field named empty says `queue_empty`; filling it must clear the flag, or nothing paints.
 
-    Measured 2026-12-10 from the owner's level-2 log: the pane was named on an empty field (`OwnerNamed` with
+    Measured 2026-12-10 from the user's level-2 log: the pane was named on an empty field (`OwnerNamed` with
     `queue_empty`), the item was shown, the decoder published - and the engine refused the picture while the pane
     stayed blank; choosing ANOTHER row was the first thing that painted. The name never moved (queue -> queue), so
     `OwnerNamed` fired for the FLAG, not for the painter.

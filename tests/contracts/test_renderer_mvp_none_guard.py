@@ -6,7 +6,7 @@ picture raised, once per frame, inside `QRhiWidget.render()`:
 
     File ".../preview_renderer.py", line 597, in _render_original_only
         updates.updateDynamicBuffer(self._original_uniforms, 0, 64, _floats(scene.original_mvp))
-    TypeError: 'NoneType' object is not iterable                       (owner's console, 2026-12-02)
+    TypeError: 'NoneType' object is not iterable                       (user's console, 2026-12-02)
 
 The fix wraps both upload blocks (`_render_original_only` and the pair path) in `if scene.original_mvp is not None:`. A
 renderer cannot be driven without a QRhi in a test, so the guard itself is what is pinned: every use of

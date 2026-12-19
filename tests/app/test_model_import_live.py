@@ -1,6 +1,6 @@
 """An imported model reaches every list without an application restart.
 
-Owner report (2026-12-04): *whoever is on the model work should also make adding a model not require an app restart.*
+User report (2026-12-04): *whoever is on the model work should also make adding a model not require an app restart.*
 
 Measured shape at this base: the model lists are filled ONCE, from `src/ModelHandler.py` (`getModels` hands out the
 module-level tables), so an import wrote the file and the entry only appeared after the next launch. The row itself
@@ -401,7 +401,7 @@ def test_the_refresh_is_bounded_on_a_large_models_tree(qapp, glue, page, models_
 def test_a_custom_model_scale_is_probed_once_and_cached(models_tree, monkeypatch):
     """A dropped-in model's factor comes from the FILE (the loader, as chaiNNer reads it), and is cached per bytes.
 
-    `scanCustomModels` wrote `4` for EVERY custom file, so `2x-Futsuu-Anime(1).pth` - a 2x model with a 2880x2160
+    `scanCustomModels` wrote `4` for EVERY custom file, so `2x-Custom-Anime(1).pth` - a 2x model with a 2880x2160
     output - entered `RenderOptions.modelScale` as 4 and every reader believed it (measured 2026-12-10: the preview's
     full-resolution box came out 5760x4320). A name-based guess is no better.
 
@@ -413,21 +413,21 @@ def test_a_custom_model_scale_is_probed_once_and_cached(models_tree, monkeypatch
 
     from src.models import ModelHandler
 
-    model_path = os.path.join(str(models_tree), "2x-Futsuu-Anime(1).pth")
+    model_path = os.path.join(str(models_tree), "2x-Custom-Anime(1).pth")
     with open(model_path, "wb") as handle:
         handle.write(b"not a real model")
 
     probes: list = []
     monkeypatch.setattr(ModelHandler, "_probe_model_scale",
                         lambda path: (probes.append(path), (2, ""))[1])
-    assert ModelHandler._custom_model_scale("2x-Futsuu-Anime(1).pth", model_path) == 2
-    assert ModelHandler._custom_model_scale("2x-Futsuu-Anime(1).pth", model_path) == 2
+    assert ModelHandler._custom_model_scale("2x-Custom-Anime(1).pth", model_path) == 2
+    assert ModelHandler._custom_model_scale("2x-Custom-Anime(1).pth", model_path) == 2
     assert len(probes) == 1, "the cache did not answer the second scan"
 
     # The cache is keyed by the file's own bytes: a changed file is probed again.
     with open(model_path, "wb") as handle:
         handle.write(b"changed")
-    assert ModelHandler._custom_model_scale("2x-Futsuu-Anime(1).pth", model_path) == 2
+    assert ModelHandler._custom_model_scale("2x-Custom-Anime(1).pth", model_path) == 2
     assert len(probes) == 2, "a changed model was answered from a stale cache entry"
 
 
@@ -473,14 +473,14 @@ def test_one_reader_answers_what_a_model_IS(models_tree, monkeypatch):
     assert shipped is not None and shipped.source == "catalog" and shipped.scale > 0
 
     # A custom entry: the LOADER's measurement, cached per bytes.
-    model_path = os.path.join(str(models_tree), "2x-Futsuu-Anime(1).pth")
+    model_path = os.path.join(str(models_tree), "2x-Custom-Anime(1).pth")
     with open(model_path, "wb") as handle:
         handle.write(b"not a real model")
     monkeypatch.setattr(ModelHandler, "_probe_model_scale", lambda path: (2, ""))
     monkeypatch.setattr(ModelHandler, "_probe_model_scales",
                         lambda paths: {os.path.realpath(p): (2, "") for p in paths})
     ModelHandler.rescanCustomModels()
-    measured = ModelHandler.model_facts("upscale", "2x-Futsuu-Anime(1).pth", "pytorch (cuda)")
+    measured = ModelHandler.model_facts("upscale", "2x-Custom-Anime(1).pth", "pytorch (cuda)")
     assert measured is not None and measured.source == "probe" and measured.scale == 2
 
     # Nothing could measure it: `unknown`, never the historical 4.

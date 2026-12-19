@@ -1,6 +1,6 @@
 """The output path's only owner: one string, one writer, one place to change it.
 
-Owner report (2026-11-26): *two places set the output folder, and the hidden one always wipes the choice made last
+User report (2026-11-26): *two places set the output folder, and the hidden one always wipes the choice made last
 session.* Measured on the tree before this module:
 
 * the General page's `outputFileText` held a full PATH and was **not persisted at all**;
@@ -17,7 +17,7 @@ The rules this module enforces:
    `directory_for` decides which ONCE: a folder names the directory itself, a file names its own `dirname`, a bare
    name names neither (the fallback does). It used to apply `dirname` to everything, so a folder value sent the next
    name one level UP (out of the folder the user picked).
-2. **A choice wins for the input it was made for, and only for that input.** Owner report (2026-12-02): *no
+2. **A choice wins for the input it was made for, and only for that input.** User report (2026-12-02): *no
    restoration stage is ticked and the field still says `drunet`; and the name is always the one that already exists
    in the folder.* Measured cause: `output_file_path` carried a path the app had DERIVED in a session whose stages
    differed (and which a render then wrote), and every guard here read "the key is non-empty" as "the user chose it",
@@ -291,7 +291,7 @@ def store_directory(settings, folder: str) -> str:
 def record_export(settings, path: str) -> str:
     """The LAST EXPORT FOLDER: where the newest export wrote.
 
-    The owner's rule (2026-12-02): the Encoder page's "Output folder directory" row is gone, and a new export
+    The user's rule (2026-12-02): the Encoder page's "Output folder directory" row is gone, and a new export
     defaults to the folder the LAST export went to - not to a setting a person maintains by hand. Only a real
     export records this (a preview writes into `temp/` and must not move the user's folder), and an empty path
     changes nothing.
@@ -346,7 +346,7 @@ def derive(derivation: Derivation, exists: Callable[[str], bool] = os.path.isfil
         return candidate
     # The suffix is MONOTONIC: the next name continues past the highest `_(n)` already on disk, instead of filling the
     # first gap. Filling gaps looked like "the app forgot", and it made a second run write `_(0)` while `_(2)` sat
-    # next to it (owner, 2026-11-28: "почему он не умеет циферку в скобочках сам менять на незанятую" - the `(2)` in
+    # next to it (user, 2026-11-28: "почему он не умеет циферку в скобочках сам менять на незанятую" - the `(2)` in
     # the name he quoted belongs to the MODEL file, while the app's own counter is the trailing `_(n)`).
     iteration = _next_suffix(os.path.dirname(candidate), os.path.basename(candidate), base, derivation.container)
     candidate = os.path.join(derivation.directory, f"{base}_({iteration}).{derivation.container}")
@@ -386,7 +386,7 @@ def show_path(general, path: str) -> None:
 def apply_default(general, derivation: Derivation, settings) -> str:
     """Show the path this input should render to, and return it.
 
-    The rule the owner asked for (2026-12-02): the field follows the options for every input whose name the app
+    The rule the user asked for (2026-12-02): the field follows the options for every input whose name the app
     derived, and a hand-chosen path survives while it is that choice FOR THIS INPUT. A stored path with no record, or
     one recorded for another input, is refused (`chosen_for`) - which is what makes the name stop encoding a stage set
     from a previous session and stop being the file already in the folder (its collision answer is `_(n)`, in `derive`).

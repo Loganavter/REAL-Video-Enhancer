@@ -5,7 +5,7 @@
 These rows pin the three levers `ui/inference_limit.py` applies to the render process: the thread pools every math
 library on both systems reads from the environment, the below-normal priority, and the one-core-free CPU mask. The
 spawn rows use a real child, so a platform that silently refuses `nice`/affinity shows up here instead of on the
-owner's desktop.
+user's desktop.
 """
 
 from __future__ import annotations

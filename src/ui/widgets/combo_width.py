@@ -5,7 +5,7 @@ name, an encoder string - would happily push the row past the pane. The cap is t
 field: the nearer of the pane's content width and the row's own width, less the layout margins, the other items' hints
 and the spacing between them.
 
-Why the PANE is an input and not only the row (measured 2026-11-24, the owner's "Settings and back breaks the middle
+Why the PANE is an input and not only the row (measured 2026-11-24, the user's "Settings and back breaks the middle
 of the layout"): a `Maximum` combo is clamped into the row's minimum hint, so the row's width is partly the cap's own
 output. Reading it back is circular, and the loop had two visible ends in the process column at 1.0:
 

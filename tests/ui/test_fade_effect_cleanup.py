@@ -1,7 +1,7 @@
 """A page fade must not leave a QGraphicsOpacityEffect on the stack.
 
 The effect makes Qt paint the whole stack into an offscreen surface and blit it; a page switch under it is not
-invalidated, so the newly shown page stayed black until an input forced a repaint (owner report 2026-11-22: "the
+invalidated, so the newly shown page stayed black until an input forced a repaint (user report 2026-11-22: "the
 interface appears only when you click it").
 """
 from __future__ import annotations

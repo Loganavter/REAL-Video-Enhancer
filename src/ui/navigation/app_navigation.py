@@ -113,7 +113,7 @@ class AppNavigation:
         self._remember_page_button(self._current_page_name())
         self._current_page = self._current_widget()
         # THE STARTUP PAGE IS REGISTERED TOO. Until now the first page got a section only when the user SWITCHED
-        # pages, so on a fresh launch every arrow on the page did nothing while the rail worked - the owner's log shows
+        # pages, so on a fresh launch every arrow on the page did nothing while the rail worked - the user's log shows
         # it as `[nav-debug] Down stays on Button#kofiBtn NO-MOVE` twenty times (measured 2026-12-04, and the same
         # startup state reproduced offscreen: only `app-rail` registered).
         if self._current_page is not None:
@@ -285,7 +285,7 @@ class AppNavigation:
         """Right off the rail: land on the page row NEAREST the button the user is standing on.
 
         It used to focus the page's FIRST row, so Right from the settings item at the bottom of the rail dropped the
-        cursor on the topmost control of the page (owner, 2026-12-07: "при клике вправо всегда перемещает на самую
+        cursor on the topmost control of the page (user, 2026-12-07: "при клике вправо всегда перемещает на самую
         верхнюю строку содержания справа"). The rail is a column and the page is a column: the nearest-row rule the
         toolkit already uses for a cross-section handoff is the one that reads as "go into the page beside me".
         """
@@ -320,7 +320,7 @@ class AppNavigation:
     def _on_exit_left(self, reason=None) -> bool:
         """Left off a page: back to the rail button THIS page belongs to - the one the user came in through.
 
-        It used to focus the rail's first button (Home) whatever page was open (owner, 2026-12-07: "и аналогично в
+        It used to focus the rail's first button (Home) whatever page was open (user, 2026-12-07: "и аналогично в
         обратную сторону").
         """
         if reason is None:

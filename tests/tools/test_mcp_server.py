@@ -409,7 +409,7 @@ def test_a_drag_can_be_slowed_down_by_a_real_pause(app_modules, monkeypatch, tmp
 
     The touch tools drive X with xdotool and used to sleep a fixed 10 ms between moves, so a slow gesture - the case
     where a debounce fires mid-drag - could not be reproduced from an agent session at all (measured 2026-12-02: a
-    synthetic handle drag with 40 posts left the splitter at its 500 px floor while the owner's slow drag broke the
+    synthetic handle drag with 40 posts left the splitter at its 500 px floor while the user's slow drag broke the
     layout). The interval is a parameter; a burst stays a burst.
     """
     _catalog, backend_mod, _protocol = app_modules

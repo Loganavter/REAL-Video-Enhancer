@@ -152,7 +152,7 @@ def test_mem_get_info_is_free_then_total(monkeypatch):
     """The real API returns ``(free, total)``; a swapped unpack prints free > total.
 
     PyTorch's docstring (``torch/cuda/memory.py``: "Return the global free and total GPU memory") and the measured
-    tuple on the owner's card agree: first = free, second = total. This row pins the re-order with numbers that cannot
+    tuple on the user's card agree: first = free, second = total. This row pins the re-order with numbers that cannot
     be confused for each other (3 GiB free on an 8 GiB card), so the log line and the fraction both use the total.
     """
     cuda = FakeCuda(total=8 * GIB, free=3 * GIB)

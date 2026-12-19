@@ -13,11 +13,11 @@ What this module owns:
   `rules.md` §6: `_compare_fill_note_arrival` had lost its only write site in the compare-seam refactor while the fill
   line kept printing `arrivals=0`, so "never asked" and "asked and never answered" read the same in every log.
   The re-ask is every mode's, not a pair's: a COLD decoder publishes its file's first frame before the seek lands, so
-  a `single` flash that asked once kept the gap (owner, 2026-12-02).
+  a `single` flash that asked once kept the gap (user, 2026-12-02).
 * which arrival is the ask's ANSWER (`_answers_the_ask`): a walk publishes the moments BEFORE its target first (the
   compare's lead), and those fill the register but do not close the ask. Only a frame at or after the asked moment
   does, or - for a decoder that cannot reach it - the newest walk frame once `COMPARE_WATCH_DEADLINE_S` has passed,
-  which is the one line that says "asked and never answered" (owner, 2026-12-02: a 12-frame lead frame was reported
+  which is the one line that says "asked and never answered" (user, 2026-12-02: a 12-frame lead frame was reported
   as a half-second miss while the asked picture was already held).
 
 What it may NOT touch: signal connections, widget construction, the pane's picture APIs (`set_result`/`set_source`
@@ -96,7 +96,7 @@ def on_preview_pause_toggled(tab, paused: bool) -> None:
     # The ask's ONE writer: a transport toggle closes the page's ask, and the engine's loan goes with it (`LoanClosed`).
     # Before this the page's flag was cleared here and the engine kept its copy, which `_admit_picture` read back.
     set_display_ask(tab, pending=False, why="transport")
-    # One line per change, with the owner: the pane can be painted by three different things, and "the button did
+    # One line per change, with the user: the pane can be painted by three different things, and "the button did
     # nothing" needs to be answerable from log.txt alone.
     owner = "tail" if getattr(tab, "_live_tail", None) is not None else (
         "queue" if getattr(tab, "_queue_pane_decoder", None) is not None else (
@@ -125,7 +125,7 @@ def on_preview_pause_toggled(tab, paused: bool) -> None:
         # PLAY, export, no tail and no finished-file decoder: the pane was following the renderer's newest frames,
         # which is not playback. The output file is the timeline; start the tail here (the GUI tick builds it) at
         # the pane's own position, and the feed stands down while it paints. Pausing drops it again, so the feed's
-        # cheap path is what a held pane uses (owner, 2026-11-25: "воспроизведение всё ещё просто переключает нас
+        # cheap path is what a held pane uses (user, 2026-11-25: "воспроизведение всё ещё просто переключает нас
         # на слежение за последними апкад кадрами").
         options = getattr(tab, "currentRenderOptions", None)
         path = str(getattr(options, "outputPath", "") or "")
@@ -176,7 +176,7 @@ def on_original_frame(tab, frame) -> None:
     the only place a picture actually comes back (audit §6 / `rules.md` §6); a counter written anywhere else makes
     "asked and never answered" indistinguishable from "never asked". The same site re-asks the fill IN EVERY MODE when
     the arrival did not answer the pane's moment - a cold decoder's first frame is its file's first frame, not the
-    seek's answer, and `single` used to stop after that miss (owner, 2026-12-02).
+    seek's answer, and `single` used to stop after that miss (user, 2026-12-02).
     """
     from PySide6.QtGui import QImage
 
@@ -265,8 +265,8 @@ def on_original_frame(tab, frame) -> None:
         # starts at the pane's own playhead (`target - COMPARE_LEAD_FRAMES`), and `_seek_and_publish` publishes that
         # whole tail so the pane's frame is in the register when the next result paints. The FIRST arrival of such a
         # walk is therefore the moment `target - lead`, and it used to consume the watch and be logged as "the answer"
-        # - which is how the owner's log reads `the source frame is 6.048s for an ask of 6.548s (delta -0.500s, 12.0
-        # frames)` while the register already held 6.548 (owner, 2026-12-02). That line named the walk's start as a
+        # - which is how the user's log reads `the source frame is 6.048s for an ask of 6.548s (delta -0.500s, 12.0
+        # frames)` while the register already held 6.548 (user, 2026-12-02). That line named the walk's start as a
         # 12-frame miss, and it is not one: the ask is answered by the frame AT its moment, which arrives later in the
         # same walk.
         #
@@ -310,7 +310,7 @@ def on_original_frame(tab, frame) -> None:
         # made a picture of the previous moment answerable in the new one: the pane stood on 6.507 with a 6.548
         # picture in the register (one source frame away - inside the fill's 1.5-frame coverage, outside the pane's
         # half-frame identity), so the fill stood down and the pair held the result alone (`pair hold half=result
-        # why=no-source`, owner 2026-12-02). Its ask belonged to the previous generation, so it is offered as one and
+        # why=no-source`, user 2026-12-02). Its ask belonged to the previous generation, so it is offered as one and
         # the pane's own moment is asked for again.
         asked_in = getattr(tab, "_compare_ask_generation", None)
         generation = (int(getattr(tab, "_result_generation", 0)) if asked_in is None else int(asked_in))
@@ -366,7 +366,7 @@ def on_original_frame(tab, frame) -> None:
     # EVERY mode, not only a pair: an arrival that does not answer the pane's moment must not be the last word. The
     # retry was pair-only, and the case that loses is the COLD OPEN - a press opens the decoder, the fresh file
     # publishes its FIRST frame (0.000 s) before the seek lands, the pane's moment guard rightly refuses it, and the
-    # flash then asked once and stopped (owner, 2026-12-02: sbs/split filled, single stayed on the gap). The fill's
+    # flash then asked once and stopped (user, 2026-12-02: sbs/split filled, single stayed on the gap). The fill's
     # own one-in-flight window and its per-target budget bound the retry; the flash ends on release.
     tab._source_fill(playhead)
 

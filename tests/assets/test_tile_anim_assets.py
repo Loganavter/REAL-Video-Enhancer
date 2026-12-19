@@ -12,9 +12,9 @@ each other (same fps, same loop length) or the control sizes will play out of ph
 The before -> after direction is a measurement, not an assertion: it was taken once during the render
 (damaged-coverage 1 -> 0 for the wipe tiles, per-frame Laplacian / tick-rail cells for the rest) and is
 recorded with its numbers in the cell's ``DONE.md``, once per shape. This file holds the cheap format
-invariants (ffprobe headers, nothing decoded) plus the owner's 2026-12-05 square guard: three frames per
+invariants (ffprobe headers, nothing decoded) plus the user's 2026-12-05 square guard: three frames per
 loop are decoded and their four EDGES are sampled, and every square loop is compared against the wide loop
-contained in a square - the letterbox the owner rejected. That is 3 frames x 15 files decoded, not the whole
+contained in a square - the letterbox the user rejected. That is 3 frames x 15 files decoded, not the whole
 set, so the suite stays fast.
 """
 from __future__ import annotations
@@ -141,7 +141,7 @@ def test_all_fifteen_share_one_frame_rate_and_one_loop_length():
 
 
 #: The widget's plate (``tile_preview._PLATE_RGB``). A letterboxed wide loop inside a 240x240 frame is this
-#: colour on the whole top and bottom band - the exact defect the owner reported on 2026-12-05.
+#: colour on the whole top and bottom band - the exact defect the user reported on 2026-12-05.
 PLATE = (0x16, 0x19, 0x22)
 #: Three moments of the loop: the resting frame, the reduced-motion still moment, and a late frame.
 EDGE_FRAMES = (0, 20, 40)

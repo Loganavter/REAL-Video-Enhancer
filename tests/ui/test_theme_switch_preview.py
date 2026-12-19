@@ -1,6 +1,6 @@
 """A live theme switch restates the preview elements that resolved a theme colour at BUILD.
 
-Owner report (2026-12-05): "live theme switch is rough". Three frozen elements are pinned here:
+User report (2026-12-05): "live theme switch is rough". Three frozen elements are pinned here:
 
 * the PANE's clear colour - the plate the letterbox and the empty pane are painted with - was the dark picture matte
   in both looks, so the previewer still read dark inside the paper app;
@@ -161,7 +161,7 @@ def test_the_original_badge_re_derives_on_every_theme_switch(qapp, _rve_look):
     """dark -> light -> dark: the pill's plate and ink are the CURRENT theme's tokens on every pass.
 
     The resolved colours, not just "a repaint happened": the old string answered the dark pair after the switch, which
-    is exactly the pill the owner saw keep the previous theme.
+    is exactly the pill the user saw keep the previous theme.
     """
     theme = _rve_look
     surface = VideoPreviewSurface()
@@ -255,7 +255,7 @@ def _pane_picture_bytes(surface: VideoPreviewSurface) -> bytes:
 def test_the_pane_plate_follows_the_theme_and_leaves_the_picture_untouched(qapp, _rve_look):
     """dark <-> light: the letterbox/empty plate is the theme's surface, the bar's ink clears it, the frame does not move.
 
-    Owner report (2026-12-05): the previewer still read dark inside the light (paper) app. The pane's clear is what the
+    User report (2026-12-05): the previewer still read dark inside the light (paper) app. The pane's clear is what the
     letterbox around a picture and the empty pane are painted with, so it is the thing that has to follow the theme -
     the picture itself is never recoloured (its pixels are the shader's texture, and the switch must not touch them).
 

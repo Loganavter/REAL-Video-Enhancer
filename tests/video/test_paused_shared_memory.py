@@ -1,6 +1,6 @@
 """The paused-state shared flag: no leak warnings on exit, no stale segment in /dev/shm.
 
-The owner's quit printed `1 leaked shared_memory objects to clean up` and then `No such file or directory:
+The user's quit printed `1 leaked shared_memory objects to clean up` and then `No such file or directory:
 '//paused_state<pid>'` (2026-11-22). The cause is CPython's `SharedMemory.unlink()`: it raises on a segment that is
 already gone BEFORE it unregisters the name, so the resource tracker keeps reporting it. The flag now owns its lifetime
 (`src/ui/render/shared_flag.py`, `track=False`).
@@ -33,7 +33,7 @@ _SCRIPT = textwrap.dedent(
         from src.ui.render.shared_flag import create, release
         flag = create(name)
         created = os.path.exists(path)
-        os.unlink(path)          # the second owner's cleanup: the name is gone before ours runs
+        os.unlink(path)          # the second user's cleanup: the name is gone before ours runs
         release(flag)
     else:
         flag = shared_memory.SharedMemory(name=name, create=True, size=1)

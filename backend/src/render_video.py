@@ -1520,7 +1520,7 @@ class Render:
                 # THE RATE IS A MEASUREMENT OF FRAMES, so it only moves when a frame does. A PHASE-ONLY write (the
                 # FINALISING line after the last frame, the engine build, a status refresh) re-states the same frame
                 # count, and dividing it by a clock that kept running made the pane's fps decay for the whole
-                # finalise - the owner's "а из чего там считается фпс уже после 100%? где-то секунд 5 ещё он что-то
+                # finalise - the user's "а из чего там считается фпс уже после 100%? где-то секунд 5 ещё он что-то
                 # там себе считает" (2026-12-02). The last value computed from real frames is reused instead.
                 if int(frames_rendered) != getattr(self, "_fps_frames_at", None):
                     elapsed = time() - info.startTime
@@ -1711,7 +1711,7 @@ class Render:
         _t_loop0 = _perf_counter()
         while True:
             # The pane's box announcement is answered in BOTH states: it only re-fits a slot the pane owns and a
-            # PAUSED render is exactly when the owner resizes the pane. It used to sit inside `if not paused`, so a
+            # PAUSED render is exactly when the user resizes the pane. It used to sit inside `if not paused`, so a
             # paused render ignored it and the full-resolution picture only appeared after the render was prodded
             # back to life (measured 2026-12-10). A seek is NOT answered here any more: the pane reads the frame
             # this loop WROTE from the output file, so no decode or model pass may run inside the export loop.

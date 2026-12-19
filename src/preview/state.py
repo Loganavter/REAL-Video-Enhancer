@@ -7,7 +7,7 @@ tail at its produced edge" (BUFFERING) is a state, not a combination three handl
 DERIVATION is the engine's (`engine.phase_of`, wave W4c1): this module only stores the answer and the facts it reads.
 
 Frame statistics are TWO facts on purpose: `source_frames`/`frames_done` are the container's video packets (the reader
-is passthrough; 493 on the owner's clip), `output_frames` is what the writer's CFR rebuild will emit (495, two of them
+is passthrough; 493 on the user's clip), `output_frames` is what the writer's CFR rebuild will emit (495, two of them
 repeats across a PTS gap). They are never subtracted from each other - the `493/495` report (2026-11-25) was exactly
 that subtraction.
 """
@@ -99,7 +99,7 @@ class PreviewState:
     has_pair: bool = False
     playhead: float = 0.0
     #: A FRAME IS ON THE SCREEN NOW (`pane.has_frame()`), as opposed to `has_picture()`'s "a host can answer". The bar's
-    #: claims follow this one: an empty pane has no mode to ring (owner, 2026-11-26).
+    #: claims follow this one: an empty pane has no mode to ring (user, 2026-11-26).
     picture: bool = False
     #: Where the PICTURE is: the media time of the frame on screen. The playhead is where the host stands (the requested
     #: time while a press is unanswered); this one lags while the decoder catches up, and it is what the scrubber paints
@@ -119,7 +119,7 @@ class PreviewState:
     seek_ceiling: float | None = None
     fullscreen: bool = False
     #: The shown queue item's job ENDED IN FAILURE. "Not processed YET" is a promise of an output that is coming; on a
-    #: failed row that promise is wrong, and the pane repeated it while the row said "Failed" (owner's report,
+    #: failed row that promise is wrong, and the pane repeated it while the row said "Failed" (user's report,
     #: 2026-12-09). The caption reads this; nothing else paints from it.
     failed: bool = False
     #: The pane is playing a QUEUED item's own SOURCE while nothing is being rendered. The file exists in full, so

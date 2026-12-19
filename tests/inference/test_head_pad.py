@@ -78,7 +78,7 @@ def test_a_head_that_is_one_branch_of_a_fused_module_is_left_alone():
 
     Widening only the 3x3 branch makes the concatenation 8 against 3 and the forward dies, so the
     padding has to verify itself - the check cannot be written by inspection, and ten of the 78 models
-    in the owner's collection are this shape or add a copy of their input to their output.
+    in the user's collection are this shape or add a copy of their input to their output.
     """
     class FusedHead(torch.nn.Module):
         def __init__(self):

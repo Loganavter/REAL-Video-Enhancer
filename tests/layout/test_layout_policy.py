@@ -5,7 +5,7 @@ The measured table lives here, not in prose: 5 factors x 3 window widths. The vi
 floors are `max(320, pane.minimumSizeHint().width())` (320 at 1.0-1.75, 338 at 2.0); the column floors are the General
 tab's content floor (500 at 1.0-1.5, 575 at 1.75, 650 at 2.0 - 618 px content plus 32 of insets).
 
-Expected columns, measured from the policy the owner chose:
+Expected columns, measured from the policy the user chose:
 
 * 1.0 - side at the design 500 everywhere;
 * 1.25 - 595 at 1050 (the desired 625 + a 320 preview does not fit), 625 at 1163/1366;
@@ -90,7 +90,7 @@ def test_the_table_covers_five_factors_by_three_windows():
 
 @pytest.mark.parametrize("factor,window", sorted(EXPECTED))
 def test_every_measured_cell_decides_as_measured(factor, window):
-    """The policy's answer cell by cell, including the two cells the owner's brief names by hand."""
+    """The policy's answer cell by cell, including the two cells the user's brief names by hand."""
     mode, column = _decide(factor, window)
     assert (mode, column) == EXPECTED[(factor, window)], (
         f"at factor {factor} in a {window} px window (viewport {VIEWPORTS[factor][window]}) the policy answered "
@@ -98,7 +98,7 @@ def test_every_measured_cell_decides_as_measured(factor, window):
 
 
 def test_one_point_zero_is_side_by_side_at_the_design_column_everywhere():
-    """The identity half of the owner's decision: 1.0 must not move."""
+    """The identity half of the user's decision: 1.0 must not move."""
     assert scaled_design_px(COLUMN_DESIGN_PX, 1.0) == 500
     for window in WINDOW_WIDTHS:
         assert _decide(1.0, window) == (SIDE, 500)

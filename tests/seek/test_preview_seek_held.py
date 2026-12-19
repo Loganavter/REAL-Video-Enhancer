@@ -1,6 +1,6 @@
 """A strip seek on a HELD preview lands on its target and stays there; the LMB compare follows the picture.
 
-The owner's report (2026-11-24): "I can pause and the seeker stops, but any attempt to move it puts me at the current
+The user's report (2026-11-24): "I can pause and the seeker stops, but any attempt to move it puts me at the current
 end of the upscale. And an LMB click either shows a couple of frames of desync or shows me the frame that is currently
 in the upscale."
 
@@ -16,7 +16,7 @@ Two defects, both decidable offscreen with the fake container `test_video_tail.p
   construction - the defect was what the pane was given. Test (d) drives the real slot and proves the equality holds
   for the frame that is actually on screen, which is exactly what a held seek now lands on.
 
-What is pinned, in the owner's terms:
+What is pinned, in the user's terms:
 
 (a) a held seek emits EXACTLY ONE frame, at the target;
 (b) a second held seek emits one frame again (the reader really holds, it does not resume in bulk);
@@ -478,7 +478,7 @@ def test_a_seek_while_playing_still_runs_without_duplicates(qapp, scratch_dir):
             f"a playing seek emits the run from the target, each frame once: got {run}")
 
         # The replay ran 0.8 s of CONTENT at 1x while the file stood still, so the tail reached the produced edge and
-        # stopped there (playback is only ever at the original speed; owner 2026-12-08). Following continues when Play
+        # stopped there (playback is only ever at the original speed; user 2026-12-08). Following continues when Play
         # is pressed again - and still without duplicates.
         assert _wait_for(qapp, lambda: thread.paused), "the tail must stop at the produced edge"
         _append(path, 2, start=10)

@@ -2,7 +2,7 @@
 
 The pane, the properties dialog and the renderer each read their own fact before 2026-12-09: an exact packet count,
 the container's `nb_frames`, `duration x fps` and the container's `Duration`. One file could therefore be named three
-ways (the owner's `493/495`).
+ways (the user's `493/495`).
 
 The backend now answers one fact with the reading named on it (`Frame Count Measured:`), and the app's consumers read
 that one line - `VideoLoader` (the window's `videoFrameCount` / `videoLength`) and `parse_backend_info` (the

@@ -202,8 +202,8 @@ def log_policy():
 
 #: ``RVE_LOG_FILE`` moves the app's OWN log (``log.txt``) to another path. The tests and the harness need it: they run
 #: from the checkout, so their `log()` lines landed in the developer's `log.txt` and in `preview-log.txt` beside it,
-#: and the owner's session could not be told apart from a test run (measured 2026-12-03: a seek diagnosis read a test
-#: double's `/out/render.mkv` as the owner's output path). The unset default is unchanged: `CWD/log.txt`.
+#: and the user's session could not be told apart from a test run (measured 2026-12-03: a seek diagnosis read a test
+#: double's `/out/render.mkv` as the user's output path). The unset default is unchanged: `CWD/log.txt`.
 LOG_FILE_ENV = "RVE_LOG_FILE"
 
 
@@ -237,7 +237,7 @@ _LOG_PATH = os.path.join(CWD, "log.txt")
 try:
     from .log_rotation import reset
 
-    # The reset follows `RVE_LOG_FILE` too: a test run from the checkout must reset its own file, never the owner's.
+    # The reset follows `RVE_LOG_FILE` too: a test run from the checkout must reset its own file, never the user's.
     reset(log_file())
     # Recreate the file even when this session writes no line: readers and the control surface expect it to exist.
     with open(log_file(), "w"):

@@ -128,14 +128,14 @@ def _shell(qapp, factor: float, width: int, height: int = WINDOW_HEIGHT):
     return shell, window
 
 
-#: The window's minimum height in DESIGN px (`window_minimum_size()`): the shortest the owner can make the window.
+#: The window's minimum height in DESIGN px (`window_minimum_size()`): the shortest the user can make the window.
 WINDOW_MIN_HEIGHT = 700
 
 
 def test_the_side_split_can_be_a_share_of_the_body(qapp, process_state):
     """(2026-12-09) a split saved in PIXELS jumps when the body's width changes; a SHARE does not.
 
-    The owner's log: a drag saved at 794 px on a 2425 px body read as 619 px while the body was still 945 px (clamped
+    The user's log: a drag saved at 794 px on a 2425 px body read as 619 px while the body was still 945 px (clamped
     by the preview's floor), so the column jumped 175 px the moment the window restored to its saved geometry. A share
     of the extent asks for the same FRACTION at any body width, and the floors stay the only clamp.
     """
@@ -214,7 +214,7 @@ def test_the_side_split_can_be_a_share_of_the_body(qapp, process_state):
 def test_no_scroll_area_takes_its_strip_from_the_content(qapp, process_state):
     """The width of the tab's content must not depend on whether a bar is up (2026-12-09).
 
-    The owner's two screenshots put the General tab's content edge 16 px apart with a stage card closed and open - 8
+    The user's two screenshots put the General tab's content edge 16 px apart with a stage card closed and open - 8
     logical px at the 2x capture, exactly `STOCK_SCROLLBAR_WIDTH`. The tab's own scroll area reserved the bar's strip
     only while its rows overflowed, and opening a card is what makes them overflow. Both areas are overlays now, so
     their viewport keeps the full width in EVERY state; a reserved strip would be a permanent gutter instead, which

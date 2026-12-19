@@ -68,7 +68,7 @@ class SourceRegister:
         self._anchor: float | None = None
         #: Why the last `picture_for` answered nothing (`{"why": "generation"|"tolerance"|"empty", ...}`), or None.
         self.last_refusal: dict | None = None
-        #: Level-2 trace of evictions and offers, drained by the owner (`take_trace`) - the register is Qt-free, so it
+        #: Level-2 trace of evictions and offers, drained by the user (`take_trace`) - the register is Qt-free, so it
         #: records strings and the tab logs them.
         self._trace = False
         self._trace_events: list[str] = []
@@ -96,7 +96,7 @@ class SourceRegister:
         Eviction is measured from the last `picture_for` call, not from "newest wins". The old rule was wrong in the
         one case a comparison actually spends its life in: a PAUSED pane asks for one moment over and over while the
         fill keeps a decode lead ahead of it, so every lead frame made the pane's own picture the oldest entry and it
-        was evicted by the next walk - the half went blank, then reappeared, then blanked again (owner, 2026-11-27:
+        was evicted by the next walk - the half went blank, then reappeared, then blanked again (user, 2026-11-27:
         "теперь оригинал умеет пару раз померцать даже без запуска плей"). A cache must never drop the answer it is
         being asked for.
         """

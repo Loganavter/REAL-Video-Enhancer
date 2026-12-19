@@ -56,7 +56,7 @@ STRIP_TOKENS = {
     "blocked": "BrightText",
     # the compare modes' divider - a separator, not part of the strip's bands. BRIGHT on purpose: the split rule and
     # its grip are the one control in a compare mode, and the theme's `separator.color` is dark - a dark rule on a dark
-    # picture is exactly the "invisible splitter" the owner reported (2026-11-26). The 1 px `divider_outline` behind it
+    # picture is exactly the "invisible splitter" the user reported (2026-11-26). The 1 px `divider_outline` behind it
     # keeps it readable over a bright picture.
     "divider": "accent",
     # the divider's 1 px backdrop (and the split grip's edge): the groove's dark token, the same trick the playhead

@@ -28,7 +28,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication, QWidget
 
-#: Environment variable that DISARMS the debug keys (`RVE_UI_DEBUG_KEYS=0`). They used to be opt-in, and the owner
+#: Environment variable that DISARMS the debug keys (`RVE_UI_DEBUG_KEYS=0`). They used to be opt-in, and the user
 #: pressed Ctrl+Shift+D on a normal launch: nothing happened, because the flag was not set - a diagnosis tool nobody
 #: remembers to arm is a diagnosis tool that does not exist. Armed by default now; the shortcuts are obscure enough
 #: (Ctrl+Shift+R/H/P/D) that they cannot be hit by accident.
@@ -81,7 +81,7 @@ def _app_root() -> str:
 def _log(window, message: str) -> None:
     """Write into the app's own `log.txt` - that is the file a report is read from.
 
-    It used to print to stdout, i.e. the terminal the app was launched from: the owner pressed the keys, saw nothing in
+    It used to print to stdout, i.e. the terminal the app was launched from: the user pressed the keys, saw nothing in
     `log.txt`, and the whole diagnosis stalled on an output stream nobody was reading (2026-11-22).
     """
     line = f"[debug-keys] {message}"
@@ -126,7 +126,7 @@ def install(window) -> QObject | None:
                 return False          # holding Ctrl+Shift auto-repeats the modifier itself; that is not a shortcut
             # KEY CODES, not the sequence's text: on a Russian layout Ctrl+Shift+D arrives as "Ctrl+Shift+В" and a
             # text match silently ignores it - `key()` carries the physical key, so the shortcut works in any layout
-            # (the owner pressed it, the filter was armed, and nothing was logged: 2026-11-22).
+            # (the user pressed it, the filter was armed, and nothing was logged: 2026-11-22).
             action = _ACTIONS.get(int(event.key()))
             label = QKeySequence(event.keyCombination()).toString()
             if action is None:

@@ -36,7 +36,7 @@ def _identity(**overrides):
         flavor="standard",
         tensorrt_version="10.15.0",
         torch_tensorrt_version="2.15.0",
-        model="2x_Futsuu_Anime.pth",
+        model="2x_Custom_Anime.pth",
         precision="fp16",
         resolution="1920x1080",
         gpu="NVIDIA GeForce RTX 4060 Ti",
@@ -82,7 +82,7 @@ def test_identity_key_changes_for_every_cache_relevant_field():
 def test_engine_filename_carries_flavor_kind_versions_and_rve_appendix():
     identity = _identity(flavor="rtx", kind=cache.KIND_RAW)
     name = identity.filename()
-    assert name.startswith("2x_Futsuu_Anime.pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.15.0_torch_tensorrt-2.15.0")
+    assert name.startswith("2x_Custom_Anime.pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.15.0_torch_tensorrt-2.15.0")
     assert "_trt-10.15.0" in name
     assert "_torch_tensorrt-2.15.0" in name
     assert "_opt-5" in name

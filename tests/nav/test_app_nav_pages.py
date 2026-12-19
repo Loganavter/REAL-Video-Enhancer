@@ -2,7 +2,7 @@
 
 The app cannot be started from a cell (no venv, no window server), so every assertion drives the widgets the app
 actually builds. The shell's single `ToolbarRowsSection` is recreated here from each page's `nav_rows()` provider and
-`decorate_navigation(section)` hook — the same two declarations the shell reads. The two hand-offs the owner called
+`decorate_navigation(section)` hook — the same two declarations the shell reads. The two hand-offs the user called
 out (the deck's edge and the tab strip's Down) are pinned with real key presses; the live window walk is left to the
 supervisor (`LIVE-PROOF WANTED:` in DONE.md).
 """
@@ -221,7 +221,7 @@ def test_deck_edge_hands_out_to_the_add_row(qapp, nav_cleanup):
 def test_the_startup_page_answers_arrows_without_a_switch(qapp, nav_cleanup):
     """A fresh launch registers the page it SHOWS, not only the rail.
 
-    The owner's log (2026-12-04) shows `[nav-debug] Down stays on Button#kofiBtn NO-MOVE` twenty times: before any page
+    The user's log (2026-12-04) shows `[nav-debug] Down stays on Button#kofiBtn NO-MOVE` twenty times: before any page
     switch only `app-rail` was in the graph, so every arrow on the page did nothing. The graph now registers the startup
     page at install.
     """

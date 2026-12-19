@@ -47,7 +47,7 @@ def test_segment_args(start, end, expected):
 def test_read_bounds_never_invents_an_end_bound(start, end, expected):
     """A full-file render streams to EOF: a synthesized end from `frames / rounded_fps` cut the last frame off.
 
-    Measured 2026-12-14: `Untitled1.mov` (9752 packets, 24000/1001 fps, last frame PTS 406.698 s) got
+    Measured 2026-12-14: `clip1.mov` (9752 packets, 24000/1001 fps, last frame PTS 406.698 s) got
     `-t 406.672227` from 9752 / 23.98; the reader emitted 9751 pictures and the clean render was failed as short.
     """
     assert read_bounds(start, end) == expected

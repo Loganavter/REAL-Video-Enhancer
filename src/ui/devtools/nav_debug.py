@@ -4,7 +4,7 @@ The sibling app shows its keyboard routing as a readable stream (`[nav-card] Dow
 `UI_NAV_DEBUG`). RVE had the toolkit's technical trace only (`row_idx=11/19 col_idx=0/4`) behind a logger nobody sees
 without `--debug`, so "why did Down go there" needed a harness run.
 
-Owner, 2026-12-04: "да не инспектор, там буквально показывает что происходит по стрелочной навигации".
+User, 2026-12-04: "да не инспектор, там буквально показывает что происходит по стрелочной навигации".
 
 `install(window)` adds a small click-through HUD in the window's top-right corner and one line per key:
 
@@ -41,7 +41,7 @@ ENV_FLAG = "RVE_NAV_DEBUG"
 
 #: The toggle. Anatomically far from the debug keys' Ctrl+Shift+R/H/D/P and from any app shortcut.
 TOGGLE = "Ctrl+Shift+M"
-#: Function-key fallback: an input method (ibus here) swallows `Ctrl+Shift+<letter>` before the app sees it - the owner's
+#: Function-key fallback: an input method (ibus here) swallows `Ctrl+Shift+<letter>` before the app sees it - the user's
 #: log shows `Ctrl+Shift+<` for a press of Ctrl+Shift+M (measured 2026-12-04). Same fallback debug_keys carries.
 FUNCTION_TOGGLE = "F8"
 
@@ -329,7 +329,7 @@ def install_message() -> str:
     """The line the host logs at install: the hotkeys and WHERE the lines go.
 
     Factored out of the entry point because the inline version called `log_file()` unqualified, raised NameError, and the
-    entry logged "nav debug failed" while the readout was installed (measured 2026-12-04 in the owner's log.txt). A
+    entry logged "nav debug failed" while the readout was installed (measured 2026-12-04 in the user's log.txt). A
     string builder is testable; a line inside a window constructor is not.
     """
     try:

@@ -11,10 +11,10 @@ replaced by `pass`, and the three behaviours that have regressed four times are 
 * a moment with no register entry is handed over as a GAP (`set_source(None)`), never as the nearest picture. The
   register's bounded `picture_for` is the rule (`source_register.py`), and a presenter that tolerates a neighbour
   draws the desync instead of a hole;
-* a PAUSED playhead is never asked for a decode lead, a moving one is (§5, the owner's "the original blinks a couple
+* a PAUSED playhead is never asked for a decode lead, a moving one is (§5, the user's "the original blinks a couple
   of times with playback never started").
 
-How the owner is built: a `SimpleNamespace` carrying ONLY the attributes the function under test touches, so a body
+How the user is built: a `SimpleNamespace` carrying ONLY the attributes the function under test touches, so a body
 that reaches for something else fails here instead of in the app. The pane is a stub of its public API
 (`shown_moment`/`view_mode`/`set_source`/`set_original`/`set_view_mode`); the register is the REAL `SourceRegister`,
 because "a picture for a moment or nothing" is the rule being tested, not a fixture.
@@ -259,7 +259,7 @@ def test_paint_pair_is_the_same_one_path():
     """`paint_pair` hands over the source of the moment that was just painted - a forced playhead is only a read.
 
     Both paint routes call it after `set_result` so the two halves change in ONE repaint ("one drawn, then the other",
-    owner 2026-11-26). The `playhead` argument is deliberately not a way to assert a picture exists: the pane's own
+    user 2026-11-26). The `playhead` argument is deliberately not a way to assert a picture exists: the pane's own
     moment still decides which picture is looked up.
     """
     pane = _Pane(moment=1.0, mode="sbs")
@@ -279,7 +279,7 @@ def test_single_warms_the_decoder_and_starts_no_standing_fill():
     """`single` keeps the LMB flash: warm the decoder, ask for nothing.
 
     The warm must happen BELOW the single return, not above it: during a render the pane is `single`, so a warm-up after
-    the return never ran and the first switch to a compare mode paid the decoder's open (~0.8 s of the owner's wait,
+    the return never ran and the first switch to a compare mode paid the decoder's open (~0.8 s of the user's wait,
     2026-11-26).
     """
     pane = _Pane(moment=5.0, mode="single")
@@ -472,7 +472,7 @@ def test_pair_required_follows_the_pane_own_mode():
 def test_playback_asks_ahead_but_a_jump_asks_for_one_frame():
     """A CONTINUOUS playhead asks the LEAD; a JUMP asks one frame. Both are `paused=False`, so motion is the difference.
 
-    Measured live 2026-11-27 in the owner's session: during a preview render the source lagged 21 frames behind the
+    Measured live 2026-11-27 in the user's session: during a preview render the source lagged 21 frames behind the
     result, 29 results were refused as older than the picture, the hold expired 41 times and 41 sbs draws carried no
     original. A single-frame ask cannot win that race - by the time the answer lands the playhead is at the next moment -
     so playback must ask ahead while a scrub keeps its one picture.

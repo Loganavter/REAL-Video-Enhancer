@@ -38,7 +38,7 @@ ENCODER_ROW_HEIGHT_PX = 50
 
 #: The encoder-command field's floor: about 30 characters, so the field stays usable in a narrow column and the page
 #: never has to honour a floor it cannot fit (`tests/test_page_overflow.py`). It used to be 900 px - wider than
-#: the column itself - and the field was drawn over the preview pane (owner, 2026-11-24). A design value: the floor
+#: the column itself - and the field was drawn over the preview pane (user, 2026-11-24). A design value: the floor
 #: grows with the row it guards, so a raised factor does not leave it narrower than the text it must show.
 ENCODER_COMMAND_MIN_WIDTH = 200
 
@@ -343,7 +343,7 @@ class EncoderOptionsPage:
         # This content is ONE line, and the row's own fixed height is its ceiling. The layout's default vertical
         # padding (the style's 9 px top + bottom) made the content's minimum 50 px inside a 48 px viewport (the 50 px
         # row minus the frame's 2 x 1 px inset), so the overlay area saw 2 px of content below the fold and kept a
-        # VERTICAL bar available for a single-line row - the bar the owner reported (2026-12-04: "why does an inline
+        # VERTICAL bar available for a single-line row - the bar the user reported (2026-12-04: "why does an inline
         # row have a scrollbar for the whole control"). The field's line height plus the row's fixed height already
         # place the text: there is no vertical padding to give, and with none the content always fits, so the axis
         # never overflows and the bar never becomes available. Horizontal padding stays the row's design 9 px
@@ -354,7 +354,7 @@ class EncoderOptionsPage:
         # A command is a line that can be longer than its column, and this row holds nothing else: the field takes the
         # row's width and scrolls its own text to the caret. A width driven by the text - or a 900 px floor, which is
         # what this page used to state - is a control outside its page: the layout gives it the minimum, and the field
-        # paints past the column and under the preview pane (owner, 2026-11-24; the gate is
+        # paints past the column and under the preview pane (user, 2026-11-24; the gate is
         # `tests/test_page_overflow.py`). The tooltip carries the whole command, because the field shows only
         # the part that fits.
         self.EncoderCommand.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)

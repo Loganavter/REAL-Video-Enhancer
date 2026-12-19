@@ -1,10 +1,10 @@
 """The RVE tab's processing curve: the per-phase averages become a painted chart (2026-11-28).
 
-The owner, looking at the Properties window: *"а в чем великий смысл тут у колонки Phases? Показали бы уж лучше
+The user, looking at the Properties window: *"а в чем великий смысл тут у колонки Phases? Показали бы уж лучше
 какой-нибудь график обработки"* - and sent an fps-over-time curve. The old row concatenated per-phase AVERAGES
 (``phases_ms_per_frame``), which cannot show a stall, a ramp or a section where the pipeline fell apart: it averages
 the shape away. The tab now paints ``report["fps_series"]`` (the backend's sparse samples -> window rates) and the
-per-phase averages became a document caption under the curve (they were a tooltip until the owner replaced the hover
+per-phase averages became a document caption under the curve (they were a tooltip until the user replaced the hover
 with a crosshair, 2026-12-02).
 
 What this file proves on the REAL ``QueuePropertiesDialog``, offscreen, for a finished queue item with a synthetic

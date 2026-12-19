@@ -1,6 +1,6 @@
 """The stacked preview band and the sticky render row (2026-11-24).
 
-The owner's three decisions, pinned on the real shell:
+The user's three decisions, pinned on the real shell:
 
 * when the policy stacks, the preview is a **band above the column** whose height is **16:9 of its width** (the
   column's width less the pane's own margins), never a share of the window;

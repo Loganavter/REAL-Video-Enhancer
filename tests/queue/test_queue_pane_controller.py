@@ -344,7 +344,7 @@ def test_the_hand_back_restores_the_pane_moment_not_the_render_head():
 
 
 def test_a_pane_standing_on_frame_zero_keeps_zero_instead_of_jumping_to_the_head():
-    """(2026-12-09, the owner's log) `playhead 0.000s -> 4.963s` on leaving the queue tab.
+    """(2026-12-09, the user's log) `playhead 0.000s -> 4.963s` on leaving the queue tab.
 
     A render that has just started stands on frame 0, and 0 was read as "no moment yet", so the hand-back seeked the
     picture forward to the produced edge. The flag says a moment EXISTS; a known 0 is a position like any other.
@@ -411,7 +411,7 @@ def test_a_reused_decoder_keeps_its_instance_across_a_mint(decoder):
 def test_the_current_decoder_paints_in_the_panes_epoch_after_any_mint(decoder):
     """A killed pass leaves a reused decoder whose birth number is older than every later mint.
 
-    Measured 2026-12-12 on the owner's log: after `job=Failed` the hand-back reopened the item's own file, the
+    Measured 2026-12-12 on the user's log: after `job=Failed` the hand-back reopened the item's own file, the
     generation kept climbing (`pane_epoch` 8 -> 201 within seconds), and EVERY original frame was refused
     (`producer dropped ... why=epoch epoch=3 pane_epoch=201`) - so the pane stayed on placeholders. The queue's
     identity is the decoder INSTANCE; its picture carries the pane's CURRENT epoch, which is what the sink's one
@@ -535,7 +535,7 @@ def _done_job(input_path: str, output_path: str):
 def test_a_finished_job_hands_over_to_its_output_at_the_same_moment(decoder, tmp_path):
     """The pane shows a job's INPUT while it renders and its OUTPUT once it is done - at the SAME clip moment.
 
-    The two are different paths, so the output had no remembered playhead and the pane opened it at 0 s: the owner
+    The two are different paths, so the output had no remembered playhead and the pane opened it at 0 s: the user
     read that as "at the end of the render it seeks itself back to the start" (2026-12-04). The moment carries.
     The sequence is the real one: the item is asked for while it runs, then asked for again once it is done.
     """
@@ -586,7 +586,7 @@ def test_the_carried_moment_is_what_the_pane_shows(decoder, tmp_path):
     """While a job renders the picture comes from the DISPLAY route, so a scrub moves the pane, not the queue counter.
 
     Carrying `_queue_pane_position` alone would therefore hand over at the frame the queue decoder last held (0.042 s
-    in the owner's session) while the person was looking at 10 s. The finish passes the page's own playhead, which is
+    in the user's session) while the person was looking at 10 s. The finish passes the page's own playhead, which is
     the picture the eye is on.
     """
     output = tmp_path / "out.mkv"

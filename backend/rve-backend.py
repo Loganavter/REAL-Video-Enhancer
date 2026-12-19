@@ -964,7 +964,7 @@ def watch_parent(names=(), interval: float = 1.0) -> None:
 
     The front end terminates the backend on a clean quit, but a crash, a SIGKILL or a closed terminal leaves it running -
     and a live backend keeps holding the GPU and writing frames nobody sees, so the next render looks like it "does
-    nothing" (owner, 2026-11-22). A dead parent is visible without ptrace or prctl: we are reparented to init or to the
+    nothing" (user, 2026-11-22). A dead parent is visible without ptrace or prctl: we are reparented to init or to the
     session's subreaper. The ffmpeg children then die on their own - their stdin pipe closes with us.
 
     Everything here is guarded and `os._exit` is unconditional: the FIRST version logged before exiting, and with the

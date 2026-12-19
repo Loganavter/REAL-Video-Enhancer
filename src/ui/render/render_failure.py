@@ -1,6 +1,6 @@
 """What a render's exit code MEANS, in words a person can act on.
 
-The owner's report (2026-11-27): a render failed and the only thing on screen was
+The user's report (2026-11-27): a render failed and the only thing on screen was
 
     Rendering failed! Please check the logs tab!
 

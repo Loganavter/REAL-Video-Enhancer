@@ -30,7 +30,7 @@ ANCHOR = "<!-- wave-w4b-baselines -->"
 #: name is shared with another object - the module the row is about. The test reads the NUMBERS out of the table; only
 #: the identity of a row lives here, because that is the part a reader may not silently change.
 BASELINES = {
-    #: THE owner (wave W4b): the moment of the picture the pane ACCEPTED. `PreviewFeed` carries a same-named field for
+    #: THE user (wave W4b): the moment of the picture the pane ACCEPTED. `PreviewFeed` carries a same-named field for
     #: the picture IT read off the wire; the row is the PANE's baseline, so it is scoped to the module that owns it.
     "`VideoPreviewSurface._shown_time`": dict(pattern=r"_shown_time",
                                               scope="src/preview/widgets/video_preview.py", role="owner"),
@@ -163,9 +163,9 @@ def test_the_table_pins_every_baseline():
         assert len(row) == len(header), f"a row has {len(row)} cells: {row}"
     roles = {row[0]: row[1] for row in body}
     assert roles == {name: spec["role"] for name, spec in BASELINES.items()}, f"a row changed its role: {roles}"
-    owners = [name for name, role in roles.items() if role == "owner"]
+    owners = [name for name, role in roles.items() if role == "user"]
     assert owners == ["`VideoPreviewSurface._shown_time`"], (
-        f"the refusal's baseline must have ONE owner (the picture on screen), found {owners}")
+        f"the refusal's baseline must have ONE user (the picture on screen), found {owners}")
 
 
 def test_every_count_is_the_tree():

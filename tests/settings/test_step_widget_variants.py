@@ -1,6 +1,6 @@
 """One stepper shape app-wide: the Render Settings GPU rows build the SAME vertical-gutter field the deck rows do.
 
-Owner report, 2026-12-04: "почему-то по всей аппе используются два разных их варианта". The app built the wide
+User report, 2026-12-04: "почему-то по всей аппе используются два разных их варианта". The app built the wide
 two-button HORIZONTAL `Stepper` on the two Advanced rows (`ncnn_gpu_id`, `pytorch_gpu_id`) while every other stepped
 value - the pipeline deck's interpolation multiplier and upscale scale - builds `DoubleSpinBox(show_step_buttons=True)`,
 the narrow VERTICAL column Qt's own `QSpinBox` has. The toolkit keeps both layouts as documented API; the app may not.

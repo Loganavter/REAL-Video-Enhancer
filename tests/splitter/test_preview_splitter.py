@@ -461,7 +461,7 @@ def test_a_garbage_saved_split_falls_back_to_the_design_split(qapp, process_stat
 
 
 def test_a_drag_is_stored_once_per_gesture_and_restored_after_a_rebuild(qapp, process_state, tmp_path):
-    """The shipped path: drag -> the settings owner's file -> the next window. Old page: no key, no write, no restore."""
+    """The shipped path: drag -> the settings user's file -> the next window. Old page: no key, no write, no restore."""
     settings = _settings(tmp_path)
     shell, window = _shell(qapp, 1.0, settings=settings)
     try:

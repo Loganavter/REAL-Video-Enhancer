@@ -1,6 +1,6 @@
 """The inspector's dumps: a headless JSON snapshot of the live widget tree.
 
-Owner 2026-12-02: "добавь в меню инспектора дампы аналогично blinktable". The sibling app dumps layout + geometry and
+User 2026-12-02: "добавь в меню инспектора дампы аналогично blinktable". The sibling app dumps layout + geometry and
 copies the file path; RVE had no in-app answer to "what is that rectangle", and a screenshot has pixels without names.
 
 The dump is plain data on purpose (no inspector internals): a widget that raises on one read contributes the rest, so a
@@ -75,7 +75,7 @@ def test_no_target_is_a_dump_that_says_so(qapp):
 
 
 def test_the_inspector_window_carries_the_two_dump_buttons(qapp):
-    """The pair the owner asked for, on the window's own toolbar - not a second dialog."""
+    """The pair the user asked for, on the window's own toolbar - not a second dialog."""
     from src.ui.devtools.ui_inspector import _build_dump_window
 
     window = _build_dump_window()()

@@ -9,7 +9,7 @@ The track is a timeline, not a progress bar, and it carries three facts at once:
 
 Why one bar and not a "produced" tint plus a brighter "played" fill: the boundary between those two colours sat exactly
 under the thumb, so every seek looked like the bar was split by the hand, and at produced=100 % the right half was a
-dull tint (owner, 2026-11-26, two annotated screenshots: "сейчас так" = bright to the thumb then muted, "должно быть
+dull tint (user, 2026-11-26, two annotated screenshots: "сейчас так" = bright to the thumb then muted, "должно быть
 так" = the same bright blue to the end). The played position is carried by the thumb and by the time readout; the
 played FILL number survives in `scrub_report()` for diagnosis, it is simply not painted.
 
@@ -71,12 +71,12 @@ DRAG_LOST_TICKS = 2
 #: `rgba(255,255,255,.5)`). `accent` must never be the PLAYED fill: this app's theme resolves it to white, which is
 #: why the bar used to show a white "played" bar and a solid blue band - both roles swapped against the design.
 TIMELINE_TOKENS = {
-    # NEUTRAL is "not upscaled yet", blue is "produced": the pointer plays no part in either (owner, 2026-11-26). The
+    # NEUTRAL is "not upscaled yet", blue is "produced": the pointer plays no part in either (user, 2026-11-26). The
     # track token is the theme's own unfilled groove, not the darker background, so the unproduced part reads as grey
     # next to the blue instead of disappearing into the panel.
     "track": "slider.track.unfilled",
     # What the bar states while the pane's output is INCOMPLETE - nothing written yet, or a run that has not reached the
-    # end: the owner's "полоса ... должна быть белой" (2026-12-04), the theme's neutral separator rather than the
+    # end: the user's "полоса ... должна быть белой" (2026-12-04), the theme's neutral separator rather than the
     # accent blue (`slider.track.filled`), which is what "produced" means and must never be claimed here.
     "unprocessed": "separator.color",
     "produced": "slider.track.filled",
@@ -126,7 +126,7 @@ def position_unprocessed(state: PreviewState) -> bool:
     own `playhead` is the moment being looked at - no second clock is read here.
 
     A SOURCE PREVIEW is the exception and it is not a moment past the band: the pane is playing the queued item's own
-    file while nothing renders (measured 2026-12-10: the owner asked to watch any queued video, not a plate), so a
+    file while nothing renders (measured 2026-12-10: the user asked to watch any queued video, not a plate), so a
     moment always exists and nothing is "not processed" yet.
     """
     if bool(getattr(state, "source_preview", False)):
@@ -205,7 +205,7 @@ class PreviewTimeline(Slider):
         #: The last value the widget ASKED for: a press and a release at one point are one seek, not two.
         self._last_emitted: int | None = None
         #: `(track value, monotonic stamp, direction)` of the seek this control emitted and the state has not agreed
-        #: with yet. THE OWNER OF THE THUMB after a release: the visible thumb stands on what the pane was asked for,
+        #: with yet. THE USER OF THE THUMB after a release: the visible thumb stands on what the pane was asked for,
         #: not on whatever the last state pass says the picture is. Without it a drag that asked backward was undone
         #: by the next tick - the thumb went back to the picture's old moment and stayed there
         #: (`rve-timeline-drag-glue`). `direction` is +1 when the ask is AHEAD of the picture (playback will carry
@@ -316,7 +316,7 @@ class PreviewTimeline(Slider):
 
         `_scrubbing` is set by one signal and cleared by another; a release lost between them (the pointer left the
         window, a grab was cancelled, an event went missing) left it true, and from then on no state could move the
-        thumb - the permanent pin the owner saw. The pointer itself is the fact that cannot go missing: while a real
+        thumb - the permanent pin the user saw. The pointer itself is the fact that cannot go missing: while a real
         drag is in flight Qt reports the left button down on every pass. `DRAG_LOST_TICKS` passes of "no button" is a
         drag nobody is holding, so it ends - and the last ask keeps the thumb where the finger left it.
         """
@@ -506,7 +506,7 @@ class PreviewTimeline(Slider):
         self._pending_ask = (int(raw), asked_at, ahead)
         # The press is the ONE moment the split is certain: the thumb goes to the asked position while the picture is
         # still where it was. Without the fill in this line the log showed a clean "apply" afterwards and nothing about
-        # the 1.9 s in between (owner's log, 2026-11-26: press 15.3 %, landed after 1856 ms, no line said the picture
+        # the 1.9 s in between (user's log, 2026-11-26: press 15.3 %, landed after 1856 ms, no line said the picture
         # was still at 99.6 % while the thumb stood at 15.3 %).
         asked_fraction = max(0.0, min(1.0, raw / float(TRACK_STEPS)))
         fill_now = float(self._played_fraction)
@@ -552,7 +552,7 @@ class PreviewTimeline(Slider):
 
         painter.save()
         painter.setPen(Qt.PenStyle.NoPen)
-        # WHITE while the output is incomplete (owner, 2026-12-04): the neutral separator colour, never the accent,
+        # WHITE while the output is incomplete (user, 2026-12-04): the neutral separator colour, never the accent,
         # because the accent blue is what "produced" already means. A finished file paints the whole groove blue
         # below, so this only ever shows where nothing has been upscaled yet.
         unfinished = output_unfinished(self._preview_state())
@@ -575,7 +575,7 @@ class PreviewTimeline(Slider):
 
         # NO second fill on purpose: the played fraction is a diagnostic number (it tells "the picture is behind the
         # request"), not a colour. Painting it put the only visible boundary of the bar under the thumb, which is the
-        # seam the owner read as "someone glued the colours to the seeker".
+        # seam the user read as "someone glued the colours to the seeker".
 
         if produced > 0.0:
             # The render head is the produced band's right edge: a 1 px light rule reads as "the renderer is here"

@@ -169,7 +169,7 @@ def test_cancel_keeps_the_row_and_requeue_puts_it_back():
     """Cancel STOPS a job; the row stays and can be put back to work (2026-12-03).
 
     It used to delete a pending row and let a running one end as `done`, so neither could be rendered again - the
-    owner's rule is "отмену можно потом вернуть в работу заново".
+    user's rule is "отмену можно потом вернуть в работу заново".
     """
     queue, rows = _queue("a", "b")
     rows.setSelectedRows([0])

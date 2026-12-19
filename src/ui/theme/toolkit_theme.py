@@ -2,7 +2,7 @@
 
 Why this file exists: RVE's look was not a stylesheet in one place. It was 22 inline `setStyleSheet` blocks the
 Designer wrote into `mainwindow.py`, one `styleSheet()` shared by the seven popups (`src/ui/QTstyle.py`, deleted when
-the shell's last QSS went), and a QPalette applied in `main()`. The toolkit's look is named tokens. Under the owner's
+the shell's last QSS went), and a QPalette applied in `main()`. The toolkit's look is named tokens. Under the user's
 decision of 2026-11-21 ("the theme owns the whole look"), this module is the single translation: each entry names the
 place in RVE that requires the colour, the toolkit token that replaces it, and the value.
 
@@ -58,7 +58,7 @@ LOOK: dict[str, tuple[str, str]] = {
 
     # The page's COLUMN plates - the nav rail and the working column beside it.
     #
-    # In the DARK look both are the PAGE colour, because that is what the original does: measured on the owner's 2.4.x
+    # In the DARK look both are the PAGE colour, because that is what the original does: measured on the user's 2.4.x
     # screenshots the rail (`#leftMenuSubContainer`) and the settings column body are both #16191d, and #2c313c appears
     # only on the CONTROLS and on the bottom block. Reading `#bottomMenuSubContainer: #2c313c` as "the column" is what
     # put the column one accent too high. In the LIGHT look the plates keep their paper recess - there is no original
@@ -121,7 +121,7 @@ LOOK: dict[str, tuple[str, str]] = {
     "#progressBar{background-color}": ("progress.track.background", "#343b47"),
     "QPushButton::toolTip / menus{background-color}": ("tooltip.background", "#676e7b"),
     "QToolTip{color}": ("tooltip.text", "#ffffff"),
-# NOTE (owner, 2026-12-09): tokens for controls the ORIGINAL never had are not stated here at all. A slider, a toast and
+# NOTE (user, 2026-12-09): tokens for controls the ORIGINAL never had are not stated here at all. A slider, a toast and
 # a text caret do not exist in 2.4.x, so "match the original" says nothing about them and pinning them to the five-step
 # ladder is a repaint nobody asked for (the Interface Scale slider went from its blue to a grey). They keep the toolkit's
 # own value; when one of them needs a look, it gets a designed value with a reason, not a borrowed step.
@@ -170,7 +170,7 @@ LOOK: dict[str, tuple[str, str]] = {
     "input.background (toolkit token)": ("input.background", "#2c313c"),
     # queue row with keyboard focus
     # A row's SELECTION is its own surface, and its own token: `list_item.background.focused` is the toolkit's list-focus
-    # colour read by the fps chip as well, so using it here repainted an unrelated widget blue (owner, 2026-12-09:
+    # colour read by the fps chip as well, so using it here repainted an unrelated widget blue (user, 2026-12-09:
     # "этим токеном почему-то пользуются несколько совсем разных виджетов"). A quiet step above the row, not a hue.
     # The tab's selection step above dialog.background. The card sits on surface.list (#2c313c - this very
     # colour), so the card's resolver steps above this token per host; see `queue_row_colors`.
@@ -308,7 +308,7 @@ def _build_tokens() -> dict[str, str]:
 #: token -> hex, derived from :data:`LOOK`.
 #: The LIGHT look: the same thirty-four answers, stated as warm paper and ink rather than as a white form.
 #:
-#: Why paper and not pure white (owner, 2026-12-04: "палитра белой темы, но с какой-то фишкой"): a #ffffff page next to
+#: Why paper and not pure white (user, 2026-12-04: "палитра белой темы, но с какой-то фишкой"): a #ffffff page next to
 #: a video preview reads as a blank document, and every grey plate on it looks like a disabled control. A warm ground
 #: (`#ece7db`) with an ink text (`#1b1d21`) and one hairline (`#cfc7b7`) keeps the same hierarchy the dark theme has
 #: while making the deck's five stage accents read as PRINT on the white cards. The accents themselves are unchanged: the tiles keep
@@ -336,7 +336,7 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
     # --- surfaces ------------------------------------------------------------------------------------------
     # The window gutter and the page are ONE paper (`dialog.background` is also the stage cards' and the run card's
     # plate), and white is what sits ON paper: cards, buttons, fields. The old pair (#f1eee7 gutter, #fbfaf6 page) put
-    # every plate within 1.06:1 of its ground, which is the owner's "контрол plate on a plate of the same colour".
+    # every plate within 1.06:1 of its ground, which is the user's "контрол plate on a plate of the same colour".
     "MainWindow / #centralwidget{background-color}": ("dialog.background", "#ffffff"),
     "QStackedWidget page surfaces{background-color}": ("surface.page", "#ece7db"),
 
@@ -360,7 +360,7 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
     "QLineEdit / dialog inputs{border}": ("input.border.thin", "#bdb5a6"),
     # The general page's hairline rows are a `SurfacePanel` painted from `dialog.border` (not a QSS border), and the
     # tab strip's separator reads `separator.color`: both were FLUENT's #e5e5e5 on paper (1.07:1), i.e. "rows without
-    # separators" in the owner's report.
+    # separators" in the user's report.
     "QFrame HLine / row separators{background-color}": ("dialog.border", "#cfc7b7"),
     "QTabBar separator{color}": ("separator.color", "#cfc7b7"),
     # --- text ----------------------------------------------------------------------------------------------
@@ -473,7 +473,7 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
 #: The colour the DARK look puts behind a picture: the preview pane's own dark plate, one step below the page it sits on
 #: (#16191d), so an empty pane reads as a recessed well and a video reads as a lit picture in a dark room.
 #:
-#: The LIGHT look does NOT use it. A dark matte inside a paper app was the owner's report of 2026-12-05 ("сделай
+#: The LIGHT look does NOT use it. A dark matte inside a paper app was the user's report of 2026-12-05 ("сделай
 #: превьюверу светлую тему") - the whole previewer still read dark inside a light window. In light the pane follows the
 #: theme's own page surface (see :func:`picture_surface_colour`); only the picture's own pixels are theme-independent.
 PICTURE_MATTE = "#1f232a"
@@ -524,7 +524,7 @@ def enabled() -> bool:
 
     `RVE_TOOLKIT_THEME=off` used to skip the install for an A/B against the stock look. Every page is built on toolkit
     widgets now, and those paint from TOKENS: with the theme off, a `SurfacePanel` has no colour and paints nothing, so
-    a compositing WM shows the DESKTOP through the page (measured 2026-11-22 on the owner's screen), stock controls paint
+    a compositing WM shows the DESKTOP through the page (measured 2026-11-22 on the user's screen), stock controls paint
     black, and dialogs fall back to the light Fusion palette. There is no half-themed state left to choose, so the
     switch is gone; the env var is ignored.
     """
@@ -581,7 +581,7 @@ def picture_surface_colour(theme: str | None = None) -> str:
     * **dark** - :data:`PICTURE_MATTE`. It is one step below the page (#16191d) so the pane reads as a recessed well,
       and the transport's ghost glyphs are picked against it (``preview/controls.glyph_ink``);
     * **light** - the theme's page surface (`surface.page`), i.e. the paper the page around the pane is painted on.
-      Keeping the matte here is what made the previewer read dark inside a paper app (owner, 2026-12-05).
+      Keeping the matte here is what made the previewer read dark inside a paper app (user, 2026-12-05).
 
     `theme` None reads the look in force, which is what the built pane and the page builder need: the stored theme is
     applied in `install()` before any window exists, so the first build must not guess the default look.
@@ -640,7 +640,7 @@ BARE_VARIANT = "bare"
 #: The toolkit's `surface`/`default` buttons stroke their border from `button.dialog.default.border` / the variant's
 #: own `.border` row - EXCEPT when the button is painted as a region composite, where `BackgroundLayer.draw` skips the
 #: stroke entirely (`if border_color is not None and not is_subregion`). Every RVE page button goes through that path,
-#: so the light theme's hairline was never painted: a white plate on white paper measured 1.02:1 (owner, 2026-12-04:
+#: so the light theme's hairline was never painted: a white plate on white paper measured 1.02:1 (user, 2026-12-04:
 #: "контрол plate on a plate of the same colour"). `Button.set_border_color` paints through the `BorderLayer`, which
 #: DOES run on a region composite (measured: the same token renders #cfc7b7 solid), so the app re-states the theme's
 #: hairline through that API. The dark theme is untouched: it has no `button.*.border` row of its own and the pass

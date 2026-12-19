@@ -91,7 +91,7 @@ def test_a_grid_card_shows_its_face_and_not_the_stage_header(qapp):
 
     (2026-12-09) The deck hid the header's preview at build time with a hide gated on `isVisible()`, which is False for
     every child of a window that is not up yet - so the hide never ran and every card showed its artwork twice until a
-    card was opened and closed. The toolkit now hides by the widget's own flag; this pin is the owner's exact state:
+    card was opened and closed. The toolkit now hides by the widget's own flag; this pin is the user's exact state:
     the grid, as first displayed.
     """
     page = _build(qapp)
@@ -436,7 +436,7 @@ def test_the_card_pointer_gates_the_face_only(qapp):
     """(2026-12-04) the FACE plays while its card is pointed at; the open stage's HEADER never pauses.
 
     The header followed the same pointer rule until 2026-12-04, and `TilePreview.set_hovered(False)` rewinds to frame 0
-    - so leaving the card (or pointing at another one) froze the animation above the open stage. The owner's report:
+    - so leaving the card (or pointing at another one) froze the animation above the open stage. The user's report:
     *"анимацию сверху нельзя прерывать даже когда курсор убран или направление на кнопку другой карточки"*. So the page
     starts the header once at build and the clock advances it while its stage is on screen; only the face is gated.
     """
@@ -533,14 +533,14 @@ def test_the_deck_trace_speaks_only_where_a_harness_is_attached(monkeypatch):
 
 (2026-12-07) The line itself stays the instrument's input (`deck-open/-settled/
     -closed` with the tick journal a recorded frame is judged against), so the switch is the control server: an
-    agent's private stand sets `RVE_UI_CAPTURE_SERVER`, the owner's window sets nothing, and `RVE_DECK_TRACE` overrides
+    agent's private stand sets `RVE_UI_CAPTURE_SERVER`, the user's window sets nothing, and `RVE_DECK_TRACE` overrides
     both ways.
     """
     monkeypatch.delenv("RVE_DECK_TRACE", raising=False)
     monkeypatch.delenv("RVE_UI_CAPTURE_SERVER", raising=False)
     assert gs._deck_trace_enabled() is False, "a normal run is silent"
 
-    # The control channel does NOT switch it on: the owner runs the app with that channel available and still had
+    # The control channel does NOT switch it on: the user runs the app with that channel available and still had
     # wall-sized `ticklog=[...]` lines in his log (2026-12-07, twice: "нужно заглушить отладочные логи").
     monkeypatch.setenv("RVE_UI_CAPTURE_SERVER", "/tmp/ctl")
     assert gs._deck_trace_enabled() is False, "an attached channel alone is not a request for the trace"

@@ -39,7 +39,7 @@ The rules, and where each comes from:
    and the display route all ask): a picture of an older epoch is not this pane's
    (rule 1), an answer naming another seek generation is not this ask's, and a moment older than the picture on
    screen by more than half a frame is a picture the pane has already passed.
-4. **Ownership is named by the page, never by a tab.** `OwnerNamed` adopts the painter the owner table answered
+4. **Ownership is named by the page, never by a tab.** `OwnerNamed` adopts the painter the user table answered
    (`QUEUE` while a queued item is shown, the render's source otherwise) and touches neither `covered` nor the
    epoch: the first picture of the new painter still arrives through its own ask/open. No tab switch captures,
    releases or pauses the pane - the queue owns it while its item is selected and queued, and hands it back when
@@ -61,7 +61,7 @@ The rules, and where each comes from:
    event for. The tests name all three so a later pass does not have to rediscover them.
 6. **A finish is a hand-over, not a replay.** `JobFinished(readable=True, completed=True)` - a file is there AND the
    pass finished its clip - makes the finished file the source, holds the pane, and leaves `moment` where the picture
-   stood (the owner's hand-over rule): the one frame it asks for is asked FOR that moment, so a decoder that answers it
+   stood (the user's hand-over rule): the one frame it asks for is asked FOR that moment, so a decoder that answers it
    does not move the picture. A pass that did not complete (killed from outside, cancelled, crashed) still leaves a
    PARTIAL file at the output path, so `readable` alone is not a result: the hand-over needs the page's `completed`
    verdict, and anything else keeps the last state.
@@ -112,7 +112,7 @@ carries the same `Source` enum - it is not a new boolean describing a picture (t
 `harness/docs/CODE_PATTERNS.md` §11 "ask the pane; do not add a flag"), it is "which source the queue ownership
 is covering".
 
-The renderer's request byte is the one effect the page PERFORMS (B.6): `Wanted(page_wants)` reports the owner table's
+The renderer's request byte is the one effect the page PERFORMS (B.6): `Wanted(page_wants)` reports the user table's
 answer and `SetWanted` answers the byte to write, because "nobody may paint" and "the queue field is empty" are the
 engine's facts and the page's byte was set before its own clear. Every other effect stays the engine's own reading.
 
@@ -227,7 +227,7 @@ class EngineState:
     """
 
     source: Source = Source.NONE
-    #: The queue tab owns the field but shows NO item: the sink is named `queue` (the owner table does the same) and
+    #: The queue tab owns the field but shows NO item: the sink is named `queue` (the user table does the same) and
     #: nothing may paint until an item fills the field or another painter is named. Without this fact step 1 of 3f
     #: either refused the name (`engine=queue page=feed`) or admitted a picture the page's gate refuses.
     queue_empty: bool = False
@@ -573,8 +573,8 @@ class LoanClosed:
     this event the page's close told the engine nothing: `start_loan` and `clear_pending` cleared the field while the
     engine's loan stayed open, and `ProcessTab._admit_picture` read the engine's copy back
     (`if not seek_pending and shadow.state.loan_pending ...`) - a closed ask resurrected for the next picture, which
-    then answered no ask and was refused. `source` names WHOSE ask (the page's is `FEED`); a close of another owner's
-    loan is that owner's fact and a no-op here.
+    then answered no ask and was refused. `source` names WHOSE ask (the page's is `FEED`); a close of another user's
+    loan is that user's fact and a no-op here.
     """
 
     source: Source = Source.FEED
@@ -582,7 +582,7 @@ class LoanClosed:
 
 @dataclass(frozen=True)
 class OwnerNamed:
-    """The page's painter changed: the owner table answers differently now than the engine's last name.
+    """The page's painter changed: the user table answers differently now than the engine's last name.
 
     Measured live 2026-12-03 (3d run 6, level 2): a job begins while the queue's field is empty, and the pane's
     owner becomes `QUEUE_FILE` later, when a row fills the field; if nothing names the change, the engine keeps
@@ -650,7 +650,7 @@ class TailChanged:
 class DisplayAttached:
     """The display block attaches or detaches while a job is live: `available` + the renderer can answer.
 
-    `JobStarted.display_attached` is a START-TIME snapshot, and for a PREVIEW nothing later repairs it: the owner table
+    `JobStarted.display_attached` is a START-TIME snapshot, and for a PREVIEW nothing later repairs it: the user table
     answers `NONE` for a preview's block by construction (`owner.py`: `display_attached and not is_preview`), so a
     block that attaches after the start reached the engine only as `OwnerNamed(FEED)` - which never fires for a
     preview. The job then ran with `source=NONE`, and the answer to a press inside the produced band was refused for a
@@ -890,7 +890,7 @@ def _loan_asked(state: EngineState, event: LoanAsked) -> tuple[EngineState, tupl
 def _loan_closed(state: EngineState, event: LoanClosed) -> tuple[EngineState, tuple[Effect, ...]]:
     """Rule 3: the page closed the ask it wrote; the loan it opened goes with it, and nothing else moves.
 
-    An idempotent close: a state with no open loan (or another owner's) is a no-op returning the SAME object, so the
+    An idempotent close: a state with no open loan (or another user's) is a no-op returning the SAME object, so the
     shadow's identity comparison still reads "nothing happened".
     """
     if not state.loan_pending or state.loan_source is not event.source:
@@ -984,7 +984,7 @@ def _display_attached(state: EngineState, event: DisplayAttached) -> tuple[Engin
 def _wanted(state: EngineState, event: Wanted) -> tuple[EngineState, tuple[Effect, ...]]:
     """B.6: the page's answer for the request byte, and the engine's own check on it.
 
-    The page's `may_want` is the transport's answer, not the pane's: it is computed from the owner table before a clear
+    The page's `may_want` is the transport's answer, not the pane's: it is computed from the user table before a clear
     lands (the empty-field clear asks FIRST, then empties), so a byte set for a pane with nothing left to paint reached
     the renderer and nothing took it back. "No painter" and "an empty queue field" are the engine's own facts, and both
     mean no picture is wanted. A repeated answer is the SAME state: the page reports the byte on every tick.
@@ -1036,7 +1036,7 @@ def _pressed(state: EngineState, event: Press) -> tuple[EngineState, tuple[Effec
 def _owner_named(state: EngineState, event: OwnerNamed) -> tuple[EngineState, tuple[Effect, ...]]:
     """The page named a new painter: adopt it, keep the picture, do not touch `covered` or the epoch.
 
-    This is the plainer fact "the owner table answers differently now" (the queue field filled, or its item left
+    This is the plainer fact "the user table answers differently now" (the queue field filled, or its item left
     the queue). The first picture of the new painter is admitted by the ask/open the page emits (`SourceOpened`,
     `LoanAsked`), never by this event alone.
 
@@ -1048,7 +1048,7 @@ def _owner_named(state: EngineState, event: OwnerNamed) -> tuple[EngineState, tu
     # the way out; without the reset it stayed set for the render's whole life and choked `wanted`).
     empty = bool(event.queue_empty) if event.source is Source.QUEUE else False
     if event.source is Source.NONE and state.source is Source.FEED and state.feed:
-        # The owner table names no CLOCK object (`NONE`) while the display block can still serve this job's pictures:
+        # The user table names no CLOCK object (`NONE`) while the display block can still serve this job's pictures:
         # a preview with no tail is exactly that (`owner.py`: `display_attached and not is_preview`). "No transport
         # object" is not "no painter" - the block's painter role is the engine's own fact (`DisplayAttached`, B.8), and
         # letting the table's NONE take the pane is what kept a started preview at `source=NONE` for its whole life.
@@ -1174,7 +1174,7 @@ def _pane_cleared(state: EngineState, event: Cleared | None = None) -> tuple[Eng
     if state.wanted:
         effects.append(SetWanted(False))
     if state.queue_empty:
-        # The EMPTY queue field clears its picture but not its NAME: the tab still owns the field (the owner table
+        # The EMPTY queue field clears its picture but not its NAME: the tab still owns the field (the user table
         # answers `QUEUE_FILE` there, pinned), it simply has no item to show. Dropping the name made the tab's own
         # clear a disagreement (`engine=none page=queue`) and left the engine unable to name the painter the page
         # shows; `queue_empty` already refuses every picture, so the name paints nothing by construction.

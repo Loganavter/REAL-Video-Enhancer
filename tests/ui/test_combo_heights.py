@@ -49,7 +49,7 @@ FACTORS = (1.0, 1.25, 1.5, 2.0)
 WINDOW_SIZE = (1163, 900)
 
 #: The six fields the General tab compressed to its 30 px row at 1.0. Named here on purpose: this is the regression
-#: the owner reported, and a red line in this test must say which page lost the height.
+#: the user reported, and a red line in this test must say which page lost the height.
 PREVIOUSLY_COMPRESSED = (
     "backendComboBox",
     "interpolateModelComboBox",
@@ -188,7 +188,7 @@ def test_every_combo_has_the_one_toolkit_height(qapp, restore_ui_scale, factor):
 
 @pytest.mark.parametrize("factor", (1.0, 1.5, 2.0))
 def test_the_general_tabs_six_formerly_squashed_fields_are_named(qapp, restore_ui_scale, factor):
-    """The owner's report, localised: the six model/backend fields are exactly the toolkit height, not the 30 px row."""
+    """The user's report, localised: the six model/backend fields are exactly the toolkit height, not the 30 px row."""
     shell, window, combos = _shell(qapp, factor)
     try:
         expected = scaled_px(ComboBox.BASE_HEIGHT)

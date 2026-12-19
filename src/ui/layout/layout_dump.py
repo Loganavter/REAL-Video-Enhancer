@@ -85,7 +85,7 @@ def _icon_of(widget: QWidget) -> tuple[bool, list[int]]:
     """Whether a control actually has a pixmap icon, and how big it asks to draw it.
 
     The dump recorded text and geometry only, so a button that lost its icon (a migration that rebuilt the content)
-    looked identical to the stock one in every table the harness had. That is exactly the regression the owner
+    looked identical to the stock one in every table the harness had. That is exactly the regression the user
     reported, and it was invisible by construction.
     """
     icon = None

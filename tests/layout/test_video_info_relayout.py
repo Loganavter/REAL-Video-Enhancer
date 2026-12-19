@@ -59,7 +59,7 @@ PLAN = PipelineFacts(
         PipelineStage("Decompress", False),
         PipelineStage("Denoise", True, "drunet_color.pth"),
         PipelineStage("Deblur", False),
-        PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 2),
+        PipelineStage("Upscale", True, "2x-Custom-Anime(1).pth", 2),
     ),
     backend="tensorrt",
     preset="Fast",
@@ -145,7 +145,7 @@ def test_the_first_queue_row_places_the_card_in_the_same_pass(page, qapp):
     """Empty queue -> one job: the row area replaces the empty sentence, and the card's height moves NOW.
 
     Breaks it: `set_queue_preview_names` without the propagation - the table's rows appear a frame later, which is the
-    second jump the owner reported right after "Add to Render Queue".
+    second jump the user reported right after "Add to Render Queue".
     """
     page.set_video_info(dict(CLIP))
     page.set_queue_preview_names([])

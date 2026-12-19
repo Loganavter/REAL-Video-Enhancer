@@ -215,7 +215,7 @@ def test_a_pane_box_never_stretches_the_picture():
     """`size` is the PANE's shape, not the video's: a 4:3 frame must letterbox inside a 1260x896 box, not be squashed.
 
     Live 2026-11-26: the squashed 1260x896 result made sbs draw both halves smaller during a render (the fit used the
-    box's 1.406 aspect) while the finished file's 4:3 frames filled them - the owner's "во время рендера почему-то оба
+    box's 1.406 aspect) while the finished file's 4:3 frames filled them - the user's "во время рендера почему-то оба
     видео меньше, а после - целиком заполняют".
     """
     frame = _ResizingFrame(2880, 2160)

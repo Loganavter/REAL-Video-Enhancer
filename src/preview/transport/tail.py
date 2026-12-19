@@ -6,7 +6,7 @@ nothing: the encoder already writes it. The catch is that we are reading a file 
 appended to at 4K, and a demuxer is not built for that. The rules this class exists to keep:
 
 * **Never block the writer.** The file is opened read-only, the reader never writes, and it only ever
-  asks libavformat for what has been written: `poll` is called by the owner (a timer), and a poll
+  asks libavformat for what has been written: `poll` is called by the user (a timer), and a poll
   that finds no growth does no I/O at all. Nothing here sleeps or waits.
 * **EOF is "wait", not an error.** The writer has caught up with the reader; the next growth is the
   next picture.
@@ -16,7 +16,7 @@ appended to at 4K, and a demuxer is not built for that. The rules this class exi
   written data) on the next growth; nothing is skipped without being decoded.
 * **No duplicates.** Resuming re-decodes from the previous keyframe; frames at or before the last
   published PTS are skipped, so the surface sees each frame exactly once.
-* **A seek repositions inside what is written.** The owner can drag the strip while the render still
+* **A seek repositions inside what is written.** The user can drag the strip while the render still
   runs. The target becomes the de-duplication floor, the container is dropped, and the next `poll`
   reopens the file at that frame - so the picture follows the strip within one poll instead of at the
   renderer's next fragment. Past the produced edge the reader does not assume there is nothing: a HELD
@@ -33,7 +33,7 @@ appended to at 4K, and a demuxer is not built for that. The rules this class exi
   its marker stay where they are and the refusal is reported. It is never answered by the published
   edge: on a held pane that edge is stale, so it lands the picture somewhere the finger did not ask
   for - and once behind the standing frame (measured live 2026-11-24: a strip press at 30 % put the
-  playhead on 0.79 s after it had stood at 3.88 s, which is the owner's "any attempt to move it puts
+  playhead on 0.79 s after it had stood at 3.88 s, which is the user's "any attempt to move it puts
   me at the current end of the upscale").
 * **A held pane seeks ONE frame.** A press on a paused preview, and the start position a held resume is
   created on, are answered by `poll(1)`: the target, with no backlog behind it and no overshoot. A playing
@@ -95,7 +95,7 @@ class TailReader(QObject):
     #: A failure worth reporting; a successful read clears the de-duplication.
     error = Signal(str)
     #: A seek the container could not satisfy: its target is past the last complete frame the file holds. The picture
-    #: does not move; the message is for the owner's log, because a press that silently does nothing reads as a bug.
+    #: does not move; the message is for the user's log, because a press that silently does nothing reads as a bug.
     seek_unavailable = Signal(str)
 
     def __init__(self, parent: QObject | None = None, *, pixel_format: str = "rgb24",
@@ -212,7 +212,7 @@ class TailReader(QObject):
     def poll(self, max_frames: int | None = None) -> int:
         """Decode what the file has grown by; return how many frames were emitted.
 
-        Called from the owner's timer. A poll that finds no growth and an exhausted demuxer does no
+        Called from the user's timer. A poll that finds no growth and an exhausted demuxer does no
         I/O at all, which is the common case while the renderer is busy with a frame; a poll that
         finds buffered frames left over from a capped read continues them without waiting for growth.
 
@@ -677,7 +677,7 @@ class LiveTailThread(QThread):
 
     So the loop lives here, and the two things that cross the thread boundary are explicit:
 
-    * `frame_ready` / `error` are signals, delivered to whoever the owner connected (the GUI thread);
+    * `frame_ready` / `error` are signals, delivered to whoever the user connected (the GUI thread);
     * a seek arrives as a *pending target* - `seek` only stores it, and the loop applies it between
       polls (as a `TailReader.seek` on an open file, or as `begin_at` for a reader that has not opened yet).
       `TailReader`'s state is then touched by one thread only.
@@ -687,10 +687,10 @@ class LiveTailThread(QThread):
     frame_ready = Signal(object)
     #: A failure worth reporting (re-emitted from the reader).
     error = Signal(str)
-    #: A press the file could not satisfy: the picture stays, the message goes to the owner's log.
+    #: A press the file could not satisfy: the picture stays, the message goes to the user's log.
     seek_unavailable = Signal(str)
     #: The render has not written a frame for `EDGE_IDLE_S` while the pane was playing: the tail holds the last
-    #: picture and STOPS (owner, 2026-12-08: "замирать и останавливаться"). The transport is told so it can show
+    #: picture and STOPS (user, 2026-12-08: "замирать и останавливаться"). The transport is told so it can show
     #: "paused" instead of a play button that promises motion the file cannot supply.
     reached_edge = Signal()
 
@@ -703,7 +703,7 @@ class LiveTailThread(QThread):
     #: slower than realtime (a render in progress) still puts pictures on screen.
     MAX_LATE_STREAK = 6
     #: How far behind the media clock a frame may be before it is dropped, in frame intervals. Measured 2026-12-08 on
-    #: the owner's level-2 session: 200 painted frames against 40 dropped in 10 s, with the arrival spread between
+    #: the user's level-2 session: 200 painted frames against 40 dropped in 10 s, with the arrival spread between
     #: -58.6 and +57.4 ms and a median of -10.9 ms (the reader polls every 20 ms, so half a poll is a constant lag).
     #: A 1.5-frame tolerance (62 ms at 24 fps) sits INSIDE that spread, so it drops one frame in six for jitter the eye
     #: cannot see. Four intervals (167 ms) is outside the measured spread and still catches a real outage - and the
@@ -715,7 +715,7 @@ class LiveTailThread(QThread):
 
     #: How long a PLAYING pane may see no new frame before it holds the last picture and stops. This replaced the old
     #: live-edge rule (``LIVE_EDGE_S``), which let the picture take the writer's pace near the produced edge - i.e. it
-    #: played slower than realtime and chased the render (owner, 2026-12-08: playback must be possible only at the
+    #: played slower than realtime and chased the render (user, 2026-12-08: playback must be possible only at the
     #: original speed; at the edge the picture freezes and STOPPED). Half a second is longer than any poll gap of a
     #: healthy writer (the loop polls at ~33 ms) and shorter than a person's patience.
     EDGE_IDLE_S = 0.5
@@ -774,12 +774,12 @@ class LiveTailThread(QThread):
         self._seek_lock = threading.Lock()
         self._pending_seek: tuple[float, bool] | None = None
         self._stop_requested = False
-        #: A preview stands still until its transport is pressed (the owner's default), so `paused` starts True: the
+        #: A preview stands still until its transport is pressed (the user's default), so `paused` starts True: the
         #: loop still reads until the FIRST frame exists (an empty pane would be "paused on nothing"), then holds it.
         self._paused = bool(paused)
         self._present_anchor = None
 
-    # -- what the owner reads while the loop runs ----------------------------------------------------
+    # -- what the user reads while the loop runs ----------------------------------------------------
 
     @property
     def path(self) -> str:
@@ -874,7 +874,7 @@ class LiveTailThread(QThread):
         elif -ahead > self.LATE_TOLERANCE_FRAMES * self._frame_interval:
             # The decoder fell more than a frame behind the media clock (a 4K-class decode does): play the TIMELINE,
             # not every frame. Emitting this one would make the picture advance at the decode rate - the reported "play
-            # runs at some other speed than the file's fps" (owner, 2026-11-25). The next frame is closer to `due`.
+            # runs at some other speed than the file's fps" (user, 2026-11-25). The next frame is closer to `due`.
             self._dropped_late += 1
             self._late_streak += 1
             self._late_ms_max = max(getattr(self, "_late_ms_max", 0.0), -ahead * 1000.0)
@@ -889,7 +889,7 @@ class LiveTailThread(QThread):
             # the file has produced nothing for `EDGE_IDLE_S`.
             #
             # BUT SKIPPING ALONE CAN RUN AWAY. Skipping does not move the anchor, so a pane that falls behind keeps
-            # falling: measured 2026-12-08 (owner's session 13:13), the playhead stuck at 9.635 while the reader decoded
+            # falling: measured 2026-12-08 (user's session 13:13), the playhead stuck at 9.635 while the reader decoded
             # every second and `late_ms` grew 116 -> 185 -> 358 ms, `present_ms=-` because NOTHING was presented any
             # more. The picture froze without a stop line, which reads as "it stops again" - and it does. So after a
             # short run of drops the pane CATCHES UP TO LIVE: it re-anchors the media clock on the frame it has and
@@ -1063,7 +1063,7 @@ class LiveTailThread(QThread):
                 if not self._stop_requested:
                     # SLEEP ONLY WHEN THE POLL HAD NOTHING TO PRESENT. A poll that presented a frame has already spent
                     # wall time pacing it, and adding the idle interval on top is a fixed 20 ms of lateness per cycle -
-                    # measured 2026-12-08 on the owner's level-2 session: `ahead_ms` sat at a median of -10.9 ms (half a
+                    # measured 2026-12-08 on the user's level-2 session: `ahead_ms` sat at a median of -10.9 ms (half a
                     # poll) with a spread of -58.6..+57.4, and 40 of 240 frames crossed the drop threshold. An idle or
                     # held poll still sleeps, so a stopped file costs nothing and a held pane keeps its frame.
                     if not produced or self._paused:

@@ -126,7 +126,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "Запускать нечего: все задачи в очереди завершены, отменены или провалены.",
         "all": "все",
         "Open the Render Queue tab": "Открыть вкладку очереди рендера",
-        # The compact queue card's three column captions and a row's fallback name (owner, 2026-12-02: the rows are a
+        # The compact queue card's three column captions and a row's fallback name (user, 2026-12-02: the rows are a
         # three-column table of Buttons). `src/ui/queue/queue_rows.py` states them as the catalogue keys
         # `QUEUE_CAPTION_EXPORTS` / `..._PROPERTIES` / `..._STATUS` / `QUEUE_UNTITLED`.
         "Exports": "Экспорт",
@@ -525,7 +525,7 @@ def is_configured() -> bool:
 
 
 def configure_from_settings(application=None) -> str:
-    """Configure the language `settings.txt` stores - the window owner's entry point."""
+    """Configure the language `settings.txt` stores - the window user's entry point."""
     from ..settings.settings_store import Settings
 
     return configure_i18n(Settings().settings.get("language"), application=application)

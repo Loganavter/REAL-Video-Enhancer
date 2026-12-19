@@ -1,7 +1,7 @@
 """The control channel answers WHERE THE FOCUS IS (`focus:`), because a keyboard walk is proven by the focus moving.
 
 A screenshot cannot answer it (a focused control paints like a hovered one), and `state:<name>` cannot either (it
-reports about a widget the caller already named). The owner's acceptance for the navigation waves was literally "you
+reports about a widget the caller already named). The user's acceptance for the navigation waves was literally "you
 go somewhere and cannot come back", so "where am I" has to be a readable answer.
 
 Red-before: `capture_server.focus_answer` did not exist - the module had no verb that reported the focused widget.

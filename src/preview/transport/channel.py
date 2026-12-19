@@ -276,7 +276,7 @@ class DisplayReader(QObject):
         """The media time of the picture this reader last handed over, seconds; None when the writer did not name it.
 
         A sequence number proves a NEW picture, not WHICH one: a seek log needs this number to say whether the pane is
-        showing the frame that was asked for (owner, 2026-11-24).
+        showing the frame that was asked for (user, 2026-11-24).
         """
         return getattr(self, "_media_time", None)
 
@@ -317,7 +317,7 @@ class DisplayReader(QObject):
         The publisher writes `seq` BEFORE the payload is complete, so the picture a reader holds is the slot one behind
         it - the test for "did the pane get a NEW picture" is this counter moving, not the clock. Exposed because the
         pane's own identity for a composited frame is this number: the renderer's frame counter is a different fact and
-        they do not always agree (owner, 2026-11-24: a seek log named the frame the render was on, not the one on
+        they do not always agree (user, 2026-11-24: a seek log named the frame the render was on, not the one on
         screen).
         """
         return int(getattr(self, "_last_seq", 0) or 0)
@@ -544,7 +544,7 @@ class DisplayReader(QObject):
             return None
         # The payload's own size, once per change: this is the picture the writer is producing, and it is the number
         # that proves a resize reached the RENDERER (the block is allocated for a maximum, the pane announces its box
-        # and the writer answers - the pane cannot see the answer, only the result). Owner, 2026-11-25: "при ресайзе
+        # and the writer answers - the pane cannot see the answer, only the result). User, 2026-11-25: "при ресайзе
         # окна разрешение не меняется" - with this line it either changes or the log says it did not.
         named = (width, height)
         if named != getattr(self, "_payload_size", None):

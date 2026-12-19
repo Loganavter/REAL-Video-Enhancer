@@ -399,7 +399,7 @@ class ToolkitDialog(BaseDialog):
 
         A dialog is its own top level, so `typography.apply_control_fonts(window)` (the one place the app states "labels
         12 pt, controls 12 px") never reached it: its text ran at the toolkit's design size while everything else in the
-        app is larger (owner, 2026-11-22: "the text is somehow small"). Applied once, on the first show, so every dialog -
+        app is larger (user, 2026-11-22: "the text is somehow small"). Applied once, on the first show, so every dialog -
         including the ones written later - inherits the app's typography."""
         super().showEvent(event)
         if getattr(self, "_typography_applied", False):
@@ -463,7 +463,7 @@ class ConsoleSurface(ConsoleView):  # type: ignore[misc,valid-type]
 # --------------------------------------------------------------------------------------------------------------------
 # 1. NotificationOverlay - non-modal transient message (toolkit toast)
 # --------------------------------------------------------------------------------------------------------------------
-#: The message text is three points LARGER than the app's body step (owner, 2026-12-04: "текст сделать крупнее на 3").
+#: The message text is three points LARGER than the app's body step (user, 2026-12-04: "текст сделать крупнее на 3").
 #: A one-line message that appears for a few seconds is read at a glance from wherever the eye is, so it sits above the
 #: body ramp the rest of the page uses.
 TOAST_TEXT_EXTRA_PT = 3
@@ -564,7 +564,7 @@ class _ToastManager(ToastManager):
     def _position_toasts(self) -> None:
         """The toolkit's stack, then the window's centre for every visible toast.
 
-        Horizontal centring is the report of 2026-12-02; vertical centring is the owner's ask of 2026-12-04 ("нужно
+        Horizontal centring is the report of 2026-12-02; vertical centring is the user's ask of 2026-12-04 ("нужно
         тосты переместить в центр экрана по высоте"). The stack keeps the toolkit's 10 px spacing and its order: the
         whole BLOCK is centred, not each toast, so a second message does not stack onto the window's middle line.
         """
@@ -944,7 +944,7 @@ class RegularQTPopup(ToolkitDialog):
 
         # SIZED TO ITS TEXT. This dialog used to be `setFixedSize(400, 100)`, which clipped every message longer than
         # two short lines - and that is WHY the failure text was "Rendering failed! Please check the logs tab!": a real
-        # diagnosis did not fit, so the callers wrote something that did (owner, 2026-11-27: a render killed by the
+        # diagnosis did not fit, so the callers wrote something that did (user, 2026-11-27: a render killed by the
         # system's memory killer read as a bare "Rendering failed", with the cut-off sentence visible in the dialog).
         # The width is bounded so a traceback cannot cover the screen, and the label is given that width up front so
         # `adjustSize` can compute the height from the wrapped text.
@@ -983,7 +983,7 @@ class ConfirmPopup(ToolkitDialog):
     """A Yes/No question on the toolkit's dialog chrome - the exit and install prompts.
 
     `QMessageBox.question` was the last stock window in the app: its own frame, its own palette, a stock question-mark
-    icon and stock buttons, none of which follow the theme (owner, 2026-11-22: "why are the non-main windows not on the
+    icon and stock buttons, none of which follow the theme (user, 2026-11-22: "why are the non-main windows not on the
     toolkit"). This is the same dialog in the toolkit's clothes: painted surface, `Button`s with the app's padding and
     radius, and **No** pre-focused, which is the default the stock question had.
     """

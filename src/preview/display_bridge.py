@@ -103,7 +103,7 @@ class DisplayBridge(QObject):
         return bool(getattr(self._host, "_preview_paused", True))
 
     def pane_visible(self) -> bool:
-        """Whether somebody is there to see the picture - the one widget fact the owner may not carry."""
+        """Whether somebody is there to see the picture - the one widget fact the user may not carry."""
         getter = getattr(self._host, "pane_visible", None)
         if callable(getter):
             return bool(getter())
@@ -216,7 +216,7 @@ class DisplayBridge(QObject):
     def prepare(self, box, *, pane_box=None, on_picture=None, wire_strip=None, reader_factory=None) -> None:
         """Allocate the pane's frame block (and the seek block) before the backend starts - GUI thread only.
 
-        The GUI is the owner: the renderer attaches to this name and never creates it, so a render started without a
+        The GUI is the user: the renderer attaches to this name and never creates it, so a render started without a
         window (or after it closed) pays nothing. One block per render pass; `close` releases it.
         """
         self.close()
@@ -311,7 +311,7 @@ class DisplayBridge(QObject):
                 pass
         # Whoever owns the pane next (a tail, a finished file) decides its own reach: the feed's ceiling must not
         # outlive the feed, or a live tail would accept seeks into frames nobody has written. That reach is derived
-        # from the owner on the next state push (`_preview_seek_ceiling`), not pushed to the pane.
+        # from the user on the next state push (`_preview_seek_ceiling`), not pushed to the pane.
 
     def announce_box(self, box) -> None:
         """Publish a new pane box when it changed; one call per tick, no signal plumbing.
@@ -495,7 +495,7 @@ class DisplayBridge(QObject):
     def _renew_start_loan(self) -> None:
         """Ask again for the one frame a HELD pane stands on, while no picture answers the ask.
 
-        The defect this closes, measured in the owner's own session (2026-12-02): the start holds the pane at 0 s and
+        The defect this closes, measured in the user's own session (2026-12-02): the start holds the pane at 0 s and
         asks for frame 0, but the ask is written right after `Popen` - seconds before the backend exists as a process,
         let alone attaches the seek block. `SeekState.pending()` only acts on a generation NEWER than the one it saw
         at attach, so that first request is silently consumed as the baseline; `_display_seek_pending` then stays set

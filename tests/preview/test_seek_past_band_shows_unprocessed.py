@@ -115,7 +115,7 @@ def test_the_plate_drops_the_sink_painter_and_tells_the_engine(qapp):
     tab.__dict__["_preview_paused"] = True
     tab.__dict__["_sink"] = sink
     tab.__dict__["_shadow"] = ShadowEngine()
-    tab._active_picture_source = lambda: "feed"     # the owner table's answer on this hand-built tab
+    tab._active_picture_source = lambda: "feed"     # the user table's answer on this hand-built tab
 
     # A held feed pane with one picture on it: the state the plate replaces. The frame names the ask it answers
     # (a FEED picture with no seek answer is a streaming frame and is refused by rule 3).

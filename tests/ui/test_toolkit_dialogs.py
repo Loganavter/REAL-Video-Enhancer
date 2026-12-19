@@ -1,6 +1,6 @@
 """The app's transient message (``NotificationOverlay`` -> a toolkit ``ToastManager`` toast) at the window's centre.
 
-Owner (2026-12-02): *"тосты надо в центр сместить, шрифт покрупнее сделать"*. Two properties, both geometric/typographic
+User (2026-12-02): *"тосты надо в центр сместить, шрифт покрупнее сделать"*. Two properties, both geometric/typographic
 rather than stylistic, so both are asserted on the built toast instead of on a stylesheet (this module's rule stands:
 the toolkit painter reads its tokens and nothing here writes QSS):
 
@@ -167,9 +167,9 @@ def test_the_toast_message_is_set_at_the_app_s_body_step(qapp, scale, factor):
 
     scale(factor)
     expected = UiScale.get_instance().scaled_px(toast_text_px())
-    # The owner's 2026-12-04 step: three points ABOVE the body ramp, so the pin names the extra, not the body size.
+    # The user's 2026-12-04 step: three points ABOVE the body ramp, so the pin names the extra, not the body size.
     assert toast_text_px() == label_px(BODY_PT + 3), "the toast's step is the body step plus three points"
-    assert toast_text_px() > CONTROL_PX, "the owner asked for LARGER type than the control scale the app font pins"
+    assert toast_text_px() > CONTROL_PX, "the user asked for LARGER type than the control scale the app font pins"
 
     host = _host(qapp)
     try:

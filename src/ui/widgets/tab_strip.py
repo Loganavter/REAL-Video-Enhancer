@@ -67,7 +67,7 @@ def tab_button(text: str, tab_height: int, style) -> Button:
 # A tab paints its WORD, and the word is a colour the strip owes the theme - the plate is the host's (`selected_token`)
 # and the text is the widget style's `foreground_color`, which the toolkit's bar writes from `accent` for the SELECTED
 # tab and leaves unset for the rest. One colour, two owners - and a chip whose word is the colour of the chip under it is
-# a label nobody can read, which is the class of defect the owner reported on the Settings strip (2026-12-04).
+# a label nobody can read, which is the class of defect the user reported on the Settings strip (2026-12-04).
 #
 # So the host states BOTH inks from tokens (`TabStripHost._paint_selection`), on every refresh - which is connected to
 # the theme change - and the selected one is guarded: `accent` is RVE's FILL token (a progress chunk, white in the dark

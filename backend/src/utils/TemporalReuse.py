@@ -798,7 +798,7 @@ class AutoGateTuner:
         # enabled, thresholds 12 and 4 measured the same (0.288% against 0.287% of pixels above
         # 8 levels in RGB) because the tile artifact dominated both; with tile reuse off the same
         # pair reads 0.517% against 0.045%, a tenfold difference in the same direction as the
-        # owner's complaint. So the gate's threshold stays inside a range where a moving object
+        # user's complaint. So the gate's threshold stays inside a range where a moving object
         # cannot hide inside a 32 px block mean.
         if clamp == (2.0, 12.0):
             clamp = (2.0, 4.0)
@@ -1055,7 +1055,7 @@ class AutoGateTuner:
             depth, cand, _ = max(certified, key=lambda row: (row[0], row[1]))
             if self.chain_policy == "max":
                 # speed-first: keep the threshold that depth 1 certified, but let the gate walk
-                # the whole chain. The content is the owner's call, the numbers are in the docs.
+                # the whole chain. The content is the user's call, the numbers are in the docs.
                 depth = deepest
             lo, hi = self.clamp
             self.chosen = max(lo, min(hi, cand))

@@ -736,7 +736,7 @@ else:
 def _custom_model_scale(model: str, path: str | None = None) -> int:
     """The upscale factor the model FILE states: measured once per file's bytes, `0` when nothing could measure it.
 
-    The scan used to write `4` for EVERY custom entry, so `2x-Futsuu-Anime(1).pth` - a 2x model whose own output is
+    The scan used to write `4` for EVERY custom entry, so `2x-Custom-Anime(1).pth` - a 2x model whose own output is
     2880x2160 - entered `RenderOptions.modelScale` as 4 and every reader of that number believed it (measured
     2026-12-10: the preview's full-resolution box came out 5760x4320). A guess from the file NAME is not a measurement
     either; a name is a label the user may have edited.

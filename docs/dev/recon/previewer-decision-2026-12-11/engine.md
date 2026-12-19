@@ -178,7 +178,7 @@ why `queue_pane.enter` announces `TabChanged` before the hand-over publishes any
 
 | caller | what `None` means there | what must change before the fallback can be deleted |
 |---|---|---|
-| `_pane_result` (`ProcessTab.py:534-545`) | "this page has no presenter": fall through to `sink.present`, whose gates are the owner table (`active_source`) and the frame's serial (`sink.py:179-207`) | the absence branch must stop existing for pages that paint (harness-only today), and the sink's two gates must either become the engine's or be proven redundant |
+| `_pane_result` (`ProcessTab.py:534-545`) | "this page has no presenter": fall through to `sink.present`, whose gates are the user table (`active_source`) and the frame's serial (`sink.py:179-207`) | the absence branch must stop existing for pages that paint (harness-only today), and the sink's two gates must either become the engine's or be proven redundant |
 | `_pane_result_planes` (`ProcessTab.py:608-615`) | same | same |
 | `DisplayBridge.present` (`display_bridge.py:383-397`) | same, via `getattr(self._host, "_decide_frame", None)`; `_host` here is the **page** (`ProcessTab.py:1420`), and the page has the method (`1981-1995`), so in the shipped wiring this resolves; a host without it silently means "no engine" | same; also the page-side fallback gates at `398-406` (`policy.accepts`, `holding and not pending`, `picture_answers_seek`) would have to go, and they are the only place `panning` reaches admission (B.7) |
 | `_active_picture_source` (`ProcessTab.py:2007-2034`) — reads state, not `decide` | engine `source == NONE` → `_owner_table_source` seed | the engine must name a painter from the first frame of a job (it starts `NONE`, `engine.py:152`) and must be able to name `None` deliberately, which today it cannot — `NONE` is always read as "not named yet" (`ProcessTab.py:2017`) |
@@ -190,7 +190,7 @@ Also blocking, besides the callers:
 * the `may_paint` AND-on at `ProcessTab.py:2027-2032` means the page re-decides the feed's permission (pan,
   `owner.py:143-147`) after the engine has named it — the second decision the moratorium forbids;
 * the "no engine" path is **pinned** for harness pages: `test_preview_shadow.py:400` deletes `_shadow` and
-  asserts identical facts, `test_preview_shadow.py:677` asserts the owner table seeds the name with no
+  asserts identical facts, `test_preview_shadow.py:677` asserts the user table seeds the name with no
   engine, and `PreviewHost(shadow=None)` is a documented option (`host.py:47-49`). Removing the fallback
   therefore changes the harness contract even though the shipped page never takes that branch.
 

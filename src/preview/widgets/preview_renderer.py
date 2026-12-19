@@ -471,7 +471,7 @@ class PreviewRenderer:
         target = scene.target
         if self._frame is None:
             # A compare mode with NO result yet still has its other half: the source is the one picture there is, and the
-            # pair gate used to hold it until a result arrived (owner, 2026-11-26: "почему мы не можем отобразить
+            # pair gate used to hold it until a result arrived (user, 2026-11-26: "почему мы не можем отобразить
             # одновременно два кадра, а очень долго ждем оригинал на side by side"). Draw what exists.
             if self._original is not None and self._mode != "single" and not _null_picture(self._original):
                 self._render_original_only(command_buffer, target, scene)
@@ -700,7 +700,7 @@ class PreviewRenderer:
                 # The compare's other half is only as good as this upload, and "the half is black" had no number
                 # anywhere: the draw line says it was drawn, the texture exists, and the eye says black. One line per
                 # NEW original names what was handed to the GPU - size, format, and four sampled pixels - so the next
-                # reading is a value, not a screenshot (owner, 2026-11-26: "если не поможет - логгирование доделывать").
+                # reading is a value, not a screenshot (user, 2026-11-26: "если не поможет - логгирование доделывать").
                 if original.image is not None:
                     probe = original.image
                     samples = []
@@ -1075,7 +1075,7 @@ class PreviewRenderer:
             # Only the RHI is required. This used to demand the RESULT's RGBA texture too, and on the YUV playback
             # path that texture never exists (the result is three planes), so the source picture of a compare mode was
             # never given a texture: `draw_original` stayed False and the left half of sbs/split drew nothing - black
-            # (owner, 2026-11-26, after the source frame itself had arrived: "compare: ... idx=3, gap +0.000s").
+            # (user, 2026-11-26, after the source frame itself had arrived: "compare: ... idx=3, gap +0.000s").
             return
         texture = self._original_texture
         if texture is not None and texture.pixelSize() == size:
@@ -1087,7 +1087,7 @@ class PreviewRenderer:
         # and `_sampler_linear` asks for trilinear when mips are on. A single-level texture under that sampler returns
         # opaque black on llvmpipe - the trap this file documents twice - and the source half is exactly such a
         # texture: `UsedAsTransferSource` alone left it chainless, so sbs/split drew the result and a BLACK left half
-        # while every upload carried real pixels (owner, 2026-11-26; the single-mode flash stayed correct because it
+        # while every upload carried real pixels (user, 2026-11-26; the single-mode flash stayed correct because it
         # reuses the RESULT's mipmapped texture).
         flags = QRhiTexture.Flag.UsedAsTransferSource
         if mip_minify_enabled():

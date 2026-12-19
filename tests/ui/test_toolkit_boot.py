@@ -1,7 +1,7 @@
 """A missing toolkit must fail with a remedy, not with `ModuleNotFoundError` three imports deep.
 
 That exact failure happened: W4 made the toolkit an import-time dependency of the app, every measurement ran with
-`PYTHONPATH` set, and `./run.sh` for the owner died on the first page import. This pins the bootstrap's contract:
+`PYTHONPATH` set, and `./run.sh` for the user died on the first page import. This pins the bootstrap's contract:
 it resolves the toolkit or explains what to install, and a bogus override does not shadow a working checkout.
 """
 

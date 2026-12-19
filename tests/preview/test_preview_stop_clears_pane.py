@@ -112,7 +112,7 @@ class _Queue:
     def __init__(self) -> None:
         self.stops = 0
         self.position_resets = 0
-        #: Whether the Render Queue tab owns the pane (the queue's `owns()`): a stop must not clear ANOTHER owner's
+        #: Whether the Render Queue tab owns the pane (the queue's `owns()`): a stop must not clear ANOTHER user's
         #: picture (measured 2026-12-10).
         self.owned = False
 
@@ -176,7 +176,7 @@ def test_only_a_completed_clip_keeps_its_last_picture():
 def test_a_stopped_row_is_cancelled_never_done_and_never_failed():
     """The transport's cross stops a pass without cancelling the row: the row must end `cancelled`.
 
-    Measured 2026-12-12 on the owner's run: the stop wrote `render failed` (code -15 plus ffmpeg's broken pipe), then,
+    Measured 2026-12-12 on the user's run: the stop wrote `render failed` (code -15 plus ffmpeg's broken pipe), then,
     once a stop stopped counting as a failure, the row became `done` - "finished at 4% of its frames". Neither is a
     stop: `mark_cancelled` is its own terminal state, with the numbers it reached kept and `requeue_selected` to put it
     back.
@@ -201,7 +201,7 @@ def test_a_stopped_row_is_cancelled_never_done_and_never_failed():
 def test_the_pass_verdict_is_one_answer_for_the_log_the_card_and_the_pane():
     """A SIGTERM'd pass is NOT "completed successfully", and the pane keeps nothing - one verdict, not three.
 
-    Measured 2026-12-12 on the owner's log: a SIGTERM at 4.5 s printed `render failed: ... SIGTERM` and then
+    Measured 2026-12-12 on the user's log: a SIGTERM at 4.5 s printed `render failed: ... SIGTERM` and then
     `All render processes completed successfully` (because `all([])` is True and `finish` never read the failure),
     while the pane kept a frame of a clip that was never produced.
     """
@@ -351,7 +351,7 @@ def test_the_stop_clear_stops_every_painter_and_empties_the_pane():
 
 
 def test_the_plate_after_a_stop_stands_over_an_empty_pane():
-    """The pair the owner asked for: where the plate is up, the pane holds nothing.
+    """The pair the user asked for: where the plate is up, the pane holds nothing.
 
     A cancelled queue item has no produced output, so the page's own band is 0 s and the plate is up at every
     position; after the stop-clear the pane it stands over is empty.
@@ -522,7 +522,7 @@ def test_the_status_rows_all_reach_the_console(qapp, monkeypatch, status_tab):
 def test_the_stop_clear_leaves_a_queue_item_on_the_pane():
     """A stopped pass does not clear the picture the QUEUE tab owns - its item is not that job's result.
 
-    Breaks it: the stop path clearing unconditionally. Measured 2026-12-10 in the owner's log: `show_item` put the
+    Breaks it: the stop path clearing unconditionally. Measured 2026-12-10 in the user's log: `show_item` put the
     selected item back at 4.254 s, and the stopped pass's end afterwards logged "the pane is emptied - the pass stopped
     before its clip was complete", stopped the item's decoder and zeroed the playhead - so the Render Queue tab showed
     an empty field over a file that exists in full.

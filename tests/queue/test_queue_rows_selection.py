@@ -128,7 +128,7 @@ def _click_row(qapp, table, index: int) -> None:
 
 
 def test_two_plain_presses_on_one_card_row_clear_the_model_selection(qapp):
-    """The owner's report: the second click on the selected card row must leave NOTHING selected.
+    """The user's report: the second click on the selected card row must leave NOTHING selected.
 
     Both answers are asserted because they are read by different consumers - `RenderQueue.selectedRows()` drives the
     context menu's Properties/Pause/Cancel/Remove, and the card's own `selectedRows()` is what its plate paints from.

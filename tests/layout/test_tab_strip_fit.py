@@ -147,7 +147,7 @@ def _whole_in_view(host, factory, index) -> bool:
 
 
 def test_the_process_labels_fit_whole_in_the_real_column(qapp):
-    """The owner's report, pinned: "Logs" is not clipped when the four labels fit the column."""
+    """The user's report, pinned: "Logs" is not clipped when the four labels fit the column."""
     host, strip, factory, window = _build_strip(qapp, 502)
     try:
         assert strip.strip_fit().fits, "the four labels must fit the process page's 500 px column"

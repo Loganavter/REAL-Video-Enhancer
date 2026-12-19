@@ -31,7 +31,7 @@ __all__ = ["PreviewInputs", "inputs_of"]
 
 @dataclass(frozen=True)
 class PreviewInputs:
-    """The complete, frozen set of facts the owner decision may look at. No field has a default."""
+    """The complete, frozen set of facts the user decision may look at. No field has a default."""
 
     queue_owns: bool
     queue_has_item: bool

@@ -1,4 +1,4 @@
-"""Cut `ImageLabel#previewLabel` down one property at a time - the owner's bisect, not a look-alike window.
+"""Cut `ImageLabel#previewLabel` down one property at a time - the user's bisect, not a look-alike window.
 
 `RVE_UI_PREVIEW_LABEL=<mode>` (boot-time; one run per mode, same trigger as the artifact):
 
