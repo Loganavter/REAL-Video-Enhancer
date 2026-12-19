@@ -233,7 +233,7 @@ class _HostBackend:
 
 
 class HostPlaybackBackend(_HostBackend):
-    """No owner selected yet: the PAGE picks one on play (it may start a tail for this job).
+    """No user selected yet: the PAGE picks one on play (it may start a tail for this job).
 
     This is the "play, and the pane has a picture but no clock" case the old handler answered by starting a playback
     tail. Refusing it would be a regression dressed as a state machine; the strategy here only delegates.

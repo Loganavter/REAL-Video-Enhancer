@@ -422,7 +422,7 @@ _current_language: str = DEFAULT_LANGUAGE
 #: The installed `QTranslator`. Module-level so it is not garbage-collected (Qt does not keep a Python reference).
 _qt_translator: "_SourceTranslator | None" = None
 
-#: True once the table, the toolkit backend and the Qt translator are in place. The window owner calls
+#: True once the table, the toolkit backend and the Qt translator are in place. The window user calls
 #: `ensure_configured()`; `main()` calls it first so the very first paint is already translated.
 _configured: bool = False
 

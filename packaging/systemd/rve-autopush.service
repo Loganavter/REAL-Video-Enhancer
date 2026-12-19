@@ -7,7 +7,7 @@ Description=Snapshot the RVE working tree onto refs/autopush/<branch>
 #
 #   mkdir -p ~/.config/systemd/user
 #   cp packaging/systemd/rve-autopush.{service,timer} ~/.config/systemd/user/
-#   # edit the two paths below if the checkout is not at %h/Загрузки/projects
+#   # edit the two paths below if the checkout is not at %h/projects
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now rve-autopush.timer
 #   systemctl --user list-timers rve-autopush.timer     # confirm next elapse
@@ -17,12 +17,12 @@ Description=Snapshot the RVE working tree onto refs/autopush/<branch>
 # It is a --user unit because the snapshot lives in the user's own checkout and
 # the repository is owned by that user; a system unit would need User=, a
 # working directory and permissions for no gain.
-ConditionPathIsDirectory=%h/Загрузки/projects/REAL-Video-Enhancer/.git
+ConditionPathIsDirectory=%h/projects/REAL-Video-Enhancer/.git
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/Загрузки/projects/REAL-Video-Enhancer
-ExecStart=%h/Загрузки/projects/REAL-Video-Enhancer/scripts/autopush.sh --repo %h/Загрузки/projects/REAL-Video-Enhancer
+WorkingDirectory=%h/projects/REAL-Video-Enhancer
+ExecStart=%h/projects/REAL-Video-Enhancer/scripts/autopush.sh --repo %h/projects/REAL-Video-Enhancer
 # Snapshotting must never compete with a render or a measurement for CPU or IO:
 # this box also serves as the single GPU lane, and a timer that steals IO mid-run
 # moves the number the ledger records.
@@ -42,7 +42,7 @@ ProtectSystem=full
 # path is .git, which is where objects, refs and the index stat-cache live. A
 # snapshot therefore cannot touch the working tree even if the script is wrong.
 ProtectHome=read-only
-ReadWritePaths=%h/Загрузки/projects/REAL-Video-Enhancer/.git
+ReadWritePaths=%h/projects/REAL-Video-Enhancer/.git
 TimeoutStartSec=120
 
 [Install]

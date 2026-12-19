@@ -12,7 +12,7 @@ The pane paints NO strip and takes NO seek: `src/preview/controls.py` builds the
 four gesture guards and its fraction-valued `seekRequested`/`seekBlocked` were the second implementation of both and
 are deleted (audit 2026-11-27 §6.6; CODE_PATTERNS §2 "one writer per fact").
 
-Decisions encoded here, each from a measurement or an owner call:
+Decisions encoded here, each from a measurement or an user call:
 
 * **fit to the pane on open.** "No downscale" in the plan is about the RENDER: the backend must not shrink frames to
   save work. The VIEW downscales freely to fit - that is what fit means - and `1:1` is only a zoom step the user can

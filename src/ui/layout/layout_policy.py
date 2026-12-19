@@ -1,6 +1,6 @@
 """The process page's layout policy: the column yields first, the layout stacks last.
 
-Owner decisions (2026-11-24), stated as arithmetic so the page cannot invent a different answer per resize:
+User decisions (2026-11-24), stated as arithmetic so the page cannot invent a different answer per resize:
 
 * **cascade, then stack** - while the column plus the preview's own floor fits the viewport, they sit side by side;
   when it does not, the column shrinks to whatever the preview's floor leaves it; only when even that would put the

@@ -283,7 +283,7 @@ def glyph_ink(spec_id: str, parent: QWidget | None = None, *, variant: str | Non
     ink = QColor(INK_ON_LIGHT) if plate.lightness() > 140 else QColor(INK_ON_DARK)
     if variant == SOFT_BAR_MEMBER_VARIANT:
         # The soft capsule's glyph is softer too: the same ink pulled a third of the way into its own plate, so the rest
-        # state reads calm instead of printing a black mark on a calm tile (owner asked for softer colours at rest,
+        # state reads calm instead of printing a black mark on a calm tile (user asked for softer colours at rest,
         # measured 2026-12-09). The interaction states darken the plate under this ink, not the ink itself.
         ink = QColor(round(ink.red() + (plate.red() - ink.red()) * 0.35),
                      round(ink.green() + (plate.green() - ink.green()) * 0.35),

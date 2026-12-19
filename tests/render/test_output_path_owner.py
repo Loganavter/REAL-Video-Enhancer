@@ -56,7 +56,7 @@ from src.ui.settings.settings_store import Settings  # noqa: E402
 
 
 class _Field:
-    """A line edit: `text()` / `setText()`, which is the whole surface the path owner uses."""
+    """A line edit: `text()` / `setText()`, which is the whole surface the path user uses."""
 
     def __init__(self, text: str = "") -> None:
         self._text = text

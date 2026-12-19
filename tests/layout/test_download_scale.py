@@ -1,6 +1,6 @@
 """The download/home/log pages' boxes follow the UI factor, and their text is not pinned to a point size.
 
-Owner decision (2026-11-24, wave 4 of the UI-scale migration): *the boxes grow with the text they hold.* Wave 2 did
+User decision (2026-11-24, wave 4 of the UI-scale migration): *the boxes grow with the text they hold.* Wave 2 did
 this for the process column; the defect this file pins is the same shape on three other pages - a raw Qt pixel ceiling
 around a control whose painted content already follows ``UiScale``. Measured at the tree before this change:
 

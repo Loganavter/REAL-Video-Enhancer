@@ -252,7 +252,7 @@ class NavDebugHud(QObject):
         """The same readout in the app's OWN log (`src/Util.log` -> `log.txt`).
 
         Not `logging`: RVE's `log.txt` is written by `src.Util.log`, and a `logging.warning` has no handler that reaches
-        it - the first version of this readout wrote nothing the user could look at (measured 2026-12-04: owner ran
+        it - the first version of this readout wrote nothing the user could look at (measured 2026-12-04: user ran
         `RVE_NAV_DEBUG=1`, pressed keys and the log stayed empty). Level `info`: the trace was asked for, so it is not
         gated behind `RVE_LOG_DEBUG`.
         """

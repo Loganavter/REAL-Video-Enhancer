@@ -38,7 +38,7 @@ sys.path.insert(0, _ROOT)
 sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports: stub them ONLY when the interpreter does not have them. The use cases import
-# `src.Util` lazily (for the log), so a namespace-owner call reaches these.
+# `src.Util` lazily (for the log), so a namespace-user call reaches these.
 try:  # pragma: no cover - the branch taken depends on the interpreter
     import cpuinfo  # noqa: F401
 except ModuleNotFoundError:  # pragma: no cover

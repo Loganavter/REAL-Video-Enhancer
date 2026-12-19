@@ -665,7 +665,7 @@ class HandleApplication:
             "--temporal_reuse",
             help="Reuse the cached upscale when the frame is structurally unchanged, corrected by "
                  "the frequency-split residual so the picture still follows the source. ON by "
-                 "default since 2026-11-20 (owner decision): 0/130 frames over the 0.1%% bar on the "
+                 "default since 2026-11-20 (user decision): 0/130 frames over the 0.1%% bar on the "
                  "calibration cut, 1.87x on the render loop, and the auto gate refuses material it "
                  "cannot certify (it refused dense moving line art outright). --no_temporal_reuse "
                  "opts out; --no_temporal_reuse_correction keeps the gate but emits the reference "

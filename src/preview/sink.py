@@ -9,7 +9,7 @@ flag agreed was the worst one: an EMPTY pane with a render running.
 This module is the one place a picture reaches the pane. A producer does not decide: it hands over a picture and names
 itself. The sink:
 
-* **asks the policy once** (`active_source`) - the page maps its owner decision (`preview.owner.owner_of`) onto the four
+* **asks the policy once** (`active_source`) - the page maps its user decision (`preview.owner.owner_of`) onto the four
   source names, so the table stops being consulted by every painter;
 * **refuses a non-active source** and counts the refusal, so a late production is visible in a log line instead of a
   mystery flash;

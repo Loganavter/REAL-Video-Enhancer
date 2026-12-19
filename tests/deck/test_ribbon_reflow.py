@@ -516,7 +516,7 @@ def test_a_language_switch_keeps_the_stage_order_and_the_bands(language, qapp):
 def test_a_hover_plates_the_cell_under_the_pointer_only(language, qapp):
     """ONE cell, ONE control: the pointer lands on its region, and the PAGE washes that cell - no neighbour.
 
-    The history is the reason the assertions read the way they do (three owner decisions in three weeks):
+    The history is the reason the assertions read the way they do (three user decisions in three weeks):
 
     * the first cut put four widgets in a cell and lit only the three rows, so the rail and the chevron read as two
       pieces of furniture next to a button;

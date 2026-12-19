@@ -3,7 +3,7 @@
 This is the last wave of the UI-scale migration: typography already follows the factor (the toolkit's squared-size
 `paint_font` bug is fixed upstream), the process column's DESIRED width grows strictly 500 -> 750 -> 1000 and its page
 body scrolls (wave 2); the layout policy now decides whether that desired column fits beside the preview or the page
-stacks (wave 3 of the same owner decision), so the column does not simply overrun the window at a raised factor. What
+stacks (wave 3 of the same user decision), so the column does not simply overrun the window at a raised factor. What
 was still frozen was the window itself: 1163x700, the 1050x700 minimum, the nav rail's 55 px cap, the
 35 px icon boxes and the 10/5 page insets were literals, so at 2.0 the window stayed the 1.0 box and the roam rail's
 buttons were CLIPPED (the toolkit's own hint is 72 px at 2.0 - the 36 px icon floor times the factor - against a 55 px

@@ -1,6 +1,6 @@
 """The process page follows the UI scale: the column grows, the body scrolls, the strip overflows honestly.
 
-Owner decisions (2026-11-24), stated here so every pin has a subject:
+User decisions (2026-11-24), stated here so every pin has a subject:
 
 * the process column's DESIRED width grows **strictly** with the factor - 500 design px, 750 at 1.5, 1000 at 2.0 -
   and the preview pane takes the remainder while it can. Since wave 2 of the 2026-11-24 layout policy, the invoice is

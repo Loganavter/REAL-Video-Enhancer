@@ -2873,7 +2873,7 @@ class GeneralSettingsPage:
     def _stage_tooltip(facts: PipelineFacts, stage: PipelineStage, language: str | None) -> str:
         """The hover for one stage: the facts the CELL cannot show, and nothing else.
 
-        Three rules, each measured against an owner complaint (2026-12-02):
+        Three rules, each measured against an user complaint (2026-12-02):
 
         * a stage whose only parameter is the model it paints gets NO hover - the model name, the `off` and the accent
           rail are already on screen, and a popup that repeats its own anchor teaches the reader to stop opening them;

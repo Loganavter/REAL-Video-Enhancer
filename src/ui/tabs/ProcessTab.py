@@ -454,7 +454,7 @@ def _mirror_pane_panning(page) -> None:
     """Write the pane's gesture into the ONE page field `inputs_of` reads (`panning`).
 
     The widget's own ender belongs to `video_preview.py` (another lane); this page-side mirror is the only writer of
-    the INPUT, refreshed immediately before each owner decision - a frame arrival, the 100 ms tick and the want byte.
+    the INPUT, refreshed immediately before each user decision - a frame arrival, the 100 ms tick and the want byte.
     A page double whose pane cannot say is "not panning", which is the historical answer.
     """
     setattr(page, "_pane_panning", _pane_is_panning(page))
@@ -4667,7 +4667,7 @@ class ProcessTab:
     def stop_all_threads(self) -> None:
         """Join every QThread this tab owns - the window's one exit path calls it (`shutdown`).
 
-        Owner saw `QThread: Destroyed while thread is still running` (2026-11-28). Each of these is joined on its own
+        User saw `QThread: Destroyed while thread is still running` (2026-11-28). Each of these is joined on its own
         normal path, but a quit can land between a thread's start and its finish (the 100 ms clock, the live tail, the
         compare's source decoder), and a QThread whose Python object dies under a running thread prints exactly that.
         Every step is best-effort: an exit must never raise on its way out.
@@ -5843,7 +5843,7 @@ class ProcessTab:
     def _preview_dump_facts(self) -> dict:
         """The page's half of `PreviewSession.dump()` (plan P5): ONE read of what the session cannot see.
 
-        Reads the one owner decision, the controller's state and the scrubber's own last paint, and writes nothing: no
+        Reads the one user decision, the controller's state and the scrubber's own last paint, and writes nothing: no
         widget is asked to paint, no ticket is moved, no state is pushed. The numbers are the state's - the same object
         the bars are painted from - so the dump cannot disagree with what the user sees.
         """

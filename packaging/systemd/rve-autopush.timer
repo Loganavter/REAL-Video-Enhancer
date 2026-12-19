@@ -2,7 +2,7 @@
 Description=Run the RVE autopush snapshot every 15 minutes
 # Not enabled by default — see the header of rve-autopush.service for the exact
 # per-user enable commands and the reason the decision is the user's.
-ConditionPathIsDirectory=%h/Загрузки/projects/REAL-Video-Enhancer/.git
+ConditionPathIsDirectory=%h/projects/REAL-Video-Enhancer/.git
 
 [Timer]
 # 15 minutes. OnCalendar rather than OnUnitActiveSec so the tick is aligned to the

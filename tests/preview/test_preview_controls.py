@@ -1137,7 +1137,7 @@ def test_the_bar_shows_hover_and_the_active_control_as_a_darkening(controls, rve
     Measured on the bar's own pixels: the idle member is the page ground, the HOVERED one is visibly darker, and the
     CHECKED one is darker still (a checked member under the pointer doubles the darkening). The old pair used a 6 % wash,
     which is invisible on beige, and the active mode had no fill difference at all - only the accent outline that the
-    owner told us to remove.
+    user told us to remove.
     """
     app = QApplication.instance() or QApplication([])
     theme = rve_look

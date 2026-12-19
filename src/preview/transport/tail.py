@@ -1,7 +1,7 @@
 """Following the preview file while the renderer is still writing it.
 
 The plan moved the live picture off the shared-memory thumbnail and onto the preview file itself
-("Full resolution on both sides", owner decision 2026-11-23), because the file costs the renderer
+("Full resolution on both sides", user decision 2026-11-23), because the file costs the renderer
 nothing: the encoder already writes it. The catch is that we are reading a file that is being
 appended to at 4K, and a demuxer is not built for that. The rules this class exists to keep:
 
