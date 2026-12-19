@@ -635,7 +635,7 @@ class ProcPagePage:
         self.procPage.setObjectName(u"procPage")
         # The page body scrolls (user, 2026-11-24). At a raised factor the content is taller than the window and the
         # process column wider than the page, so the alternative to a scroll surface is squeezing (which is what the
-        # owner reported) or clipping. The surface is the toolkit's own `OverlayScrollArea`, not a stock `QScrollArea`:
+        # user reported) or clipping. The surface is the toolkit's own `OverlayScrollArea`, not a stock `QScrollArea`:
         # this page paints from tokens and a stock area brings the widget style back. `content_inset=0` because there is
         # no stock frame here to reproduce (any inset would move the 1.0 page by a pixel).
         # `reserve_scrollbar_space=False`: the bar FLOATS over the content, so the columns keep one width whether the

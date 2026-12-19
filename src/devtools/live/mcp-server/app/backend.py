@@ -519,7 +519,7 @@ class RveBackend:
 
         The pause is a parameter because some gestures are DEFINED by their timing: a debounced handler answers a
         burst of moves differently from moves spaced past its delay, so a drag that only ever travels at 10 ms per
-        step cannot reproduce the slow-gesture case an owner reports. ``interval_ms=0`` keeps the historic burst.
+        step cannot reproduce the slow-gesture case a user reports. ``interval_ms=0`` keeps the historic burst.
         """
         steps = max(1, int(steps))
         interval = max(0, int(interval_ms)) / 1000.0

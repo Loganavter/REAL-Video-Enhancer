@@ -2,7 +2,7 @@
 Description=Snapshot the RVE working tree onto refs/autopush/<branch>
 # Off by default on purpose. A snapshot ref is cheap but is still a write into a
 # repository that another lane may be measuring in; which checkout gets a timer
-# is the owner's decision, not something an install step should make silently.
+# is the user's decision, not something an install step should make silently.
 # To enable it for the checkout you actually edit in:
 #
 #   mkdir -p ~/.config/systemd/user

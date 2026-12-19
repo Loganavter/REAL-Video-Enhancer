@@ -206,7 +206,7 @@ def test_the_host_owns_the_one_presenter_and_the_page_reaches_it_by_name():
     sink = page._preview_sink()
     assert sink is host.sink() is page._sink, "one presenter, two names, no second construction"
 
-    assert host.user().kind is not None, "the user snapshot is read through the host"
+    assert host.owner().kind is not None, "the user snapshot is read through the host"
 
 
 # --- 3. the page delegates, and the second transport is gone ----------------------------------------

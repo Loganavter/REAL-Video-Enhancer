@@ -1674,7 +1674,7 @@ def test_every_owner_seeks_through_the_page_not_behind_its_back(kind):
     adapter = backend_for(page, kind, decoder=owner)
     assert adapter.seek_to(10.0) is True
     assert page.asked == [pytest.approx(0.5)], page.asked
-    assert user.seeks == [], "the page routes the press; the adapter must not seek the user behind its back"
+    assert owner.seeks == [], "the page routes the press; the adapter must not seek the user behind its back"
 
 
 def test_the_strip_is_one_bar_blue_for_produced_grey_for_not(controls):

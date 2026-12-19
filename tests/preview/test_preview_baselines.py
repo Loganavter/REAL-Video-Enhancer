@@ -163,7 +163,7 @@ def test_the_table_pins_every_baseline():
         assert len(row) == len(header), f"a row has {len(row)} cells: {row}"
     roles = {row[0]: row[1] for row in body}
     assert roles == {name: spec["role"] for name, spec in BASELINES.items()}, f"a row changed its role: {roles}"
-    owners = [name for name, role in roles.items() if role == "user"]
+    owners = [name for name, role in roles.items() if role == "owner"]
     assert owners == ["`VideoPreviewSurface._shown_time`"], (
         f"the refusal's baseline must have ONE user (the picture on screen), found {owners}")
 

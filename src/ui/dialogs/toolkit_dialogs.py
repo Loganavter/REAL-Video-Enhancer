@@ -486,7 +486,7 @@ def toast_text_px() -> int:
 class _ToastManager(ToastManager):
     """The host's toast stack: centred horizontally in the window, message set at body scale.
 
-    Two owner reports (2026-12-02), and both are about the stock manager's own geometry/type rather than about a
+    Two user reports (2026-12-02), and both are about the stock manager's own geometry/type rather than about a
     style - the module's rule stands, nothing here writes QSS:
 
     * *placement* - ``ToastManager`` puts the stack at the anchor's top-left + ``spacing`` (10 px), i.e. a corner
