@@ -36,7 +36,7 @@ ICON_STROKE_WIDTH: float | None = 1.0
 #: (the preview zoom glyphs) turns a 1.0-unit stroke into 0.83 px at Windows 100% scaling; Qt's SVG rasterizer then
 #: anti-aliases it into pale grey (measured: max alpha 210/255, only 20-23 pixels >= 160 alpha) while the neighbours
 #: in the same capsule are crisp text. On Wayland at 125-200% the same 20 logical px rasterize at 25-40 physical px,
-#: so the original 1.0 stroke already stays visible there. The optical rule below keeps the user-approved light 1.0
+#: so the original 1.0 stroke already stays visible there. The optical rule below keeps the chosen light 1.0
 #: stroke on high-DPI screens and raises it ONLY when the physical raster is too small to show it (capped at the
 #: shipped Feather 2.0, never bolder).
 ICON_MIN_PHYSICAL_STROKE_PX = 1.3

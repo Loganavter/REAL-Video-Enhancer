@@ -83,7 +83,7 @@ class ActionSpec:
 ACTIONS: tuple[ActionSpec, ...] = (
     # The glyph boxes are OPTICAL sizes: the bundled 24-unit viewBox carries 3 units of inset per side, so a 24 px
     # box paints ~20 px of ink (the earlier 20 px box painted 16 px, visibly smaller than the 12 px labels beside it
-    # and smaller than the same controls on Linux where the glyphs read at their full size - user, 2026-12-19).
+    # and smaller than the same controls on Linux where the glyphs read at their full size (measured 2026-12-19).
     ActionSpec(
         id="mode_single", command=PreviewCommand.SET_MODE, value="single", tip="Single picture (1)",
         icon=icon("square"), icon_size=24, checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,

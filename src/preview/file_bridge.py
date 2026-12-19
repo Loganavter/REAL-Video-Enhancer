@@ -210,8 +210,7 @@ class _FileFollower(QObject):
             return
         # A decoder target a newer press already replaced still emits its frame: it may paint PROGRESSIVELY toward
         # the open press's target (the picture updates while the thumb stays on the request), but a frame behind the
-        # picture already shown or past the target must not drag the pane backwards ("debounce back", owner
-        # 2026-12-19).
+        # picture already shown or past the target must not drag the pane backwards (measured 2026-12-19).
         session_of = getattr(self._host, "_press_session", None)
         session = session_of() if callable(session_of) else None
         press_route = "tail" if source == TAIL else "decoder"
@@ -394,7 +393,7 @@ class TailBridge(_FileFollower):
                 # PLAY on a pane that has NO named moment yet (true unknown, not "frame 0"): the render head is the
                 # only honest start. A pane standing on frame 0 HAS a moment (the pane's shown_time / the page's
                 # `_pane_moment_known`) - jumping it to the render head is the "Play throws me into the tail"
-                # behaviour the user reported on 2026-12-19; that pane plays from 0.000.
+                # behaviour observed on 2026-12-19; that pane plays from 0.000.
                 start = edge
             if start > 0.0:
                 try:

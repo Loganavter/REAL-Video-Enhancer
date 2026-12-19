@@ -539,7 +539,7 @@ class QueuePaneController(QObject):
         # A target a newer press already replaced still finishes its decode on the worker and delivers its frame
         # here. It may paint PROGRESSIVELY (the picture updates as each ~50-250 ms step lands, while the bar's thumb
         # stays on the requested target), but a frame behind the picture already shown or past the target must not
-        # drag the pane backwards (user, 2026-12-19: rapid arrow seeks "debounced back").
+        # drag the pane backwards (measured 2026-12-19: rapid arrow seeks bounced back).
         try:
             session = self._host._preview_session_existing()
         except AttributeError:

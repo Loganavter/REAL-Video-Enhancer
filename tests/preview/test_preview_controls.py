@@ -947,7 +947,7 @@ def test_every_button_resolves_its_design_size_exactly_once(interface_scale):
 def test_the_bar_glyph_boxes_are_optical_sizes_for_their_buttons():
     """The preview bar glyphs keep their old optical size on Windows: the 24-unit feather viewBox carries 3 units of
     inset per side, so a 20 px box paints only 16 px of ink and a 16 px box ~13 px - smaller than the labels beside
-    them (owner screenshot, 2026-12-19). The boxes are stated as optical sizes, not raw SVG canvases."""
+    them (measured 2026-12-19). The boxes are stated as optical sizes, not raw SVG canvases."""
     specs = {spec.id: spec for spec in ACTIONS}
     for spec_id in ("mode_single", "mode_sbs", "mode_split"):
         assert specs[spec_id].icon_size == 24, f"{spec_id}: mode glyphs must be 24 px boxes in their 30 px buttons"

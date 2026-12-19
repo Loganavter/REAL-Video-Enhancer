@@ -382,7 +382,7 @@ def test_the_route_can_arm_the_time_it_really_asked_the_owner_for():
 
 
 def test_progressive_frames_toward_the_target_paint_and_only_behind_or_overshoot_frames_are_stale():
-    """user, 2026-12-19: rapid arrow seeks «дебаунсились назад» (frame 1.043 yanked the picture and thumb back from
+    """Rapid arrow seeks bounced backwards (measured 2026-12-19: frame 1.043 yanked the picture and thumb back from
     10.042), but dropping every intermediate frame froze the picture until the last target landed — the industrial
     scrub updates the picture as each ~50-250 ms step lands while the thumb/readout stay on the request. So a frame
     BETWEEN the shown picture and the open target passes; behind-shown or past-target frames are stale."""

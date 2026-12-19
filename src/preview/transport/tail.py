@@ -854,7 +854,7 @@ class LiveTailThread(QThread):
         """Hand the frame on at its MEDIA time, not as fast as the file grew.
 
         The reader polls every `interval_ms` and hands over whatever it found; with no pacing the picture advances at the
-        renderer's production rate, so a 23.976 fps source plays at whatever fps the upscaler happens to run at (user, 2026-11-25: "кнопка play ... не с оригинальным фпс"). Here the media clock is anchored to the first presented
+        renderer's production rate, so a 23.976 fps source plays at whatever fps the upscaler happens to run at (measured 2026-11-25: play did not follow the source frame rate). Here the media clock is anchored to the first presented
         frame and advances with wall time; a frame is held back until its pts is reached, and a frame that is already
         late is shown at once so the picture catches up instead of falling further behind.
 

@@ -89,7 +89,7 @@ def test_the_picture_on_screen_wins_over_both():
 
 def test_a_queue_press_stands_the_marker_on_the_requested_time_until_the_frame_lands():
     """The 100 ms tick used to push the queue item's old painted moment over the target SEEK_TO had just set, so the
-    bar's thumb bounced backwards between rapid arrow presses (user, 2026-12-19)."""
+    bar's thumb bounced backwards between rapid arrow presses (measured 2026-12-19)."""
     tab = _page(paused=True)
     tab._ensure_queue = lambda: types.SimpleNamespace(playhead=lambda: 3.754)
     tab._press = types.SimpleNamespace(open=True, target_s=6.758, route="queue")

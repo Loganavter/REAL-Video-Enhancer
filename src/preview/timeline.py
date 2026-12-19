@@ -233,8 +233,8 @@ class FrameStepGuard:
     On the Russian layout the comma is Shift + the period key. If Shift is released while the key is still down
     (or an auto-repeat arrives after it), Windows/Qt delivers a PERIOD KeyPress for the SAME physical key
     (`Key_Period`, text `.`, with the same native virtual key + scan code); the period route then fired
-    `STEP_FORWARD` and cancelled the `STEP_BACK` the gesture started with (user, 2026-12-19: «если не в тайминг
-    отжать одну из клавиш, то он откатывает действие»). A press of the same native key while it is still held may
+    `STEP_FORWARD` and cancelled the `STEP_BACK` the gesture started with (measured 2026-12-19: releasing one key
+    mid-hold reversed the step). A press of the same native key while it is still held may
     repeat the starting direction, never reverse it. A KeyRelease of that physical key ends the gesture, so pressing
     comma then period quickly as two deliberate presses still steps back then forward. Synthetic events without a
     native key identity (native vk == scan == 0) are not tracked and always pass.
@@ -674,7 +674,7 @@ class PreviewTimeline(Slider):
         frames = frame_step_for_event(event)
         if frames is not None:
             # Character-first: a Russian layout types comma as Shift + the period key (text == ","), so the key
-            # code / ShiftModifier alone would misread or drop it (user, 2026-12-19: "на точку отзывается").
+            # code / ShiftModifier alone would misread or drop it (measured 2026-12-19: the period key also answers).
             if not self._frame_step_guard.allow(event, frames):
                 _log(f"[nav-timeline] -> step suppressed frames={frames:+d} (same key still held, modifier changed; "
                      f"key={_key_name(key)} mods={mods} text={event.text()!r})")

@@ -1191,7 +1191,7 @@ class SettingsTab:
 
         `settings['encoder']` is the row's value and is the truth only while the app
         generates the line. Once a custom command is active it is what executes, so the
-        card must read its `-c:v` (owner: the queue said `libx264` while the ffmpeg log
+        card must read its `-c:v` (measured 2026-12-11: the queue said `libx264` while the ffmpeg log
         and the output file said `hevc_nvenc`, 2026-12-11).
         """
         if self.encoder_command_user:

@@ -81,7 +81,7 @@ def test_a_small_glyph_paints_its_ink_not_a_ghost(qapp):
 
 
 def test_small_glyphs_get_an_optical_minimum_physical_stroke(qapp):
-    """user, 2026-12-19: the preview zoom-out/zoom-in glyphs looked unreadable next to crisp `Fit`/`1:1` text on
+    """The preview zoom-out/zoom-in glyphs looked unreadable next to crisp `Fit`/`1:1` text on
     Windows 100% scaling. `stroke-width="1"` in the 24-unit viewBox becomes 0.83 px in a 20 px box there; Qt's SVG
     antialiasing fades it to pale grey (max alpha 210/255, only 23 pixels >= 160 alpha). The optical rule keeps the
     light 1.0 stroke when the physical raster is large enough (Wayland 125-200%, DPR 2), and raises it only below

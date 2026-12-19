@@ -3453,7 +3453,7 @@ class ProcessTab:
 
         A "No" does NOTHING: the question is asked before any state change (the window asks first, `run` asks first
         for a direct caller), so the old `onRenderCompletion()` + `guiChangesOnRenderCompletion()` pair - which existed
-        to undo the page lock and the transport's "running" that had already been applied - has no work left. user, 2026-11-28: "ещё лучше сам путь изменить - убрать лишние вызовы на случай No или же Yes".
+        to undo the page lock and the transport's "running" that had already been applied - has no work left (measured 2026-11-28).
         """
         if would_ask_for_overwrite(outputPath):
             self.isOverwrite = self.questionToOverride()

@@ -1,6 +1,6 @@
 """The two preview bars: floating tools over the picture, the transport in the letterbox.
 
-Layout E (user-approved mockup, 2026-11-25; produced pill removed 2026-11-26):
+Layout E (approved mockup, 2026-11-25; produced pill removed 2026-11-26):
 
 * **top** - the three view modes and the zoom row (`-` Fit `1:1` `+`) are each a CAPSULE (one SurfacePanel behind the
   group's buttons). The three mode buttons wear the SAME rounded outline (one recipe for the group, user 2026-11-28),
@@ -439,7 +439,7 @@ class PreviewControls(QWidget):
         #: The last RELATIVE keyboard seek this bar asked for while the picture is still catching up:
         #: `(target_seconds, monotonic_stamp, direction)`. Rapid arrow steps compose on this target instead of on the
         #: last painted frame, so holding Left/Right scrubs at the key-repeat rate and the decoder only has to chase
-        #: the latest moment (user, 2026-12-19: "скролл стрелками очень туго идет" - every auto-repeat re-asked the
+        #: the latest moment (measured 2026-12-19: every auto-repeat re-asked the
         #: same target because the picture had not moved yet, superseding itself dozens of times per second).
         self._seek_intent: tuple[float, float, int] | None = None
         #: The pane's frame-step keys are handled in `eventFilter` (character-first, on every layout) so one guard

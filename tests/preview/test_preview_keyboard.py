@@ -93,7 +93,7 @@ def test_shift_arrows_jump_ten_seconds_and_stay_inside_the_clip(controls, pane):
 
 
 def test_holding_an_arrow_walks_the_target_while_the_picture_catches_up(controls, pane):
-    """Owner: «скролл стрелками очень туго идет» - every auto-repeat must advance the ask, not repeat the same one.
+    """Every auto-repeat must advance the ask, not repeat the same one.
 
     With the state frozen at the painted frame (4.171 s), five Right presses in a row ask for 5.171, 6.171 ... 9.171
     instead of minting five superseding presses for 5.171. Once the picture lands on the last ask, the next Right
@@ -127,7 +127,7 @@ def test_comma_and_period_step_one_frame(controls, pane):
 
 
 def test_comma_typed_with_shift_on_a_russian_layout_steps_back(controls, pane):
-    """Owner: «а он точно на запятую реагирует? На точку вроде отзывается».
+    """A comma typed with Shift on the Russian layout steps back.
 
     On the Russian layout the comma is Shift + the period key (text `,`, key may still read Key_Period/Key_Comma with
     ShiftModifier). The pane's `QShortcut(",")` does not match that chord, so the KeyPress reaches the pane and the
@@ -145,7 +145,7 @@ def test_comma_typed_with_shift_on_a_russian_layout_steps_back(controls, pane):
 
 
 def test_a_held_russian_comma_keeps_its_direction_when_shift_is_released_mid_hold():
-    """user, 2026-12-19: on the Russian layout comma is Shift + the period key; releasing one key out of sync during
+    """On the Russian layout comma is Shift + the period key (measured 2026-12-19); releasing one key out of sync during
     the hold delivered a period KeyPress for the SAME native key and fired STEP_FORWARD, cancelling the STEP_BACK.
     A held physical key may repeat its starting direction but never reverse; a release ends the gesture."""
     import types
