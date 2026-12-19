@@ -208,6 +208,19 @@ class _FileFollower(QObject):
                             epoch="-" if instance_id is None else int(instance_id),
                             pane_epoch="-" if self.epoch_now() is None else int(self.epoch_now()))
             return
+        # A decoder target a newer press already replaced still emits its frame: it may paint PROGRESSIVELY toward
+        # the open press's target (the picture updates while the thumb stays on the request), but a frame behind the
+        # picture already shown or past the target must not drag the pane backwards ("debounce back", owner
+        # 2026-12-19).
+        session_of = getattr(self._host, "_press_session", None)
+        session = session_of() if callable(session_of) else None
+        press_route = "tail" if source == TAIL else "decoder"
+        stale = getattr(session, "picture_stale", None)
+        if callable(stale) and stale(getattr(frame, "pts", None), route=press_route):
+            telemetry.event("producer dropped", source=source, why="stale-frame", origin=origin,
+                            epoch="-" if instance_id is None else int(instance_id),
+                            pane_epoch="-" if self.epoch_now() is None else int(self.epoch_now()))
+            return
         path_started = time.perf_counter()
         pane = self.pane()
         planes_frame = str(getattr(frame, "format", "") or "") in ("yuv420p10le", "yuv420p")
@@ -353,11 +366,35 @@ class TailBridge(_FileFollower):
             # render that had written 4.9 s, playback started at 1.1 s). So the start is clamped to the produced edge and
             # the log says both numbers: an honest "from here, because that is all there is".
             start = self.position()
+            # The PANE is the authority on the picture it holds: a poster or first frame at 0.000 is a real moment
+            # even though `_pane_moment_known` is not written by the poster commit (`_commit_result` calls the pane
+            # directly). Without this read, Play at 0.000 while the render head was 7.256 s still logged
+            # `resuming at the pane's position 7.256s (pane 0.000s, ...)`.
+            shown_moment = None
+            try:
+                pane_widget = self.pane()
+                shown_reader = getattr(pane_widget, "shown_time", None)
+                has_picture = getattr(pane_widget, "has_frame", None)
+                if callable(shown_reader) and (not callable(has_picture) or bool(has_picture())):
+                    named = shown_reader()
+                    if named is not None:
+                        shown_moment = float(named)
+            except Exception:
+                shown_moment = None
+            pane_known = shown_moment is not None or bool(getattr(self._host, "_pane_moment_known", False))
+            if shown_moment is not None:
+                start = shown_moment
             clip = float(self._call("_clip_duration", default=0.0) or 0.0)
             produced = self.produced_fraction()
             edge = produced * clip if clip > 0.0 and produced > 0.0 else 0.0
             if edge > 0.0 and start > edge:
                 log(f"preview: playback starts at the render's edge {edge:.3f}s - {start:.3f}s is not written yet")
+                start = edge
+            if (not self.paused() and not pane_known and start <= 0.0 and edge > 0.0):
+                # PLAY on a pane that has NO named moment yet (true unknown, not "frame 0"): the render head is the
+                # only honest start. A pane standing on frame 0 HAS a moment (the pane's shown_time / the page's
+                # `_pane_moment_known`) - jumping it to the render head is the "Play throws me into the tail"
+                # behaviour the user reported on 2026-12-19; that pane plays from 0.000.
                 start = edge
             if start > 0.0:
                 try:

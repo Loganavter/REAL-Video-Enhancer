@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -78,8 +79,8 @@ def test_tensorrt_install_linux_installs_shared_torch_once_then_both_stacks(stan
 
     assert standard == TrtStacks.install_argv("standard", "/opt/rve/python/bin/python3", "/opt/rve")
     assert rtx == TrtStacks.install_argv("rtx", "/opt/rve/python/bin/python3", "/opt/rve")
-    assert standard[standard.index("--target") + 1] == "/opt/rve/vendor/trt-standard-2.15.0"
-    assert rtx[rtx.index("--target") + 1] == "/opt/rve/vendor/trt-rtx-2.15.0"
+    assert standard[standard.index("--target") + 1] == os.path.join("/opt/rve", "vendor", "trt-standard-2.15.0")
+    assert rtx[rtx.index("--target") + 1] == os.path.join("/opt/rve", "vendor", "trt-rtx-2.15.0")
     for argv in (standard, rtx):
         assert "--no-deps" in argv
         assert "https://pypi.nvidia.com" in argv
@@ -102,6 +103,8 @@ def test_tensorrt_install_windows_installs_both_conditional_stacks(stand, monkey
     assert rtx == TrtStacks.install_argv("rtx", "/opt/rve/python/bin/python3", "/opt/rve")
     assert "--no-deps" in torchvision and "torchvision==0.29.1+cu132" in torchvision
     assert "torch==2.15.0+cu132" in shared
+    # Windows torch wheels declare no Triton; the Fast (int8) preset needs the separate Windows build.
+    assert "triton-windows==3.9.0.post30" in shared
     assert any("unverified" in line.lower() for line in logs)
     assert any("conditional" in line.lower() for line in logs)
     assert any("torch 2.15.0+cu132" in line for line in logs)
@@ -144,8 +147,8 @@ def test_tensorrt_uninstall_removes_both_vendor_roots_and_never_shared_packages(
     assert len(commands) == 2, commands
     assert commands[0] == TrtStacks.uninstall_argv("standard", "/opt/rve/python/bin/python3", "/opt/rve")
     assert commands[1] == TrtStacks.uninstall_argv("rtx", "/opt/rve/python/bin/python3", "/opt/rve")
-    assert commands[0][-1] == "/opt/rve/vendor/trt-standard-2.15.0"
-    assert commands[1][-1] == "/opt/rve/vendor/trt-rtx-2.15.0"
+    assert commands[0][-1] == os.path.join("/opt/rve", "vendor", "trt-standard-2.15.0")
+    assert commands[1][-1] == os.path.join("/opt/rve", "vendor", "trt-rtx-2.15.0")
     joined = "\n".join(" ".join(command) for command in commands)
     for shared in ("safetensors", "einops", "torch=="):
         assert shared not in joined
@@ -179,3 +182,60 @@ def test_install_failure_stops_before_stack_install(stand):
     # The first pip command failed; only its accompanying cache purge popup follows.
     assert len(_commands(popup)) == 1
     assert not any("--target" in " ".join(command) for command in _commands(popup))
+
+
+@pytest.mark.parametrize(
+    ("torch_version", "expected_pin"),
+    [
+        ("2.6.0", "triton-windows==3.2.0.post21"),
+        ("2.8.0", "triton-windows==3.4.0.post21"),
+        ("2.9.0", "triton-windows==3.5.1.post24"),
+        ("2.15.0", "triton-windows==3.9.0.post30"),
+    ],
+)
+def test_windows_cuda_torch_install_adds_the_matching_triton_windows(
+    stand, monkeypatch, torch_version, expected_pin
+):
+    deps, popup, _ = stand
+    monkeypatch.setattr(DownloadDeps, "PLATFORM", "win32")
+
+    assert deps.downloadPythonDeps("torch", torch_version, "0.24.0", "+cu130", True) == 0
+
+    shared = _commands(popup)[0]
+    assert "torch=={}+cu130".format(torch_version) in shared
+    assert expected_pin in shared
+    assert "cupy-cuda12x==13.3.0" in shared
+
+
+def test_linux_cuda_torch_install_leaves_triton_to_torch_metadata(stand):
+    deps, popup, _ = stand
+
+    assert deps.downloadPythonDeps("torch", "2.9.0", "0.24.0", "+cu130", True) == 0
+
+    shared = _commands(popup)[0]
+    assert "cupy-cuda12x==13.3.0" in shared
+    assert not any(item.startswith("triton-windows") for item in shared), (
+        "Linux torch wheels already declare their own triton pin; do not force a Windows package there")
+
+
+def test_windows_non_cuda_torch_install_does_not_add_triton_windows(stand, monkeypatch):
+    deps, popup, _ = stand
+    monkeypatch.setattr(DownloadDeps, "PLATFORM", "win32")
+
+    for backend in ("+rocm6.4", "+xpu"):
+        FakePopup.calls = []
+        FakePopup.return_codes = []
+        assert deps.downloadPythonDeps("torch", "2.9.0", "0.24.0", backend, True) == 0
+        shared = _commands(popup)[0]
+        assert not any("triton-windows" in item for item in shared), backend
+
+
+def test_windows_torch_install_logs_when_triton_pin_is_missing(stand, monkeypatch):
+    deps, popup, logs = stand
+    monkeypatch.setattr(DownloadDeps, "PLATFORM", "win32")
+
+    assert deps.downloadPythonDeps("torch", "9.9.0", "0.99.0", "+cu130", True) == 0
+
+    shared = _commands(popup)[0]
+    assert not any(item.startswith("triton-windows") for item in shared)
+    assert any("triton-windows" in line and "9.9.0" in line for line in logs)

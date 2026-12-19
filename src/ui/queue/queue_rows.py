@@ -855,10 +855,14 @@ def _reveal_folder(directory: str) -> None:
 
 
 def _show_tooltip(widget: QWidget, global_pos, text: str) -> None:
-    """Show ONE region's tooltip at `global_pos` (module function, so a test can replace the popup)."""
-    from PySide6.QtWidgets import QToolTip
+    """Show ONE region's tooltip at `global_pos` (module function, so a test can replace the popup).
 
-    QToolTip.showText(global_pos, text, widget)
+    Goes through the toolkit's `PathTooltip` bubble like every other tooltip in the app (same offset, same themed
+    plate, same hide-on-move rule); native `QToolTip.showText` had its own OS offset and square look.
+    """
+    from sli_ui_toolkit.ui.widgets.atomic.tooltips import PathTooltip
+
+    PathTooltip.get_instance().show_tooltip(global_pos, text)
 
 
 @dataclass(frozen=True)

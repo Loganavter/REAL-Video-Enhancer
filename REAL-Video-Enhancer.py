@@ -12,7 +12,7 @@ os.environ["PYTHONNOUSERSITE"] = "1" # Prevents python from installing packages 
 os.environ["PYTHONIOENCODING"] = "utf-8"
 os.environ["NVIDIA_TENSORRT_DISABLE_INTERNAL_PIP"] = "0"
 os.environ["PYTHON_JIT"] = "1" # enable python's experimental JIT for better performance in python 3.13
-from PySide6.QtCore import QLockFile, QTimer, Qt
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (QStackedWidget, 
     QApplication,
     QMainWindow,
@@ -46,6 +46,7 @@ from src.integrations.DownloadDeps import Python, DownloadDependencies
 from src.ui.tabs.ProcessTab import ProcessTab
 from src.ui.tabs.DownloadTab import DownloadTab
 from src.ui.tabs.SettingsTab import SettingsTab, Settings
+from src.ui.use_cases import single_instance
 from src.ui.use_cases import startup as startup_io
 # The output path's one owner: the string the field shows, the string a render writes to, and the directory fallback
 # (`src/ui/output_path.py` holds the rules; this module only wires them to widgets and to the settings file).
@@ -519,7 +520,7 @@ class MainWindow(QMainWindow):
                                 f"{self.videoWidth * scale}x{self.videoHeight * scale}"),
                 "Frame Count:": (f"{self.videoFrameCount}",
                                  f"{int(round(self.videoFrameCount * interpolateTimes, 0))}"),
-                "Encoder:": (f"{self.videoEncoder}", f"{self.settings.settings['encoder']}"),
+                "Encoder:": (f"{self.videoEncoder}", self.settingsTab.effective_encoder()),
                 "Container:": (f"{self.videoContainer}", f"{self.settings.settings['video_container']}"),
                 "Color Space:": (f"{self.colorSpace}", f"{self.colorSpace}"),
                 "Pixel Format:": (f"{self.settingsTab.in_pix_fmt}", f"{out_pix_fmt}"),
@@ -1334,6 +1335,14 @@ class MainWindow(QMainWindow):
         self.page_handles.general.openOutputFolderButton.setEnabled(True)
         self.isVideoLoaded = True
         self.updateVideoGUIDetails()
+        # The probe just landed: let the encoder settings see the window's loader NOW, so the source-matching
+        # delivery format (10-bit clip -> `yuv420p (10 bit)`) is selected and the command rebuilt at load time.
+        # Without this call `updateFFMpegCommand` only ran on the next settings change (a codec switch), so the
+        # pixel format stayed at the stored 8-bit default until the user touched the encoder row.
+        try:
+            self.settingsTab.updateFFMpegCommand()
+        except Exception as exc:
+            log(f"settings: updateFFMpegCommand after input probe failed: {exc}")
 
     def _batch_probe_reading(self) -> bool:
         """Whether a folder read is still filling `batchVideos` (`_startBatchProbe` clears the handle when it ends)."""
@@ -1590,6 +1599,15 @@ class MainWindow(QMainWindow):
         if getattr(self, "_shutdown_done", False):
             return
         self._shutdown_done = True
+        # Pending settings belong to the user even when the quit does not deliver a closeEvent (`app.quit()`): write
+        # the harvest Apply would write, without applying live theme/language/scale effects during teardown.
+        try:
+            tab = getattr(self, "settingsTab", None)
+            persist = getattr(tab, "persist_pending_settings", None)
+            if callable(persist):
+                persist()
+        except Exception:
+            pass
         # QThreads die with their object unless they are joined: the window's close is the last moment they can be.
         # `QThread: Destroyed while thread is still running` (user, 2026-11-28) is what an unjoined one prints.
         try:
@@ -1609,6 +1627,20 @@ class MainWindow(QMainWindow):
                 self.processTab.closePausedSharedMemory()
             except Exception:
                 pass
+        # The file probes own QThreads too (`InputProbeThread`, `BatchProbeThread`): a window closed while a folder or
+        # file is still being read must not destroy a running QThread (Qt aborts with 0xc0000409 at exit).
+        for _probe_attr in ("_inputProbe", "_batchProbe"):
+            probe = getattr(self, _probe_attr, None)
+            if probe is None:
+                continue
+            try:
+                if probe.isRunning():
+                    probe.requestInterruption()
+                    probe.wait(2000)
+                if not probe.isRunning():
+                    setattr(self, _probe_attr, None)
+            except Exception:
+                pass
 
     def closeEvent(self, event):
 
@@ -1620,6 +1652,15 @@ class MainWindow(QMainWindow):
             # the last moment the window still has its real geometry.
             from src.ui.shell.window import save_window_geometry
 
+            # Pending edits (the Process page's Encoder Options presets have no visible Apply button there) are saved
+            # before the geometry write: closing the window is an exit, not a Discard. No live effects are applied.
+            try:
+                tab = getattr(self, "settingsTab", None)
+                persist = getattr(tab, "persist_pending_settings", None)
+                if callable(persist):
+                    persist()
+            except Exception:
+                pass
             save_window_geometry(self, self.settings)
             FileHandler.removeFolder(TEMP_DOWNLOAD_PATH)
             self.shutdown()
@@ -1663,6 +1704,34 @@ def main(file_to_open=None):
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    # ONE RVE instance per user session (the old QLockFile block was commented out). `--allow-multiple` / `--unlock`
+    # or RVE_ALLOW_MULTIPLE=1 bypass it; headless test/probe platforms skip it so they never collide with a live
+    # desktop window. The held QLockFile must stay referenced until main() unlocks it before the hard exit.
+    instance_lock = None
+    if not single_instance.headless_session() and not single_instance.alternative_allowed():
+        instance_lock = single_instance.acquire()
+        if instance_lock is None:
+            message = ("Another instance of REAL Video Enhancer is already running.\n\n"
+                       "Use --allow-multiple (or --unlock) to start another copy.")
+            print("Another instance is already running. Use --allow-multiple (or --unlock) to start another copy.",
+                  flush=True)
+            # Use the app's own message window (`RegularQTPopup`), not a stock QMessageBox. This process exits right
+            # after the popup, so install the normal toolkit/RVE look first for this one window.
+            try:
+                from src.ui.theme import toolkit_boot, toolkit_theme
+
+                toolkit_boot.ensure()
+                if toolkit_theme.enabled():
+                    toolkit_theme.install(app)
+                else:
+                    app.setPalette(toolkit_theme.qt_palette())
+            except Exception:
+                pass
+            try:
+                RegularQTPopup(message, title="Instance Running", kind="warning")
+            except Exception:
+                pass
+            return 0
     # WHICH API the preview pane asks for is decided ONCE here, before any QRhiWidget exists: an explicit request is
     # probed (OpenGL needs a 3.3 CORE context - the baked `.qsb` shaders are GLSL 330 / 300 es), a rejected one falls
     # down the platform's ladder, and a machine with nothing usable resolves to `null` so the page builds its raster
@@ -1730,12 +1799,6 @@ def main(file_to_open=None):
         # (`toolkit_theme.qt_palette()`) rather than in the deleted `src/ui/QTstyle.py`.
         from src.ui.theme.toolkit_theme import qt_palette
         app.setPalette(qt_palette())
-
-    """if not "--unlock" in sys.argv:
-        lock_file = QLockFile(LOCKFILE)
-        if not lock_file.tryLock(10):
-            warn(None, "Another instance is already running.", title="Instance Running")
-            sys.exit(0)"""
 
     # setting the pallette
     _stamp("theme installed")
@@ -1834,7 +1897,30 @@ def main(file_to_open=None):
     # any `app.quit()`) bypasses it. Without this the backend render process survived the window and held the GPU.
     app.aboutToQuit.connect(window.shutdown)
     startup_io.install_sigint_quit(app, window=window)
-    sys.exit(app.exec())
+    exit_code = app.exec()
+    # The event loop has ended and `shutdown` has joined every QThread it knows. Deliver deferred deletes while Qt is
+    # still healthy, record the exit in the app log, flush the streams, then leave: on Windows through TerminateProcess
+    # via `exit_flow.hard_exit` (2026-12-19 close crash: `sys.exit` -> ExitProcess/DLL detach while a Qt helper thread
+    # was alive aborted in Qt6Core with 0xc0000409). Logs/settings/geometry are already written.
+    from src.ui.use_cases import exit_flow
+    exit_flow.drain_deferred_deletes(app)
+    try:
+        log(f"exit: event loop returned {exit_code}")
+    except Exception:
+        pass
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.flush()
+        except Exception:
+            pass
+    if instance_lock is not None:
+        try:
+            instance_lock.unlock()
+        except Exception:
+            pass
+    if sys.platform == "win32":
+        exit_flow.hard_exit(exit_code)
+    sys.exit(exit_code)
 
 
 """
@@ -1842,6 +1928,7 @@ custom command args
 --debug: runs the app in debug mode
 --fullscreen: starts maximized (decorated); --borderless-fullscreen: real fullscreen, no frame
 --swap-flatpak-checks: swaps the flatpak checks, ex if the app is running in flatpak, it will run as if it is not
+--allow-multiple (alias --unlock): start another instance even if one is already running (also RVE_ALLOW_MULTIPLE=1)
 """
 
 if __name__ == "__main__":

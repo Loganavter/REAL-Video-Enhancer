@@ -2588,12 +2588,27 @@ class ProcessTab:
 
         stored = getattr(settings, "settings", {}) or {}
         allowed = getattr(settings, "allowedSettings", {}) or {}
-        # The command's own rule: an unknown stored preset is "best", never whatever the file happens to say.
-        preset = str(stored.get("quality_preset", "best"))
+        # The controls show the pending edit (the store keeps the last applied value until Apply); the ribbon states
+        # what the next render will actually run, so read the widgets when the surface carries them. The command's
+        # own rule still applies: an unknown preset is "best", never whatever the file or a stale combo happens to say.
+        preset_control = getattr(general, "qualityPresetComboBox", None)
+        if preset_control is not None and hasattr(preset_control, "currentData"):
+            chosen_preset = preset_control.currentData()
+            preset = str(chosen_preset if chosen_preset is not None else stored.get("quality_preset", "best"))
+        else:
+            preset = str(stored.get("quality_preset", "best"))
         if preset not in allowed.get("quality_preset", (preset,)):
             preset = "best"
-        reuse = str(stored.get("temporal_reuse", "True")) != "False"
-        by_cel = reuse and str(stored.get("temporal_reuse_statistic", "mean_abs")) == "coarse"
+        reuse_control = getattr(general, "frameReuse", None)
+        if reuse_control is not None and hasattr(reuse_control, "isChecked"):
+            reuse = bool(reuse_control.isChecked())
+        else:
+            reuse = str(stored.get("temporal_reuse", "True")) != "False"
+        cel_control = getattr(general, "celReuse", None)
+        if cel_control is not None and hasattr(cel_control, "isChecked"):
+            by_cel = bool(reuse and cel_control.isChecked())
+        else:
+            by_cel = reuse and str(stored.get("temporal_reuse_statistic", "mean_abs")) == "coarse"
 
         # The interpolate model the ribbon never painted, the model's OWN factor, and the two Advanced switches: the
         # three things a stage hover can state and the cell cannot.
@@ -3438,8 +3453,7 @@ class ProcessTab:
 
         A "No" does NOTHING: the question is asked before any state change (the window asks first, `run` asks first
         for a direct caller), so the old `onRenderCompletion()` + `guiChangesOnRenderCompletion()` pair - which existed
-        to undo the page lock and the transport's "running" that had already been applied - has no work left. Owner,
-        2026-11-28: "ещё лучше сам путь изменить - убрать лишние вызовы на случай No или же Yes".
+        to undo the page lock and the transport's "running" that had already been applied - has no work left. user, 2026-11-28: "ещё лучше сам путь изменить - убрать лишние вызовы на случай No или же Yes".
         """
         if would_ask_for_overwrite(outputPath):
             self.isOverwrite = self.questionToOverride()
@@ -4670,7 +4684,12 @@ class ProcessTab:
         User saw `QThread: Destroyed while thread is still running` (2026-11-28). Each of these is joined on its own
         normal path, but a quit can land between a thread's start and its finish (the 100 ms clock, the live tail, the
         compare's source decoder), and a QThread whose Python object dies under a running thread prints exactly that.
-        Every step is best-effort: an exit must never raise on its way out.
+
+        The finished-file playback (`_stop_preview_playback`, which also stops the compare source decoder) and the
+        queue pane's decoder (`_stop_queue_decoder`) are stopped here too: the queue decoder got its own QThread on
+        2026-12-19 and closing the window after looking at a queue item then aborted in Qt6Core at exit
+        (`QThread: Destroyed while thread is still running` -> `0xc0000409`, WER 19:17). Every step is best-effort:
+        an exit must never raise on its way out.
         """
         worker = getattr(self, "workerThread", None)
         if worker is not None:
@@ -4681,6 +4700,14 @@ class ProcessTab:
             except Exception:
                 pass
             self.workerThread = None
+        try:
+            self._stop_preview_playback()
+        except Exception:
+            pass
+        try:
+            self._stop_queue_decoder()
+        except Exception:
+            pass
         try:
             self._stop_live_tail()
         except Exception:
@@ -4713,10 +4740,35 @@ class ProcessTab:
         pane = float(getattr(self, "_preview_playhead", 0.0) or 0.0)
         if clip > 0.0:
             pane = min(max(0.0, pane), clip)
-        target = pane if pane > 0.0 else head
-        if target <= 0.0:
+        # Frame 0 IS a position when the pane holds that picture. Read the PANE's own shown moment first (a poster
+        # or first frame at 0.000 has shown_time() == 0.0 even though the poster commit does not write
+        # `_pane_moment_known`), then the page flag, then the recorded playhead. Only a pane with NO moment at all
+        # falls back to the render head: treating 0.0 as unknown sent Play on a pane showing frame 0 straight to the
+        # render's tail (2026-12-19 sessions: pane 0.000, render head 9.591 -> first picture 9.635 / 7.256).
+        shown = None
+        reader = getattr(self, "_pane_shown_time", None)
+        if callable(reader):
+            try:
+                shown = reader()
+            except Exception:
+                shown = None
+        pane_known = shown is not None or bool(getattr(self, "_pane_moment_known", False))
+        if shown is not None:
+            pane = float(shown)
+            if clip > 0.0:
+                pane = min(max(0.0, pane), clip)
+        target = pane if (pane_known or pane > 0.0) else head
+        if target < 0.0:
+            target = 0.0
+        # `TailBridge.ensure` already asked for the same position a moment ago when the tail was built for this
+        # Play (it starts at the pane / the render head). Asking again after the loop has opened would drop the
+        # container and seek a second time - a whole second stall on a 4K growing file. One ask per target.
+        last = getattr(tail, "requested_target", None)
+        needs_seek = target > 0.0 or (last is not None and abs(float(last)) > 1e-6)
+        if needs_seek and (last is None or abs(float(last) - float(target)) > 1e-6):
+            tail.seek(target, attempt_past_edge=pane > 0.0)
+        if target <= 0.0 and not pane_known:
             return
-        tail.seek(target, attempt_past_edge=pane > 0.0)
         log(f"preview transport: resuming at the pane's position {target:.3f}s "
             f"(pane {pane:.3f}s, render head {head:.3f}s = {produced:.1%} of {clip:.3f}s)")
 
@@ -5006,7 +5058,17 @@ class ProcessTab:
             # the input over the moment the render died on (measured 2026-12-12 on the user's log: SIGTERM at 4.5 s
             # -> `source_preview` -> the plate hid and the queue decoder took seconds to bring a frame).
             return False
-        return str(getattr(self, "_render_state", "idle") or "idle") == "idle"
+        state = str(getattr(self, "_render_state", "idle") or "idle")
+        if state == "idle":
+            return True
+        # A STOPPED job's row is marked `cancelled` by the render worker BEFORE the GUI finish handler flips
+        # `_render_state` to idle. In that gap the pane already shows the stopped job's INPUT (a cancelled pass has no
+        # result), so the source-preview rule must hold too - otherwise the 100 ms tick painted the dark "not processed"
+        # screen over that picture and hid it again a moment later (the dark flicker on Cancel).
+        try:
+            return self._queue_row_status() == "cancelled"
+        except Exception:
+            return False
 
     def _queue_pane_failed(self) -> bool:
         """Whether the queue item on the pane belongs to a job that FAILED.
@@ -5328,7 +5390,26 @@ class ProcessTab:
                 pane.originalRequested.connect(self._on_original_requested)
             except Exception:
                 pass
+        pan_started = getattr(pane, "panStarted", None)
+        if pan_started is not None:
+            try:
+                pan_started.connect(self._on_preview_pan_started)
+            except Exception:
+                pass
         self._preview_strip_wired_for = pane
+
+    def _on_preview_pan_started(self) -> None:
+        """A pan began: park playback so the frame under the pointer stops moving.
+
+        Single mode's LMB drag and every mode's middle-button/compare drag call this. Without it the flash/source
+        frame was asked at a moment the playing result had already left, so the comparison never matched until the
+        hand let go (and the single-mode compare looked stuck 'thinking').
+        """
+        if not bool(getattr(self, "_preview_paused", True)):
+            log("preview transport: pan started - pausing playback")
+        # Always through the one pause path: the flag and the decoders can disagree (a tab hand-back can leave a
+        # decoder playing under a held transport), and a pan on a moving picture is the reported bug either way.
+        self._pause_pane_transport()
 
     def _start_preview_playback(self, path: str) -> None:
         """Play the finished file; body moved to `FileBridge.start` (phase 5b-3)."""
@@ -5466,7 +5547,16 @@ class ProcessTab:
             f"there is nothing to compare against on this pane")
 
     def _queue_pane_playhead(self) -> float:
-        """Where the QUEUE ITEM's picture stands, in ITS file's time - the playhead its bar must show."""
+        """Where the QUEUE ITEM's picture stands, in ITS file's time - the playhead its bar must show.
+
+        While a queue press is unanswered the marker stands on the REQUESTED time, the same rule `_result_playhead`
+        follows for the render's own routes. Reading only the painted picture here let the 100 ms tick overwrite the
+        controller's target with the old frame and bounce the bar's thumb backwards between key presses.
+        """
+        ticket = getattr(self, "_press", None)
+        if (ticket is not None and ticket.open and ticket.target_s is not None
+                and str(getattr(ticket, "route", "") or "") == "queue"):
+            return float(ticket.target_s)
         return self._ensure_queue().playhead()
 
     def _pause_pane_transport(self) -> None:
@@ -6035,6 +6125,16 @@ class ProcessTab:
                 mode_entry = str(reason_of()) == "mode"
             except Exception:
                 mode_entry = False
+        # Single mode's LMB press is the compare flash: park a playing pane BEFORE the source ask, so the moment
+        # asked for is the moment that stays on screen and the pair can match (a moving playhead made the flash
+        # chase a result frame that had already advanced). Compare modes keep playing unless a pan starts.
+        try:
+            mode_now = pane.view_mode() if callable(getattr(pane, "view_mode", None)) else "single"
+        except Exception:
+            mode_now = "single"
+        if mode_now == "single" and not bool(getattr(self, "_preview_paused", True)):
+            log("preview transport: compare press in single mode - pausing playback")
+            self._pause_pane_transport()
         self._ensure_compare().ask(seconds, span=span, mode_entry=mode_entry)
 
     # -- the compare's source half: decoded AHEAD of the playhead, shown in step --------------------
@@ -6539,10 +6639,16 @@ class ProcessTab:
         The assembly lives in `src/ui/render/render_command.py` (P3 of the seam plan): it is a function of the options and the
         settings, so the command can be asked for without a window. This method only supplies this tab's two pieces of
         state - the settings store and the overwrite answer - plus the queue's extra frames sharing this engine.
+
+        Pending widget edits captured at render start (`_render_pending_settings`, GUI-thread snapshot) overlay the
+        store for this command, so selecting Fast / changing a render setting in the Process page is what the job
+        runs even before the Settings page's Apply. The store/file are not written by this path.
         """
+        from ..render.render_command import with_pending
+
         return build_render_command(
             renderOptions,
-            self.settings,
+            with_pending(self.settings, getattr(self, "_render_pending_settings", None)),
             is_overwrite=self.isOverwrite,
             paths=self._render_paths(),
             preflight_extra_frames=preflight_extra_frames,

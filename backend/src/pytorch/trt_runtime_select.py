@@ -37,6 +37,7 @@ from .trt_flavor import (
     FLAVOR_RTX,
     FLAVOR_STANDARD,
     FLAVORS,
+    FlavorUnavailableError,
     TrtFlavorDecision,
     activate_flavor,
     active_decision,
@@ -44,8 +45,11 @@ from .trt_flavor import (
     bootstrap_flavor,
     bootstrap_vendor_root,
     flavor_deferred,
+    legacy_runtime_decision,
     normalize_flavor,
+    set_active_decision,
     stack_versions,
+    vendor_root,
 )
 
 IdentityForFlavor = Callable[[str, str, str], EngineIdentity | tuple[EngineIdentity, ...] | None]
@@ -510,11 +514,21 @@ def ensure_runtime_flavor(
     environ = os.environ if env is None else env
     active = active_decision()
     if active is not None:
-        bootstrap_vendor_root(active.resolved, app_root)
+        # A legacy site-packages decision has no vendor root to put on sys.path;
+        # only bootstrap when that root actually exists.
+        if os.path.isdir(vendor_root(active.resolved, app_root)):
+            bootstrap_vendor_root(active.resolved, app_root)
         return active
 
     if not flavor_deferred(preflight, app_root=app_root, env=env):
-        return bootstrap_flavor(preflight=preflight, app_root=app_root, env=env)
+        try:
+            return bootstrap_flavor(preflight=preflight, app_root=app_root, env=env)
+        except FlavorUnavailableError:
+            legacy = legacy_runtime_decision(app_root=app_root, env=env)
+            if legacy is None:
+                raise
+            set_active_decision(legacy)
+            return legacy
 
     installed = available_flavors(app_root)
     selectable = candidate_flavors(installed_flavors=installed, pinned_flavor=None)

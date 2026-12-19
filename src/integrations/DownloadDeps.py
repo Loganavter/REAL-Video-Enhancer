@@ -221,6 +221,28 @@ class VCRedList(Dependency):
 
 CUPY_CUDA_PACKAGE = "cupy-cuda12x==13.3.0"
 
+#: PyTorch's Linux wheels declare their Triton dependency themselves (`triton==3.5.0` for torch 2.9.0,
+#: `triton~=3.9.0` for 2.15.0), so `pip install torch` brings it on Linux. Its Windows wheels declare no
+#: Triton at all: upstream Triton has no Windows wheel, and Windows builds live in the separate
+#: `triton-windows` PyPI distribution. The Fast (int8) preset's body imports Triton
+#: (`backend/src/pytorch/compact/int8_kernels.py`), so without this package the Windows backend fails
+#: the int8 probe with "No module named 'triton'" and silently falls back to the fp16 engine.
+#: One pin per PyTorch minor, matching the triton-windows compatibility table (PyTorch 2.6 -> Triton 3.2,
+#: 2.8 -> 3.4, 2.9 -> 3.5, 2.15 -> 3.9).
+WINDOWS_TRITON_PACKAGES = {
+    "2.6": "triton-windows==3.2.0.post21",
+    "2.8": "triton-windows==3.4.0.post21",
+    "2.9": "triton-windows==3.5.1.post24",
+    "2.15": "triton-windows==3.9.0.post30",
+}
+
+
+def _windows_triton_package(torch_version: Optional[str]) -> Optional[str]:
+    """The `triton-windows` pin for a PyTorch version's minor line, or None when unmapped."""
+    parts = str(torch_version or "").strip().split(".")
+    minor = ".".join(parts[:2])
+    return WINDOWS_TRITON_PACKAGES.get(minor)
+
 
 def _wheel_suffix(torch_backend: Optional[str]) -> str:
     text = str(torch_backend or "").strip().lower()
@@ -365,6 +387,13 @@ class DownloadDependencies:
         # was always false. The CUDA suffix lives in torch_backend.
         if _is_cuda_backend(suffix):
             deps.append(CUPY_CUDA_PACKAGE)
+            if PLATFORM == "win32":
+                triton = _windows_triton_package(torch_version)
+                if triton:
+                    deps.append(triton)
+                else:
+                    log(f"triton-windows: no pinned wheel for PyTorch {torch_version}; "
+                        "the Fast (int8) preset needs Triton")
         return deps
 
     def _install_shared_torch_for_tensorrt(self) -> int:

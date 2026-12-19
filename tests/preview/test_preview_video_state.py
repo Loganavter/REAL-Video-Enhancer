@@ -40,7 +40,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *args, **kwargs: {}}),
 
 pytest.importorskip("PySide6")
 
-from src.preview.engine import Cleared, JobStarted  # noqa: E402
+from src.preview.engine import Cleared, JobStarted, Wanted  # noqa: E402
 from src.preview.shadow import MismatchView, ShadowEngine  # noqa: E402
 from src.preview.transport import telemetry  # noqa: E402
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
@@ -74,6 +74,24 @@ def test_the_event_line_names_the_panes_phase(monkeypatch, lines):
     started = [line for line in lines if "what=JobStarted" in line]
     assert cleared and "phase=idle" in cleared[-1], cleared
     assert started and "phase=ready" in started[-1], started   # a feed named, held: a picture, not playing
+
+
+def test_repeated_no_op_observations_are_not_traced_at_level_two(monkeypatch, lines):
+    """Level 2 traces state CHANGES, not every push: repeating the same fact must not flood the file.
+
+    The page reports `DisplayAttached`/`SourcePreview`/`Progressed` on every 100 ms push and `Wanted` on every feed
+    tick; the 2026-12-19 session wrote 13 475 `engine event` lines in ~3 minutes, almost all repeats of the same
+    state, burying the transitions level 2 exists to show.
+    """
+    _level(monkeypatch, "2")
+    engine = ShadowEngine()
+    engine.observe(JobStarted(display_attached=True), page=MismatchView())
+    engine.observe(Wanted(True), page=MismatchView())
+    before = len(lines)
+    engine.observe(Wanted(True), page=MismatchView())
+    assert len(lines) == before, "a repeated Wanted (same state object) wrote a trace line"
+    engine.observe(Wanted(False), page=MismatchView())
+    assert len(lines) == before + 1 and "what=Wanted" in lines[-1], "a real change must still be traced"
 
 
 def test_the_video_line_is_one_per_change_and_only_at_level_two(monkeypatch, lines):

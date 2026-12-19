@@ -175,6 +175,45 @@ def test_the_encoder_row_takes_the_command_back_and_rebuilds_from_the_new_codec(
     assert store.settings["encoder_command"] == ""
 
 
+def test_changing_the_encoder_keeps_the_manual_lines_bit_depth(tmp_path, monkeypatch, qapp):
+    """Rows take the manual line back, but its pixel format (10-bit) must not drop to the combo's 8-bit default."""
+    tab, store = _glue(qapp, tmp_path, monkeypatch, {
+        "encoder": "x265_nvenc",
+        "video_encoder_speed": "p7",
+        "video_quality": "Medium",
+        "video_pixel_format": "yuv420p",          # the row says 8-bit; the typed line says 10-bit
+        "encoder_command": MANUAL,
+    })
+    handles = tab.page_handles.encoder
+    assert handles.video_pixel_format.currentText() == "yuv420p"
+    assert "-pix_fmt yuv420p10le" in _field(tab)
+
+    handles.encoder.setCurrentText("libx264")
+
+    assert handles.video_pixel_format.currentText() == "yuv420p (10 bit)", (
+        "the encoder change reset the bit depth to the combo's stored 8-bit default")
+    command = _field(tab)
+    assert "-c:v libx264" in command and "-pix_fmt yuv420p10le" in command, command
+    assert "yuv420p10le" in command and " yuv420p " not in command, command
+    assert tab.pending_changes().get("video_pixel_format") == "yuv420p (10 bit)"
+    assert store.settings["video_pixel_format"] == "yuv420p", "the carry-over is pending until Apply"
+
+
+def test_changing_the_pixel_format_row_keeps_the_users_new_choice(tmp_path, monkeypatch, qapp):
+    """The row's OWN change is the new bit depth: inheriting the old line here would undo the pick."""
+    tab, store = _glue(qapp, tmp_path, monkeypatch, {
+        "encoder": "x265_nvenc",
+        "video_encoder_speed": "p7",
+        "video_quality": "Medium",
+        "video_pixel_format": "yuv420p (10 bit)",
+        "encoder_command": MANUAL,
+    })
+    handles = tab.page_handles.encoder
+    handles.video_pixel_format.setCurrentText("yuv420p")
+    assert handles.video_pixel_format.currentText() == "yuv420p"
+    assert "-pix_fmt yuv420p " in _field(tab) and "10le" not in _field(tab)
+
+
 def test_loading_an_input_clip_does_not_take_the_command_back(tmp_path, monkeypatch, qapp):
     """The command is encoder settings, not a property of the clip: opening a file must not drop a typed line."""
     tab, store = _frozen(tmp_path, monkeypatch, qapp)

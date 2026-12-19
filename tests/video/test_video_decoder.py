@@ -205,12 +205,17 @@ class _Frame:
 
 
 def test_a_forward_step_publishes_the_first_frame_at_or_after_an_exact_target():
+    """A SPAN ask (the compare's fill) streams every walked frame: the register needs the intermediates.
+
+    A POINT ask (`span=False`: the single-mode LMB flash, a paused cover ask) is the other shape and is pinned by
+    `test_a_point_step_packs_and_publishes_only_the_frame_it_names` below.
+    """
     decoder, published = _decoder_with([_Frame(1.0), _Frame(1.0417), _Frame(1.0833), _Frame(1.125)],
                                        position=1.0)
     rewinds = []
     decoder._seek_and_publish = lambda target, **kw: rewinds.append(target)
 
-    decoder._step_and_publish(1.09, exact=True)
+    decoder._step_and_publish(1.09, exact=True, span=True)
 
     published_pts = [round(frame.pts, 3) for frame in published]
     assert published_pts[-1] == 1.125, (
@@ -220,6 +225,62 @@ def test_a_forward_step_publishes_the_first_frame_at_or_after_an_exact_target():
         "the walk's INTERMEDIATE frames are published too: swallowing them left a hole in the compare's register at "
         "every moment the walk passed (measured 2026-11-27: `compare gap wanted=16.475` never delivered)")
     assert rewinds == [], "forward motion is decoded in sequence, never rewound"
+
+
+def test_a_point_step_packs_and_publishes_only_the_frame_it_names():
+    """Measured 2026-12-19: the single-mode LMB press at 40.123 s walked 12 frames and packed all of them.
+
+    `step target=40.123 landed=40.123 walked=12 exact=0 walk_ms=877.4 decode_ms=6.6 pack_ms=867.3` - 72 ms of RGB24
+    conversion per walked frame for a point ask that publishes ONE picture. The walk must compare timestamps without
+    converting pixels, like the rewind walk does, and pack only the frame it hands over.
+    """
+    step = 1.0 / 24.0
+    frames = [_Frame(1.0 + i * step) for i in range(12)]
+    decoder, published = _decoder_with(frames, position=1.0)
+    decoder._interval = step
+    packed = []
+    original_pack = decoder._pack_item
+
+    def counting_pack(item):
+        packed.append(item)
+        return original_pack(item)
+
+    decoder._pack_item = counting_pack
+    rewinds = []
+    decoder._seek_and_publish = lambda target, **kw: rewinds.append(target)
+
+    decoder._step_and_publish(1.0 + 11 * step + 0.001, exact=False, span=False)
+
+    assert rewinds == [], "a close-forward point ask stays on the forward path"
+    assert len(published) == 1, f"a point ask publishes ONE picture, got {[f.pts for f in published]}"
+    assert published[0].pts == pytest.approx(1.0 + 11 * step, abs=1e-6), "the first frame at or after the target"
+    assert len(packed) == 1, (
+        f"a point ask packed {len(packed)} of {len(frames)} walked frames: intermediates were converted for nothing")
+
+
+def test_a_forward_seek_packs_only_the_picture_it_publishes_and_the_held_one():
+    """The forward half of the rewind's 2026-12-13 fix: a close-forward seek walks timestamp-only, packs two frames."""
+    step = 1.0 / 24.0
+    frames = [_Frame(1.0 + i * step) for i in range(12)]
+    decoder, published = _decoder_with(frames, position=1.0)
+    decoder._interval = step
+    packed = []
+    original_pack = decoder._pack_item
+
+    def counting_pack(item):
+        packed.append(item)
+        return original_pack(item)
+
+    decoder._pack_item = counting_pack
+    decoder._seek_and_publish = lambda target, **kw: None
+
+    decoder._step_and_publish(1.0 + 5 * step + 0.001, announce=True)
+
+    assert len(published) == 1, f"a seek publishes ONE picture, got {[f.pts for f in published]}"
+    assert published[0].pts == pytest.approx(1.0 + 5 * step, abs=1e-6), "the last frame at or before the target"
+    assert len(packed) == 2, (
+        f"the seek packed {len(packed)} frames for a 6-frame walk: expected the published one and the held next one")
+    assert decoder._held is not None and decoder._held.pts == pytest.approx(1.0 + 6 * step, abs=1e-6)
 
 
 def test_a_far_forward_gap_seeks_instead_of_walking_every_frame():

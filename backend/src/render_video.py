@@ -324,9 +324,12 @@ class Render:
         self.trt_flavor = None
         if self.backend == "tensorrt":
             from .pytorch.trt_flavor import (
+                FlavorUnavailableError,
                 active_decision,
                 bootstrap_flavor,
                 flavor_deferred,
+                legacy_runtime_decision,
+                set_active_decision,
             )
             # Selection happens once per render process; the flavor is part of every engine name.
             if active_decision() is None and flavor_deferred(self.preflight):
@@ -336,7 +339,13 @@ class Render:
             else:
                 decision = active_decision()
                 if decision is None:
-                    decision = bootstrap_flavor(preflight=self.preflight)
+                    try:
+                        decision = bootstrap_flavor(preflight=self.preflight)
+                    except FlavorUnavailableError:
+                        decision = legacy_runtime_decision()
+                        if decision is None:
+                            raise
+                        set_active_decision(decision)
                 self.trt_flavor_decision = decision
                 self.trt_flavor = decision.resolved
                 log(f"TensorRT flavor: {self.trt_flavor} ({decision.reason})")
@@ -1028,6 +1037,7 @@ class Render:
                 # own defect and 0.168% -> 0.216% at depth 2.
                 engine_ref=getattr(self, "upscaleOption", None),
                 certify=certify,
+                ffmpeg_path=self._probe_ffmpeg_path(),
             )
             log(result.stats())
             if certify and not result.use_int8:

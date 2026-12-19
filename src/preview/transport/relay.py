@@ -21,9 +21,10 @@ __all__ = ["FrameRelay"]
 class FrameRelay(QObject):
     """Deliver one decoder frame on the GUI thread."""
 
-    def __init__(self, callback) -> None:
+    def __init__(self, callback, *, report_event: str = "decode") -> None:
         super().__init__()
         self._callback = callback
+        self._report_event = str(report_event)
 
     @Slot(str)
     def report(self, text: str) -> None:
@@ -31,7 +32,7 @@ class FrameRelay(QObject):
         try:
             from . import telemetry
 
-            telemetry.event("decode", what=str(text))
+            telemetry.event(self._report_event, what=str(text))
         except Exception:
             pass
 

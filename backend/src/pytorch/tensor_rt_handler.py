@@ -49,6 +49,7 @@ from .trt_engine_cache import (
     cleanup_stale_engines,
     engine_appendix,
 )
+from .unicode_paths import load_jit, save_torchscript
 
 
 def _bootstrap_import() -> TrtFlavorDecision | None:
@@ -364,12 +365,16 @@ class TorchTensorRTHandler:
             decision = flavor_decision
         else:
             environ = dict(os.environ if env is None else env)
-            pin_env = normalize_flavor(environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
+            # The user's explicit pin is checked against the imported runtime below;
+            # the internally selected ``trt_flavor`` must not turn an auto run into a
+            # hard pin that blocks the legacy site-packages fallback.
+            user_pin = normalize_flavor(environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
+            pin_env = user_pin
             if trt_flavor is not None and normalize_flavor(trt_flavor) in FLAVORS:
                 selected = normalize_flavor(trt_flavor)
-                if pin_env in FLAVORS and pin_env != selected:
+                if user_pin in FLAVORS and user_pin != selected:
                     raise FlavorUnavailableError(
-                        f"RVE_TRT_FLAVOR={pin_env} conflicts with selected TensorRT flavor "
+                        f"RVE_TRT_FLAVOR={user_pin} conflicts with selected TensorRT flavor "
                         f"{selected!r}; refusing to switch a pinned flavor"
                     )
                 environ["RVE_TRT_FLAVOR"] = selected
@@ -377,7 +382,7 @@ class TorchTensorRTHandler:
             try:
                 decision = resolve_flavor(preflight=preflight, app_root=app_root, env=environ)
             except FlavorUnavailableError:
-                if pin_env in FLAVORS:
+                if user_pin in FLAVORS:
                     raise
                 # No vendor roots installed but a TensorRT runtime is already importable (legacy
                 # dev checkout or test double): use its package identity rather than crashing.
@@ -639,11 +644,18 @@ class TorchTensorRTHandler:
             return
         self._kind_overrides[trt_engine_name] = KIND_TORCHSCRIPT
         trt_engine_path = self.engine_path(trt_engine_name, KIND_TORCHSCRIPT)
-        torch_tensorrt.save(
+        # PyTorch's C++ path handling cannot open a non-ASCII Windows path
+        # (torch.jit.save reports "Parent directory ... does not exist" for
+        # C:\Users\<кириллица>\... although it exists). Save to an ASCII temp
+        # file and move the finished bytes with Python's Unicode-safe APIs.
+        save_torchscript(
+            lambda target: torch_tensorrt.save(
                 trt_engine,
-                trt_engine_path,
+                target,
                 output_format="torchscript",
                 inputs=tuple(example_inputs),
+            ),
+            trt_engine_path,
         )
         TorchUtils.clear_cache()
 
@@ -675,6 +687,11 @@ class TorchTensorRTHandler:
     # so sharing it is safe; `_trt_engines` is the module's own partitioning list and is read-only here.
     _engine_cache: dict[str, "torch.jit.ScriptModule"] = {}
 
+    @staticmethod
+    def load_engine_path(path: str) -> torch.jit.ScriptModule:
+        """Load a TorchScript engine from any path (Unicode-safe on Windows)."""
+        return load_jit(path)
+
     def load_engine(self, trt_engine_name: str, kind: str | None = None) -> torch.jit.ScriptModule:
         """Loads a TensorRT engine from the specified path."""
 
@@ -701,7 +718,7 @@ class TorchTensorRTHandler:
         _t_load = time.time()
         log(f"Loading TensorRT engine from {trt_engine_path}.")
         try:
-            loaded = torch.jit.load(trt_engine_path).eval()
+            loaded = load_jit(trt_engine_path).eval()
         except Exception as error:
             raise RuntimeError(
                 f"TensorRT engine load failed for flavor {self.flavor}: {trt_engine_path}: {error}"

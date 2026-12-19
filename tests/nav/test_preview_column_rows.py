@@ -209,6 +209,39 @@ def test_up_and_down_walk_every_row_of_the_column(qapp, preview_page):
     assert _focus() in bar, f"Up from the scrubber missed the bar: {_label(_focus())}"
 
 
+def test_left_right_on_the_scrubber_seek_through_the_navigation_section(qapp, preview_page):
+    """The focused scrubber's arrows seek and stay on the timeline; Shift keeps its 10 s jump.
+
+    This goes through the real page section + NavigationManager (ToolbarRowsSection trial-dispatch), not a direct
+    widget call: before the `accepts_idle_arrows` hook the section kept Left/Right for row navigation and the
+    timeline never saw them; without the modifier-preserving trial dispatch Shift+Right would read as Right.
+    """
+    from src.preview.state import PreviewCommand
+
+    page, controls = preview_page
+    timeline = controls.timeline
+    timeline.setFocus(Qt.FocusReason.OtherFocusReason)
+    _settle(qapp)
+    assert _focus() is timeline
+    emitted: list[tuple[object, object]] = []
+    controls.commandRequested.connect(lambda command, value: emitted.append((command, value)))
+
+    _press(timeline, Qt.Key.Key_Right)
+    assert _focus() is timeline, f"Right left the focused scrubber: {_label(_focus())}"
+    QTest.keyClick(timeline, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+    _settle(qapp)
+    assert _focus() is timeline, f"Shift+Right left the focused scrubber: {_label(_focus())}"
+    _press(timeline, Qt.Key.Key_Space)
+    assert _focus() is timeline
+    assert emitted == [
+        (PreviewCommand.SEEK_TO, pytest.approx(5.0)),
+        (PreviewCommand.SEEK_TO, pytest.approx(15.0)),
+        (PreviewCommand.PLAY_PAUSE, None),
+    ]
+    _press(timeline, Qt.Key.Key_Up)
+    assert _focus() in controls.focus_chain(), "Up must still return to the bar"
+
+
 # -- the typed fields are not arrow sinks ---------------------------------------------------------------------
 
 

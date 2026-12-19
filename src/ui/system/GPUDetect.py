@@ -170,9 +170,32 @@ def int8_decision(vendor, capability):
     return True, f"compute capability {capability[0]}.{capability[1]}"
 
 
+def triton_available():
+    """Whether the backend Python can import Triton (the Fast preset's int8 kernels require it).
+
+    PyTorch's Linux wheels pull Triton in; its Windows wheels do not (Windows builds are the separate
+    `triton-windows` distribution, added to DownloadDeps). When it is missing the kernels import fails
+    with `No module named 'triton'` and the render silently falls back to the fp16 engine, so the
+    preset must not be advertised as available just because the GPU can run it.
+    """
+    try:
+        from ...constants import PYTHON_EXECUTABLE_PATH
+        result = subprocess.run(
+            [PYTHON_EXECUTABLE_PATH, "-c", "import triton, triton.language"],
+            capture_output=True, text=True, timeout=40,
+        )
+        return result.returncode == 0
+    except Exception:
+        return False
+
+
 def int8_body_available():
     """Whether the Fast preset can run here: (available, human-readable reason)."""
     capability = compute_capability()
     vendor = "Nvidia" if capability is not None else GPUDetect().getVendor()
-    return int8_decision(vendor, capability)
+    available, reason = int8_decision(vendor, capability)
+    if available and not triton_available():
+        return False, ("Triton is not installed in the backend Python (install the PyTorch/CUDA "
+                       "dependencies on the Download page)")
+    return available, reason
 

@@ -29,7 +29,7 @@ from __future__ import annotations
 import math
 import time
 
-from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QGuiApplication, QPainter, QPen
 
 from sli_ui_toolkit.theme import ThemeManager
@@ -179,10 +179,114 @@ def _token(name: str, fallback: str) -> QColor:
         return QColor(fallback)
 
 
+def _log(message: str, level: str = "info") -> None:
+    """One diagnostic line through the preview package's own seam (`diagnostics`).
+
+    The timeline's key route writes `[nav-timeline]` lines (same vocabulary as BlinkTable's timeline trace) so a
+    report of "Space/arrows did nothing on the scrubbed bar" can be answered from `log.txt` without a harness.
+    """
+    from .diagnostics import log
+
+    log(message, level=level)
+
+
+def _key_name(key: int) -> str:
+    """Canonical Qt key name (`Key_Left`, `Key_Space`, ...) for the trace lines."""
+    try:
+        name = Qt.Key(key).name
+    except (TypeError, ValueError):
+        name = ""
+    return name if name and not name.isdigit() else f"0x{int(key):X}"
+
+
+def frame_step_for_event(event) -> int | None:
+    """`-1` for a comma (frame back), `+1` for a period (frame forward), `None` for anything else.
+
+    The CHARACTER the layout produced decides first (`event.text()`): on a Russian layout the comma is
+    Shift + the period key, so the key code may still be `Key_Period` and `ShiftModifier` is part of typing the
+    comma, not a different chord. A layout-modified punctuation key that produced something else (US Shift+Comma =
+    `<`, Shift+Period = `>`) is not ours and yields `None`. Only synthetic/empty-text events fall back to the key
+    code (`Key_Comma` / `Key_Period`). Ctrl/Alt/Meta chords are never frame steps.
+    """
+    mods = event.modifiers()
+    if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
+               | Qt.KeyboardModifier.MetaModifier):
+        return None
+    text = str(event.text() or "")
+    if text == ",":
+        return -1
+    if text == ".":
+        return 1
+    if text:
+        return None
+    key = event.key()
+    if key == Qt.Key.Key_Comma:
+        return -1
+    if key == Qt.Key.Key_Period:
+        return 1
+    return None
+
+
+class FrameStepGuard:
+    """Keeps one HELD comma/period key's frame-step direction stable when a modifier changes mid-hold.
+
+    On the Russian layout the comma is Shift + the period key. If Shift is released while the key is still down
+    (or an auto-repeat arrives after it), Windows/Qt delivers a PERIOD KeyPress for the SAME physical key
+    (`Key_Period`, text `.`, with the same native virtual key + scan code); the period route then fired
+    `STEP_FORWARD` and cancelled the `STEP_BACK` the gesture started with (user, 2026-12-19: «если не в тайминг
+    отжать одну из клавиш, то он откатывает действие»). A press of the same native key while it is still held may
+    repeat the starting direction, never reverse it. A KeyRelease of that physical key ends the gesture, so pressing
+    comma then period quickly as two deliberate presses still steps back then forward. Synthetic events without a
+    native key identity (native vk == scan == 0) are not tracked and always pass.
+    """
+
+    def __init__(self) -> None:
+        self._held: tuple[int, int, int] | None = None   # (native virtual key, native scan code, direction)
+
+    @staticmethod
+    def _identity(event) -> tuple[int, int]:
+        try:
+            vk = int(event.nativeVirtualKey() or 0)
+        except Exception:
+            vk = 0
+        try:
+            scan = int(event.nativeScanCode() or 0)
+        except Exception:
+            scan = 0
+        return vk, scan
+
+    def allow(self, event, frames: int) -> bool:
+        """True when this press may step; False for an opposite-direction repeat of the same still-held key."""
+        ident = self._identity(event)
+        if ident == (0, 0):
+            return True
+        if self._held is not None and self._held[:2] == ident:
+            return self._held[2] == int(frames)
+        self._held = (ident[0], ident[1], int(frames))
+        return True
+
+    def release(self, event) -> None:
+        ident = self._identity(event)
+        if ident == (0, 0):
+            return
+        if self._held is not None and self._held[:2] == ident:
+            self._held = None
+
+
 class PreviewTimeline(Slider):
     """The bottom bar's scrubber: produced band + render head + played fill, thumb as the playhead."""
 
     seekRequested = Signal(float)      # content seconds
+    #: The focused scrubber's own transport map: the pane's `WidgetShortcut`s only fire when the PANE holds focus,
+    #: so a viewer who Tabbed/arrowed onto the timeline used to get dead Space/Left/Right/comma/period/Home/End.
+    playPauseRequested = Signal()
+    seekByRequested = Signal(float)     # relative seconds, clamped by PreviewControls.seek_by
+    seekEdgeRequested = Signal(str)     # "start" | "end"
+    stepRequested = Signal(int)         # -1 frame | +1 frame
+
+    #: Same steps the pane's own shortcuts use (controls.py `SEEK_STEP`/`SEEK_JUMP`): one second, Shift ten.
+    SEEK_STEP = 1.0
+    SEEK_JUMP = 10.0
 
     def __init__(self, parent=None) -> None:
         super().__init__(Qt.Orientation.Horizontal, parent, show_value_fill=False, wheel_requires_focus=True)
@@ -190,11 +294,14 @@ class PreviewTimeline(Slider):
         # The toolkit paints the edit state (groove border + thumb ring in the accent). That affordance is visible but
         # silent, so the keys are stated for a screen reader through the accessible description - NOT as a hover
         # bubble: the strip sits in the transport row, where a bubble covers the picture on every pass of the pointer
-        # (measured 2026-12-08). Enter is the explicit gate (value-edit contract, NAVIGATION.md §1.1); the keys
-        # themselves stay the toolkit's.
-        self.setAccessibleDescription("Scrubber. While idle, arrows belong to navigation. Enter enters edit mode "
-                                      "and captures the position; arrows then seek; Enter commits and Esc reverts.")
+        # (measured 2026-12-08). Enter remains the explicit value-edit gate (NAVIGATION.md §1.1); the transport keys
+        # work directly while the scrubber holds focus, exactly like the focused timeline in BlinkTable.
+        self.setAccessibleDescription("Scrubber. Space plays or pauses; Left/Right seek one second, Shift ten; "
+                                      "comma and period step one frame; Home and End go to the ends. "
+                                      "Enter enters edit mode and captures the position; arrows then seek; "
+                                      "Enter commits and Esc reverts.")
         self._state = PreviewState()
+        self._frame_step_guard = FrameStepGuard()
         self._duration = 0.0
         self._produced_fraction = 0.0
         #: The played FILL and the THUMB are two facts (see `PreviewState.played`): the fill follows the picture, the
@@ -262,7 +369,9 @@ class PreviewTimeline(Slider):
         # the `SEEK_TO` site, so its enabled state is the one predicate's transport answer.
         self.setEnabled(can_run(PreviewCommand.SEEK_TO, state))
         self._reconcile_drag()
-        if not self._scrubbing:
+        # State passes never move the thumb under an explicit edit either: the viewer captured this value with Enter
+        # and is steering the picture from the keyboard; a 10 Hz tick must not yank the thumb back mid-adjust.
+        if not self._scrubbing and not self.is_editing():
             self._set_silent_value(self._thumb_value(state))
         self.update()
         self._note_apply(state, before_value=before_value, before_fill=before_fill)
@@ -457,6 +566,139 @@ class PreviewTimeline(Slider):
                        produced_s=round(float(self._produced_fraction) * float(self._duration), 3),
                        why="ask-not-shown")
 
+    # -- keyboard: the focused timeline owns the transport keys ---------------------------------------
+
+    def accepts_idle_arrows(self) -> bool:
+        """Tell the toolkit's row sections that focused Left/Right are the timeline's, not row navigation.
+
+        The value-edit contract gates arrows behind Enter for a slider whose idle arrows STEP ITS VALUE. This widget's
+        idle Left/Right do not touch the slider value at all: they emit `seekByRequested` (+/-1 s, Shift +/-10 s), the
+        same keys the pane owns. Up/Down still yield in `keyPressEvent` (ignored while idle), so the column walk
+        bar -> scrubber -> time codes is untouched.
+        """
+        return True
+
+    def event(self, event):
+        # Claim bare Space before Qt's shortcut map: a window/host QShortcut for playback must not swallow the press
+        # while the timeline itself holds focus (same rule as the BlinkTable timeline). Modified Space is declined so
+        # host chords keep working.
+        if event.type() == QEvent.Type.ShortcutOverride:
+            key = event.key()
+            mods = event.modifiers()
+            if key == Qt.Key.Key_Space:
+                if mods == Qt.KeyboardModifier.NoModifier:
+                    _log(f"[nav-timeline] ShortcutOverride key={_key_name(key)} mods={mods} "
+                         "-> accept (claim from QShortcut)")
+                    event.accept()
+                    return True
+                _log(f"[nav-timeline] ShortcutOverride key={_key_name(key)} mods={mods} -> decline")
+        return super().event(event)
+
+    def _seconds_at(self, value: int) -> float:
+        return max(0.0, min(1.0, float(value) / float(TRACK_STEPS))) * float(self._duration)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        mods = event.modifiers()
+        editing = self.is_editing()
+        if key in (Qt.Key.Key_Space, Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Home, Qt.Key.Key_End,
+                   Qt.Key.Key_Comma, Qt.Key.Key_Period, Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Escape,
+                   Qt.Key.Key_Up, Qt.Key.Key_Down):
+            _log(f"[nav-timeline] KeyPress key={_key_name(key)} mods={mods} value={int(self.value())}/{TRACK_STEPS} "
+                 f"seconds={self._seconds_at(int(self.value())):.3f} editing={editing} duration={self._duration:.3f}")
+        if editing:
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                super().keyPressEvent(event)
+                _log(f"[nav-timeline] -> edit committed value={int(self.value())} "
+                     f"seconds={self._seconds_at(int(self.value())):.3f}")
+                return
+            if key == Qt.Key.Key_Escape:
+                before = int(self.value())
+                super().keyPressEvent(event)
+                after = int(self.value())
+                if after != before:
+                    # `_leave_edit_mode` clears the editing flag BEFORE restoring the entry value, so valueChanged
+                    # arrives with is_editing() already False and `_on_value_changed` cannot ask on its own: re-ask
+                    # here so the picture follows the thumb back to the captured moment.
+                    self._emit_value()
+                _log(f"[nav-timeline] -> edit reverted value {before} -> {after} "
+                     f"seconds={self._seconds_at(after):.3f}")
+                return
+            if key in self._EDIT_ADJUST_KEYS or key in (Qt.Key.Key_Home, Qt.Key.Key_End,
+                                                         Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
+                # Edit mode belongs to the toolkit Slider: arrows/WASD adjust the track value (valueChanged ->
+                # `_on_value_changed` -> seek request, because is_editing() is True), Enter commits, Esc reverts.
+                super().keyPressEvent(event)
+                return
+            # Other transport keys (Space, comma, period) still work during an edit; they do not move the value.
+
+        if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            # Up/Down are the column walk (bar <-> scrubber <-> time codes): never step the timeline while idle.
+            event.ignore()
+            return
+        if key in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
+            # QAbstractSlider would silently move the thumb without a seek ask; not a key of this control.
+            event.ignore()
+            return
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            super().keyPressEvent(event)          # enters edit mode (Slider captures the entry value)
+            _log(f"[nav-timeline] -> edit entered value={int(self.value())} "
+                 f"seconds={self._seconds_at(int(self.value())):.3f}")
+            return
+        if key == Qt.Key.Key_Escape:
+            super().keyPressEvent(event)
+            return
+        if key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            extra = mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
+                            | Qt.KeyboardModifier.MetaModifier)
+            if extra:
+                event.ignore()
+                return
+            shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+            step = self.SEEK_JUMP if shift else self.SEEK_STEP
+            delta = -step if key == Qt.Key.Key_Left else step
+            self.seekByRequested.emit(delta)
+            _log(f"[nav-timeline] -> seekByRequested delta={delta:+.1f}s (key={_key_name(key)} mods={mods})")
+            event.accept()
+            return
+        if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
+            if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
+                       | Qt.KeyboardModifier.MetaModifier | Qt.KeyboardModifier.ShiftModifier):
+                event.ignore()
+                return
+            edge = "start" if key == Qt.Key.Key_Home else "end"
+            self.seekEdgeRequested.emit(edge)
+            _log(f"[nav-timeline] -> seekEdgeRequested edge={edge} (key={_key_name(key)})")
+            event.accept()
+            return
+        frames = frame_step_for_event(event)
+        if frames is not None:
+            # Character-first: a Russian layout types comma as Shift + the period key (text == ","), so the key
+            # code / ShiftModifier alone would misread or drop it (user, 2026-12-19: "на точку отзывается").
+            if not self._frame_step_guard.allow(event, frames):
+                _log(f"[nav-timeline] -> step suppressed frames={frames:+d} (same key still held, modifier changed; "
+                     f"key={_key_name(key)} mods={mods} text={event.text()!r})")
+                event.accept()
+                return
+            self.stepRequested.emit(frames)
+            _log(f"[nav-timeline] -> stepRequested frames={frames:+d} (key={_key_name(key)} mods={mods} "
+                 f"text={event.text()!r})")
+            event.accept()
+            return
+        if key == Qt.Key.Key_Space:
+            if mods == Qt.KeyboardModifier.NoModifier:
+                self.playPauseRequested.emit()
+                _log("[nav-timeline] -> playPauseRequested emitted")
+                event.accept()
+                return
+            super().keyPressEvent(event)          # modified Space falls through to host shortcuts
+            return
+        super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event):
+        self._frame_step_guard.release(event)
+        super().keyReleaseEvent(event)
+
     # -- interaction -----------------------------------------------------------------------------
 
     def _on_pressed(self) -> None:
@@ -470,14 +712,18 @@ class PreviewTimeline(Slider):
             self._emit_value(value)
 
     def _on_value_changed(self, value: int) -> None:
-        """The second producer of "the pointer moved" - the toolkit's `setValue` during a drag.
+        """The second producer of "the pointer moved" - the toolkit's `setValue` during a drag or edit.
 
         `sliderMoved` is how a drag *should* announce itself, but the base class emits it only while the toolkit's own
         pressed flag is up; a drag whose move reaches the value and not that flag moved the thumb and asked the host
         for nothing (in the live run the reported `value` never left the press). `_emit_value` dedupes on
         `_last_emitted`, so whichever of the two signals arrives first IS the ask and the second is a no-op.
+
+        In edit mode (Enter) arrows and WASD adjust the slider value; that change must ask the host for the seek too.
+        Without the `is_editing()` half the thumb moved while the picture stayed put and the next state pass snapped the
+        thumb back - the accessible description ("arrows then seek") was a promise the widget did not keep.
         """
-        if self._scrubbing:
+        if self._scrubbing or self.is_editing():
             self._emit_value(value)
 
     def _on_released(self) -> None:

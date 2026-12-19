@@ -670,6 +670,34 @@ def test_a_seek_re_anchors_the_media_clock(qapp):
     assert len(state["slept"]) == before, "the first frame after a seek is presented at once"
 
 
+def test_a_distant_forward_jump_reanchors_instead_of_charging_the_capped_wait_per_frame(qapp):
+    """A seek/gap landing seconds ahead must not pay `MAX_PRESENT_WAIT_S` for every following frame.
+
+    The 2026-12-19 level-2 session showed Play jumping 0.125 s -> 7.007 s while the media clock still pointed at
+    0.125 s: nine frames at ~500 ms each (`present_ms=500.3`, `due` rising 2.208 -> 6.511) = ~4.5 s at 2 fps before
+    the clock caught up. A frame more than MAX_PRESENT_WAIT_S ahead is a new timeline, not pacing jitter.
+    """
+    from types import SimpleNamespace
+
+    state = {"now": 0.0, "slept": []}
+
+    def sleep(seconds):
+        state["slept"].append(round(float(seconds), 4))
+        state["now"] += float(seconds)
+
+    thread = LiveTailThread("clip.mkv", paused=False, clock=lambda: state["now"], sleep=sleep)
+    shown: list[float] = []
+    thread.frame_ready.connect(lambda frame: shown.append(round(frame.pts, 4)))
+
+    thread._present(SimpleNamespace(pts=0.0))
+    state["now"] += 2.0
+    thread._present(SimpleNamespace(pts=7.007))
+    assert shown == [0.0, 7.007], "the frame after the jump is shown at once"
+    assert state["slept"] == [], "no 0.5 s capped wait was charged to a frame seconds ahead of the stale anchor"
+    thread._present(SimpleNamespace(pts=7.0487))
+    assert state["slept"] == [0.0417], "normal 24 fps pacing resumes from the new anchor"
+
+
 def test_a_slow_decoder_drops_frames_instead_of_playing_at_its_own_speed(qapp):
     """Playback holds the FILE's rate: a frame already behind the media clock is skipped, not shown late.
 

@@ -89,9 +89,10 @@ ALLOWED_PAGE_READS: dict[str, frozenset[str]] = {
         "currentFrame", "page_handles", "pane_visible", "paused",
     }),
     "src.preview.file_bridge": frozenset({
-        "_live_tail", "_pane_frame_stats", "_press_session", "_preview_duration", "_preview_paused",
-        "_preview_playhead", "_result_generation", "_source_paint_pair", "commit_planes", "currentFrame",
-        "max_value", "page_handles", "pane", "paused", "produced_fraction", "renderProcess", "wire_strip",
+        "_live_tail", "_pane_frame_stats", "_pane_moment_known", "_press_session", "_preview_duration",
+        "_preview_paused", "_preview_playhead", "_result_generation", "_source_paint_pair", "commit_planes",
+        "currentFrame", "max_value", "page_handles", "pane", "paused", "produced_fraction", "renderProcess",
+        "wire_strip",
     }),
     "src.preview.inputs": frozenset({
         "__dict__", "_display", "_display_seek_pending", "_feed", "_live_tail", "_pane_panning",

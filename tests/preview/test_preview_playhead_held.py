@@ -85,3 +85,19 @@ def test_a_playing_pane_with_no_picture_still_follows_the_produced_share():
 def test_the_picture_on_screen_wins_over_both():
     tab = _page(paused=True, shown=37.871)
     assert tab._result_playhead() == pytest.approx(37.871)
+
+
+def test_a_queue_press_stands_the_marker_on_the_requested_time_until_the_frame_lands():
+    """The 100 ms tick used to push the queue item's old painted moment over the target SEEK_TO had just set, so the
+    bar's thumb bounced backwards between rapid arrow presses (user, 2026-12-19)."""
+    tab = _page(paused=True)
+    tab._ensure_queue = lambda: types.SimpleNamespace(playhead=lambda: 3.754)
+    tab._press = types.SimpleNamespace(open=True, target_s=6.758, route="queue")
+    assert tab._queue_pane_playhead() == pytest.approx(6.758), (
+        "an unanswered queue press must keep the marker on the requested target")
+
+    tab._press = types.SimpleNamespace(open=False, target_s=6.758, route="queue")
+    assert tab._queue_pane_playhead() == pytest.approx(3.754), "after landing the picture's moment wins"
+
+    tab._press = types.SimpleNamespace(open=True, target_s=6.758, route="tail")
+    assert tab._queue_pane_playhead() == pytest.approx(3.754), "another route's press does not move the queue bar"

@@ -2,6 +2,7 @@ import os
 import torch
 import torch.nn.functional as F
 from ..torch_utils import TorchUtils
+from ..unicode_paths import load_jit
 
 class InferenceSceneChangeDetectEfficientNet:
     """
@@ -17,7 +18,7 @@ class InferenceSceneChangeDetectEfficientNet:
         self.threshold = threshold * .1
         model_dtype = TorchUtils.handle_precision(model_dtype)
         model_device = TorchUtils.handle_device(model_device)
-        self.model = torch.jit.load(model_path, map_location=model_device).to(dtype=model_dtype)
+        self.model = load_jit(model_path, map_location=model_device).to(dtype=model_dtype)
         self.model.eval()
             
         

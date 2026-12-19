@@ -690,20 +690,38 @@ class VideoDecoder(QObject):
         if announce:
             # A SEEK's rounding, forward: keep decoding while the frame is at or before the target, publish the LAST
             # such frame and hold the first one after it. Emitting the intermediates (what the streaming branch below
-            # does for a compare) would paint a burst of pictures the press never asked for.
-            published: FrameRef | None = None
+            # does for a compare) would paint a burst of pictures the press never asked for. The walk reads TIMESTAMPS
+            # and converts only the two pictures it keeps (the published one and the held one) - packing every frame
+            # it passed is the same cost the rewind walk had (867 ms for 12 walked frames, measured 2026-12-19).
+            published_frame: FrameRef | None = None
+            published_item = None
             started = time.monotonic()
+            self._decode_ms = 0.0
+            self._pack_ms = 0.0
             while True:
-                frame = self._take()
-                if frame is None:
+                held = self._held
+                if held is not None:
+                    self._held = None
+                    if frame_belongs_to(held.pts, target):
+                        published_frame, published_item = held, None
+                        continue
+                    self._held = held
                     break
-                if frame_belongs_to(frame.pts, target):
-                    published = frame
+                item = self._take_decoded()
+                if item is None:
+                    break
+                if frame_belongs_to(item[1], target):
+                    published_item, published_frame = item, None
                     continue
-                self._held = frame
+                self._held = self._pack_item(item)
                 break
+            published: FrameRef | None = None
+            if published_item is not None:
+                published = self._pack_item(published_item)
+            elif published_frame is not None:
+                published = published_frame
             if published is None:
-                self._at_eof = published is None and self._held is None
+                self._at_eof = self._held is None
                 published = self._held
                 self._held = None
             if published is not None:
@@ -712,7 +730,67 @@ class VideoDecoder(QObject):
             if self._trace_on:
                 self.trace.emit(f"seek-step target={float(target):.3f} "
                                 f"landed={'-' if published is None else format(float(published.pts), '.3f')} "
-                                f"walk_ms={round((time.monotonic() - started) * 1000.0, 1)} ms={self._since_open()}")
+                                f"walk_ms={round((time.monotonic() - started) * 1000.0, 1)} "
+                                f"decode_ms={round(self._decode_ms, 1)} pack_ms={round(self._pack_ms, 1)} "
+                                f"ms={self._since_open()}")
+            return
+        if not span:
+            # A POINT ask (the single-mode LMB flash, a one-off request): the caller wants ONE picture, the frame at
+            # or after the target - it does not need the intermediates the streaming branch below publishes for the
+            # compare's register. Walk timestamps with `_take_decoded` and pack ONLY the chosen frame (plus the
+            # fallback at end of stream): packing every walked frame cost 867 ms for 12 frames at 1440x1080, which is
+            # why the single-mode compare took most of a second before it could match the pair (measured 2026-12-19).
+            started = time.monotonic()
+            self._decode_ms = 0.0
+            self._pack_ms = 0.0
+            walked = 0
+            tolerance = 0.0 if exact else 0.5 * self._interval
+            published_item = None
+            fallback_item = None
+            published_frame: FrameRef | None = None
+            fallback_frame: FrameRef | None = None
+            while True:
+                held = self._held
+                if held is not None:
+                    self._held = None
+                    walked += 1
+                    if frame_at_or_after(held.pts, target, tolerance=tolerance):
+                        published_frame = held
+                        break
+                    fallback_frame, fallback_item = held, None
+                    continue
+                item = self._take_decoded()
+                if item is None:
+                    break
+                walked += 1
+                if frame_at_or_after(item[1], target, tolerance=tolerance):
+                    published_item, published_frame = item, None
+                    break
+                fallback_item, fallback_frame = item, None
+            published = None
+            if published_item is not None:
+                published = self._pack_item(published_item)
+            elif published_frame is not None:
+                published = published_frame
+            elif fallback_item is not None:
+                published = self._pack_item(fallback_item)
+            elif fallback_frame is not None:
+                published = fallback_frame
+            if published is not None:
+                self.frame_ready.emit(published)
+            # The frame iterator was already exhausted at the entry. A live compare walks a stream it has read past,
+            # and without this flag every later step re-walks a DEAD iterator: asks kept arriving, nothing came back,
+            # for the rest of the session (measured 2026-11-26: `asks=9 arrivals=0 pool=0`, the source half frozen
+            # while the result played on). Recording it makes the next ask take the rewind branch and reopen the
+            # stream.
+            self._at_eof = walked == 0
+            if self._trace_on:
+                self.trace.emit(f"step target={float(target):.3f} "
+                                f"landed={'-' if published is None else format(float(published.pts), '.3f')} "
+                                f"walked={walked} exact={int(bool(exact))} point=1 "
+                                f"walk_ms={round((time.monotonic() - started) * 1000.0, 1)} "
+                                f"decode_ms={round(self._decode_ms, 1)} pack_ms={round(self._pack_ms, 1)} "
+                                f"ms={self._since_open()}")
             return
         walked: list[FrameRef] = []
         started = time.monotonic()

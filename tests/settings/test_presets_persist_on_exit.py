@@ -1,0 +1,60 @@
+"""Encoder presets changed on the Process page's Encoder Options tab survive closing the window.
+
+The Encoder Options rows (Video Encoder, Video Encoder Speed, Video Tune, Quality Preset) live on the Process page
+while the one Apply button lives on the Settings page. The job uses the pending widget values immediately, but
+`settings.txt` was written only by Apply; closing the window discarded them silently. The exit path now writes the
+same harvest Apply writes, without live effects.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("sli_ui_toolkit")
+
+from src.ui.settings.settings_store import Settings  # noqa: E402
+from test_settings_harvest import _glue  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_pending_encoder_presets_are_persisted_on_exit_without_apply(qapp, tmp_path, monkeypatch):
+    tab, store, page, window = _glue(qapp, tmp_path, monkeypatch)
+    h = tab.page_handles
+    h.encoder.encoder.setCurrentIndex(h.encoder.encoder.findData("x265_nvenc"))
+    h.encoder.video_encoder_speed.setCurrentIndex(h.encoder.video_encoder_speed.findData("p1"))
+    h.encoder.video_tune.setCurrentIndex(h.encoder.video_tune.findData("uhq"))
+    h.general.qualityPresetComboBox.setCurrentIndex(h.general.qualityPresetComboBox.findData("fast"))
+
+    pending = tab.pending_changes()
+    assert pending == {"encoder": "x265_nvenc", "video_encoder_speed": "p1", "video_tune": "uhq",
+                       "quality_preset": "fast"}, pending
+    # Nothing reached the file before the exit path; Apply was never pressed.
+    before = (tmp_path / "settings.txt").read_text(encoding="utf-8")
+    assert "quality_preset,best" in before, "the row handler wrote the store before Apply/exit"
+
+    written = tab.persist_pending_settings()
+    assert written == pending
+
+    text = (tmp_path / "settings.txt").read_text(encoding="utf-8")
+    for line in ("encoder,x265_nvenc", "video_encoder_speed,p1", "video_tune,uhq", "quality_preset,fast"):
+        assert line in text, f"{line!r} missing from settings.txt after exit:\n{text}"
+    reread = Settings(settings_file=str(tmp_path / "settings.txt"), default_output_folder="/fixed/Videos")
+    assert reread.settings["encoder"] == "x265_nvenc"
+    assert reread.settings["video_encoder_speed"] == "p1"
+    assert reread.settings["video_tune"] == "uhq"
+    assert reread.settings["quality_preset"] == "fast"
+    assert tab.pending_changes() == {}, "the exit write leaves nothing pending"
+    assert tab.persist_pending_settings() == {}, "a second exit call is a no-op"
+
+
+def test_the_window_exit_paths_call_persist_pending_settings():
+    """Source pin: both closeEvent and shutdown (aboutToQuit) must reach the exit write."""
+    source = (ROOT / "REAL-Video-Enhancer.py").read_text(encoding="utf-8")
+    shutdown = source.split("def shutdown(self)", 1)[1].split("\n    def ", 1)[0]
+    close = source.split("def closeEvent(self, event)", 1)[1].split("\n\n\n", 1)[0]
+    assert "persist_pending_settings" in shutdown, "shutdown (aboutToQuit) does not save pending settings"
+    assert "persist_pending_settings" in close, "closeEvent does not save pending settings"

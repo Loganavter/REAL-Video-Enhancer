@@ -584,7 +584,7 @@ class UpscalePytorch:
                     )
                     self._slot_models = [model]
                     for _ in range(self.num_streams - 1):
-                        self._slot_models.append(torch.jit.load(engine_path).eval())
+                        self._slot_models.append(TorchTensorRTHandler.load_engine_path(engine_path).eval())
                 measured_build = None
                 build_seconds = getattr(trtHandler, "build_seconds", None)
                 if isinstance(build_seconds, dict):

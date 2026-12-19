@@ -39,6 +39,32 @@ PIXEL_FORMAT_ITEMS: dict[str, str] = {
     "yuv444p (10 bit)": "yuv444p10le",
 }
 
+#: ffmpeg pixel-format token -> the label the Video Pixel Format combo shows. The plain forms are the reverse of
+#: `PIXEL_FORMAT_ITEMS`; the aliases cover hardware spellings a hand-written encoder line may carry (`p010le`,
+#: `nv12`) and the short software names. Used when a manual command line is handed back to the rows by an encoder or
+#: speed change: the line's bit depth is the user's choice and must not silently drop to the combo's default 8-bit.
+_PIXEL_FORMAT_LABELS: dict[str, str] = {value: key for key, value in PIXEL_FORMAT_ITEMS.items()}
+_PIXEL_FORMAT_ALIASES: dict[str, str] = {
+    "p010le": "yuv420p10le",
+    "p010": "yuv420p10le",
+    "420p10le": "yuv420p10le",
+    "yuv420p10": "yuv420p10le",
+    "nv12": "yuv420p",
+    "420p": "yuv420p",
+    "yuvj420p": "yuv420p",
+    "yuvj422p": "yuv422p",
+    "yuvj444p": "yuv444p",
+}
+
+
+def pixel_format_label(token) -> str | None:
+    """The Video Pixel Format combo label for an ffmpeg pixel-format token, or None when unrecognised."""
+    key = str(token or "").strip().lower()
+    if not key:
+        return None
+    key = _PIXEL_FORMAT_ALIASES.get(key, key)
+    return _PIXEL_FORMAT_LABELS.get(key)
+
 @dataclass(frozen=True)
 class SourceFacts:
     """What the probe found. Empty strings are honest: an untagged file says nothing."""

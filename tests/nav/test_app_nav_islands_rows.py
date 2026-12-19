@@ -52,7 +52,7 @@ from sli_ui_toolkit.ui.widgets.buttons.layers.focus import FocusLayer  # noqa: E
 
 from src.preview.actions import ACTIONS  # noqa: E402
 from src.preview.controls import PreviewControls  # noqa: E402
-from src.preview.state import PreviewPhase, PreviewState  # noqa: E402
+from src.preview.state import PreviewCommand, PreviewPhase, PreviewState  # noqa: E402
 from src.preview.timeline import TRACK_STEPS  # noqa: E402
 from src.ui.queue.queue_rows import RenderQueueTable  # noqa: E402
 
@@ -241,36 +241,127 @@ def test_the_pane_keeps_space_and_arrows_when_it_has_focus(controls):
     assert emitted, "the picture lost its Space chord"
 
 
-# -- Scrubber: idle arrows yield, Enter is the explicit edit --------------------------------------
+# -- Scrubber: focused transport keys, then Enter for the explicit value edit -----------------------
 
 
-def test_the_scrubber_states_its_edit_keys_in_its_description(controls):
-    """(2026-12-08) the edit keys are stated for a screen reader only.
+def test_the_scrubber_states_its_keys_in_its_description(controls):
+    """(2026-12-08) the keys are stated for a screen reader only.
 
     The strip used to carry a hover bubble with the same sentences; it covered the picture on every pass of the
-    pointer, so it was removed and the removal is pinned here. The description keeps naming Enter/arrows/Esc, which is
-    the discoverable channel that survived.
+    pointer, so it was removed and the removal is pinned here. The description names the transport map (Space,
+    Left/Right, comma/period, Home/End) and the edit gate (Enter/arrows/Esc).
     """
     assert controls.timeline.toolTip() == "", (
         f"the scrubber shows a hover bubble again: {controls.timeline.toolTip()!r}")
     description = controls.timeline.accessibleDescription().lower()
+    for phrase in ("space", "left/right", "one second", "shift", "one frame", "home", "end"):
+        assert phrase in description, f"the scrubber description lost {phrase!r}: {description!r}"
     assert "enter" in description and "edit" in description
     assert "esc" in description
 
 
-def test_the_scrubber_ignores_idle_arrows_but_enters_and_reverts_on_enter_esc(controls):
+def test_the_focused_scrubber_owns_space_arrows_frames_and_ends(controls):
+    """Real key presses on the focused timeline emit the same commands as the pane's own shortcuts."""
     timeline = controls.timeline
+    emitted: list[tuple[object, object]] = []
+    controls.commandRequested.connect(lambda command, value: emitted.append((command, value)))
     assert timeline.isEnabled()
     timeline.setFocus()
-    idle = _key(timeline, Qt.Key.Key_Right)
-    assert not idle.isAccepted(), "an idle arrow must stay available for routing"
-    assert not timeline.is_editing()
+
+    QTest.keyClick(timeline, Qt.Key.Key_Space)
+    QTest.keyClick(timeline, Qt.Key.Key_Right)
+    QTest.keyClick(timeline, Qt.Key.Key_Left, Qt.KeyboardModifier.ShiftModifier)
+    QTest.keyClick(timeline, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+    QTest.keyClick(timeline, Qt.Key.Key_Comma)
+    QTest.keyClick(timeline, Qt.Key.Key_Period)
+    QTest.keyClick(timeline, Qt.Key.Key_Home)
+    QTest.keyClick(timeline, Qt.Key.Key_End)
+    _settle()
+
+    # The fixture's state stands at 4.0 s of 20.0 s; every relative seek reads that playhead (no state tick between).
+    assert emitted == [
+        (PreviewCommand.PLAY_PAUSE, None),
+        (PreviewCommand.SEEK_TO, pytest.approx(5.0)),
+        (PreviewCommand.SEEK_TO, pytest.approx(0.0)),
+        # Shift+Right composes on the pending target the Shift+Left asked for (0.0 + 10.0), not on the frozen 4.0 s
+        # picture. The full state has not ticked between these synthetic key presses.
+        (PreviewCommand.SEEK_TO, pytest.approx(10.0)),
+        (PreviewCommand.STEP_BACK, None),
+        (PreviewCommand.STEP_FORWARD, None),
+        (PreviewCommand.SEEK_TO, pytest.approx(0.0)),
+        (PreviewCommand.SEEK_TO, pytest.approx(20.0)),
+    ]
+    assert timeline.is_editing() is False
+
+
+def test_the_scrubber_steps_by_the_character_the_layout_produced(controls):
+    """A comma typed as Shift + the period key (Russian layout: text `,`) must still step back, not forward or die."""
+    timeline = controls.timeline
+    emitted: list[tuple[object, object]] = []
+    controls.commandRequested.connect(lambda command, value: emitted.append((command, value)))
+    timeline.setFocus()
+    cases = (
+        (Qt.Key.Key_Period, Qt.KeyboardModifier.ShiftModifier, ","),   # RU comma on the period key
+        (Qt.Key.Key_Comma, Qt.KeyboardModifier.ShiftModifier, ","),    # RU comma on the comma key
+        (Qt.Key.Key_Period, Qt.KeyboardModifier.NoModifier, "."),      # plain period
+        (Qt.Key.Key_Comma, Qt.KeyboardModifier.NoModifier, ","),       # plain comma
+        (Qt.Key.Key_Comma, Qt.KeyboardModifier.ShiftModifier, "<"),    # US Shift+Comma is not a frame step
+    )
+    accepted: list[bool] = []
+    for key, mods, text in cases:
+        event = QKeyEvent(QEvent.Type.KeyPress, key, mods, text)
+        QCoreApplication.sendEvent(timeline, event)
+        accepted.append(event.isAccepted())
+    assert emitted == [
+        (PreviewCommand.STEP_BACK, None),
+        (PreviewCommand.STEP_BACK, None),
+        (PreviewCommand.STEP_FORWARD, None),
+        (PreviewCommand.STEP_BACK, None),
+    ]
+    assert accepted == [True, True, True, True, False]
+
+
+def test_the_scrubber_yields_up_down_and_claims_bare_space_from_shortcuts(controls):
+    timeline = controls.timeline
+    timeline.setFocus()
+    assert not _key(timeline, Qt.Key.Key_Up).isAccepted(), "Up belongs to the column walk"
+    assert not _key(timeline, Qt.Key.Key_Down).isAccepted(), "Down belongs to the column walk"
+    assert _key(timeline, Qt.Key.Key_Right).isAccepted(), "the timeline owns idle Right (seek)"
+    assert timeline.accepts_idle_arrows() is True
+
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent
+
+    claimed = QKeyEvent(QEvent.Type.ShortcutOverride, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier)
+    assert timeline.event(claimed) is True and claimed.isAccepted(), "bare Space was left to a host QShortcut"
+    modified = QKeyEvent(QEvent.Type.ShortcutOverride, Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier)
+    timeline.event(modified)
+    assert not modified.isAccepted(), "modified Space must stay available to host shortcuts"
+
+
+def test_the_scrubber_edit_mode_arrows_seek_and_esc_seeks_back(controls):
+    """Enter edits the track value; every arrow step asks the host, and Esc restores BOTH thumb and picture."""
+    timeline = controls.timeline
+    emitted: list[tuple[object, object]] = []
+    controls.commandRequested.connect(lambda command, value: emitted.append((command, value)))
+    timeline.setFocus()
 
     before = int(timeline.value())
     QTest.keyClick(timeline, Qt.Key.Key_Return)
     assert timeline.is_editing()
     QTest.keyClick(timeline, Qt.Key.Key_Left)
     assert int(timeline.value()) < before, "arrows must step the value inside edit mode"
+    moved = int(timeline.value())
+    assert emitted and emitted[-1][0] is PreviewCommand.SEEK_TO, "an edit arrow moved the thumb without asking"
+    assert emitted[-1][1] == pytest.approx(moved / TRACK_STEPS * 20.0)
+
+    # A state tick during the edit must not yank the thumb off the value the viewer is steering.
+    controls.set_state(PreviewState(phase=PreviewPhase.READY, duration=20.0, produced=10.0, playhead=4.0,
+                                    source_frames=480, frames_done=120, output_frames=480, fps=24.0, has_pair=True))
+    assert int(timeline.value()) == moved, "a state pass overwrote the value under edit mode"
+
     QTest.keyClick(timeline, Qt.Key.Key_Escape)
     assert not timeline.is_editing()
     assert int(timeline.value()) == before, "Esc must revert the captured value"
+    assert emitted[-1] == (PreviewCommand.SEEK_TO, pytest.approx(4.0)), (
+        "Esc moved the thumb back but never asked the host for the captured moment")

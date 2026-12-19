@@ -54,7 +54,8 @@ def test_the_notes_stopper_waits():
 def test_the_process_stopper_joins_the_clock_tail_and_decoder():
     body = _function(pathlib.Path("src/ui/tabs/ProcessTab.py"), "stop_all_threads")
     names = _called_names(body)
-    for expected in ("stop", "quit", "wait", "_stop_live_tail", "_stop_source_decoder"):
+    for expected in ("stop", "quit", "wait", "_stop_live_tail", "_stop_source_decoder",
+                     "_stop_preview_playback", "_stop_queue_decoder"):
         assert expected in names, f"stop_all_threads must {expected} its threads"
 
 
@@ -114,6 +115,109 @@ def test_the_entrypoint_installs_sigint_quit_before_the_event_loop():
     exec_lines = [node.lineno for node in calls if ast.unparse(node).endswith("app.exec()")]
     assert install_lines and exec_lines, "main() lost its SIGINT install or its app.exec() call"
     assert min(install_lines) < min(exec_lines), "SIGINT handler must be installed before app.exec()"
+
+    # After the loop ends the entry point drains deferred deletes and, on Windows, leaves through the hard exit
+    # (TerminateProcess) instead of letting interpreter/Qt teardown destroy a live native helper thread.
+    drain_lines = [node.lineno for node in calls if "drain_deferred_deletes" in ast.unparse(node)]
+    hard_lines = [node.lineno for node in calls if "hard_exit" in ast.unparse(node)]
+    assert drain_lines, "main() no longer drains DeferredDelete before exit"
+    exec_call = next(node for node in calls if ast.unparse(node).endswith("app.exec()"))
+    assert min(drain_lines) > exec_call.lineno, "deferred deletes must be drained after app.exec() returns"
+    assert hard_lines and min(hard_lines) > min(drain_lines), "hard exit must run after the drain"
+    assert "exit_flow.hard_exit" in ast.unparse(main), "main() lost the Windows hard-exit call"
+
+
+def test_the_exit_paths_drain_deferred_deletes_and_end_without_qt_teardown(qapp):
+    """The Windows hard exit kills a process that still holds a running QThread without Qt's abort.
+
+    The plain interpreter teardown of a running QThread aborts with 0xc0000409 in Qt6Core (measured with the same
+    Python/PySide6: deleting a started QThread exits -1073740791). `exit_flow.hard_exit` must return the requested
+    code cleanly instead.
+    """
+    from PySide6.QtCore import QObject
+
+    from src.ui.use_cases.exit_flow import drain_deferred_deletes
+
+    obj = QObject()
+    destroyed: list[bool] = []
+    obj.destroyed.connect(lambda *_args: destroyed.append(True))
+    obj.deleteLater()
+    drain_deferred_deletes(qapp)
+    assert destroyed, "drain_deferred_deletes did not deliver the queued deleteLater()"
+
+    probe = (
+        "from PySide6.QtCore import QThread\n"
+        "from src.ui.use_cases.exit_flow import hard_exit\n"
+        "t = QThread()\n"
+        "t.start()\n"
+        "hard_exit(0)\n"
+    )
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONDONTWRITEBYTECODE": "1"}
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=str(ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, (
+        f"hard_exit left the running-QThread process to abort: returncode={result.returncode}\n"
+        f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+    )
+
+
+def test_stop_all_threads_releases_the_preview_and_queue_decoders(qapp):
+    """The shipped `ProcessTab.stop_all_threads` reaches both decoders that own a worker/thread now."""
+    from src.ui.tabs.ProcessTab import ProcessTab
+
+    calls: list[str] = []
+
+    class _TabDouble:
+        workerThread = None
+
+        def _stop_preview_playback(self):
+            calls.append("preview")
+
+        def _stop_queue_decoder(self):
+            calls.append("queue")
+
+        def _stop_live_tail(self):
+            calls.append("tail")
+
+        def _stop_source_decoder(self):
+            calls.append("source")
+
+    ProcessTab.stop_all_threads(_TabDouble())
+    assert calls == ["preview", "queue", "tail", "source"]
+
+
+def test_stopping_the_queue_decoder_joins_its_worker_thread(qapp):
+    """`QueuePaneController._stop_queue_decoder` quits+waits the QThread and closes the decoder (no abort at exit)."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QThread
+
+    from src.preview.queue_pane import QueuePaneController
+
+    class _Decoder:
+        def __init__(self) -> None:
+            self.thread = QThread()
+            self.thread.start()
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    controller = QueuePaneController(host=SimpleNamespace())
+    decoder = _Decoder()
+    decoder._rve_queue_thread = decoder.thread
+    decoder._rve_queue_relay = None
+    controller._queue_pane_decoder = decoder
+    controller._stop_queue_decoder()
+    assert not decoder.thread.isRunning(), "the queue decoder's QThread was left running across shutdown"
+    assert decoder.closed is True
+    assert controller._queue_pane_decoder is None
 
 
 def test_ctrl_c_quits_the_qt_event_loop_without_keyboard_interrupt():

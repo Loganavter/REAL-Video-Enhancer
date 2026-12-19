@@ -238,6 +238,63 @@ def test_ask_records_the_ask_and_hands_the_decoder_the_pages_parameters(monkeypa
     assert kwargs["exact"] is False
 
 
+def test_a_single_mode_press_parks_playback_before_the_source_ask(monkeypatch):
+    """Measured 2026-12-19: the single-mode LMB press during playback asked the source at a moving playhead and did
+    not pause (paused=0 through 30.1 -> 40.0 s, holds at 34.451/36.453/37.788). The flash's moment is the picture on
+    screen; a tail that keeps advancing turns the ask into a chase. The press parks playback BEFORE the ask, while a
+    compare mode's playhead ask leaves playback to the pan gesture."""
+    pane = _Pane(moment=ASK, mode="single")
+    tab = _tab(pane)
+    decoder = _Decoder()
+    tab._source_decoder = decoder
+    tab._preview_paused = False
+    order: list[str] = []
+    tab._pause_pane_transport = lambda: order.append("pause")
+    original = decoder.request_frame
+
+    def request_frame(seconds, **kwargs):
+        order.append("ask")
+        original(seconds, **kwargs)
+
+    decoder.request_frame = request_frame
+    monkeypatch.setattr(compare_module, "log", lambda message: None)
+
+    tab._on_original_requested(ASK)
+
+    assert order == ["pause", "ask"], f"the single-mode flash must pause before asking, got {order}"
+
+    # A compare mode's ask is the standing fill's; its LMB is a pan (announced by `panStarted`), not the flash.
+    pane._mode = "sbs"
+    order.clear()
+    tab._compare_from_tick = False
+    tab._sync_compare_source = lambda: None
+    tab._source_fill = lambda seconds: order.append("fill")
+
+    tab._on_original_requested(ASK)
+
+    assert order == ["fill"], f"a compare-mode ask must not take the single-mode press's pause, got {order}"
+
+
+def test_a_pan_started_signal_always_goes_through_the_one_pause_path():
+    """The pane's `panStarted` (middle button, compare-mode LMB, single-mode drag) parks playback.
+
+    Called even when the flag already says paused: the flag and the decoders can disagree, and the pan must stop a
+    decoder that is nevertheless playing (the reported single-mode pan bug).
+    """
+    tab = _tab(_Pane(moment=ASK, mode="single"))
+    calls: list[int] = []
+    tab._pause_pane_transport = lambda: calls.append(1)
+
+    tab._preview_paused = False
+    tab._on_preview_pan_started()
+    assert calls == [1], "a pan during playback must pause the transport through the one path"
+
+    calls.clear()
+    tab._preview_paused = True
+    tab._on_preview_pan_started()
+    assert calls == [1], "even with the flag paused, the pan checks the decoders through the same path"
+
+
 # --- (b) the arrival is offered with the ASK's generation, and sync() paints it through the host ----
 
 

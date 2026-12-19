@@ -1152,10 +1152,17 @@ class VideoPreviewSurface(QRhiWidget):
         pictured on the left is one frame old, so the host is asked for the new one (the same `originalRequested`
         the LMB flash uses). `_refresh_held_progress` re-publishes the SAME playhead on a tick, so a paused preview
         does not spam the decoder.
+
+        NO REPAINT HERE. The pane paints no strip of its own (the visible band is fed by `PreviewState` through the
+        controller), and `_progress` is read by the standing-source ask and the draw log only - it is not part of
+        `PreviewScene`. Calling `update()` here repainted the whole RHI surface every time the renderer produced a
+        frame while the pane was HELD: the 2026-12-19 level-2 session showed `frames=0 paints=10 int_ms=100 up=0`
+        and ~1 500 identical `draw ... record=paint` lines over ~150 s of a paused preview. The picture's own
+        handlers (`_accept_result`, `_apply_source_picture`, clear, zoom/pan) are the only writers that schedule a
+        repaint.
         """
         previous_playhead = self._progress[2]
         self._progress = (float(rendered), float(total), float(playhead), float(duration))
-        self.update()
         if float(playhead) != float(previous_playhead):
             self._request_standing_original()
 
@@ -1188,6 +1195,9 @@ class VideoPreviewSurface(QRhiWidget):
 
     zoomChanged = Signal(float)       # the new zoom factor
     originalRequested = Signal(float)  # playhead seconds: the host decodes the SOURCE frame at this time
+    #: A pan gesture (middle button, a compare mode's LMB, or single mode's LMB drag crossing the threshold) started:
+    #: the host parks playback so the frame under the hand does not keep moving while it is inspected.
+    panStarted = Signal()
 
     # -- interaction -----------------------------------------------------
 
@@ -1305,6 +1315,7 @@ class VideoPreviewSurface(QRhiWidget):
             # The hand belongs to the GESTURE, not to one button: a middle-button pan that kept the arrow read as
             # "the picture did not take the press" (user, 2026-12-04: "курсор на руку то не меняется").
             self._set_pan_cursor(True)
+            self.panStarted.emit()
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton:
@@ -1328,6 +1339,7 @@ class VideoPreviewSurface(QRhiWidget):
                 self._panning = True
                 self._pan_anchor = position
                 self._set_pan_cursor(True)
+                self.panStarted.emit()
                 event.accept()
                 return
             # LMB = "show the original": the surface asks the host for the source frame at the playhead and draws it as
@@ -1415,6 +1427,7 @@ class VideoPreviewSurface(QRhiWidget):
                 self._panning = True
                 self._set_pan_cursor(True)
                 self._pan_anchor = position
+                self.panStarted.emit()
                 # The distance already travelled counts: without this the first move of every drag was a dead zone,
                 # which reads as "the picture sticks for a moment before it follows".
                 self.pan_motion(moved.x(), moved.y())

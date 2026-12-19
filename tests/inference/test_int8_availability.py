@@ -56,3 +56,28 @@ def test_the_threshold_is_the_one_the_kernels_compile_for():
     # Not "the first architecture with int8 tensor cores" (Turing) - the first one the KERNELS compile for (Ampere),
     # because Triton has no int8 dot lowering below sm_80. Measured by AOT-compiling the shipped kernels.
     assert INT8_MIN_CAPABILITY == (8, 0)
+
+
+def test_fast_is_not_offered_when_triton_is_missing_from_the_backend_python(monkeypatch):
+    """A capable card is not enough: the int8 kernels import Triton, and Windows torch wheels do not install it."""
+    from src.ui.system import GPUDetect
+
+    monkeypatch.setattr(GPUDetect, "compute_capability", lambda: (8, 9))
+    monkeypatch.setattr(GPUDetect, "triton_available", lambda: False)
+
+    available, reason = GPUDetect.int8_body_available()
+
+    assert not available
+    assert "Triton" in reason and "backend Python" in reason
+
+
+def test_fast_is_offered_when_the_card_and_triton_are_both_present(monkeypatch):
+    from src.ui.system import GPUDetect
+
+    monkeypatch.setattr(GPUDetect, "compute_capability", lambda: (8, 9))
+    monkeypatch.setattr(GPUDetect, "triton_available", lambda: True)
+
+    available, reason = GPUDetect.int8_body_available()
+
+    assert available
+    assert "8.9" in reason

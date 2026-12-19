@@ -240,6 +240,104 @@ class _TailOverTheFakeDemuxer(LiveTailThread):
         super().__init__(path, pixel_format="rgb24", container_factory=_FakeContainer, **kwargs)
 
 
+def test_play_from_frame_zero_starts_at_zero_when_the_pane_holds_that_picture(qapp, scratch_dir, monkeypatch):
+    """Play on a pane showing frame 0 plays FROM 0 - it must not throw the viewer into the render's tail.
+
+    The 2026-12-19 session: Play at pane 0.000 while the render head was 9.591 s started the tail at 9.635 s
+    (`resuming at the pane's position 9.633s (pane 0.000s, render head 9.633s ...)`). Frame 0 is a real position when
+    `_pane_moment_known` is set (poster/first picture painted) - the same distinction the queue hand-back uses.
+    """
+    monkeypatch.setattr(tail_module, "LiveTailThread", _TailOverTheFakeDemuxer)
+    path = _written(os.path.join(scratch_dir, "play-from-known-zero.mkv"), 100)   # 10 s
+    host = _Host()
+    host._preview_paused = False
+    host._preview_playhead = 0.0
+    host._pane_moment_known = True                  # the poster/first picture stands on frame 0
+    host.produced_fraction = lambda: 0.5            # render head = 5.0 s
+    host._clip_duration = lambda: 10.0
+    bridge = TailBridge(host)
+    host.tail = bridge
+    host._live_tail_path = path
+
+    bridge.start(path)
+    bridge.ensure()
+    tail = bridge._field("_live_tail")
+    assert tail is not None
+    try:
+        assert _wait_for(qapp, lambda: bool(host.commits)), "the tail's first picture reaches the pane"
+        shown = [round(float(entry[1]), 3) for entry in host.commits]
+        assert shown[0] == pytest.approx(0.0, abs=ONE_FRAME), f"first picture is frame 0, got {shown[:4]}"
+        assert max(shown[:3]) < 1.0, f"the tail jumped to the render head: {shown[:4]}"
+        assert tail.requested_target is None, "no seek at all: the tail opens at the file's first frame"
+    finally:
+        tail.stop_and_wait()
+
+
+def test_play_from_frame_zero_reads_the_panes_own_shown_time(qapp, scratch_dir, monkeypatch):
+    """A poster/first frame at 0.000 is a real moment even when `_pane_moment_known` was never written.
+
+    The poster commits straight to the pane (`_commit_result` -> `set_result`), so `shown_time()` is 0.0 while the
+    page flag can still be False. The 15:00 session therefore still logged `resuming at ... 7.256s (pane 0.000s)`.
+    """
+    monkeypatch.setattr(tail_module, "LiveTailThread", _TailOverTheFakeDemuxer)
+    path = _written(os.path.join(scratch_dir, "play-from-pane-shown.mkv"), 100)    # 10 s
+    host = _Host()
+    host._preview_paused = False
+    host._preview_playhead = 0.0
+    # NOTE: no `_pane_moment_known` on the host - only the pane itself names its picture.
+    host.pane_obj.has_frame = lambda: True
+    host.pane_obj.shown_time = lambda: 0.0
+    host.produced_fraction = lambda: 0.5            # render head = 5.0 s
+    host._clip_duration = lambda: 10.0
+    bridge = TailBridge(host)
+    host.tail = bridge
+    host._live_tail_path = path
+
+    bridge.start(path)
+    bridge.ensure()
+    tail = bridge._field("_live_tail")
+    assert tail is not None
+    try:
+        assert _wait_for(qapp, lambda: bool(host.commits)), "the tail's first picture reaches the pane"
+        shown = [round(float(entry[1]), 3) for entry in host.commits]
+        assert shown[0] == pytest.approx(0.0, abs=ONE_FRAME), f"first picture is frame 0, got {shown[:4]}"
+        assert max(shown[:3]) < 1.0, f"the tail jumped to the render head: {shown[:4]}"
+        assert tail.requested_target is None, "no seek at all: the tail opens at the file's first frame"
+    finally:
+        tail.stop_and_wait()
+
+
+def test_play_from_frame_zero_with_no_known_moment_falls_back_to_the_render_head(qapp, scratch_dir, monkeypatch):
+    """Only a pane with NO moment yet (`_pane_moment_known` false) starts at the render head before the first open.
+
+    Keeps the 2026-12-19 fix for the true-unknown case: starting the loop at 0 and seeking to the head afterwards
+    read opening frames first and stalled on the seek.
+    """
+    monkeypatch.setattr(tail_module, "LiveTailThread", _TailOverTheFakeDemuxer)
+    path = _written(os.path.join(scratch_dir, "play-from-zero.mkv"), 100)     # 10 s
+    host = _Host()
+    host._preview_paused = False                    # Play already cleared the hold
+    host._preview_playhead = 0.0                    # the pane never left frame 0
+    host.produced_fraction = lambda: 0.5            # render head = 5.0 s
+    host._clip_duration = lambda: 10.0
+    bridge = TailBridge(host)
+    host.tail = bridge
+    host._live_tail_path = path
+
+    bridge.start(path)
+    bridge.ensure()
+    tail = bridge._field("_live_tail")
+    assert tail is not None
+    try:
+        assert _wait_for(qapp, lambda: bool(host.commits)), "the tail's first picture reaches the pane"
+        shown = [round(float(entry[1]), 3) for entry in host.commits]
+        assert abs(shown[0] - 5.0) <= ONE_FRAME, f"first picture is the render head 5.0, got {shown[:4]}"
+        assert min(shown) > 4.5, f"the file's opening frames were played first: {shown[:6]}"
+        assert tail.requested_target == pytest.approx(5.0), "the start was handed to the tail before it opened"
+    finally:
+        tail.stop_and_wait()
+
+
 def test_the_playhead_readout_follows_the_tail_first_picture(qapp, scratch_dir, monkeypatch):
     """The bridge's own resume: the first picture after Play is the pane's moment, and the caption IS that number.
 

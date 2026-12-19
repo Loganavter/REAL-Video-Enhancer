@@ -202,6 +202,33 @@ def test_the_switch_is_a_noop_when_the_queue_tab_is_already_current(qapp, monkey
             qapp.processEvents()
 
 
+def test_build_command_overlays_the_pending_settings_snapshot_without_writing_the_store(monkeypatch):
+    """The Process page's pending Fast must reach `--quality_preset`; the Settings store stays untouched."""
+    module = _process_tab_module()
+    captured = {}
+
+    def fake_build(options, settings, **kwargs):
+        captured["settings"] = settings
+        return ["backend"]
+
+    monkeypatch.setattr(module, "build_render_command", fake_build)
+    tab = object.__new__(module.ProcessTab)
+    tab.settings = SimpleNamespace(settings={"quality_preset": "best"},
+                                   allowedSettings={"quality_preset": ("best", "fast")})
+    tab._render_pending_settings = {"quality_preset": "fast"}
+    tab.isOverwrite = False
+    tab._render_paths = lambda: None
+
+    assert tab.build_command(_job("a.mkv")) == ["backend"]
+    assert captured["settings"].settings["quality_preset"] == "fast"
+    assert tab.settings.settings["quality_preset"] == "best", "the command path must not persist pending edits"
+
+    captured.clear()
+    tab._render_pending_settings = {}
+    tab.build_command(_job("a.mkv"))
+    assert captured["settings"] is tab.settings, "with no pending edits the store itself is passed, as before"
+
+
 # --- 3. a preview render does not take the tab ----------------------------------------------------
 
 

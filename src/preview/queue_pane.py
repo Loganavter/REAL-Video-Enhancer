@@ -332,6 +332,7 @@ class QueuePaneController(QObject):
             self._reset_press_for_job()
         self._queue_pane_path = path
         remembered = self._queue_pane_positions.get(path)
+        explicit_position = position is not None
         if position is None:
             position = remembered
         landing = "asked" if remembered is None and position is not None else (
@@ -343,8 +344,11 @@ class QueuePaneController(QObject):
         # the render it seeks itself back to the start" (user, 2026-12-04).
         log(f"queue pane: show_item {path!r} asked={asked!r} remembered={remembered!r} "
             f"position={position:.3f}s ({landing})")
+        previous_position = float(getattr(self, "_queue_pane_position", 0.0) or 0.0)
+        opened_new = False
         if self._queue_pane_decoder is None or self._queue_pane_decoder_path != path:
             self._stop_queue_decoder()
+            opened_new = True
             decoder = self._host.new_decoder()
             if decoder is None:
                 self._host.clear_pane()
@@ -356,10 +360,7 @@ class QueuePaneController(QObject):
                 log(f"queue pane: cannot open {path!r} ({exc})")
             if not opened:
                 log(f"queue pane: cannot open {path!r}")
-                try:
-                    decoder.close()
-                except Exception:
-                    pass
+                self._shutdown_decoder(decoder)
                 self._host.clear_pane()
                 return
             self._queue_pane_decoder = decoder
@@ -392,12 +393,24 @@ class QueuePaneController(QObject):
         except Exception as exc:
             log(f"queue pane: pause failed ({exc})")
         self._queue_pane_position = position
-        try:
-            # A paused seek publishes exactly one frame at the target and stays held: the remembered position is shown,
-            # playback does not start by itself (the transport's own rule for this pane).
-            decoder.seek(position)
-        except Exception as exc:
-            log(f"queue pane: seek to {position:.3f}s failed ({exc})")
+        # Already showing this file at this moment: do not seek again. A cancelled queue-owned pass reaches this
+        # funnel three times in one finish (the two hand-over passes and the stop clear), each at the same position;
+        # re-seeking the same moment cost a keyframe rewind per call and churned the picture the person was on
+        # (measured 2026-12-19: `queue decoder rewind target=40.123 landed=40.123 exact=0` twice after Cancel).
+        # Only a caller that STATES the moment (the finish hand-over / stop clear) can claim the pane is already there;
+        # re-selecting a row passes no position and keeps re-asserting the remembered moment (pinned by
+        # `test_clicking_a_row_loads_it_and_remembers_the_position`).
+        already_there = (explicit_position and not opened_new
+                         and abs(position - previous_position) <= 1e-3)
+        if already_there:
+            log(f"queue pane: show_item already at {position:.3f}s - no re-seek")
+        else:
+            try:
+                # A paused seek publishes exactly one frame at the target and stays held: the remembered position is
+                # shown, playback does not start by itself (the transport's own rule for this pane).
+                decoder.seek(position)
+            except Exception as exc:
+                log(f"queue pane: seek to {position:.3f}s failed ({exc})")
         # The user changed with the field: re-assert the request byte for the item now on the pane.
         self._host.update_wanted()
 
@@ -422,9 +435,37 @@ class QueuePaneController(QObject):
                                    codec_threads=decode_threads)
         except TypeError:              # a decoder without the cap: full resolution, still one painter
             decoder = VideoDecoder(pixel_format="rgb24", content_time=True)
-        decoder.frame_ready.connect(
-            lambda frame, decoder=decoder: self.on_frame(frame, producer=decoder,
-                                                         instance_id=getattr(decoder, "instance_id", None)))
+        # The queue decoder decodes AND packs RGB24 on the thread that pumps it: a 1440x1080
+        # 10-bit HEVC frame costs ~45 ms here. Left on the GUI thread its `_advance()` burst
+        # (max_frames_per_tick=4) saturates the event loop, and the pane paints only ~3 fps
+        # while ~20-24 frames/s are accepted (`frames=24 paints=3 int_ms~385`). Give it its own
+        # QThread + FrameRelay (the same shape the compare source decoder uses) so only the
+        # cheap QImage hand-over and the paint run on the GUI thread.
+        relay = None
+        thread = None
+        if callable(getattr(decoder, "moveToThread", None)):
+            from PySide6.QtCore import QThread
+
+            from .transport.relay import FrameRelay
+
+            thread = QThread()
+            decoder.moveToThread(thread)
+            thread.start()
+            relay = FrameRelay(
+                lambda frame, decoder=decoder: self.on_frame(
+                    frame, producer=decoder,
+                    instance_id=getattr(decoder, "instance_id", None)),
+                report_event="queue decoder",
+            )
+            decoder._rve_queue_thread = thread
+            decoder._rve_queue_relay = relay
+            decoder.frame_ready.connect(relay.deliver)
+        else:
+            # A decoder double in the test harness has no Qt affinity to move.
+            decoder.frame_ready.connect(
+                lambda frame, decoder=decoder: self.on_frame(
+                    frame, producer=decoder,
+                    instance_id=getattr(decoder, "instance_id", None)))
         decoder.opened.connect(self.on_decoder_opened)
         decoder.error.connect(lambda message: log(f"queue pane: {message}"))
         # The decoder's own census (`request`/`pump`/`walk`/`rewind`) at level 2. A queue-item press was measured at
@@ -437,7 +478,10 @@ class QueuePaneController(QObject):
 
         try:
             # A decoder DOUBLE (the harness) has no trace channel: the instrument is a bonus, never a requirement.
-            decoder.trace.connect(report)
+            if relay is not None:
+                decoder.trace.connect(relay.report)
+            else:
+                decoder.trace.connect(report)
             decoder.set_trace(True)
         except AttributeError:
             pass
@@ -492,6 +536,18 @@ class QueuePaneController(QObject):
             # The legacy no-producer caller has no instance to name; the result generation is its only identity.
             drop("epoch")
             return
+        # A target a newer press already replaced still finishes its decode on the worker and delivers its frame
+        # here. It may paint PROGRESSIVELY (the picture updates as each ~50-250 ms step lands, while the bar's thumb
+        # stays on the requested target), but a frame behind the picture already shown or past the target must not
+        # drag the pane backwards (user, 2026-12-19: rapid arrow seeks "debounced back").
+        try:
+            session = self._host._preview_session_existing()
+        except AttributeError:
+            session = None
+        stale = getattr(session, "picture_stale", None)
+        if callable(stale) and stale(getattr(frame, "pts", None), route="queue"):
+            drop("stale-frame")
+            return
         from PySide6.QtGui import QImage
 
         path_started = time.perf_counter()
@@ -506,10 +562,27 @@ class QueuePaneController(QObject):
             setattr(frame, "origin", origin)
         except Exception:
             pass                        # a frozen/slotted frame double has no writable stamp; the gate still ran
-        self.show_still(getattr(frame, "pts", None), image, index=getattr(frame, "index", None),
+        moment = getattr(frame, "pts", None)
+        stamp = epoch if pane_epoch is None else int(pane_epoch)
+        # A frame heading BACKWARD (a Left hold, or a target older than the picture already shown) is legitimately
+        # older than the picture on screen. Both the engine's admission (`_not_passed`) and the pane's own gate
+        # (`may_paint`: older_than within ONE generation) reset their moment baseline only when the generation rises.
+        # Minting a fresh generation for such a progressive frame is what lets the picture update step by step on a
+        # backward scrub instead of refusing the target frame after the first intermediate step painted. Forward
+        # steps keep the generation (their moments only grow).
+        try:
+            shown = self._host.shown_time()
+        except Exception:
+            shown = None
+        if (moment is not None and shown is not None
+                and float(moment) < float(shown) - 1e-3):
+            try:
+                stamp = int(self._host.mint_generation())
+            except Exception:
+                pass
+        self.show_still(moment, image, index=getattr(frame, "index", None),
                         gui_ms=(time.perf_counter() - path_started) * 1000.0,
-                        epoch=epoch if pane_epoch is None else int(pane_epoch), origin=origin,
-                        instance_id=instance_id)
+                        epoch=stamp, origin=origin, instance_id=instance_id)
 
     def reopen_at_current(self) -> None:
         """Re-open the item's decoder at the CURRENT box, held where it stands.
@@ -615,16 +688,47 @@ class QueuePaneController(QObject):
             return None
         return max(0.0, float(remembered))
 
+    def _shutdown_decoder(self, decoder) -> None:
+        """Stop a queue decoder's worker loop, then close it on the GUI thread."""
+        if decoder is None:
+            return
+        thread = getattr(decoder, "_rve_queue_thread", None)
+        relay = getattr(decoder, "_rve_queue_relay", None)
+        if thread is not None:
+            # Stop the loop BEFORE close(): closing the PyAV container under a running pump is unsafe.
+            try:
+                thread.quit()
+            except Exception:
+                pass
+            try:
+                thread.wait(2000)
+            except Exception:
+                pass
+            try:
+                decoder._rve_queue_thread = None
+                decoder._rve_queue_relay = None
+            except Exception:
+                pass
+        if relay is not None:
+            try:
+                decoder.frame_ready.disconnect(relay.deliver)
+            except Exception:
+                pass
+            try:
+                decoder.trace.disconnect(relay.report)
+            except Exception:
+                pass
+        try:
+            decoder.close()
+        except Exception:
+            pass
+
     def _stop_queue_decoder(self) -> None:
         """Release the queue decoder: nothing decodes while the queue does not own the pane."""
         decoder = getattr(self, "_queue_pane_decoder", None)
         self._queue_pane_decoder = None
         self._queue_pane_decoder_path = None
-        if decoder is not None:
-            try:
-                decoder.close()
-            except Exception:
-                pass
+        self._shutdown_decoder(decoder)
 
     def _follow_queue_source(self) -> None:
         """Point the compare's own decoder at THIS picture's source; reopen when another file was open."""
