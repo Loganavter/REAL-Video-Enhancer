@@ -20,6 +20,7 @@ import torch
 import os
 import queue
 import math
+from collections.abc import Mapping
 from time import sleep
 from time import perf_counter as _perf_counter, time
 from typing import Optional
@@ -361,6 +362,8 @@ class Render:
         else:
             cwd = os.getcwd()
             log("No Working Directory specified, using current directory: " + cwd)
+        self.cwd = cwd
+        self.gpu_profile_path = os.path.join(cwd, "gpu-profile.json")
         _t_probe = _perf_counter()
         videoInfo = OpenCVInfo(input_file=inputFile, start_time=start_time, end_time=end_time, ffmpeg_path=ffmpeg_path)
         if not videoInfo.is_valid_video:
@@ -2094,6 +2097,7 @@ class Render:
             tu = getattr(up, "tile_upscaler", None)
             if tu is not None:
                 log(tu.stats())
+        self._record_gpu_profile()
         self._write_run_report()
         # The names go down BEFORE the sentinel: every picture has been queued by here, and a reader that opens the
         # sidecar while the writer is still flushing finds a complete list rather than a truncated one.
@@ -2119,6 +2123,54 @@ class Render:
         profiler.stop()
         print(profiler.output_text(unicode=True, color=True))
         """
+
+    def _record_gpu_profile(self) -> None:
+        """Record this render's real build/runtime measurements locally; never fails the render."""
+        if getattr(self, "backend", None) != "tensorrt":
+            return
+        try:
+            from .pytorch.trt_runtime_select import (
+                ms_per_frame_from_phases,
+                record_render_measurements,
+            )
+
+            prof = getattr(self, "_profile", None) or {}
+            frames = prof.get("frames", 0) or 0
+            phases = {}
+            if frames:
+                for key in ("model", "up_wall"):
+                    phases[key] = round(prof.get(key, 0.0) / frames, 3)
+            ms_per_frame = ms_per_frame_from_phases(phases)
+            upscale = getattr(self, "upscaleOption", None)
+            interpolate = getattr(self, "interpolateOption", None)
+            components = []
+            for wrapper in (upscale, interpolate):
+                if wrapper is None:
+                    continue
+                getter = getattr(wrapper, "trt_profile_measurement", None)
+                if not callable(getter):
+                    continue
+                try:
+                    meta = getter()
+                except Exception:
+                    meta = None
+                if not isinstance(meta, Mapping):
+                    continue
+                component = dict(meta)
+                # model/up_wall phases belong to the upscale wrapper; an interpolate engine has
+                # no report phase of its own, so its ms_per_frame stays unset (None).
+                if wrapper is upscale and "ms_per_frame" not in component:
+                    component["ms_per_frame"] = ms_per_frame
+                components.append(component)
+            if not components:
+                return
+            record_render_measurements(
+                getattr(self, "gpu_profile_path", None),
+                components,
+                log_fn=log,
+            )
+        except Exception as error:  # a profile write must never take a render down
+            log(f"gpu profile: measurement capture skipped ({error}); render unaffected")
 
     def _writer_failed(self, reason: str) -> None:
         """Write the one `Failed` record for an encoder-side failure and log the same reason."""
@@ -2227,6 +2279,7 @@ class Render:
                 + int(getattr(self, "preflight_extra_frames", 0) or 0)
             ),
             trt_flavor=getattr(self, "trt_flavor", None),
+            profile_path=getattr(self, "gpu_profile_path", None),
         )
     
     def upscaleNCNNObject(self, scale=None, modelPath=None):
@@ -2445,4 +2498,5 @@ class Render:
                     + int(getattr(self, "preflight_extra_frames", 0) or 0)
                 ),
                 trt_flavor=getattr(self, "trt_flavor", None),
+                profile_path=getattr(self, "gpu_profile_path", None),
             )

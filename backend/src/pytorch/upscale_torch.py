@@ -123,6 +123,7 @@ class UpscalePytorch:
         preflight: str = "auto",
         preflight_frames: int | None = None,
         trt_flavor: str | None = None,
+        profile_path: str | None = None,
 
     ):
         self.torchUtils = TorchUtils(width=width, height=height,hdr_mode=hdr_mode,device_type=device,
@@ -147,6 +148,8 @@ class UpscalePytorch:
         self.preflight = preflight
         self.preflight_frames = preflight_frames
         self.trt_flavor = trt_flavor
+        self.profile_path = profile_path
+        self._trt_profile_meta = None
         # >1 loads that many independent engine contexts and pipelines frames through them:
         # one execution context cannot be used from two CUDA streams, so the win has to come
         # from separate contexts (the approach vs-mlrt reports as 1.7-2.0x on Ada).
@@ -293,12 +296,34 @@ class UpscalePytorch:
 
             if self.backend == "tensorrt":
                 self.tensorrt_example_inputs = (self.upscale_model_wrapper.get_dummy_input(self.pad_w, self.pad_h),) # gotta make a tuple cause im dumb.
+                arch_name = self.upscale_model_wrapper.get_arch_name()
+                params = self.upscale_model_wrapper.get_param_count()
+                precision_label = "fp16" if self.dtype == torch.float16 else "fp32"
                 if self.trt_optimization_level == "auto":
                     from .trt_level_adapter import predict_build5_s, resolve_level
+                    from .trt_runtime_select import (
+                        current_selection_flavor,
+                        median_measured_build_s,
+                    )
 
-                    arch_name = self.upscale_model_wrapper.get_arch_name()
-                    params = self.upscale_model_wrapper.get_param_count()
-                    resolved = resolve_level("auto", arch_name, params, self.pad_w, self.pad_h)
+                    measured_level_build = None
+                    if getattr(self, "profile_path", None):
+                        level_flavor = current_selection_flavor(getattr(self, "preflight", "auto"))
+                        if level_flavor:
+                            measured_level_build = median_measured_build_s(
+                                self.profile_path,
+                                flavor=level_flavor,
+                                model_arch=arch_name,
+                                params=params,
+                                width=self.pad_w,
+                                height=self.pad_h,
+                                precision=precision_label,
+                                opt_level=5,
+                            )
+                    resolved = resolve_level(
+                        "auto", arch_name, params, self.pad_w, self.pad_h,
+                        measured_build_s=measured_level_build,
+                    )
                     predicted = predict_build5_s(arch_name, params, self.pad_w, self.pad_h)
                     log(f"TensorRT optimization level auto -> {resolved} for {arch_name} "
                         f"({self.pad_w}x{self.pad_h}, predicted level-5 build "
@@ -377,11 +402,18 @@ class UpscalePytorch:
                 # parameter count, padded shape, frame count and engine cache are known, so
                 # the choice can use the cache and build/run estimate instead of defaulting
                 # to standard at process start.
-                from .trt_runtime_select import ensure_runtime_flavor
+                from .trt_runtime_select import (
+                    ensure_runtime_flavor,
+                    profile_measured_overrides,
+                )
+                try:
+                    resolved_opt_level = int(self.trt_optimization_level)
+                except (TypeError, ValueError):
+                    resolved_opt_level = 3
                 ensure_runtime_flavor(
                     getattr(self, "preflight", "auto"),
-                    arch_name=self.upscale_model_wrapper.get_arch_name(),
-                    params=self.upscale_model_wrapper.get_param_count(),
+                    arch_name=arch_name,
+                    params=params,
                     width=self.pad_w,
                     height=self.pad_h,
                     frames=getattr(self, "preflight_frames", None),
@@ -389,6 +421,9 @@ class UpscalePytorch:
                     identity_factory=lambda flavor, trt_version, tt_version: _identities_for(
                         flavor, trt_version, tt_version
                     )[0 if self.trt_static_shape else 1],
+                    profile_path=getattr(self, "profile_path", None),
+                    precision=precision_label,
+                    opt_level=resolved_opt_level,
                 )
                 from . import tensor_rt_handler as _trt_handler_module
                 from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
@@ -420,16 +455,28 @@ class UpscalePytorch:
                     os.path.dirname(self.modelPath), chosen_identities,
                 )
 
+                measured_build_s, measured_ms_per_frame = profile_measured_overrides(
+                    getattr(self, "profile_path", None),
+                    flavors=selectable,
+                    arch_name=arch_name,
+                    params=params,
+                    width=self.pad_w,
+                    height=self.pad_h,
+                    precision=precision_label,
+                    opt_level=resolved_opt_level,
+                )
                 self.preflight_decision = resolve_preflight(
                     getattr(self, "preflight", "auto"),
-                    arch_name=self.upscale_model_wrapper.get_arch_name(),
-                    params=self.upscale_model_wrapper.get_param_count(),
+                    arch_name=arch_name,
+                    params=params,
                     width=self.pad_w,
                     height=self.pad_h,
                     frames=getattr(self, "preflight_frames", None),
                     available_flavors=selectable,
                     cached_flavors=cached_flavors,
                     pinned_flavor=pin_env if pin_env in FLAVORS else None,
+                    measured_build_s=measured_build_s or None,
+                    measured_ms_per_frame=measured_ms_per_frame or None,
                 )
                 log(format_decision(self.preflight_decision))
                 chosen_flavor = self.preflight_decision.flavor or selectable[0]
@@ -538,10 +585,38 @@ class UpscalePytorch:
                     self._slot_models = [model]
                     for _ in range(self.num_streams - 1):
                         self._slot_models.append(torch.jit.load(engine_path).eval())
+                measured_build = None
+                build_seconds = getattr(trtHandler, "build_seconds", None)
+                if isinstance(build_seconds, dict):
+                    measured_build = build_seconds.get(self.trt_engine_name)
+                if measured_build is None and getattr(trtHandler, "last_build_engine", None) == self.trt_engine_name:
+                    measured_build = getattr(trtHandler, "last_build_s", None)
+                if (measured_build is None
+                        and getattr(self, "_trt_profile_engine_name", None) == self.trt_engine_name):
+                    # hotUnload/hotReload re-enters _load on the same instance: the engine was
+                    # really built by THIS process in the first pass, the reload only loaded it.
+                    measured_build = getattr(self, "_trt_profile_build_s", None)
+                self._trt_profile_engine_name = self.trt_engine_name
+                self._trt_profile_build_s = measured_build
+                self._trt_profile_meta = {
+                    "flavor": trtHandler.flavor,
+                    "model_arch": arch_name or "",
+                    "params": int(params or 0),
+                    "width": int(self.pad_w),
+                    "height": int(self.pad_h),
+                    "precision": precision_label,
+                    "opt_level": resolved_opt_level,
+                    "build_s": measured_build,
+                }
                 
 
         self.torchUtils.clear_cache()
         self.torchUtils.sync_all_streams()
+
+    def trt_profile_measurement(self):
+        """Measured metadata for the local GPU profile (None outside the TRT path)."""
+        meta = getattr(self, "_trt_profile_meta", None)
+        return dict(meta) if isinstance(meta, dict) else None
 
     @torch.inference_mode()
     def hotUnload(self):

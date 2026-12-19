@@ -352,6 +352,40 @@ def test_handler_engine_paths_differ_by_flavor_and_raw_kind(runtime, tmp_path):
     assert not standard.check_engine_exists(base, cache.KIND_TORCHSCRIPT)
 
 
+def test_build_engine_records_measured_build_seconds_for_the_profile(runtime, tmp_path, monkeypatch):
+    handler = runtime.handler.TorchTensorRTHandler(
+        str(tmp_path), trt_optimization_level=5,
+        flavor_decision=_decision(runtime, "standard"),
+    )
+    assert handler.last_build_s is None and handler.build_seconds == {}
+    monkeypatch.setattr(runtime.handler, "nnmodule_to_dynamo", lambda *a, **k: SimpleNamespace())
+    monkeypatch.setattr(runtime.handler, "build_compile_kwargs", lambda *a, **k: {})
+    monkeypatch.setattr(handler, "grid_sample_decomp", lambda program: program)
+    monkeypatch.setattr(runtime.handler, "log", lambda *a, **k: None)
+    clock = iter([100.0, 102.5])
+    monkeypatch.setattr(runtime.handler, "time", SimpleNamespace(time=lambda: next(clock)))
+    engine = handler.build_engine(
+        model=object(),
+        dtype=runtime.torch.float16,
+        device=object(),
+        example_inputs=[],
+        trt_engine_name="measured-engine",
+        dynamic_shapes=None,
+        tiling_optimization_level="none",
+        kind=cache.KIND_TORCHSCRIPT,
+    )
+    assert engine is not None
+    assert handler.last_build_engine == "measured-engine"
+    assert handler.last_build_s == pytest.approx(2.5)
+    assert handler.build_seconds == {"measured-engine": pytest.approx(2.5)}
+    # A cache hit never enters build_engine: a fresh handler has no build time to report.
+    fresh = runtime.handler.TorchTensorRTHandler(
+        str(tmp_path), trt_optimization_level=5,
+        flavor_decision=_decision(runtime, "standard"),
+    )
+    assert fresh.last_build_s is None and fresh.build_seconds == {}
+
+
 def test_corrupt_engine_load_is_quarantined_and_rebuilt_once(runtime, tmp_path):
     handler = runtime.handler.TorchTensorRTHandler(
         str(tmp_path), flavor_decision=_decision(runtime, "standard"))

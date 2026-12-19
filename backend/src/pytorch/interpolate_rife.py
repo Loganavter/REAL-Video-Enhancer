@@ -40,6 +40,7 @@ class InterpolateRifeTorch(BaseInterpolate):
         preflight: str = "auto",
         preflight_frames: int | None = None,
         trt_flavor: str | None = None,
+        profile_path: str | None = None,
         
         *args,
         **kwargs,
@@ -94,6 +95,8 @@ class InterpolateRifeTorch(BaseInterpolate):
         self.preflight = preflight
         self.preflight_frames = preflight_frames
         self.trt_flavor = trt_flavor
+        self.profile_path = profile_path
+        self._trt_profile_meta = None
         self.trt_cache_dir = os.path.dirname(
             modelPath
         )  # use the model directory as the cache directory
@@ -298,12 +301,38 @@ class InterpolateRifeTorch(BaseInterpolate):
             )
             from ..version import __version__
 
+            precision_label = "fp16" if self.dtype == torch.float16 else "fp32"
             if self.trt_optimization_level == "auto":
                 from .trt_level_adapter import resolve_level
+                from .trt_runtime_select import (
+                    current_selection_flavor,
+                    median_measured_build_s,
+                )
 
-                resolved = resolve_level("auto", interpolateArch, None, self.width, self.height)
+                measured_level_build = None
+                if getattr(self, "profile_path", None):
+                    level_flavor = current_selection_flavor(getattr(self, "preflight", "auto"))
+                    if level_flavor:
+                        measured_level_build = median_measured_build_s(
+                            self.profile_path,
+                            flavor=level_flavor,
+                            model_arch=interpolateArch,
+                            params=None,
+                            width=self.pw,
+                            height=self.ph,
+                            precision=precision_label,
+                            opt_level=5,
+                        )
+                resolved = resolve_level(
+                    "auto", interpolateArch, None, self.width, self.height,
+                    measured_build_s=measured_level_build,
+                )
                 log(f"TensorRT optimization level auto -> {resolved} for {interpolateArch}")
                 self.trt_optimization_level = resolved
+            try:
+                resolved_opt_level = int(self.trt_optimization_level)
+            except (TypeError, ValueError):
+                resolved_opt_level = 3
             if self.trt_static_shape:
                 dimensions = f"{self.width}x{self.height}"
                 resolution = dimensions
@@ -355,7 +384,10 @@ class InterpolateRifeTorch(BaseInterpolate):
             # --preflight auto with both stacks installed must pick the vendor root before
             # torch_tensorrt/tensorrt is imported; the flow arch, shape, frame count and
             # cached flow/encode engines are all known here.
-            from .trt_runtime_select import ensure_runtime_flavor
+            from .trt_runtime_select import (
+                ensure_runtime_flavor,
+                profile_measured_overrides,
+            )
             ensure_runtime_flavor(
                 getattr(self, "preflight", "auto"),
                 arch_name=interpolateArch,
@@ -368,6 +400,9 @@ class InterpolateRifeTorch(BaseInterpolate):
                     item for item in _identities_for(flavor, trt_version, tt_version)
                     if item is not None
                 ),
+                profile_path=getattr(self, "profile_path", None),
+                precision=precision_label,
+                opt_level=resolved_opt_level,
             )
             from . import tensor_rt_handler as _trt_handler_module
             from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
@@ -399,6 +434,16 @@ class InterpolateRifeTorch(BaseInterpolate):
 
             # RIFE has no measured build anchors in preflight.py, so auto resolves through the
             # conservative fallback and says so in the decision log rather than ignoring preflight.
+            measured_build_s, measured_ms_per_frame = profile_measured_overrides(
+                getattr(self, "profile_path", None),
+                flavors=selectable,
+                arch_name=interpolateArch,
+                params=None,
+                width=self.pw,
+                height=self.ph,
+                precision=precision_label,
+                opt_level=resolved_opt_level,
+            )
             self.preflight_decision = resolve_preflight(
                 getattr(self, "preflight", "auto"),
                 arch_name=interpolateArch,
@@ -409,6 +454,8 @@ class InterpolateRifeTorch(BaseInterpolate):
                 available_flavors=selectable,
                 cached_flavors=cached_flavors,
                 pinned_flavor=pin_env if pin_env in FLAVORS else None,
+                measured_build_s=measured_build_s or None,
+                measured_ms_per_frame=measured_ms_per_frame or None,
             )
             log(format_decision(self.preflight_decision))
             chosen_flavor = self.preflight_decision.flavor or selectable[0]
@@ -546,8 +593,29 @@ class InterpolateRifeTorch(BaseInterpolate):
                 self.encode = load_or_rebuild(
                     trtHandler, encode_trt_engine_name, _build_encode, kind=encode_kind,
                 )
+            flow_build_s = None
+            build_seconds = getattr(trtHandler, "build_seconds", None)
+            if isinstance(build_seconds, dict):
+                flow_build_s = build_seconds.get(base_trt_engine_name)
+            if flow_build_s is None and getattr(trtHandler, "last_build_engine", None) == base_trt_engine_name:
+                flow_build_s = getattr(trtHandler, "last_build_s", None)
+            self._trt_profile_meta = {
+                "flavor": trtHandler.flavor,
+                "model_arch": interpolateArch or "",
+                "params": 0,
+                "width": int(self.pw),
+                "height": int(self.ph),
+                "precision": precision_label,
+                "opt_level": resolved_opt_level,
+                "build_s": flow_build_s,
+            }
 
         self.torchUtils.sync_all_streams()
+
+    def trt_profile_measurement(self):
+        """Measured metadata for the local GPU profile (None outside the TRT path)."""
+        meta = getattr(self, "_trt_profile_meta", None)
+        return dict(meta) if isinstance(meta, dict) else None
 
     def debug_save_tensor_as_img(self, img: torch.Tensor, name: str):
         import cv2

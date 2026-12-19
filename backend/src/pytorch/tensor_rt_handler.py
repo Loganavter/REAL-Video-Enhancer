@@ -337,6 +337,11 @@ class TorchTensorRTHandler:
         self.debug = debug
         self.model_parent_path = model_parent_path
         self._kind_overrides: dict[str, str] = {}
+        # Real in-process build timings (seconds): None on a cache-hit/load path. The lane
+        # constructors pass these to the local GPU profile; they are never guesses.
+        self.last_build_s: float | None = None
+        self.last_build_engine: str | None = None
+        self.build_seconds: dict[str, float] = {}
         self.trt_path_appendix = engine_appendix(
             self.flavor,
             KIND_RAW if self.raw_trt_enabled() else KIND_TORCHSCRIPT,
@@ -477,6 +482,9 @@ class TorchTensorRTHandler:
         Returns a Torch TensorRT engine built from the provided model.
         """
         start_time = time.time()
+        self.last_build_s = None
+        self.last_build_engine = None
+        self.build_seconds.pop(trt_engine_name, None)
         self._note_preflight_runtime()
         TorchUtils.clear_cache()
         effective_kind = self._effective_kind(trt_engine_name, kind)
@@ -495,7 +503,11 @@ class TorchTensorRTHandler:
                            tiling=tiling_optimization_level,
                            optimization_level=self.optimization_level)
                 self._kind_overrides[trt_engine_name] = KIND_RAW
-                log(f"TensorRT engine built in {time.time() - start_time:.2f} seconds "
+                build_s = time.time() - start_time
+                self.last_build_s = build_s
+                self.last_build_engine = trt_engine_name
+                self.build_seconds[trt_engine_name] = build_s
+                log(f"TensorRT engine built in {build_s:.2f} seconds "
                     f"(raw builder, flavor {self.flavor}).")
                 TorchUtils.clear_cache()
                 return RawTRTEngine(raw_base + ".plan")
@@ -608,7 +620,11 @@ class TorchTensorRTHandler:
         engines = getattr(model_trt, "_trt_engines", None)
         if engines is not None:
             log(f"TensorRT partitioning: {len(engines)} sub-engine(s)")
-        log(f"TensorRT engine built in {time.time() - start_time:.2f} seconds.")
+        build_s = time.time() - start_time
+        self.last_build_s = build_s
+        self.last_build_engine = trt_engine_name
+        self.build_seconds[trt_engine_name] = build_s
+        log(f"TensorRT engine built in {build_s:.2f} seconds.")
         TorchUtils.clear_cache()
         return model_trt
 
