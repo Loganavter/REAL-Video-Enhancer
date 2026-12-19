@@ -573,6 +573,18 @@ def test_the_document_carries_the_same_values_the_model_has(tmp_path):
     assert "—" in rendered
 
 
+def test_both_property_tabs_enable_the_scroll_edge_fade(tmp_path):
+    """The Properties window is a separate top-level, so it must enable the fade its scroll areas carry."""
+    from sli_ui_toolkit.widgets import OverlayScrollArea
+
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(b"x" * 10)
+    dialog = _dialog(path)
+    areas = dialog.findChildren(OverlayScrollArea)
+    assert len(areas) == len(dialog.properties.tabs) == 2
+    assert all(area.edge_fade_enabled() for area in areas)
+
+
 def test_a_file_that_is_not_there_still_opens_with_em_dashes(tmp_path):
     missing = tmp_path / "gone.mp4"
     properties = properties_module.build_queue_properties(
