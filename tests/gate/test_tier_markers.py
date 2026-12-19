@@ -14,7 +14,7 @@ import pytest
 HERE = Path(__file__).resolve().parent          # this group's directory (`tests/gate`); the conftest is one up
 ROOT = HERE.parent.parent
 PYTEST_INI = ROOT / "pytest.ini"
-TESTING_DOC = ROOT / "harness" / "docs" / "TESTING.md"
+TESTING_DOC = ROOT / "docs" / "TESTING.md"
 
 # The conftest is one directory up (the suite is grouped by type) but is not a package; load the same file pytest
 # loads, by path.

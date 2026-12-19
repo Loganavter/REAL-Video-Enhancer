@@ -32,8 +32,8 @@ TOOLKIT="${RVE_TOOLKIT_PATH:-$(dirname "$ROOT")/sli-ui-toolkit/src}"
 VENV="${RVE_VENV:-/workspace/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/venv}"
 BASE_STATE="${RVE_LIVE_STATE:-/tmp/opencode/live}"
 STATE="$BASE_STATE"
-# The app derives its drop box from the directory of argv[0], so a boot from harness/scripts would put it under
-# harness/scripts and every waiter would watch the wrong path. State it explicitly and wait on that exact path.
+# The app derives its drop box from argv[0]'s directory; the boot entry lives in src/devtools/live, and every
+# waiter watches the path stated explicitly below.
 CONTROL="${RVE_UI_CAPTURE_SERVER:-${RVE_CONTROL_DIR:-$STATE/control}}"
 DISPLAY_NUMBER="${RVE_LIVE_DISPLAY:-90}"
 # One display per lane: a lease from the machine tool when it is installed (`live-lease alloc`), the free-:90 picker
@@ -154,7 +154,7 @@ cmd_up() {
     # delay here, unchanged budget in `wait_ready`.
     env $(app_env "$display") RVE_UI_CAPTURE_SERVER="$CONTROL" RVE_UI_CAPTURE_DELAY_MS="${RVE_UI_CAPTURE_DELAY_MS:-500}" \
         PYTHONPATH="$ROOT:$ROOT/src:$TOOLKIT" RVE_TOOLKIT_PATH="$TOOLKIT" RVE_APP_DIR="$ROOT" \
-        PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" -u "$ROOT/harness/scripts/live_boot.py" \
+        PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" -u "$ROOT/src/devtools/live/live_boot.py" \
         > "$STATE/app.log" 2>&1 &
     echo $! > "$STATE/app.pid"
     echo "$display" > "$STATE/display"

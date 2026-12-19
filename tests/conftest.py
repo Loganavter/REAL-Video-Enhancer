@@ -1,9 +1,8 @@
-"""Make the suite runnable from any directory: the repo root, the backend package, and the harness.
+"""Make the suite runnable from any directory: the repo root and the backend package.
 
-The tests import three roots: ``harness.*`` (from the repository root), ``backend.src.*`` (from the
-root) and ``src.*`` (the backend package itself, i.e. ``backend/`` on the path). Before this file
-existed each invocation carried its own ``PYTHONPATH``, which is why the same suite was green in one
-shell and an ImportError in another.
+The tests import ``backend.src.*`` (from the root) and ``src.*`` (the backend package itself,
+i.e. ``backend/`` on the path). Before this file existed each invocation carried its own
+``PYTHONPATH``, which is why the same suite was green in one shell and an ImportError in another.
 
 It also owns the two guards that would otherwise need plugins this interpreter does not have
 (plan-rve-transfer-blinktable-2026-11-21 §3, correction 1):
@@ -338,13 +337,10 @@ TYPE_MARKERS: dict[str, str] = {
     "test_backend_undefined_names.py": "contracts",
     "test_app_undefined_names.py": "gate",
     "test_bare_variant.py": "ui",
-    "test_bench_tool.py": "harness",
     "test_border_detect.py": "video",
     "test_borders_line.py": "video",
     "test_bundled_fonts.py": "assets",
     "test_capture_walk_restore.py": "control",
-    "test_check_report_locators.py": "gate",  # also slow
-    "test_check_translations.py": "gate",
     "test_color_pipe.py": "render",
     "test_colour_tags.py": "render",
     "test_combo_heights.py": "ui",
@@ -404,13 +400,10 @@ TYPE_MARKERS: dict[str, str] = {
     "test_encoder_command_row.py": "layout",
     "test_encoder_command_takeover.py": "settings",
     "test_encode_plan.py": "settings",
-    "test_ffmpeg_call_sites.py": "gate",
     "test_source_facts_agreement.py": "gate",
     "test_encoder_row_label.py": "layout",
     "test_encoder_speed_row.py": "settings",
     "test_pixel_format_depth_warning.py": "settings",
-    "test_evidence_artifacts.py": "gate",
-    "test_evidence_records.py": "harness",
     "test_fade_effect_cleanup.py": "ui",
     "test_fast_seek.py": "video",
     "test_file_bridge.py": "preview",
@@ -419,17 +412,9 @@ TYPE_MARKERS: dict[str, str] = {
     "test_frame_names.py": "video",
     "test_frame_pts_identity.py": "video",
     "test_fused_tail.py": "inference",
-    "test_gate_selftest.py": "gate",  # also slow
     "test_general_settings_info.py": "settings",
     "test_general_tab_fit.py": "layout",
     "test_gpu_pacing.py": "inference",
-    "test_harness_db.py": "harness",
-    "test_harness_evidence.py": "harness",
-    "test_harness_paths.py": "harness",
-    "test_harness_redteam.py": "harness",
-    "test_harness_source.py": "harness",
-    "test_harness_verdicts.py": "harness",
-    "test_hop_fuse2_contract.py": "inference",
     "test_head_pad.py": "inference",
     "test_model_precision.py": "inference",
     "test_hide_int8_lookup.py": "settings",
@@ -437,7 +422,6 @@ TYPE_MARKERS: dict[str, str] = {
     "test_i18n_settings_tooltips.py": "settings",
     "test_i18n_switch.py": "settings",
     "test_inference_limit.py": "inference",
-    "test_ingest.py": "harness",
     "test_int8_availability.py": "inference",
     "test_int8_body_flags.py": "inference",
     "test_int8_body_shape.py": "inference",
@@ -451,9 +435,6 @@ TYPE_MARKERS: dict[str, str] = {
     "test_log_rotation.py": "telemetry",
     "test_mcp_server.py": "tools",
     "test_model_import_live.py": "app",
-    "test_nav_debug_hud.py": "nav",
-    "test_nav_suppressions.py": "gate",
-    "test_navigation_audit.py": "gate",
     "test_output_colour_bsf.py": "render",
     "test_output_name_tags.py": "render",
     "test_output_path_concat.py": "render",
@@ -552,7 +533,6 @@ TYPE_MARKERS: dict[str, str] = {
     "test_queue_layout_insets.py": "queue",
     "test_queue_start_overwrite.py": "queue",
     "test_rhi_backend_ladder.py": "preview",
-    "test_reference_declarations.py": "gate",
     "test_reference_gate.py": "inference",
     "test_preflight_queue.py": "queue",
     "test_render_command.py": "render",
@@ -576,9 +556,6 @@ TYPE_MARKERS: dict[str, str] = {
     "test_run_report_chart.py": "queue",
     "test_scunet_window_attention.py": "inference",
     "test_seek_ceiling.py": "seek",
-    "test_seek_display_close.py": "seek",
-    "test_seek_e1_report.py": "seek",
-    "test_seek_profile.py": "seek",
     "test_seek_reader.py": "seek",
     "test_settings_domain_matches_control.py": "settings",
     "test_settings_apply.py": "settings",
@@ -596,8 +573,6 @@ TYPE_MARKERS: dict[str, str] = {
     "test_splitter_drag_cost.py": "splitter",  # also slow
     "test_splitter_fixed_buffer.py": "splitter",
     "test_splitter_live_preview.py": "splitter",  # also slow
-    "test_splitter_profile.py": "splitter",
-    "test_splitter_profile_logging.py": "splitter",
     "test_source_frame_count.py": "video",
     "test_stage_cards_always_operable.py": "deck",
     "test_status_slot.py": "video",
@@ -608,11 +583,9 @@ TYPE_MARKERS: dict[str, str] = {
     "test_tail_plays_at_original_speed.py": "preview",
     "test_tail_resume_from_playhead.py": "video",
     "test_tail_seek_atomic.py": "video",
-    "test_telemetry_meanings.py": "telemetry",
     "test_temporal_correction.py": "inference",
     "test_ten_bit_rgb24.py": "video",
     "test_terminal_log.py": "telemetry",
-    "test_theme_contrast.py": "ui",  # also slow
     "test_theme_switch_pages.py": "ui",
     "test_theme_switch_preview.py": "ui",
     "test_theme_switch_shell.py": "ui",
@@ -632,11 +605,8 @@ TYPE_MARKERS: dict[str, str] = {
     "test_two_surfaces_rhi.py": "preview",
     "test_typography_scale.py": "ui",
     "test_ui_dump.py": "tools",
-    "test_ui_gates.py": "gate",
     "test_ui_inspector.py": "tools",
-    "test_ui_layout_diff.py": "tools",
     "test_ui_scale_row.py": "settings",
-    "test_ui_theme.py": "ui",
     "test_unprocessed_preview.py": "preview",
     "test_use_case_present.py": "preview",
     "test_use_case_seek.py": "seek",
@@ -653,29 +623,24 @@ TYPE_MARKERS: dict[str, str] = {
     "test_video_scan.py": "video",
     "test_video_tail.py": "video",
     "test_vram_budget.py": "inference",
-    "test_wait_for.py": "tools",
     "test_widget_tree_children.py": "ui",
     "test_window_geometry_persist.py": "window",
     "test_window_policies.py": "window",
     "test_window_scale.py": "window",  # also slow
     "test_window_typography.py": "window",
-    "test_wsp_reading.py": "harness",
     "test_yuv8_pipe.py": "render",
 }
 
 # The orthogonal set: files that ALSO carry `slow` (measured wall time, not a subject).
 SLOW_FILES: frozenset[str] = frozenset({
-    "test_theme_contrast.py",  # 62 s before the per-variant cache, 34 s after - still the top file
     "test_proc_page_layout_modes.py",  # 17.9 s: every measured layout cell
     "test_preview_splitter.py",  # 16.8 s
     "test_splitter_live_preview.py",  # 15.3 s, one case at 9.6 s
-    "test_gate_selftest.py",  # 12.4 s
     "test_control_verbs_invariants.py",  # 11.5 s, one case at 6.4 s
     "test_preview_seek_held.py",  # 10.2 s
     "test_splitter_drag_cost.py",  # 10.2 s
     "test_proc_page_scale.py",  # 9.7 s
     "test_window_scale.py",  # 8.3 s
-    "test_check_report_locators.py",  # 4.6 s: shells out to the gate's CLI
 })
 
 

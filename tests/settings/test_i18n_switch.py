@@ -343,7 +343,7 @@ def test_the_language_key_is_a_setting_with_a_validator(tmp_path):
 def test_the_window_owner_configures_the_language_without_main(qapp, monkeypatch):
     """The live defect (2026-11-24): configuration lived only in `main()`.
 
-    On a lease, `harness/scripts/live_boot.py` builds `MainWindow()` directly - it never runs `main()` - so the
+    On a lease, `src/devtools/live/live_boot.py` builds `MainWindow()` directly - it never runs `main()` - so the
     instance ran in English whatever `settings.txt` said, and the first switch the control channel performed printed
     `i18n root not configured — call configure_i18n(i18n_root=...)` from the toolkit and changed nothing on screen.
     Three entry points build this window (the app, the live harness, the tests), so its OWNER configures the language

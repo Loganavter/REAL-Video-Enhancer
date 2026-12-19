@@ -2,7 +2,7 @@
 
 Owner report (2026-12-02, a crop of the General tab): the output field read
 
-    native1440_20s_drunet_2x-futsuu-anime(6).pth_24.0fps_2880x2160.mkv
+    clip_1440_20s_drunet_custom-model(6).pth_24.0fps_2880x2160.mkv
 
 with Interpolate / Decompress / Denoise off and Upscale on: *"никакой drunet не включен, а он пишет что мол оно
 включено"*. `_output_path_tags` names a stage from its CHECKBOX, and the two ways a checked-but-not-shown stage can
@@ -39,21 +39,21 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _owner_screen(tmp_path, *, field: str = "", settings=None, denoise: bool = False):
-    """The owner's crop as data: `native1440_20s`, Upscale on with his custom 2x model, no restoration stage.
+    """The owner's crop as data: `clip_1440_20s`, Upscale on with his custom 2x model, no restoration stage.
 
-    The models are the ones his name carries: the upscale combo is a CUSTOM file (`2x-Futsuu-Anime(6).pth`, which
+    The models are the ones his name carries: the upscale combo is a CUSTOM file (`custom-model(6).pth`, which
     `getModelDisplayName` lower-cases verbatim - it has no " (" to cut), and the denoise combo is the DRUNET entry a
     previous session left selected. Whether the name carries `_drunet` is the switch, not the combo.
     """
     general = _page(field, upscale=True)
-    general.inputFileText = _Field("/videos/native1440_20s.mkv")
+    general.inputFileText = _Field("/videos/clip_1440_20s.mkv")
     general.interpolateCheckBox = _Check(False)
     general.decompressCheckBox = _Check(False)
     general.denoiseCheckBox = _Check(denoise)
     general.deblurCheckBox = _Check(False)
     general.upscaleCheckBox = _Check(True)
     general.denoiseModelComboBox = _ComboText("DRUNET (Slow)")
-    general.upscaleModelComboBox = _ComboText("2x-Futsuu-Anime(6).pth")
+    general.upscaleModelComboBox = _ComboText("custom-model(6).pth")
     settings = _settings(tmp_path) if settings is None else settings
     window = _window(tmp_path, field=field, settings=settings)
     window.page_handles.general = general
@@ -77,18 +77,18 @@ def test_an_unchecked_stage_contributes_no_tag(tmp_path):
     """The owner's screenshot: Denoise's combo still says DRUNET, the switch is off, and the name must not care."""
     window = _owner_screen(tmp_path, denoise=False)
 
-    assert window._output_path_tags() == ("_2x-futsuu-anime(6).pth",), window._output_path_tags()
+    assert window._output_path_tags() == ("_custom-model(6).pth",), window._output_path_tags()
 
-    shown = window.setDefaultOutputFile("/videos/native1440_20s.mkv", str(tmp_path))
+    shown = window.setDefaultOutputFile("/videos/clip_1440_20s.mkv", str(tmp_path))
     assert "_drunet" not in os.path.basename(shown), shown
-    assert os.path.basename(shown) == "clip_1440_20s_2x_general_model(6).pth_24.0fps_2880x2160.mkv", shown
+    assert os.path.basename(shown) == "clip_1440_20s_custom-model(6).pth_24.0fps_2880x2160.mkv", shown
 
 
 def test_the_same_combo_names_the_stage_when_the_switch_is_on(tmp_path):
     """The other side of the same fact: it is the switch that decides, not the combo's text - here it IS on."""
     window = _owner_screen(tmp_path, denoise=True)
 
-    assert window._output_path_tags() == ("_drunet", "_2x-futsuu-anime(6).pth"), window._output_path_tags()
+    assert window._output_path_tags() == ("_drunet", "_custom-model(6).pth"), window._output_path_tags()
 
 
 def test_a_checked_stage_whose_combo_names_no_model_is_not_named(tmp_path):
@@ -103,7 +103,7 @@ def test_a_checked_stage_whose_combo_names_no_model_is_not_named(tmp_path):
     for absent in ("None", "", "  "):
         general.denoiseCheckBox = _Check(True)
         general.denoiseModelComboBox = _ComboText(absent)
-        assert window._output_path_tags() == ("_2x-futsuu-anime(6).pth",), (
+        assert window._output_path_tags() == ("_custom-model(6).pth",), (
             f"a stage with no model ({absent!r}) was named: {window._output_path_tags()}"
         )
 
@@ -123,9 +123,9 @@ def test_a_checked_hidden_stage_is_named_because_the_render_runs_it(tmp_path):
     general.deblurCheckBox = _Check(True)
 
     tags = window._output_path_tags()
-    assert tags == ("_nafnet-gopro", "_2x-futsuu-anime(6).pth"), tags
+    assert tags == ("_nafnet-gopro", "_custom-model(6).pth"), tags
 
-    shown = window.setDefaultOutputFile("/videos/native1440_20s.mkv", str(tmp_path))
+    shown = window.setDefaultOutputFile("/videos/clip_1440_20s.mkv", str(tmp_path))
     assert "_nafnet-gopro" in shown, shown
 
 
@@ -170,7 +170,7 @@ def test_every_running_stage_is_named_in_the_file_name_s_own_order(tmp_path):
     general.deblurCheckBox = _Check(True)
 
     assert window._output_path_tags() == (
-        "_rife-4.25", "_real-esrgan-1x", "_drunet", "_nafnet-gopro", "_2x-futsuu-anime(6).pth",
+        "_rife-4.25", "_real-esrgan-1x", "_drunet", "_nafnet-gopro", "_custom-model(6).pth",
     ), window._output_path_tags()
 
 
@@ -183,12 +183,12 @@ def test_an_existing_file_moves_the_suffix_and_never_the_base_name(tmp_path):
     window = _owner_screen(tmp_path)
     directory = tmp_path / "out"
     directory.mkdir()
-    fresh = window.derivedOutputFile("/videos/native1440_20s.mkv", str(directory))
+    fresh = window.derivedOutputFile("/videos/clip_1440_20s.mkv", str(directory))
     base = os.path.basename(fresh)[: -len(".mkv")]
     Path(fresh).write_bytes(b"\0")
     Path(str(directory / f"{base}_(4).mkv")).write_bytes(b"\0")
 
-    shown = window.setDefaultOutputFile("/videos/native1440_20s.mkv", str(directory))
+    shown = window.setDefaultOutputFile("/videos/clip_1440_20s.mkv", str(directory))
 
     assert os.path.basename(shown) == f"{base}_(5).mkv", shown
     assert "_drunet" not in os.path.basename(shown), shown
