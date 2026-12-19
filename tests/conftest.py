@@ -524,6 +524,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_queue_row_status.py": "queue",
     "test_hang_stack.py": "app",
     "test_queue_rows_content_height.py": "queue",
+    "test_queue_rows_tooltip_hook.py": "queue",
     "test_queue_rows_selection.py": "queue",
     "test_queue_service.py": "queue",
     "test_queue_task_state.py": "queue",
@@ -560,6 +561,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_settings_domain_matches_control.py": "settings",
     "test_settings_apply.py": "settings",
     "test_settings_harvest.py": "settings",
+    "test_presets_persist_on_exit.py": "settings",
     "test_settings_gpu_ids.py": "settings",
     "test_settings_inline_rows.py": "settings",
     "test_settings_reset_guard.py": "settings",
@@ -568,6 +570,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_settings_tab_order.py": "settings",
     "test_settings_three_answers.py": "settings",
     "test_shutdown_threads.py": "app",
+    "test_single_instance.py": "app",
     "test_source_bit_depth.py": "video",
     "test_source_fps.py": "video",
     "test_splitter_drag_cost.py": "splitter",  # also slow
