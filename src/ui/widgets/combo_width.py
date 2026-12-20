@@ -25,10 +25,6 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QAbstractScrollArea, QSizePolicy, QWidget
 
-#: A field narrower than this is unusable even in a cramped row; below it the row scrolls instead of the text hiding.
-MINIMUM_FIELD_WIDTH = 96
-
-
 def _pane_anchor(row: QWidget) -> QWidget | None:
     """The scroll viewport `row` is laid out inside, or None when the row lives outside a scroll area."""
     widget = row.parentWidget()
@@ -79,6 +75,9 @@ class _RowWidthCap(QObject):
         # The combo's own hint changes with its items; a `Maximum` policy alone let the row hand it spare space
         # (measured 231 px for a 139 px hint), so the cap is computed here, not delegated to the policy.
         combo.installEventFilter(self)
+        changed = getattr(combo, "itemsChanged", None)
+        if changed is not None:
+            changed.connect(self.apply)
         self.apply()
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
@@ -115,10 +114,16 @@ class _RowWidthCap(QObject):
 
     def apply(self) -> None:
         available = self.available_width()
+        # The toolkit's sizeHint is the longest item + left padding + arrow area; no fixed
+        # pixel floor here either, so a short list ("mkv", "mp4") gets a short field instead
+        # of a hardcoded 96/100 px button.
+        wanted = max(1, self._combo.sizeHint().width())
         if available <= 0:
+            # Not laid out yet (or a standalone widget): do not keep the stale cap from the
+            # empty-item construction pass; let the content hint stand until the row has room.
+            self._combo.setMaximumWidth(wanted)
             return
-        wanted = self._combo.sizeHint().width()
-        self._combo.setMaximumWidth(max(MINIMUM_FIELD_WIDTH, min(available, wanted)))
+        self._combo.setMaximumWidth(min(available, wanted))
 
 
 def cap_combo_to_row(combo) -> None:
