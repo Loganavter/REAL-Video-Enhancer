@@ -88,25 +88,53 @@ def ffprobe_path(ffmpeg_path) -> str | None:
     return None
 
 
-def source_has_pts_gaps(ffmpeg_path: str, input_file: str, start_time=None, end_time=None):
-    """True when the source's sorted packet timestamps step by more than 1.5 frame intervals anywhere.
+def _framecrc_pts_text(text: str) -> str:
+    """Packet pts times (one per line) from ffmpeg's ``-c copy -f framecrc -`` output.
 
-    Returns None when it cannot answer (no ffprobe next to the bundled ffmpeg and none on PATH, an unreadable file),
-    and the caller must treat None as "assume gaps": the render loop's CFR pad needs a synchronous copy of the
-    previous picture, and a pooled payload slot cannot give one - a ring that runs where the pad fires puts a
-    picture that exists in no source frame into the export (2 of 102 frames, measured 2026-12-07).
+    The app ships only ffmpeg, not ffprobe: ffmpeg's framecrc muxer receives the demuxed packets with
+    ``-c copy`` (no decode), printing their pts in the stream timebase. Parse those instead of giving up
+    when the separate ffprobe binary is absent - on Windows it always is.
     """
-    probe = ffprobe_path(ffmpeg_path)
-    if not probe:
-        return None
-    command = [probe, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0"]
-    if start_time not in (None, ""):
+    tb = None
+    values: list[str] = []
+    for line in (text or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#tb 0:"):
+            try:
+                num, den = stripped.split(":", 1)[1].strip().split("/", 1)
+                tb = (float(num), float(den))
+            except (ValueError, ZeroDivisionError):
+                tb = None
+            continue
+        if not stripped.startswith("0,") or tb is None:
+            continue
+        cells = [cell.strip() for cell in stripped.split(",")]
+        if len(cells) < 3:
+            continue
         try:
-            if float(start_time) > 0:
-                command += ["-read_intervals", f"{float(start_time):.6f}%+#100000"]
-        except (TypeError, ValueError):
-            pass
-    command += [str(input_file)]
+            pts = int(cells[2])
+        except ValueError:
+            continue
+        values.append(f"{pts * tb[0] / tb[1]:.9f}")
+    return "\n".join(values)
+
+
+def _source_gaps_via_ffmpeg(ffmpeg_path, input_file, start_time=None, end_time=None):
+    """Fallback packet-timestamp probe through the bundled ffmpeg's framecrc muxer (no decode, no ffprobe)."""
+    if not ffmpeg_path:
+        return None
+    command = [str(ffmpeg_path), "-hide_banner", "-v", "error", "-nostdin"]
+    try:
+        start = max(0.0, float(start_time)) if start_time not in (None, "") else 0.0
+        end = float(end_time) if end_time not in (None, "") else None
+    except (TypeError, ValueError):
+        start, end = 0.0, None
+    if start > 0.0:
+        command += ["-ss", f"{start:.6f}"]
+    command += ["-i", str(input_file), "-map", "0:v:0", "-c", "copy"]
+    if end is not None and end > start:
+        command += ["-t", f"{end - start:.6f}"]
+    command += ["-f", "framecrc", "-"]
     try:
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         out, _ = process.communicate(timeout=120)
@@ -114,6 +142,41 @@ def source_has_pts_gaps(ffmpeg_path: str, input_file: str, start_time=None, end_
         return None
     if isinstance(out, bytes):
         out = out.decode("utf-8", "replace")
+    return _framecrc_pts_text(out)
+
+
+def source_has_pts_gaps(ffmpeg_path: str, input_file: str, start_time=None, end_time=None):
+    """True when the source's sorted packet timestamps step by more than 1.5 frame intervals anywhere.
+
+    Asks ffprobe when it is present, else the bundled ffmpeg itself (``-c copy -f framecrc`` prints the
+    same packets' pts without decoding). Returns None when neither can answer (an unreadable file),
+    and the caller must treat None as "assume gaps": the render loop's CFR pad needs a synchronous copy
+    of the previous picture, and a pooled payload slot cannot give one - a ring that runs where the pad
+    fires puts a picture that exists in no source frame into the export (2 of 102 frames, measured
+    2026-12-07).
+    """
+    probe = ffprobe_path(ffmpeg_path)
+    out = None
+    if probe:
+        command = [probe, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0"]
+        if start_time not in (None, ""):
+            try:
+                if float(start_time) > 0:
+                    command += ["-read_intervals", f"{float(start_time):.6f}%+#100000"]
+            except (TypeError, ValueError):
+                pass
+        command += [str(input_file)]
+        try:
+            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            out, _ = process.communicate(timeout=120)
+        except Exception:
+            out = None
+        if isinstance(out, bytes):
+            out = out.decode("utf-8", "replace")
+    if out is None:
+        out = _source_gaps_via_ffmpeg(ffmpeg_path, input_file, start_time, end_time)
+    if not out:
+        return None
     packets, median, maximum, above = gaps_from_pts_text(out)
     if packets < 3 or median <= 0.0:
         return None

@@ -413,3 +413,16 @@ def test_a_block_too_small_for_a_pair_still_shows_its_result():
             channel.close()
         segment.close()
         segment.unlink()
+
+def test_a_non_pooled_held_payload_is_kept_by_reference_without_a_copy():
+    """The CFR pad holds a frame's payload by reference when pooling is off; only a pooled slot copies."""
+    render = object.__new__(Render)
+    render.pooled_output = False
+    payload = bytearray(b"frame-bytes")
+    frame = types.SimpleNamespace(get_frame_bytes=lambda: b"another-array")
+    assert render._keep_held_payload(frame, payload) is payload
+
+    render.pooled_output = True
+    pooled = bytearray(b"pooled-slot")
+    held = render._keep_held_payload(types.SimpleNamespace(get_frame_bytes=lambda: pooled), payload)
+    assert held == b"pooled-slot" and held is not pooled, "a pooled slot must be copied before reuse"

@@ -1694,6 +1694,23 @@ class Render:
             self._write_status(getattr(self, "_frames_rendered", frames_rendered), phase=PHASE_FAILED)
             raise
 
+    def _keep_held_payload(self, frame, payload):
+        """The picture a CFR pad would repeat for the frame just queued, or None when it cannot be held.
+
+        A non-pooled frame owns one fresh payload (bytes, or the numpy view returned by
+        ``_raw_payload_bytes``) that the next frame never overwrites, so the SAME object can be retained
+        with no copy. A pooled-output frame hands out a slot that the next frame rewrites, so only that
+        path copies; the old unconditional ``bytes(...)`` doubled memory traffic on every frame whenever
+        the PTS-gap probe could not answer.
+        """
+        if not getattr(self, "pooled_output", False):
+            return payload
+        try:
+            now_payload = frame.get_frame_bytes() if type(frame) is not bytes else frame
+            return now_payload if isinstance(now_payload, bytes) else bytes(now_payload)
+        except Exception:
+            return None
+
     def _render_loop(self) -> int:
         """Move frames from the reader to the writer until the reader is drained; return the frame count."""
         frames_rendered = 0
@@ -1991,11 +2008,7 @@ class Render:
                         # cannot change the output - the pad block never runs (frame-upload.txt).
                         self._last_payload = None
                     else:
-                        try:
-                            now_payload = frame.get_frame_bytes() if type(frame) is not bytes else frame
-                            self._last_payload = now_payload if isinstance(now_payload, bytes) else bytes(now_payload)
-                        except Exception:
-                            self._last_payload = None
+                        self._last_payload = self._keep_held_payload(frame, payload)
                 frames_rendered += int(self.ceilInterpolateFactor)
                 # Once per rendered frame: the counters, ETA and FPS the pane shows, beside the log line
                 # the information thread keeps printing (the slot never replaces it). TIMED since 2026-12-07:
