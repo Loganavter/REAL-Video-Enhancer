@@ -1,0 +1,221 @@
+# Benchmarking RVE
+
+Performance numbers are evidence, not opinions. A number is a record:
+`(value, unit, population, instrument, config, session, n, statistic)`. If any
+of those is missing, the number is a smoke test and must not be compared with
+another run.
+
+This page is the contract for performance work in RVE: TensorRT stack updates,
+engine-build changes, graph rewrites, render-loop changes and model/kernel
+experiments.
+
+## Non-negotiable rules
+
+1. **One GPU job at a time.** Wrap every benchmark in the host GPU lock:
+   ```bash
+   flock -n /var/tmp/opencode/gpu.lock <command>
+   ```
+   A second render or engine build on the card invalidates both numbers.
+   `nvidia-smi` utilisation is not an idle check.
+2. **One session, interleaved.** Build both engines first, then time both arms
+   inside the same process/session, alternating order across at least 3 rounds.
+   Use the median of round medians. Run-to-run drift is roughly ±15% inside a
+   session and up to ~26% across sessions; a cross-session comparison is not a
+   measurement.
+3. **A/A before A/B.** Render the unchanged configuration twice and require
+   byte identity before trusting a refusal or a speedup. The pipeline is
+   deterministic; an A/A mismatch means the instrument or the environment is
+   broken.
+4. **State the population.** GPU, driver, CUDA, torch, torch-tensorrt/RTX,
+   TensorRT/TRT-RTX, model, input dimensions, precision, optimisation level,
+   tiling level, build cache state, sample count and statistic. "ms/frame" is
+   not a measurement until all of these are named.
+5. **n = 1 is a smoke test.** One frame or one run can only prove that a path
+   executes. It cannot support a comparison or a claim.
+6. **Picture parity is part of the timing.** For a TensorRT graph or precision
+   change, compare the output against the reference on a spread sample: the
+   decision statistic is the share of pixels more than **8 levels** off in any
+   channel on the **worst frame**, bar **0.1%**. PSNR/VMAF are second opinions,
+   never the criterion.
+7. **Record what was not checked.** Every report ends with its uncovered scope
+   (4K, another model, another card, NVENC, the full render loop, Windows, …).
+   A green table is a floor, not proof of the product path.
+8. **Do not generalise across cards, clips or models.** A result on an RTX
+   4060 Ti at 854×480 with one Compact model says nothing about a 4090, 4K,
+   RIFE or another architecture without a fresh measurement.
+
+## The auto-selection map (what must stay measured)
+
+RVE ships a baked map that chooses TensorRT-RTX ("fast") versus standard
+TensorRT ("best") per architecture, parameter bucket, shape and clip length.
+The sources of truth are:
+
+- `backend/src/pytorch/preflight.py::_PROFILES` — per-architecture anchors
+  `(params, standard_build_s, standard_ms, rtx_build_s, rtx_ms)` at 854×480;
+  `resolve_preflight` compares `build + frames × ms/frame`, prefers a cached
+  engine first, honours `RVE_TRT_FLAVOR`, and falls back to RTX/fast for any
+  unmeasured architecture or missing standard anchor.
+- `backend/src/pytorch/trt_level_adapter.py` — level-5 builder anchors
+  (`_BUILD5_ANCHORS`, `LEVEL5_ARCHITECTURES`) and the 300 s default build
+  budget used by `--trt_optimization_level auto`.
+- `backend/src/pytorch/trt_runtime_select.py` + `gpu_profile.py` — local
+  `gpu-profile.json` measurements that override the baked anchors for a
+  matching hardware fingerprint/model/configuration; cache hits and explicit
+  pins take precedence over both.
+
+Current baked map snapshot (2026-12-21; verify against the code before
+editing — the map is the source of truth):
+
+| Architecture | Params | Standard build s | Standard ms | RTX build s | RTX ms |
+|---|---:|---:|---:|---:|---:|
+| RealESRGAN Compact | 603,532 | 38.03 | 10.82 | 1.43 | 20.17 |
+| ESRGAN | 16,700,867 | 1693.214 | 416.70 | 14.32 | 660.33 |
+| OmniSR | 805,376 | 2636.874 | 278.10 | 14.64 | 327.04 |
+| SCUNet | 17,946,072 | 1022.306 | 175.86 | 23.90 | 123.63 |
+| DRUNet | 32,640,960 | 437.0 | 27.66 | 0.91 | 35.42 |
+| SwinIR-M | 11,723,659 | — | — | 30.90 | 1772.62 |
+| SwinIR-S | 932,328 | — | — | 20.08 | 339.64 |
+| DAT | 11,220,231 | — | — | 67.99 | 3606.14 |
+
+The level-5 map currently covers ESRGAN (16.7M and 5.0M parameter buckets) and
+RealESRGAN Compact (603k and 46k buckets) across shape buckets; SPAN, DRUNet,
+DnCNN, PLKSR, OmniSR and RIFE 4.6 measured ~0% gain (SCUNet was slower at
+level 5), and DAT/SwinIR did not build through the shipped path. NAFNet,
+RTMoSR and the other RIFE classes have no anchors and therefore resolve to the
+conservative RTX/fast + level-3 fallback.
+
+Every benchmark gate for a stack/model change must cover **all entries in the
+baked map**, not only Compact: at minimum all `_PROFILES` anchors above plus
+the `_BUILD5_ANCHORS` families and one currently unmeasured/fallback family
+(RIFE or NAFNet/RTMoSR) to prove the fallback path. If a standard build is too
+expensive to run in the gate, record the skip explicitly in the map/report
+rather than silently keeping a stale anchor.
+
+## TensorRT stack update gate
+
+Any change to:
+
+- `torch`, `torch_tensorrt`, `torch-tensorrt-rtx`, `tensorrt`, `tensorrt_rtx`
+  or their `_cu13_*` libs/bindings versions;
+- `src/integrations/TrtStacks.py` or the vendor-root layout under `vendor/`;
+- the model graph handed to TensorRT (including activation rewrites such as
+  `nn.PReLU` → `relu(x) + slope * min(x, 0)`);
+- engine naming/caching, precision, optimisation/tiling level, or the
+  runtime-selection/preflight/level maps;
+
+requires a benchmark gate before merge:
+
+1. Record the exact stack versions and vendor roots (`stack_versions`,
+   `TrtStacks.STACKS`, `trt_flavor`).
+2. Build cold and warm-cache engines for the standard and RTX stacks where
+   applicable; record build time separately from per-frame time.
+3. Run the same-session interleaved comparison (≥3 rounds) for **every anchor
+   in `preflight._PROFILES`** (all architectures/parameter buckets, including
+   SwinIR/DAT where a standard build is currently absent — state that
+   explicitly), plus the `_BUILD5_ANCHORS` level-5 families and at least one
+   unmeasured/fallback family. Do not update the map from a Compact-only run.
+4. Check layer census and fusion:
+   - `inspect_plan.py` or the engine inspector for layer count and names;
+   - verify the expected fused kernels (for example `__myl_CorrMulLtSele`
+     versus separate `__myl_MulLtSele` PReLU layers).
+5. Check output parity against the previous/reference engine on a spread
+   sample (worst-frame >8-level share, bit-identical when the rewrite is
+   algebraically exact).
+6. Update the relevant anchors (`_PROFILES`, `_BUILD5_ANCHORS`, or the local
+   `gpu-profile.json` if the measurement is machine-specific) only from the
+   recorded same-session numbers, and record the result in the project
+   evidence/investigation trail and in the queue task. A stack bump with no
+   recorded benchmark is not merge-ready.
+
+### Worked example: TensorRT-RTX PReLU (2026-12-21)
+
+This is one model/matrix cell, not a substitute for the full map gate.
+
+NVIDIA/TensorRT-RTX issue #52 confirmed that TensorRT-RTX 1.7.1.116 and
+1.8.2.18 do not fuse per-channel `nn.PReLU` into the preceding convolution;
+standard TensorRT 11.4 does. The upstream workaround rewrites
+`nn.PReLU` before export as:
+
+```python
+prelu(x) = relu(x) + slope * min(x, 0)
+```
+
+Measured on the RTX 4060 Ti (RealESRGAN Compact 36k, 854×480, fp16, opt-5,
+tiling full, 10 warmup + 40 timed runs, 3 interleaved rounds):
+
+| Stack | Arm | Layers | Median ms/frame |
+|---|---|---:|---:|
+| Standard TensorRT 11.4.0.106 | `nn.PReLU` | 23 | 9.68 |
+| TensorRT-RTX 1.7.1.116 | `nn.PReLU` | 42 | 18.08 |
+| TensorRT-RTX 1.7.1.116 | `relu + slope * min(x, 0)` | 25 | 10.32 |
+| TensorRT-RTX 1.8.2.18 | `nn.PReLU` | 42 | 16.05 |
+| TensorRT-RTX 1.8.2.18 | `relu + slope * min(x, 0)` | 25 | 7.94 |
+
+The workaround output was bit-for-bit identical to the `nn.PReLU` engine on
+both RTX versions. On standard TensorRT the rewrite is **not** a win: it
+produced 61 layers instead of 23 and was not bit-identical, so the rewrite is
+RTX-only. This is exactly why the gate requires both the layer census and the
+parity check, not only a millisecond number.
+
+## Tooling
+
+The shared optimisation/evidence tools live in the standalone harness repo:
+
+**https://github.com/Loganavter/llm-opt-harness**
+
+The harness works against an explicit RVE checkout via `RVE_ROOT` (or
+`--rve-root`). Relevant entry points:
+
+| Tool | What it does |
+|---|---|
+| `harness/scripts/prelu_form_ab.py` | Acceptance + interleaved timing for a set of TensorRT plans in one session: picture statistic against the reference, then alternating timing rounds and medians. |
+| `harness/scripts/compare_plans.py` | Runs two TensorRT plans on the same frame and reports the picture difference in levels. |
+| `harness/scripts/inspect_plan.py` | Per-layer time, kernel/tactic name and whether PReLU fused in a built plan. |
+| `harness/scripts/prelu_form_rewrite.py` | Rewrites ONNX `PRelu` into a fusion-friendly algebraic form (use `mul_relu`; `relu_add` is intentionally not PReLU and exists only as a negative control). |
+| `harness/scripts/probe_prelu_forms.py` | Builds/times PReLU forms directly. |
+| `harness/scripts/probe_build_stability.py` | Measures TensorRT build-time stability and tactic behaviour. |
+| `harness/README.md`, `harness/docs/FRAME-BUDGET.md`, `harness/AGENTS.md` | Harness model, record rules, worked examples and the A/A protocol. |
+
+Typical plan-level parity + timing check:
+
+```bash
+python3 harness/scripts/prelu_form_ab.py \
+  --ref reference_fp16.plan \
+  --arm candidate=candidate_fp16.plan \
+  --frames /path/to/raw/rgb24/frames \
+  --width 854 --height 480 --rounds 3 --iters 40
+```
+
+Plan census:
+
+```bash
+python3 harness/scripts/inspect_plan.py candidate_fp16.plan --width 854 --height 480
+```
+
+For stack-level or graph-level work that builds the engine through RVE's own
+`TorchTensorRTHandler`/`UpscaleModelWrapper` path, the same rules apply: run
+the engine builds under the GPU lock, time via the deserialized TRT plan
+(`execute_async_v3`) or the app's CUDA events, interleave the arms in one
+session, and record the build time separately. The RTX 4060 Ti PReLU
+measurement above used that pattern and is the reference shape for a stack
+comparison.
+
+## Recording a benchmark
+
+A benchmark note or investigation row should state at least:
+
+- commit / branch, date and operator;
+- GPU and driver, CUDA, torch, torch-tensorrt(-rtx), TensorRT/TRT-RTX versions;
+- vendor-root layout and model/engine paths;
+- model, input resolution, precision, optimisation/tiling levels, build cache
+  state;
+- instrument (TRT plan `execute_async_v3`, CUDA events, app phase counter),
+  warmup count, timed count, number of rounds and statistic (median of round
+  medians);
+- layer census / fusion result and picture parity result (worst-frame share,
+  max diff, bit-identical yes/no);
+- uncovered scope.
+
+If a number comes from a different session, card, model, precision or
+instrument than the baseline, label it as a smoke test or re-measure in the
+same session. When in doubt, do not compare — re-run.
