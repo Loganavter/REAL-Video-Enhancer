@@ -29,7 +29,7 @@ from multiprocessing import shared_memory
 import cv2
 
 from .io.ffmpeg_read import FFmpegRead
-from .io.ffmpeg_write import FFmpegWrite
+from .io.ffmpeg_write import FFmpegWrite, ensure_pipe_output_frame, resolve_pipe_pixel_format
 from .io.mpv_output import MPVOutput
 from .ffmpeg import InformationWriteOut
 from .utils.encoders import EncoderSettings
@@ -432,13 +432,15 @@ class Render:
             color_range = None
         # 10-bit SDR sources: keep them 16-bit through the pipe instead of quantising to
         # rgb24 (the 8-bit round trip caps the conversion at ~44 dB vs ~79.5 dB).
-        # Interpolation feeds synthetic frames through the same buffers, so keep the old
-        # 8-bit behaviour there rather than mixing depths.
+        # Torch/TensorRT interpolators work on float tensors like the upscaler, so they keep
+        # the same deep-colour pipe; the byte-based ncnn interpolator stays 8-bit.
         try:
             source_bitdepth = videoInfo.get_bit_depth() or 8
         except Exception:
             source_bitdepth = 8
-        high_bitdepth = (hdr_mode or source_bitdepth >= 10) and not (self.interpolateModel)
+        deep_stage = self.backend in ("pytorch", "tensorrt")
+        high_bitdepth = (hdr_mode or source_bitdepth >= 10) and (
+            not self.interpolateModel or deep_stage)
         if high_bitdepth and not hdr_mode:
             log(f"10-bit source detected: keeping the pipeline at 16 bit (was rgb24)")
         self.high_bitdepth = high_bitdepth
@@ -448,25 +450,18 @@ class Render:
         # P010 pipe is NOT validated end to end here: the packing matches the planar decode
         # bit-exactly in isolation, yet a full render through hevc_nvenc diverges from the
         # planar reference (31 dB). An opt-in, not a default, until that is explained.
-        self.pipePixelFormat = (
-            "p010le"
-            if (os.environ.get("RVE_P010") and video_encoder.getPresetTag() in ("x265_nvenc", "av1_nvenc"))
-            else "yuv420p10le"
+        # The 8-bit planar YUV pipe (`RVE_YUV8`, on by default) halves the per-frame D2H
+        # (24.9 -> 12.4 MB at 4K) and removes ffmpeg's CPU scale filter; only a torch stage
+        # can pack, so everything else keeps rgb24 (see resolve_pipe_pixel_format).
+        torch_stage = bool(self.upscaleModel or extraRestorationModels or interpolateModel)
+        self.pipePixelFormat = resolve_pipe_pixel_format(
+            high_bitdepth,
+            backend=self.backend,
+            torch_stage=torch_stage,
+            override_upscale_scale=bool(override_upscale_scale),
+            declared_color_space=color_space,
+            encoder_tag=video_encoder.getPresetTag(),
         )
-        # 8-bit planar YUV pipe: opt-in until the A/B against rgb24 says the picture is unchanged.
-        # Halves the per-frame D2H (24.9 -> 12.4 MB at 4K) and removes ffmpeg's CPU scale filter.
-        if not high_bitdepth and os.environ.get("RVE_YUV8", "1") != "0":
-            # The packer's coefficients are BT.709. A source that declares another matrix (bt601 /
-            # smpte170m) would be converted with the wrong ones and land in the C3 class, so that
-            # case keeps the rgb24 pipe, where ffmpeg is told the source's own matrix explicitly.
-            declared = (color_space or "").lower()
-            if declared in ("", "bt709"):
-                self.pipePixelFormat = "yuv420p"
-                log("8-bit pipe: packing yuv420p on the GPU - 1.5 bytes/px instead of rgb24's 3, "
-                    "and no ffmpeg scale filter (RVE_YUV8=0 reverts)")
-            else:
-                log(f"8-bit pipe: NOT packing yuv420p - the source declares {declared}, and the "
-                    f"packer's matrix is bt709 (keeping rgb24 so ffmpeg uses the declared one)")
         audio_encoder = EncoderSettings(audio_encoder_preset, type="audio")
         subtitle_encoder = EncoderSettings(subtitle_encoder_preset, type="subtitle")
 
@@ -516,6 +511,8 @@ class Render:
                 _t_model = _perf_counter()
                 extraRestoration = self.setupExtraRestoration(model)
                 if extraRestoration:
+                    if hasattr(extraRestoration, "yuv10_matrix"):
+                        extraRestoration.yuv10_matrix = getattr(self, "yuv10Matrix", "bt709")
                     log("Using Extra Restoration Model: " + model)
                     self.extraRestorationModels.append(extraRestoration)
                     extraRestoration.hotUnload()  # unload model to free up memory for trt enging building
@@ -1791,6 +1788,13 @@ class Render:
                             interpolated_frame = self.upscaleOption(
                                 interpolated_frame
                             )
+                        else:
+                            interpolated_frame = ensure_pipe_output_frame(
+                                interpolated_frame,
+                                self.high_bitdepth,
+                                getattr(self, "pipePixelFormat", None),
+                                getattr(self, "yuv10Matrix", "bt709"),
+                            )
                         if self.override_upscale_scale:
                             interpolated_frame = resize_frame_bytes(
                                 interpolated_frame,
@@ -1926,6 +1930,13 @@ class Render:
                 # export's own frame counter (`frames_rendered` counts output frames, so the interpolation factor
                 # divides it out): an unnamed picture cannot be checked against a seek, and leaving it unnamed hid
                 # which frame the render actually drew (2026-11-24).
+                if not self.upscaleModel:
+                    frame = ensure_pipe_output_frame(
+                        frame,
+                        self.high_bitdepth,
+                        getattr(self, "pipePixelFormat", None),
+                        getattr(self, "yuv10Matrix", "bt709"),
+                    )
                 source_pts = getattr(frame, "pts", None)
                 named = float(source_pts) if (self.stamped_frames and source_pts is not None) else \
                     self._stream_media_time(frames_rendered)
