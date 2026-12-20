@@ -69,8 +69,8 @@ def check_requirements() -> int:
         return _fail("requirements.txt must pin sli-ui-toolkit==2026.12.20")
     if not any(line.startswith("markdown>=") for line in lines):
         return _fail("requirements.txt must include markdown>=3.4")
-    if "PySide6-essentials==6.8.0.2" not in lines:
-        return _fail("requirements.txt lost its PySide6-essentials==6.8.0.2 pin")
+    if "PySide6-essentials==6.12.1" not in lines:
+        return _fail("requirements.txt lost its PySide6-essentials==6.12.1 pin")
     if not REQUIREMENTS_GUI.is_file():
         return _fail("requirements-gui.txt is missing")
     gui_text = REQUIREMENTS_GUI.read_text(encoding="utf-8")
