@@ -1,14 +1,13 @@
 """One frame rate per file, kept as TWO forms with names that say which one is used where.
 
 A rate is a rational (`24000/1001` - what a container and a muxer name) and a float (`23.976...` - what the pane
-shows). The probe used to parse only the decimal out of `N fps`, so every consumer multiplied by an inexact number:
-`duration x fps` disagreed with the container by frames (the 493/495 class) and a muxer given the float wrote a rate
-nobody gave it.
+shows). The probe reads both from ffprobe's stream fields once; every consumer multiplies by the exact rational
+when present. `duration x fps` uses the RATIONAL (`MediaCount.slots_from_duration` / `seconds_from_frames`, and
+the probe's frame-count precedence); the pane, the queue row and the log keep the float.
 
-`FFMpegInfoWrapper.frame_rate()` now reads the stream line once and answers both forms. The count and the length use
-the RATIONAL (`MediaCount.slots_from_duration` / `seconds_from_frames`, `video_probe.duration_seconds`); the pane, the
-queue row and the log keep the float. The lines here are the shapes `ffmpeg -i` prints - synthetic on purpose, so the
-parser is pinned without a media file, and the arithmetic is pinned with numbers a float cannot land on.
+The rate fixtures here are ffprobe JSON documents (the ffmpeg `-i` stream-line parser was removed with the
+header-scraping path), synthetic on purpose so the parser is pinned without a media file, and the arithmetic is
+pinned with numbers a float cannot land on.
 """
 
 from __future__ import annotations
@@ -25,63 +24,83 @@ from backend.src.utils.MediaCount import (
     source_duration,
     source_frame_count,
 )
-from backend.src.utils.video_info import FFMpegInfoWrapper, parse_frame_rate
+from backend.src.utils.ffprobe import parse_probe_document, parse_rate_rational, parse_stream_rate
+from backend.src.utils.video_info import FFMpegInfoWrapper
 
-#: `24000/1001 fps` - the NTSC rate a container may state as a ratio.
-NTSC_RATIONAL_LINE = (
-    "Stream #0:0: Video: h264 (High), yuv420p(progressive), 1920x1080 [SAR 1:1 DAR 16:9], "
-    "24000/1001 fps, 24000/1001 tbr, 24k tbn"
-)
-#: `25/1 fps` - a whole rate still stated as a ratio.
-PAL_RATIONAL_LINE = (
-    "Stream #0:0: Video: h264 (High), yuv420p(tv, progressive), 720x576 [SAR 1:1 DAR 5:4], "
-    "25/1 fps, 25/1 tbr, 1k tbn"
-)
-#: The shape ffmpeg's `-i` actually prints for the same NTSC source: decimal only, no ratio.
-DECIMAL_ONLY_LINE = (
-    "Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), "
-    "64x64 [SAR 1:1 DAR 1:1], 59 kb/s, 23.98 fps, 23.98 tbr, 24k tbn (default)"
-)
+#: `24000/1001` - the NTSC rate a container states as a ratio.
+NTSC_RATE = "24000/1001"
+#: `25/1` - a whole rate still stated as a ratio.
+PAL_RATE = "25/1"
 
 
-def _probe(stream_line: str) -> FFMpegInfoWrapper:
-    """A wrapper over one stream line: no ffmpeg process, the parser is pure string work."""
-    probe = object.__new__(FFMpegInfoWrapper)
-    probe.stream_line = stream_line
-    probe.stream_line_2 = None
-    probe.ffmpeg_output_stripped = stream_line.lower()
-    probe.ffmpeg_output_raw = stream_line
-    return probe
+class _SnapshotProbe:
+    def __init__(self, snapshot):
+        self._snapshot = snapshot
+
+    def snapshot(self):
+        return self._snapshot
+
+    def declared_frame_count(self):
+        return None
+
+    def packet_count(self, **_kwargs):
+        return None
+
+    def has_pts_gaps(self, **_kwargs):
+        return None
 
 
-# --- the two forms, from one line ----------------------------------------------------------------
+def _document(stream_fields: dict):
+    stream = {
+        "codec_type": "video",
+        "codec_name": "h264",
+        "width": 1920,
+        "height": 1080,
+        "pix_fmt": "yuv420p",
+        "r_frame_rate": NTSC_RATE,
+        "avg_frame_rate": NTSC_RATE,
+    }
+    stream.update(stream_fields)
+    return {
+        "format": {"format_name": "matroska,webm", "duration": "0.000000"},
+        "streams": [stream],
+    }
 
-def test_a_rational_line_answers_the_ratio_and_its_float():
-    probe = _probe(NTSC_RATIONAL_LINE)
+
+def _probe(stream_fields: dict) -> FFMpegInfoWrapper:
+    """A wrapper over one ffprobe JSON stream: no ffprobe process, the parser is pure."""
+    snapshot = parse_probe_document(_document(stream_fields), probe_version="test")
+    assert snapshot is not None
+    return FFMpegInfoWrapper("clip.mkv", probe=_SnapshotProbe(snapshot))
+
+
+# --- the two forms, from one stream ---------------------------------------------------------------
+
+def test_a_rational_stream_answers_the_ratio_and_its_float():
+    probe = _probe({"r_frame_rate": NTSC_RATE, "avg_frame_rate": NTSC_RATE})
     assert probe.get_fps_rational() == (24000, 1001)
     assert probe.get_fps() == pytest.approx(24000 / 1001)
     assert probe.get_fps() == pytest.approx(23.976, abs=1e-3)
-    assert parse_frame_rate(NTSC_RATIONAL_LINE) == ((24000, 1001), 24000 / 1001)
+    assert parse_stream_rate({"r_frame_rate": NTSC_RATE}) == ((24000, 1001), 24000 / 1001)
 
 
 def test_a_whole_rate_stated_as_a_ratio_is_still_a_ratio():
-    probe = _probe(PAL_RATIONAL_LINE)
+    probe = _probe({"r_frame_rate": PAL_RATE, "avg_frame_rate": PAL_RATE})
     assert probe.get_fps_rational() == (25, 1)
     assert probe.get_fps() == 25.0, "the float is derived from the ratio, not from a second read"
-    # A field that carries the ratio alone (`r_frame_rate=24000/1001`) is the same fact.
-    assert parse_frame_rate("r_frame_rate=24000/1001") == ((24000, 1001), 24000 / 1001)
-    assert parse_frame_rate("time_base=1/24000 r_frame_rate=24000/1001")[0] is None, \
-        "two ratios on one line are a time base beside a rate; do not guess which is the rate"
-    assert parse_frame_rate("1920x1080 [SAR 1/1 DAR 16/9], 23.98 fps") == (None, 23.98), \
-        "a sample aspect next to the decimal rate is not a frame ratio"
+    assert parse_rate_rational("24000/1001") == (24000, 1001)
+    assert parse_rate_rational("25/1") == (25, 1)
+    assert parse_rate_rational("0/0") is None, "a zero denominator is not a rate"
+    assert parse_rate_rational("") is None
 
 
-def test_a_decimal_only_line_has_no_ratio_to_invent():
-    """`23.98 fps` is not `24000/1001`; the parser must answer None, not a plausible fraction."""
-    probe = _probe(DECIMAL_ONLY_LINE)
+def test_a_decimal_only_or_invalid_rational_falls_back_to_the_float_without_inventing_a_ratio():
+    """`23.98` is not `24000/1001`; the parser must answer None for the ratio, not a plausible fraction."""
+    probe = _probe({"r_frame_rate": "0/0", "avg_frame_rate": "23.98"})
     assert probe.get_fps_rational() is None
-    assert probe.get_fps() == 23.98
-    assert parse_frame_rate("") == (None, 0.0), "an unreadable line is a zero rate, never an exception"
+    assert probe.get_fps() == pytest.approx(23.98)
+    assert parse_stream_rate({"r_frame_rate": "0/0", "avg_frame_rate": "23.98"}) == (None, 23.98)
+    assert parse_stream_rate({}) == (None, 0.0), "an unreadable stream is a zero rate, never an exception"
 
 
 # --- the arithmetic uses the ratio ---------------------------------------------------------------
@@ -161,7 +180,24 @@ def test_the_window_reads_the_ratio_and_computes_its_length_with_it(monkeypatch)
 
 def test_the_properties_dialog_keeps_the_fractional_rate():
     """Display uses the float: matching only the integer prefix turned `23.976` into `23` on this row."""
-    from src.ui.dialogs.queue_properties import parse_backend_info
+    from backend.src.utils.ffprobe import parse_probe_document
+    from src.ui.dialogs.queue_properties import probe_video_file
 
-    fields = parse_backend_info("Total Frames: 495\nFPS: 23.976023976023978\nFPS Rational: 24000/1001\n")
-    assert fields["fps"] == pytest.approx(23.976023976023978)
+    snapshot = parse_probe_document(
+        _document({"r_frame_rate": NTSC_RATE, "avg_frame_rate": NTSC_RATE}),
+        probe_version="ffprobe version 7.0",
+    )
+    assert snapshot is not None
+
+    class _Probe:
+        probe_version = "ffprobe version 7.0"
+        reason = None
+
+        def snapshot(self):
+            return snapshot
+
+        def packet_count(self):
+            return None
+
+    result = probe_video_file("clip.mkv", probe=_Probe())
+    assert result.fields["fps"] == pytest.approx(23.976023976023978)

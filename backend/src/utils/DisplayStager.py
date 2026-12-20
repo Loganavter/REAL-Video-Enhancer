@@ -27,6 +27,13 @@ from __future__ import annotations
 
 from . import frame as frame_module
 
+#: Luma coefficients for decoding a packed payload back to RGB for the preview pane
+#: (kept in sync with `pytorch/torch_utils.py::_LUMA_MATRICES`).
+_YUV_MATRICES = {
+    "bt709": (0.2126, 0.7152, 0.0722),
+    "bt2020": (0.2627, 0.6780, 0.0593),
+}
+
 
 def fit_box(in_width: int, in_height: int, box_width: int, box_height: int) -> tuple[int, int]:
     """The largest `in_width x in_height` picture that fits the box, aspect preserved.
@@ -87,6 +94,57 @@ class DisplayStager:
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
         return torch
 
+    def _raw_payload_picture(self, torch, frame):
+        """Decode a packed yuv420p / yuv420p10le payload into a (1, 3, H, W) float RGB image, or None.
+
+        The int8 tail writes the pipe payload itself (`RVE_TAIL_YUV` / `RVE_TAIL_YUV10`); the pane still
+        needs an RGB picture, so the planes are expanded and converted with the same limited-range matrix
+        the tail used. Only the preview pays this - the export path copies the payload untouched.
+        """
+        tensor = getattr(frame, "_tensor", None)
+        if tensor is None:
+            return None
+        width = int(getattr(frame, "width", 0) or 0)
+        height = int(getattr(frame, "height", 0) or 0)
+        if width <= 0 or height <= 0:
+            return None
+        n = width * height
+        cw, ch = (width + 1) // 2, (height + 1) // 2
+        if int(tensor.numel()) != n + 2 * cw * ch:
+            return None
+        dtype = getattr(tensor, "dtype", None)
+        uint8 = getattr(torch, "uint8", None)
+        uint16 = getattr(torch, "uint16", None)
+        if uint8 is not None and dtype == uint8:
+            bits, matrix = 8, "bt709"
+        elif uint16 is not None and dtype == uint16:
+            bits = 10
+            matrix = str(getattr(frame, "yuv10_matrix", "bt709") or "bt709").lower()
+        else:
+            return None
+        try:
+            y = tensor[:n].float().view(1, 1, height, width)
+            u = tensor[n:n + cw * ch].float().view(1, 1, ch, cw)
+            v = tensor[n + cw * ch:].float().view(1, 1, ch, cw)
+            if ch != height or cw != width:
+                import torch.nn.functional as F
+                u = F.interpolate(u, size=(height, width), mode="nearest")
+                v = F.interpolate(v, size=(height, width), mode="nearest")
+            if bits == 8:
+                sy, oy, sc, oc = 219.0, 16.0, 224.0, 128.0
+            else:
+                sy, oy, sc, oc = 876.0, 64.0, 896.0, 512.0
+            y = (y - oy) / sy
+            cb = (u - oc) / sc
+            cr = (v - oc) / sc
+            kr, kg, kb = _YUV_MATRICES.get(matrix, _YUV_MATRICES["bt709"])
+            r = y + 2.0 * (1.0 - kr) * cr
+            b = y + 2.0 * (1.0 - kb) * cb
+            g = (y - kr * r - kb * b) / kg
+            return torch.cat((r, g, b), dim=1).clamp(0.0, 1.0)
+        except Exception:
+            return None
+
     def _picture(self, torch, frame, target_w: int, target_h: int):
         """`frame` as a flat uint8 RGB tensor resized to `target_w x target_h`, or None when it is unusable.
 
@@ -95,7 +153,12 @@ class DisplayStager:
         up in different colour pipelines.
         """
         tensor = getattr(frame, "_tensor", None)
-        if tensor is None:
+        raw = bool(getattr(frame, "_is_raw_payload", None) and frame._is_raw_payload())
+        if raw:
+            tensor = self._raw_payload_picture(torch, frame)
+            if tensor is None:
+                return None
+        elif tensor is None:
             getter = getattr(frame, "get_frame_tensor", None)
             tensor = getter() if getter is not None else None
         if tensor is None or getattr(tensor, "dim", lambda: 0)() != 4:
@@ -131,9 +194,11 @@ class DisplayStager:
     def _source_picture(self, torch, frame):
         """`(frame, in_width, in_height)` for a frame the caller hands over, or None when it cannot be read."""
         if getattr(frame, "_is_raw_payload", None) and frame._is_raw_payload():
-            # The int8 tail can hand over the packed yuv420p pipe instead of an RGB image; decoding it
-            # back here would cost more than the preview is worth, and the pane needs RGB.
-            return None
+            width = int(getattr(frame, "width", 0) or 0)
+            height = int(getattr(frame, "height", 0) or 0)
+            if width <= 0 or height <= 0:
+                return None
+            return width, height
         tensor = getattr(frame, "_tensor", None)
         if tensor is None:
             getter = getattr(frame, "get_frame_tensor", None)

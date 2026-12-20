@@ -98,6 +98,27 @@ def test_a_download_that_raises_stops_the_launch():
     assert second.calls == []
 
 
+class Present(Recording):
+    def is_installed(self):
+        self.calls.append("present")
+        return True
+
+
+class Missing(Recording):
+    def is_installed(self):
+        self.calls.append("missing")
+        return False
+
+
+def test_only_missing_dependencies_are_downloaded():
+    """An existing install missing only ffprobe must not re-download the runtime or run the VC installer."""
+    present, missing = Present(), Missing()
+    classes, _ = _types(present, missing)
+    assert startup.download_missing_dependencies(classes) == ["Missing"]
+    assert present.calls == ["present"], "a present dependency is asked once and never downloaded"
+    assert missing.calls == ["missing", "download"]
+
+
 def test_only_dependencies_that_offer_an_update_are_updated():
     current = Recording(update_available=False)
     stale = Recording(update_available=True)

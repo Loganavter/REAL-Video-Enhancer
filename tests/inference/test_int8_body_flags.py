@@ -143,6 +143,7 @@ def test_other_int8_knobs_are_read_and_reach_a_branch_or_call() -> None:
         ("RVE_TAIL_INT8", "self.tail_int8"),
         ("RVE_TAIL_SHUFFLE", "self.tail_shuffle"),
         ("RVE_TAIL_YUV", "self.out_yuv"),
+        ("RVE_TAIL_YUV10", "self.out_yuv10"),
         ("RVE_TAIL_NHWC", "channels_last"),
         ("RVE_HOP_HALO", "self.hop_halo"),
         ("RVE_INT8_GRID_K", "self.grid_k"),
@@ -167,3 +168,39 @@ def test_other_int8_knobs_are_read_and_reach_a_branch_or_call() -> None:
                if isinstance(a, ast.Assign) for t in a.targets]
     assert any("['bias']" in target for target in targets), (
         "the bias-corr guard no longer rewrites the hop biases")
+
+
+def test_tail_yuv10_kernel_is_launched_with_the_matrix_and_gated_by_out_yuv10() -> None:
+    """The 10-bit kernel must be wired to the knob that selects it, with the matrix it needs."""
+    fns = _functions(KERNEL_TREE)
+    assert "tail_int8_yuv10_kernel" in fns
+    kernel = fns["tail_int8_yuv10_kernel"]
+    constexprs = _constexpr_args(kernel)
+    for name in ("KR", "KG", "KB"):
+        assert name in constexprs, f"tail_int8_yuv10_kernel lost its {name} constexpr"
+    calls = _launches(BODY_TREE, "tail_int8_yuv10_kernel")
+    assert len(calls) == 1, f"expected one 10-bit tail launch, found {len(calls)}"
+    call = calls[0]
+    keywords = {k.arg: _text(k.value) for k in call.keywords if k.arg}
+    for name in ("KR", "KG", "KB"):
+        assert name in keywords, f"the 10-bit tail launch does not pass {name}"
+    # it sits inside the out_yuv10 branch, and certify()/pick_grid_k() turn that flag off
+    guards = [n for n in ast.walk(BODY_TREE)
+              if isinstance(n, ast.If) and "self.out_yuv10" in _text(n.test)]
+    assert guards, "the 10-bit tail has no out_yuv10 branch"
+    assert any(call is c for g in guards for c in ast.walk(g)), \
+        "the 10-bit tail launch is not inside the out_yuv10 branch"
+    for fn_name in ("certify", "pick_grid_k"):
+        fn = _functions(BODY_TREE)[fn_name]
+        turns_off = False
+        for a in ast.walk(fn):
+            if not isinstance(a, ast.Assign):
+                continue
+            targets = []
+            for t in a.targets:
+                targets.extend(t.elts if isinstance(t, ast.Tuple) else [t])
+            values = a.value.elts if isinstance(a.value, ast.Tuple) else [a.value]
+            for t, v in zip(targets, values):
+                if _text(t) == "self.out_yuv10" and isinstance(v, ast.Constant) and v.value is False:
+                    turns_off = True
+        assert turns_off, f"{fn_name}() must turn out_yuv10 off to read an RGB tensor"

@@ -1,7 +1,6 @@
 """The queue's **Properties…** row and the two-tab window it opens, pinned offscreen with a fake probe.
 
-(2026-11-24) Then, while the first cell was not reading
-its mail: *"MediaInfo is the preferred probe"*, *"TWO tabs"* (MediaInfo / RVE), and the RVE tab's own facts
+(2026-11-24) The window has *"TWO tabs"* (Video / RVE), and the RVE tab's own facts
 (queue position, timestamps, models, coefficients, the run report's numbers).
 
 What is pinned here, with no media, no ffmpeg decode, no GPU and no window:
@@ -11,15 +10,15 @@ What is pinned here, with no media, no ffmpeg decode, no GPU and no window:
 (b) the row applies to the FIRST selected row, and the window says which row that is - including how many other rows
     were selected with it;
 (c) the two tabs exist, are toolkit ``TopTabHost`` pages, and switch;
-(d) MediaInfo's JSON and the ffmpeg fallback fill the SAME rows, and the caption names which probe answered;
-(e) a field neither probe answered is a bare em dash (never a plausible default and never a caption beside it);
+(d) the shared ffprobe snapshot fills the Video rows, and the caption names ffprobe and its version;
+(e) a field the probe did not answer is a bare em dash (never a plausible default and never a caption beside it);
 (f) the RVE tab reports the queue's own record: timestamps (em dashes for an entry that never ran), models by file
     name with absent ones omitted, the coefficients, and the run report's numbers with its file name;
 (g) the window is built from toolkit controls only - no stock ``QLabel``/``QTableWidget``/``QTextEdit``, no QSS;
 (h) ``RenderQueue.add``/``addToStart`` record when an item entered the queue (``added_wall``/``added_mono``).
 
-The probes are injected in (a)-(g); the parser rules are pinned on real MediaInfo JSON and real ffmpeg header text
-captured on this machine, so a change in what the window reports from a real file shows up here as well.
+The probes are injected in (a)-(g); the probe rules are pinned on ffprobe JSON documents (parsed by the shared
+`backend.src.utils.ffprobe.parse_probe_document`) and on the injectable `VideoProbe` seam.
 """
 
 from __future__ import annotations
@@ -62,6 +61,7 @@ from src.ui.tabs.ProcessTab import queue_menu_entries, queue_properties_target  
 from src.ui.render.RenderQueue import JobState, RenderQueue  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402
 from src.sidecar_paths import report_path_for_output  # noqa: E402
+from backend.src.utils.ffprobe import parse_probe_document, VideoProbeSnapshot  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).
 sys.path[:] = _ORIGINAL_SYS_PATH
@@ -81,53 +81,60 @@ def _reports_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(sidecar_paths, "REPORTS_PATH", str(tmp_path / "reports"))
 
 
-#: An input header exactly as ffmpeg printed it for a plain SDR mp4 (`-hide_banner -i`, 2026-11-24 on this machine).
-SDR_HEADER = """Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'sdr.mp4':
-  Metadata:
-    major_brand     : isom
-  Duration: 00:00:02.00, start: 0.000000, bitrate: 50 kb/s
-  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 320x240 [SAR 1:1 DAR 4:3], 45 kb/s, 25 fps, 25 tbr, 12800 tbn (default)
-"""
+#: The ffprobe `-version` first line: the caption keeps only the version token.
+FFPROBE_VERSION_LINE = "ffprobe version 7.0 Copyright (c) 2007-2023 the FFmpeg developers"
 
-#: The same probe for a 10-bit HDR clip: range and the colours are printed inside the pixel format's parentheses,
-#: and the primaries/transfer the file does not declare read ``unknown``.
-HDR_HEADER = """Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'hdr.mp4':
-  Duration: 00:00:02.00, start: 0.000000, bitrate: 51 kb/s
-  Stream #0:0[0x1](und): Video: h264 (High 10) (avc1 / 0x31637661), yuv420p10le(tv, bt2020nc/unknown/unknown, progressive), 320x240 [SAR 1:1 DAR 4:3], 46 kb/s, 25 fps, 25 tbr, 12800 tbn (default)
-"""
+#: ffprobe JSON for a plain SDR mp4 (`-show_format -show_streams`), trimmed to the keys this window reads.
+SDR_DOCUMENT = {
+    "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "2.000000", "bit_rate": "50000"},
+    "streams": [
+        {"codec_type": "video", "codec_name": "h264", "profile": "High", "width": 320, "height": 240,
+         "pix_fmt": "yuv420p", "r_frame_rate": "25/1", "avg_frame_rate": "25/1",
+         "duration": "2.000000", "bit_rate": "45000"},
+    ],
+}
 
-#: A header with an audio and a subtitle stream, as ffmpeg prints them for a muxed mp4.
-AV_HEADER = """Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'av.mp4':
-  Duration: 00:00:05.00, start: 0.000000, bitrate: 400 kb/s
-  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 640x360, 25 fps, 25 tbr, 12800 tbn (default)
-  Stream #0:1[0x2](eng): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 128 kb/s (default)
-  Stream #0:2[0x3](rus): Subtitle: mov_text (tx3g / 0x67337874), 0 kb/s (default)
-"""
+#: ffprobe JSON for a 10-bit HDR clip with audio and subtitle streams, trimmed to the keys this window reads.
+HDR_DOCUMENT = {
+    "format": {"format_name": "matroska,webm", "duration": "2.000000", "bit_rate": "400000"},
+    "streams": [
+        {"codec_type": "video", "codec_name": "h264", "profile": "High 10", "width": 320, "height": 240,
+         "pix_fmt": "yuv420p10le", "r_frame_rate": "25/1", "avg_frame_rate": "25/1",
+         "nb_frames": "50", "duration": "2.000000", "bit_rate": "350000",
+         "color_range": "tv", "color_space": "bt2020nc", "color_primaries": "bt2020",
+         "color_transfer": "smpte2084"},
+        {"codec_type": "audio", "codec_name": "aac", "channels": 2, "sample_rate": "48000",
+         "bits_per_sample": 16, "duration": "2.000000", "bit_rate": "128000",
+         "tags": {"language": "eng"}},
+        {"codec_type": "subtitle", "codec_name": "subrip", "duration": "2.000000",
+         "tags": {"language": "ru"}},
+    ],
+}
 
-#: A clip whose header ffmpeg could not read at all.
-NO_INPUT_TEXT = "Error opening input file /nope/clip.mp4.\nError opening input files: No such file or directory\n"
+#: ffprobe JSON for a muxed mp4 with a video, an audio and a subtitle stream.
+AV_DOCUMENT = {
+    "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "5.000000", "bit_rate": "400000"},
+    "streams": [
+        {"codec_type": "video", "codec_name": "h264", "width": 640, "height": 360,
+         "pix_fmt": "yuv420p", "r_frame_rate": "25/1", "avg_frame_rate": "25/1",
+         "duration": "5.000000", "color_range": "tv", "color_space": "bt709",
+         "color_primaries": "bt709", "color_transfer": "bt709"},
+        {"codec_type": "audio", "codec_name": "aac", "channels": 2, "sample_rate": "48000",
+         "duration": "5.000000", "bit_rate": "128000", "tags": {"language": "eng"}},
+        {"codec_type": "subtitle", "codec_name": "mov_text", "duration": "5.000000",
+         "tags": {"language": "rus"}},
+    ],
+}
 
-#: MediaInfo's JSON for a real 10-bit HDR clip (`mediainfo --Output=JSON`, 2026-11-24, MediaInfoLib 26.10), trimmed
-#: to the keys this window reads. Note `ColorSpace: YUV` (the colour MODEL) is not the matrix: the space is
-#: `matrix_coefficients`.
-MI_DOCUMENT = {
-    "creatingLibrary": {"name": "MediaInfoLib", "version": "26.10"},
-    "media": {
-        "@ref": "hdr.mkv",
-        "track": [
-            {"@type": "General", "Format": "Matroska", "Duration": "2.000", "FrameRate": "25.000",
-             "FrameCount": "50"},
-            {"@type": "Video", "Format": "AVC", "Format_Profile": "High 10", "Duration": "2.000",
-             "Width": "320", "Height": "240", "FrameRate": "25.000", "FrameCount": "50",
-             "ColorSpace": "YUV", "ChromaSubsampling": "4:2:0", "BitDepth": "10",
-             "colour_range": "Limited", "colour_primaries": "BT.2020",
-             "transfer_characteristics": "PQ", "matrix_coefficients": "BT.2020 non-constant"},
-            {"@type": "Audio", "Format": "AAC", "Format_Profile": "LC", "Channels": "2",
-             "SamplingRate": "48000", "BitDepth": "32", "Language": "en", "Duration": "2.000",
-             "BitRate": "128000"},
-            {"@type": "Text", "Format": "UTF-8", "Language": "ru", "Duration": "2.000"},
-        ],
-    },
+#: ffprobe JSON for an audio-only file with cover art: no real video stream at all.
+AUDIO_ONLY_DOCUMENT = {
+    "format": {"format_name": "mp3", "duration": "3.000000"},
+    "streams": [
+        {"codec_type": "video", "codec_name": "png", "width": 300, "height": 300,
+         "disposition": {"attached_pic": 1}},
+        {"codec_type": "audio", "codec_name": "mp3", "channels": 2, "sample_rate": "44100",
+         "duration": "3.000000"},
+    ],
 }
 
 
@@ -197,9 +204,32 @@ def _probe(fields: dict, reasons: dict | None = None, *, audio=(), text=(), sour
     return probe
 
 
-def _no_mediainfo(_path, _binary=None):
-    """A MediaInfo reader that answers "not installed": the probe must fall back to ffmpeg."""
-    return None, "", "no mediainfo binary to probe with (mediainfo is not on PATH)"
+class _FakeProbe:
+    """The shared probe's seam: ``snapshot()``, ``packet_count()`` and ``probe_version``, no ffprobe process."""
+
+    def __init__(self, snapshot, *, packets=None, reason=None, probe_version=""):
+        self._snapshot = snapshot
+        self._packets = packets
+        self.reason = reason
+        self.probe_version = probe_version
+        self.packet_calls = 0
+
+    def snapshot(self):
+        return self._snapshot
+
+    def packet_count(self):
+        self.packet_calls += 1
+        return self._packets
+
+
+def _snapshot(document, *, probe_version=FFPROBE_VERSION_LINE):
+    snapshot = parse_probe_document(document, probe_version=probe_version)
+    assert snapshot is not None
+    return snapshot
+
+
+def _probe_for(document, **kwargs):
+    return _FakeProbe(_snapshot(document), **kwargs)
 
 
 def _tab(properties, title: str):
@@ -301,7 +331,7 @@ def test_the_window_has_two_tabs_and_they_switch(tmp_path):
     dialog = _dialog(tmp_path / "clip.mp4")
     assert isinstance(dialog.tabs, TopTabHost), "the tabs are the toolkit's host, never QTabWidget"
     assert dialog.tabs.count() == 2
-    assert [dialog.tabs.tabText(index) for index in range(2)] == ["MediaInfo", "RVE"]
+    assert [dialog.tabs.tabText(index) for index in range(2)] == ["Video", "RVE"]
     assert dialog.tabs.currentIndex() == 0, "the probe's output opens first"
     dialog.tabs.setCurrentIndex(1)
     assert dialog.tabs.currentIndex() == 1
@@ -310,157 +340,213 @@ def test_the_window_has_two_tabs_and_they_switch(tmp_path):
 
 def test_each_tab_renders_its_own_document(tmp_path):
     dialog = _dialog(tmp_path / "clip.mp4")
-    media, rve = dialog.documents["MediaInfo"], dialog.documents["RVE"]
+    media, rve = dialog.documents["Video"], dialog.documents["RVE"]
     assert media is not rve
     assert "Codec" in media.text() and "h264" in media.text()
     assert "Added" in rve.text() and "Upscale model" in rve.text()
-    assert "Codec" not in rve.text(), "the probe's rows live on the MediaInfo tab only"
+    assert "Codec" not in rve.text(), "the probe's rows live on the Video tab only"
 
 
-# --- (d) the probe: MediaInfo first, ffmpeg as the fallback -------------------------------------------
+# --- (d) the probe: one shared ffprobe snapshot, caption names ffprobe --------------------------------
 
 
-def test_mediainfo_json_fills_the_video_rows_and_names_the_source(tmp_path):
-    result = properties_module.probe_video_file(
-        str(tmp_path / "hdr.mkv"),
-        mediainfo_reader=lambda _path, _binary: (MI_DOCUMENT, "26.10", ""),
-        # MediaInfo's own `FrameCount` (50 in the fixture) is not a reading this window takes: the app's probe answers
-        # the count and names the reading it used. 49 vs the fixture's 50 is deliberate - the row must follow the
-        # probe, because the pane's number is the probe's.
-        backend_probe=lambda _path: {"frames": 49, "frame_count_measured": "nb_frames"},
-    )
-    assert result.source == "mediainfo 26.10"
-    assert result.fields["container"] == "Matroska"
-    assert result.fields["codec"] == "AVC"
+def test_ffprobe_snapshot_fills_the_video_rows_and_names_the_source(tmp_path):
+    probe = _probe_for(HDR_DOCUMENT, packets=49)
+    result = properties_module.probe_video_file(str(tmp_path / "hdr.mkv"), probe=probe)
+    assert result.source == "ffprobe 7.0"
+    assert result.fields["container"] == "matroska,webm"
+    assert result.fields["codec"] == "h264"
     assert (result.fields["width"], result.fields["height"]) == (320, 240)
     assert result.fields["bit_depth"] == 10
     assert result.fields["chroma_subsampling"] == "4:2:0"
-    assert result.fields["fps"] == 25
-    assert result.fields["frames"] == 49, "the app's one read answers the count, not MediaInfo's FrameCount"
+    assert result.fields["fps"] == 25.0
+    assert result.fields["frames"] == 50, "the container's nb_frames answers the count"
+    assert result.fields["frame_count_measured"] == "nb_frames"
+    assert probe.packet_calls == 0, "a declared count does not start a packet count"
     assert result.fields["duration"] == 2.0
-    assert result.fields["color_space"] == "BT.2020 non-constant"
-    assert result.fields["color_primaries"] == "BT.2020"
-    assert result.fields["color_transfer"] == "PQ"
-    assert result.fields["color_range"] == "Limited"
-    assert result.audio[0]["codec"] == "AAC"
+    assert result.fields["color_space"] == "bt2020nc"
+    assert result.fields["color_primaries"] == "bt2020"
+    assert result.fields["color_transfer"] == "smpte2084"
+    assert result.fields["color_range"] == "tv"
+    assert result.audio[0]["codec"] == "aac"
     assert result.audio[0]["channels"] == 2
     assert result.audio[0]["sample_rate"] == 48000
+    assert result.audio[0]["bit_depth"] == 16
+    assert result.audio[0]["bit_rate"] == 128000
     assert set(result.audio[0]) <= set(properties_module.AUDIO_FIELDS), "a stream dict uses the documented keys"
     assert result.text[0]["language"] == "ru"
+    assert result.text[0]["codec"] == "subrip"
     assert set(result.text[0]) <= set(properties_module.TEXT_FIELDS)
 
     properties = properties_module.build_queue_properties(
         _job(str(tmp_path / "hdr.mkv")), probe=lambda _path: result
     )
-    assert properties.probe_caption == "probe: mediainfo 26.10"
-    rows = _rows(_section(_tab(properties, "MediaInfo"), "Video"))
-    assert rows["Codec"].value == "AVC"
+    assert properties.probe_caption == "probe: ffprobe 7.0"
+    rows = _rows(_section(_tab(properties, "Video"), "Video"))
+    assert rows["Codec"].value == "h264"
     assert rows["Resolution"].value == "320 x 240"
     assert rows["Bit depth"].value == "10 bit"
     assert rows["Chroma subsampling"].value == "4:2:0"
     assert rows["Frame rate"].value == "25 fps"
-    assert rows["Frames"].value == "49 (nb_frames)"
-    assert rows["Colour range"].value == "Limited"
+    assert rows["Frames"].value == "50 (nb_frames)"
+    assert rows["Colour range"].value == "tv"
 
 
-def test_a_mediainfo_file_whose_probe_stayed_silent_says_why_the_frames_row_is_empty(tmp_path):
-    result = properties_module.probe_video_file(
-        str(tmp_path / "hdr.mkv"),
-        mediainfo_reader=lambda _path, _binary: (MI_DOCUMENT, "26.10", ""),
-        backend_probe=lambda _path: {},
+def test_ffprobe_caption_parses_the_version_from_the_first_line(tmp_path):
+    snapshot = _snapshot(HDR_DOCUMENT, probe_version="")
+    probe = _FakeProbe(snapshot, probe_version="")
+    result = properties_module.probe_video_file(str(tmp_path / "hdr.mkv"), probe=probe)
+    assert result.source == "ffprobe"
+    properties = properties_module.build_queue_properties(
+        _job(str(tmp_path / "hdr.mkv")), probe=lambda _path: result
     )
-    assert "frames" not in result.fields, "MediaInfo's FrameCount may be its own duration estimate, not a count"
-    assert "MediaInfo" in result.reasons["frames"]
+    assert properties.probe_caption == "probe: ffprobe"
 
-
-def test_the_ffmpeg_fallback_fills_the_same_rows_and_names_itself(tmp_path):
-    result = properties_module.probe_video_file(
-        str(tmp_path / "sdr.mp4"),
-        mediainfo_reader=_no_mediainfo,
-        header_reader=lambda _path, _ffmpeg: (SDR_HEADER, ""),
-        backend_probe=lambda _path: {},
+    other = properties_module.probe_video_file(
+        "clip.mkv",
+        probe=_FakeProbe(
+            _snapshot(HDR_DOCUMENT, probe_version="ffprobe version 7.1-static Copyright")
+        ),
     )
-    assert result.source == "ffmpeg"
+    assert other.source == "ffprobe 7.1-static"
+
+
+def _estimated_document():
+    return {
+        "format": {"format_name": "matroska,webm", "duration": "2.000000"},
+        "streams": [{
+            "codec_type": "video", "codec_name": "h264", "width": 320, "height": 240,
+            "pix_fmt": "yuv420p", "r_frame_rate": "25/1", "avg_frame_rate": "25/1",
+            "duration": "2.000000",
+        }],
+    }
+
+
+def test_frame_count_uses_the_whole_file_packet_count_when_the_snapshot_only_estimates(tmp_path):
+    probe = _probe_for(_estimated_document(), packets=49)
+    result = properties_module.probe_video_file(str(tmp_path / "clip.mkv"), probe=probe)
+    assert result.fields["frames"] == 49
+    assert result.fields["frame_count_measured"] == "packets"
+    assert probe.packet_calls == 1, "an estimate asks the packet count once, whole file"
+
+    properties = properties_module.build_queue_properties(_job("clip.mkv"), probe=lambda _path: result)
+    rows = _rows(_tab(properties, "Video"))
+    assert rows["Frames"].value == "49 (packets)"
+
+
+@pytest.mark.parametrize("packets", [None, 0, 1])
+def test_frame_count_keeps_the_estimate_when_packet_count_is_unusable(packets):
+    probe = _probe_for(_estimated_document(), packets=packets)
+    result = properties_module.probe_video_file("clip.mkv", probe=probe)
+    assert result.fields["frames"] == 50
+    assert result.fields["frame_count_measured"] == "duration_x_fps"
+    assert probe.packet_calls == 1
+
+
+def test_the_sdr_snapshot_fills_the_video_rows_and_names_itself(tmp_path):
+    result = properties_module.probe_video_file(str(tmp_path / "sdr.mp4"), probe=_probe_for(SDR_DOCUMENT))
+    assert result.source == "ffprobe 7.0"
     properties = properties_module.build_queue_properties(
         _job(str(tmp_path / "sdr.mp4")), probe=lambda _path: result
     )
-    assert properties.probe_caption == "probe: ffmpeg"
-    rows = _rows(_tab(properties, "MediaInfo"))
+    assert properties.probe_caption == "probe: ffprobe 7.0"
+    rows = _rows(_tab(properties, "Video"))
     for label in ("Codec", "Resolution", "Pixel format", "Bit depth", "Frame rate", "Duration"):
-        assert rows[label].value, f"{label} is answered by the ffmpeg path too"
+        assert rows[label].value, f"{label} is answered by the ffprobe snapshot too"
     assert rows["Codec"].value == "h264"
     assert rows["Pixel format"].value == "yuv420p"
     assert rows["Bit depth"].value == "8 bit"
+    assert rows["Colour range"].display_value == properties_module.EM_DASH
 
 
-def test_both_probe_shapes_answer_the_same_video_row_labels():
-    from_mediainfo = properties_module.parse_mediainfo_json(MI_DOCUMENT)[0]
-    from_ffmpeg = properties_module.parse_input_header(SDR_HEADER)
-    mediainfo_rows = _rows(_tab(
-        properties_module.build_queue_properties(
-            _job("x.mkv"), probe=_probe(from_mediainfo, source="mediainfo 26.10")
-        ),
-        "MediaInfo",
-    ))
-    ffmpeg_rows = _rows(_tab(
-        properties_module.build_queue_properties(_job("x.mp4"), probe=_probe(from_ffmpeg, source="ffmpeg")),
-        "MediaInfo",
-    ))
-    assert set(mediainfo_rows) == set(ffmpeg_rows), "a row that disappears with the probe is a row nobody can compare"
-    assert mediainfo_rows["Codec"].value and ffmpeg_rows["Codec"].value
+def test_sdr_and_hdr_snapshots_answer_the_same_video_row_labels():
+    sdr = properties_module.probe_video_file("x.mp4", probe=_probe_for(SDR_DOCUMENT))
+    hdr = properties_module.probe_video_file("x.mkv", probe=_probe_for(HDR_DOCUMENT))
+    sdr_rows = _rows(_section(_tab(
+        properties_module.build_queue_properties(_job("x.mp4"), probe=lambda _path: sdr), "Video"
+    ), "Video"))
+    hdr_rows = _rows(_section(_tab(
+        properties_module.build_queue_properties(_job("x.mkv"), probe=lambda _path: hdr), "Video"
+    ), "Video"))
+    assert set(sdr_rows) == set(hdr_rows), "a row that disappears with the probe is a row nobody can compare"
+    assert sdr_rows["Codec"].value and hdr_rows["Codec"].value
 
 
-def test_a_field_the_chosen_probe_cannot_answer_is_an_em_dash_with_its_reason(tmp_path):
-    result = properties_module.probe_video_file(
-        str(tmp_path / "hdr.mkv"), mediainfo_reader=lambda _path, _binary: (MI_DOCUMENT, "26.10", "")
-    )
+def test_a_field_the_probe_cannot_answer_is_an_em_dash_with_its_reason(tmp_path):
+    document = {
+        "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "2.000000"},
+        "streams": [{
+            "codec_type": "video", "codec_name": "h264", "width": 320, "height": 240,
+            "r_frame_rate": "25/1", "avg_frame_rate": "25/1", "duration": "2.000000",
+        }],
+    }
+    result = properties_module.probe_video_file(str(tmp_path / "clip.mp4"), probe=_probe_for(document))
     properties = properties_module.build_queue_properties(
-        _job(str(tmp_path / "hdr.mkv")), probe=lambda _path: result
+        _job(str(tmp_path / "clip.mp4")), probe=lambda _path: result
     )
-    rows = _rows(_tab(properties, "MediaInfo"))
-    assert rows["Pixel format"].value == "", "MediaInfo does not name ffmpeg's pixel format"
+    rows = _rows(_tab(properties, "Video"))
+    assert rows["Pixel format"].value == "", "the file declares no pixel format"
     assert rows["Pixel format"].display_value == properties_module.EM_DASH == "—"
-    assert "mediainfo" in rows["Pixel format"].reason.lower()
+    assert "pixel format" in rows["Pixel format"].reason.lower()
+    assert rows["Bit depth"].value == "", "no pixel format means no invented bit depth"
+    assert rows["Bit depth"].display_value == "—"
 
 
-def test_audio_and_subtitle_streams_are_reported_from_mediainfo(tmp_path):
-    result = properties_module.probe_video_file(
-        str(tmp_path / "hdr.mkv"), mediainfo_reader=lambda _path, _binary: (MI_DOCUMENT, "26.10", "")
+def test_an_audio_only_or_cover_art_file_does_not_invent_a_bit_depth():
+    snapshot = _snapshot(AUDIO_ONLY_DOCUMENT)
+    assert snapshot.video_stream is None
+    assert snapshot.fields["bit_depth"] is None, "no video stream means no bit depth, not 8"
+    result = properties_module.probe_video_file("song.mp3", probe=_FakeProbe(snapshot))
+    assert "bit_depth" not in result.fields
+    properties = properties_module.build_queue_properties(_job("song.mp3"), probe=lambda _path: result)
+    rows = _rows(_tab(properties, "Video"))
+    assert rows["Bit depth"].display_value == properties_module.EM_DASH
+    assert "bit depth" in rows["Bit depth"].reason.lower()
+
+
+def test_a_snapshot_without_a_pixel_format_cannot_show_a_bit_depth():
+    snapshot = VideoProbeSnapshot(
+        fields={"codec": None, "width": 0, "height": 0, "pixel_format": None, "bit_depth": 8,
+                "fps": 0.0, "frames": 0, "duration": 0.0, "frame_count_measured": "duration_x_fps"},
+        audio=(), text=(), video_stream=None, format={}, probe_version=FFPROBE_VERSION_LINE,
     )
+    result = properties_module.probe_video_file("song.mp3", probe=_FakeProbe(snapshot))
+    assert "bit_depth" not in result.fields
+
+
+def test_audio_and_subtitle_streams_are_reported_from_the_ffprobe_snapshot(tmp_path):
+    result = properties_module.probe_video_file(str(tmp_path / "hdr.mkv"), probe=_probe_for(HDR_DOCUMENT))
     properties = properties_module.build_queue_properties(
         _job(str(tmp_path / "hdr.mkv")), probe=lambda _path: result
     )
-    media = _tab(properties, "MediaInfo")
-    titles = [section.title for section in media.sections]
+    video = _tab(properties, "Video")
+    titles = [section.title for section in video.sections]
     assert "Audio 1" in titles and "Subtitle 1" in titles
-    audio = _rows(_section(media, "Audio 1"))
-    assert audio["Codec"].value == "AAC"
+    audio = _rows(_section(video, "Audio 1"))
+    assert audio["Codec"].value == "aac"
     assert audio["Channels"].value == "2"
     assert audio["Sample rate"].value == "48000 Hz"
-    assert audio["Language"].value == "en"
-    assert audio["Bit rate"].value == "128 kb/s", "MediaInfo reports bits/s; the row keeps a readable unit"
-    subtitle = _rows(_section(media, "Subtitle 1"))
+    assert audio["Bit depth"].value == "16 bit"
+    assert audio["Language"].value == "eng"
+    assert audio["Bit rate"].value == "128 kb/s", "ffprobe reports bits/s; the row keeps a readable unit"
+    subtitle = _rows(_section(video, "Subtitle 1"))
     assert subtitle["Language"].value == "ru"
+    assert subtitle["Codec"].value == "subrip"
 
 
-def test_audio_and_subtitle_streams_are_reported_from_the_ffmpeg_header(tmp_path):
-    result = properties_module.probe_video_file(
-        str(tmp_path / "av.mp4"),
-        mediainfo_reader=_no_mediainfo,
-        header_reader=lambda _path, _ffmpeg: (AV_HEADER, ""),
-        backend_probe=lambda _path: {},
-    )
+def test_audio_and_subtitle_streams_are_reported_for_a_muxed_file(tmp_path):
+    result = properties_module.probe_video_file(str(tmp_path / "av.mp4"), probe=_probe_for(AV_DOCUMENT))
     properties = properties_module.build_queue_properties(
         _job(str(tmp_path / "av.mp4")), probe=lambda _path: result
     )
-    media = _tab(properties, "MediaInfo")
-    audio = _rows(_section(media, "Audio 1"))
+    video = _tab(properties, "Video")
+    audio = _rows(_section(video, "Audio 1"))
     assert audio["Codec"].value == "aac"
     assert audio["Sample rate"].value == "48000 Hz"
-    assert audio["Channels"].value == "stereo", "ffmpeg names the layout; the row keeps the probe's own word"
+    assert audio["Channels"].value == "2", "ffprobe reports the channel count"
     assert audio["Language"].value == "eng"
     assert audio["Bit rate"].value == "128 kb/s"
-    subtitle = _rows(_section(media, "Subtitle 1"))
+    subtitle = _rows(_section(video, "Subtitle 1"))
     assert subtitle["Codec"].value == "mov_text"
     assert subtitle["Language"].value == "rus"
 
@@ -469,8 +555,8 @@ def test_a_file_with_no_audio_says_so_instead_of_omitting_the_group(tmp_path):
     properties = properties_module.build_queue_properties(
         _job(str(tmp_path / "clip.mp4")), probe=_probe(_MEASURED)
     )
-    media = _tab(properties, "MediaInfo")
-    audio = _section(media, "Audio")
+    video = _tab(properties, "Video")
+    audio = _section(video, "Audio")
     assert audio.rows[0].display_value == properties_module.EM_DASH
     assert "no audio stream" in audio.rows[0].reason
 
@@ -485,9 +571,9 @@ def test_rows_are_filled_from_the_probe_value_for_value(tmp_path):
     properties = properties_module.build_queue_properties(
         _job(str(path)), row=0, row_count=1, selected_count=1, probe=_probe(_MEASURED)
     )
-    rows = _rows(_tab(properties, "MediaInfo"))
+    rows = _rows(_tab(properties, "Video"))
 
-    assert [section.title for section in _tab(properties, "MediaInfo").sections] == [
+    assert [section.title for section in _tab(properties, "Video").sections] == [
         "File", "Video", "Audio", "Subtitles"
     ]
     assert rows["Container"].value == "mov,mp4,m4a,3gp,3g2,mj2"
@@ -514,7 +600,7 @@ def test_a_field_the_probe_could_not_answer_is_an_em_dash_with_its_reason(tmp_pa
         selected_count=1,
         probe=_probe(_MEASURED, {"color_range": "the file does not declare a colour range"}),
     )
-    rows = _rows(_tab(properties, "MediaInfo"))
+    rows = _rows(_tab(properties, "Video"))
     assert rows["Colour range"].value == "", "a missing measurement is not a value"
     assert rows["Colour range"].display_value == properties_module.EM_DASH == "—"
     assert rows["Colour range"].reason == "the file does not declare a colour range"
@@ -528,7 +614,7 @@ def test_a_missing_value_paints_and_copies_only_the_em_dash(tmp_path):
         _job(str(path)), probe=_probe(_MEASURED, {"color_range": reason})
     )
     label_cell, value_cell = properties_module._row_cells(
-        _rows(_tab(properties, "MediaInfo"))["Colour range"]
+        _rows(_tab(properties, "Video"))["Colour range"]
     )
     assert [span.text for span in value_cell] == [properties_module.EM_DASH], "no caption beside the dash"
     text = properties.as_plain_text()
@@ -573,12 +659,24 @@ def test_the_document_carries_the_same_values_the_model_has(tmp_path):
     assert "—" in rendered
 
 
+def test_both_property_tabs_enable_the_scroll_edge_fade(tmp_path):
+    """The Properties window is a separate top-level, so it must enable the fade its scroll areas carry."""
+    from sli_ui_toolkit.widgets import OverlayScrollArea
+
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(b"x" * 10)
+    dialog = _dialog(path)
+    areas = dialog.findChildren(OverlayScrollArea)
+    assert len(areas) == len(dialog.properties.tabs) == 2
+    assert all(area.edge_fade_enabled() for area in areas)
+
+
 def test_a_file_that_is_not_there_still_opens_with_em_dashes(tmp_path):
     missing = tmp_path / "gone.mp4"
     properties = properties_module.build_queue_properties(
         _job(str(missing)), row=0, row_count=1, selected_count=1, probe=_probe({})
     )
-    media_rows = _rows(_tab(properties, "MediaInfo"))
+    media_rows = _rows(_tab(properties, "Video"))
     assert media_rows["Codec"].display_value == "—"
     assert media_rows["Codec"].reason, "a missing value always says why"
     rve_rows = _rows(_tab(properties, "RVE"))
@@ -837,85 +935,108 @@ def test_the_window_is_built_from_toolkit_controls_only(tmp_path):
     assert dialog.findChildren(widgets.TopTabHost), "the two tabs are the toolkit host"
 
 
-# --- the probe's own rules, pinned on real ffmpeg output ----------------------------------------------
+# --- the probe's own rules: ffprobe snapshots and fail-open behavior ----------------------------------
 
 
-def test_parse_input_header_reads_the_fields_ffmpeg_printed():
-    fields = properties_module.parse_input_header(SDR_HEADER)
-    assert fields["container"] == "mov,mp4,m4a,3gp,3g2,mj2"
-    assert fields["codec"] == "h264"
-    assert fields["width"] == 320
-    assert fields["height"] == 240
-    assert fields["pixel_format"] == "yuv420p"
-    assert fields["bit_depth"] == 8
-    assert fields["fps"] == 25
-    assert fields["duration"] == 2.0
-    assert "color_range" not in fields, "ffmpeg printed no range for this file: absent, not 'tv'"
-    assert "color_primaries" not in fields
+def test_ffprobe_snapshot_reports_fields_verbatim_and_absent_ones_stay_absent():
+    result = properties_module.probe_video_file("sdr.mp4", probe=_probe_for(SDR_DOCUMENT))
+    assert result.fields["container"] == "mov,mp4,m4a,3gp,3g2,mj2"
+    assert result.fields["codec"] == "h264"
+    assert (result.fields["width"], result.fields["height"]) == (320, 240)
+    assert result.fields["pixel_format"] == "yuv420p"
+    assert result.fields["bit_depth"] == 8
+    assert result.fields["fps"] == 25.0
+    assert result.fields["duration"] == 2.0
+    assert "color_range" not in result.fields, "absent in the document: no invented default"
+    assert "color_primaries" not in result.fields
 
 
-def test_parse_input_header_reads_hdr_range_and_colours_and_refuses_unknown():
-    fields = properties_module.parse_input_header(HDR_HEADER)
-    assert fields["pixel_format"] == "yuv420p10le"
-    assert fields["bit_depth"] == 10
-    assert fields["color_range"] == "tv"
-    assert fields["color_space"] == "bt2020nc"
-    assert "color_primaries" not in fields, "ffmpeg printed 'unknown': that is not a measurement"
-    assert "color_transfer" not in fields
+def test_ffprobe_snapshot_drops_unknown_colour_placeholders():
+    document = {
+        "format": {"format_name": "matroska", "duration": "1.0"},
+        "streams": [{
+            "codec_type": "video", "codec_name": "h264", "width": 64, "height": 64,
+            "pix_fmt": "yuv420p", "r_frame_rate": "25/1", "color_space": "bt2020nc",
+            "color_primaries": "unknown", "color_transfer": "unknown", "color_range": "limited",
+        }],
+    }
+    result = properties_module.probe_video_file("hdr.mkv", probe=_probe_for(document))
+    assert result.fields["color_space"] == "bt2020nc"
+    assert result.fields["color_range"] == "tv"
+    assert "color_primaries" not in result.fields
+    assert "color_transfer" not in result.fields
 
 
-def test_parse_input_header_answers_nothing_for_an_unreadable_input():
-    assert properties_module.parse_input_header(NO_INPUT_TEXT) == {}
-
-
-def test_probe_without_an_ffmpeg_binary_says_so_instead_of_guessing(tmp_path):
+def test_probe_without_ffprobe_fails_open_with_em_dashes_and_a_reason(tmp_path, monkeypatch):
     path = tmp_path / "clip.mp4"
     path.write_bytes(b"x" * 10)
-    result = properties_module.probe_video_file(
-        str(path),
-        ffmpeg_path=str(tmp_path / "no-ffmpeg-here"),
-        mediainfo_reader=_no_mediainfo,
-        backend_probe=lambda _path: {},
-    )
+    import backend.src.utils.ffprobe as ffprobe_module
+
+    monkeypatch.setattr(ffprobe_module, "resolve_ffprobe", lambda *_args, **_kwargs: None)
+    result = properties_module.probe_video_file(str(path))
     assert result.fields == {}
-    assert result.reasons["codec"], "the window needs a reason for every empty field"
-    assert "ffmpeg" in result.reasons["codec"]
+    assert result.source == ""
+    assert "ffprobe" in result.error.lower()
+    assert "ffprobe" in result.reasons["codec"].lower()
 
-    rows = _rows(_tab(
-        properties_module.build_queue_properties(_job(str(path)), probe=lambda _path: result), "MediaInfo"
-    ))
-    assert "ffmpeg" in rows["Resolution"].reason, "a pair-of-fields row keeps the probe's own reason"
+    properties = properties_module.build_queue_properties(_job(str(path)), probe=lambda _path: result)
+    assert properties.probe_caption == "probe: no probe answered"
+    rows = _rows(_tab(properties, "Video"))
+    assert rows["Codec"].display_value == properties_module.EM_DASH == "—"
+    assert "ffprobe" in rows["Codec"].reason.lower()
+    assert rows["Resolution"].display_value == "—"
+    assert "ffprobe" in rows["Resolution"].reason.lower()
 
 
-def test_probe_takes_the_frame_count_from_the_backend_and_the_rest_from_the_header():
+def test_probe_without_a_reason_still_names_ffprobe():
+    result = properties_module.probe_video_file("clip.mp4", probe=_FakeProbe(None))
+    assert result.fields == {}
+    assert "ffprobe" in result.error.lower()
+    assert result.source == ""
+
+
+def test_probe_uses_the_shared_video_probe_with_the_given_paths(monkeypatch):
+    calls = []
+
+    class _CapturingProbe:
+        def __init__(self, path, *, ffprobe_path=None, ffmpeg_path=None):
+            calls.append((path, ffprobe_path, ffmpeg_path))
+            self.reason = "ffprobe is not available"
+            self.probe_version = ""
+
+        def snapshot(self):
+            return None
+
+    monkeypatch.setattr(properties_module, "VideoProbe", _CapturingProbe)
     result = properties_module.probe_video_file(
-        "clip.mp4",
-        mediainfo_reader=_no_mediainfo,
-        header_reader=lambda _path, _ffmpeg: (SDR_HEADER, ""),
-        backend_probe=lambda _path: {"frames": 50, "width": 640, "height": 480, "fps": 60.0, "duration": 0.83},
+        "/videos/clip.mp4", ffprobe_path="/bin/ffprobe", ffmpeg_path="/bin/ffmpeg"
     )
-    assert result.fields["width"] == 320 and result.fields["height"] == 240, "the file's own header wins"
-    assert result.fields["fps"] == 25
-    assert result.fields["duration"] == 2.0
-    assert result.fields["frames"] == 50, "only the app's own probe knows the frame count"
-    assert "frames" not in result.reasons
+    assert calls == [("/videos/clip.mp4", "/bin/ffprobe", "/bin/ffmpeg")]
+    assert result.fields == {}
+    assert result.error == "ffprobe is not available"
 
 
-def test_mediainfo_wins_over_ffmpeg_when_both_could_answer(tmp_path):
-    """The preferred probe is asked first; the fallback is not even started when it answers."""
-    started = []
+def test_probe_resolves_bundled_default_paths_from_constants(monkeypatch):
+    from src import constants as app_constants
 
-    def ffmpeg_that_must_not_run(*_args, **_kwargs):
-        started.append(True)
-        return "", "should not be called"
+    monkeypatch.setattr(app_constants, "FFPROBE_PATH", "/app/bin/ffprobe")
+    monkeypatch.setattr(app_constants, "FFMPEG_PATH", "/app/bin/ffmpeg")
+    calls = []
 
-    result = properties_module.probe_video_file(
-        str(tmp_path / "hdr.mkv"),
-        mediainfo_reader=lambda _path, _binary: (MI_DOCUMENT, "26.10", ""),
-        header_reader=ffmpeg_that_must_not_run,
-    )
-    assert started == [], "MediaInfo answered, so ffmpeg was not started"
-    assert result.source == "mediainfo 26.10"
+    class _CapturingProbe:
+        def __init__(self, path, *, ffprobe_path=None, ffmpeg_path=None):
+            calls.append((path, ffprobe_path, ffmpeg_path))
+            self.reason = "ffprobe is not available"
+            self.probe_version = ""
+
+        def snapshot(self):
+            return None
+
+    monkeypatch.setattr(properties_module, "VideoProbe", _CapturingProbe)
+    result = properties_module.probe_video_file("/videos/clip.mp4")
+    assert calls == [("/videos/clip.mp4", "/app/bin/ffprobe", "/app/bin/ffmpeg")]
+    assert result.fields == {}
+    assert result.error == "ffprobe is not available"
 
 
 def test_the_dialog_tabs_use_the_main_windows_strip_style(tmp_path):

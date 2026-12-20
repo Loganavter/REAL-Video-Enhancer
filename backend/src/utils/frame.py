@@ -389,22 +389,25 @@ class Frame:
     def _is_raw_payload(self) -> bool:
         """True when the tensor IS the pipe payload rather than an RGB image.
 
-        The int8 body's tail can write the packed yuv420p payload itself (`RVE_TAIL_YUV`, the row
-        rve-tail-csc-yuv-2026-11-20 path): then the frame holds one flat uint8 buffer of
-        `w*h + 2*(h//2)*(w//2)` bytes and the pack must COPY it, not run the colour conversion. A
-        one-dimensional uint8 tensor cannot be anything else here - an image is (1, 3, H, W), fp16 or
-        16-bit.
+        The int8 body's tail can write the packed payload itself: 8-bit yuv420p (`RVE_TAIL_YUV`, the row
+        rve-tail-csc-yuv-2026-11-20 path) as one flat uint8 buffer of `w*h + 2*(h//2)*(w//2)` bytes, or
+        10-bit yuv420p10le (`RVE_TAIL_YUV10`) as one flat uint16 buffer of the same sample count (12 bytes
+        per input pixel). The pack must COPY it, not run the colour conversion. A one-dimensional uint8
+        or uint16 tensor cannot be anything else here - an image is (1, 3, H, W), fp16 or 16-bit.
         """
         tensor = self._tensor
         if tensor is None or _torch is None or not isinstance(tensor, _torch.Tensor):
             return False
-        return tensor.dim() == 1 and tensor.dtype == _torch.uint8
+        if tensor.dim() != 1:
+            return False
+        uint16 = getattr(_torch, "uint16", None)
+        return tensor.dtype == _torch.uint8 or (uint16 is not None and tensor.dtype == uint16)
 
     def _raw_payload_bytes(self):
         """One DMA to the host, no conversion and no per-frame host copy.
 
-        Exactly the object `tensor_to_yuv420p` returned (a flat uint8 array the writer pipes), minus
-        the YCbCr arithmetic that now lives in the tail kernel.
+        Exactly the object `tensor_to_yuv420p` / `tensor_to_yuv420p10` returned (a flat uint8 or uint16
+        array the writer pipes), minus the YCbCr arithmetic that now lives in the tail kernel.
         """
         return self._tensor.reshape(-1).cpu().numpy()
 
@@ -479,9 +482,11 @@ class Frame:
     def _fill_pooled_payload(self) -> memoryview:
         """Acquire a slot and convert the tensor straight into it. Blocks if the writer lags."""
         numel = self._pooled_numel()
-        pool = _torch_utils.pinned_slots(
-            self.pool_slots, numel, _output_buffer_dtype(self.high_bitdepth)
-        )
+        # A raw payload already carries its sample width (uint8 yuv420p / uint16 yuv420p10le); following
+        # its own dtype keeps the copy exact even if the frame's high_bitdepth flag and the payload
+        # disagree. Image frames keep the existing bit-depth rule.
+        pool_dtype = self._tensor.dtype if self._is_raw_payload() else _output_buffer_dtype(self.high_bitdepth)
+        pool = _torch_utils.pinned_slots(self.pool_slots, numel, pool_dtype)
         slot, view = pool.acquire()
         if pool.announce():
             # After the acquire: `num_bytes` is known only once a slot has been allocated, and the first version

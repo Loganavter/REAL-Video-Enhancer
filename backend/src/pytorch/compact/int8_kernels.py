@@ -24,7 +24,7 @@ except Exception:          # pragma: no cover - older triton
     _rint = None
 
 __all__ = ["body_prologue_kernel", "hop_padded_kernel", "head_int8_kernel", "tail_int8_kernel",
-           "tail_int8_shuffle_kernel", "tail_int8_yuv_kernel",
+           "tail_int8_shuffle_kernel", "tail_int8_yuv_kernel", "tail_int8_yuv10_kernel",
            "quantise_nchw_to_nhwc", "quantise_nchw_to_nhwc_prelu",
            "quantise_nhwc", "quantise_nhwc_prelu",
            "dequantise_nhwc_to_nchw", "dequantise_nhwc"]
@@ -331,6 +331,69 @@ def tail_int8_yuv_kernel(x_ptr, w_ptr, sigma_ptr, bias_ptr, lr_ptr, y_ptr, H, W,
     n = H * W
     tl.store(y_ptr + 4 * n + rows, uq.to(tl.uint8))
     tl.store(y_ptr + 5 * n + rows, vq.to(tl.uint8))
+
+
+@triton.jit
+def tail_int8_yuv10_kernel(x_ptr, w_ptr, sigma_ptr, bias_ptr, lr_ptr, y_ptr, H, W, BLOCK_M: tl.constexpr,
+                           CIN: tl.constexpr, COUT: tl.constexpr, COUT_PAD: tl.constexpr,
+                           SCALE: tl.constexpr, KR: tl.constexpr, KG: tl.constexpr, KB: tl.constexpr):
+    """Tail conv + shuffle + residual + 10-bit limited-range colour, writing planar yuv420p10le.
+
+    The 8-bit `tail_int8_yuv_kernel` writes uint8 BT.709 limited-range yuv420p. This is its 10-bit sibling:
+    each input pixel still produces a 2x2 block whose four luma samples and one averaged chroma sample are
+    register-local, and the output is three uint16 planes (Y: 4n samples, U/V: n samples each; 12 bytes per
+    input pixel). The luma coefficients are constexprs so bt709 and bt2020 compile to separate kernels; the
+    limited-range scale/offset/clamp match `TorchUtils.tensor_to_yuv420p10` (876/64/64..940 and
+    896/512/64..960).
+
+    Arithmetic order differs from the shipped fp16 RGB tail + fp16 packer (fp32 here, fp16 there), so this is
+    a different-arithmetic change judged on renders and on the kernel-vs-packer comparison, not on bit identity.
+    """
+    pid = tl.program_id(0)
+    rows = pid * BLOCK_M + tl.arange(0, BLOCK_M)
+    h = rows // W
+    w = rows % W
+    n_pix = H * W
+    row_mask = rows < n_pix
+    li = tl.arange(0, CIN)
+    lo = tl.arange(0, COUT_PAD)
+    acc = tl.zeros((BLOCK_M, COUT_PAD), dtype=tl.int32)
+    for tap in tl.range(0, 9, num_stages=1):
+        dy = tap // 3 - 1
+        dx = tap % 3 - 1
+        yy = h + dy
+        xx = w + dx
+        inside = row_mask & (yy >= 0) & (yy < H) & (xx >= 0) & (xx < W)
+        a = tl.load(x_ptr + ((yy * W + xx)[:, None] * CIN + li[None, :]), mask=inside[:, None], other=0)
+        b = tl.load(w_ptr + tap * CIN * COUT_PAD + li[:, None] * COUT_PAD + lo[None, :])
+        acc += tl.dot(a, b, out_dtype=tl.int32)
+    v = acc.to(tl.float32) * tl.load(sigma_ptr + lo)[None, :] + tl.load(bias_ptr + lo)[None, :]
+    v3 = tl.reshape(v, (BLOCK_M, 4, SCALE * SCALE))     # [channel][subpixel], torch's pixel_shuffle order
+    ch = tl.arange(0, 4)
+    wy = tl.where(ch == 0, KR, tl.where(ch == 1, KG, tl.where(ch == 2, KB, 0.0)))
+    uf = 0.5 / (1.0 - KB)
+    vf = 0.5 / (1.0 - KR)
+    wu = tl.where(ch == 0, -KR * uf, tl.where(ch == 1, -KG * uf, tl.where(ch == 2, 0.5, 0.0)))
+    wv = tl.where(ch == 0, 0.5, tl.where(ch == 1, -KG * vf, tl.where(ch == 2, -KB * vf, 0.0)))
+    y4 = tl.sum(v3 * wy[None, :, None], 1)              # (BLOCK_M, 4)
+    u4 = tl.sum(v3 * wu[None, :, None], 1)
+    w4 = tl.sum(v3 * wv[None, :, None], 1)
+    lr_r = tl.load(lr_ptr + rows, mask=row_mask, other=0.0).to(tl.float32)
+    lr_g = tl.load(lr_ptr + n_pix + rows, mask=row_mask, other=0.0).to(tl.float32)
+    lr_b = tl.load(lr_ptr + 2 * n_pix + rows, mask=row_mask, other=0.0).to(tl.float32)
+    y_res = lr_r * KR + lr_g * KG + lr_b * KB
+    u_res = (lr_b - y_res) * uf
+    v_res = (lr_r - y_res) * vf
+    yq = tl.minimum(tl.maximum(tl.floor((y4 + y_res[:, None]) * 876.0 + 64.0 + 0.5), 64.0), 940.0)
+    uq = tl.minimum(tl.maximum(tl.floor((tl.sum(u4, 1) / 4.0 + u_res) * 896.0 + 512.0 + 0.5), 64.0), 960.0)
+    vq = tl.minimum(tl.maximum(tl.floor((tl.sum(w4, 1) / 4.0 + v_res) * 896.0 + 512.0 + 0.5), 64.0), 960.0)
+    sub = tl.arange(0, SCALE * SCALE)
+    sy = sub // SCALE
+    sx = sub % SCALE
+    y_idx = (h[:, None] * SCALE + sy[None, :]) * (W * SCALE) + (w[:, None] * SCALE + sx[None, :])
+    tl.store(y_ptr + y_idx, yq.to(tl.uint16), mask=row_mask[:, None])
+    tl.store(y_ptr + 4 * n_pix + rows, uq.to(tl.uint16), mask=row_mask)
+    tl.store(y_ptr + 5 * n_pix + rows, vq.to(tl.uint16), mask=row_mask)
 
 
 @triton.jit
