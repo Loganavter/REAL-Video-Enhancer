@@ -16,6 +16,7 @@ _spec.loader.exec_module(_preflight)
 normalize_mode = _preflight.normalize_mode
 resolve_preflight = _preflight.resolve_preflight
 format_decision = _preflight.format_decision
+generation_for_capability = _preflight.generation_for_capability
 
 W, H = 854, 480
 COMPACT_PARAMS = 603532
@@ -556,3 +557,60 @@ def test_default_calibration_arguments_reproduce_base_decisions():
             **kwargs,
         )
         assert explicit == base
+
+
+# --- generation-aware anchors with base fallback -----------------------------------------------
+
+
+def test_generation_for_capability_maps_nvidia_families():
+    assert generation_for_capability("7.5") == "turing"
+    assert generation_for_capability("8.0") == "ampere"
+    assert generation_for_capability("8.6") == "ampere"
+    assert generation_for_capability("8.9") == "ada"
+    assert generation_for_capability((12, 0)) == "blackwell"
+    assert generation_for_capability("9.0") is None
+    assert generation_for_capability(None) is None
+
+
+def test_generation_anchor_wins_and_missing_generation_falls_back_to_base(monkeypatch):
+    # Base Ada table: short Compact clip chooses RTX/fast.
+    base_short = resolve_preflight("auto", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 240)
+    assert base_short.resolved == "fast"
+
+    # A generation-specific row can flip the same decision; other generations keep base.
+    monkeypatch.setitem(_preflight._GENERATION_PROFILES, "blackwell", {
+        "RealESRGAN Compact": [(COMPACT_PARAMS, 0.1, 0.001, 10.0, 1.0)],
+    })
+    blackwell_short = resolve_preflight(
+        "auto", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 240, generation="blackwell",
+    )
+    assert blackwell_short.resolved == "best"
+    assert blackwell_short.generation == "blackwell"
+    assert blackwell_short.best_total_s == approx(0.1 + 240 * 0.000001, rel=1e-6)
+    assert blackwell_short.fast_total_s == approx(10.0 + 240 * 0.001, rel=1e-6)
+    assert "generation blackwell" in format_decision(blackwell_short)
+
+    turing_short = resolve_preflight(
+        "auto", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 240, generation="turing",
+    )
+    assert turing_short.resolved == "fast"
+    assert turing_short.generation == "turing"
+    assert turing_short.fast_total_s == base_short.fast_total_s
+
+    # An unknown capability normalizes to no generation and uses the base table.
+    unknown = resolve_preflight(
+        "auto", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 240, generation="9.0",
+    )
+    assert unknown.generation is None or unknown.generation not in _preflight._GENERATION_PROFILES
+    assert unknown.resolved == "fast"
+
+
+def test_estimate_uses_generation_anchor_components(monkeypatch):
+    monkeypatch.setitem(_preflight._GENERATION_PROFILES, "ampere", {
+        "OmniSR": [(OMNISR_PARAMS, 1.0, 2.0, 3.0, 4.0)],
+    })
+    fast, best = _preflight.estimate(
+        "OmniSR", OMNISR_PARAMS, W, H, 1000, generation="ampere",
+    )
+    assert fast == approx(3.0 + 1000 * 0.004, rel=1e-6)
+    assert best == approx(1.0 + 1000 * 0.002, rel=1e-6)

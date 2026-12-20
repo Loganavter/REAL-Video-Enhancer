@@ -55,6 +55,12 @@ The sources of truth are:
   `resolve_preflight` compares `build + frames × ms/frame`, prefers a cached
   engine first, honours `RVE_TRT_FLAVOR`, and falls back to RTX/fast for any
   unmeasured architecture or missing standard anchor.
+- `backend/src/pytorch/preflight.py::_GENERATION_PROFILES` — optional
+  generation-keyed overrides (`turing`, `ampere`, `ada`, `blackwell`, …). The
+  caller passes the GPU generation derived from compute capability; if that
+  generation has an entry for the architecture it is used, otherwise the base
+  `_PROFILES` table is the fallback. A missing generation or a missing model in
+  that generation never fails — it simply takes the best available table.
 - `backend/src/pytorch/trt_level_adapter.py` — level-5 builder anchors
   (`_BUILD5_ANCHORS`, `LEVEL5_ARCHITECTURES`) and the 300 s default build
   budget used by `--trt_optimization_level auto`.
@@ -90,6 +96,44 @@ the `_BUILD5_ANCHORS` families and one currently unmeasured/fallback family
 (RIFE or NAFNet/RTMoSR) to prove the fallback path. If a standard build is too
 expensive to run in the gate, record the skip explicitly in the map/report
 rather than silently keeping a stale anchor.
+
+## GPU generations (contribution slots)
+
+TensorRT tactics and kernel selection are architecture-specific: Turing,
+Ampere, Ada and Blackwell can pick different tactics for the same graph, and a
+layer/fusion census from one generation is not a prediction for another. The
+baked `_PROFILES` / `_BUILD5_ANCHORS` values above were measured on an
+**RTX 4060 Ti (Ada, compute capability 8.9)** and must not be treated as
+universal.
+
+This table is the contribution layout for per-generation measurements. A row
+is "measured" only when the full map (all `_PROFILES` anchors and the
+`_BUILD5_ANCHORS` families) has same-session interleaved numbers, layer
+census, parity and the hardware fingerprint recorded.
+
+| Generation | Example cards | Compute capability | Baked map status | Measured by / evidence |
+|---|---|---:|---|---|
+| Turing | RTX 20xx | 7.5 | unmeasured | wanted |
+| Ampere | RTX 30xx / RTX A | 8.6 / 8.0 | unmeasured | wanted |
+| Ada | RTX 40xx | 8.9 | **RTX 4060 Ti baseline only** | 2026-12-21 PReLU example + existing `_PROFILES` anchors |
+| Blackwell | RTX 50xx | 12.0 | unmeasured | wanted |
+
+How to fill a generation row:
+
+1. Record `gpu_name`, `compute_capability`, `driver_version`, `cuda_version`,
+   `tensorrt_version`, `torch_tensorrt_version` and `flavor` in the benchmark
+   record (the local `gpu-profile.json` hardware fingerprint already keys on
+   these fields).
+2. Run the full anchor matrix for that generation (not only Compact) under the
+   GPU lock, with same-session interleaved rounds, layer census and parity.
+3. Store machine-specific results in `gpu-profile.json`; if the generation's
+   numbers should become defaults, add its rows under
+   `preflight._GENERATION_PROFILES["<generation>"][arch]` (the base `_PROFILES`
+   table stays as the fallback for every generation/arch without an entry).
+   Until then, use the profile overrides or the `build_scale` /
+   `runtime_scale` calibration hooks.
+4. Do not infer tactics from the card name: inspect the built plan with
+   `inspect_plan.py` and record the layer/fusion census for that generation.
 
 ## TensorRT stack update gate
 

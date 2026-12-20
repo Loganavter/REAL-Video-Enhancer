@@ -343,6 +343,7 @@ class UpscalePytorch:
                 from .preflight import (
                     candidate_flavors,
                     format_decision,
+                    generation_for_capability,
                     resolve_preflight,
                 )
                 from .trt_engine_cache import (
@@ -373,6 +374,11 @@ class UpscalePytorch:
                     f"_max-{self.trt_max_shape[0]}x{self.trt_max_shape[1]}"
                 )
                 gpu_name = torch.cuda.get_device_name(self.device)
+                try:
+                    capability = torch.cuda.get_device_capability(self.device)
+                except Exception:
+                    capability = None
+                generation = generation_for_capability(capability)
                 head_pad = 0
                 if getattr(self, "upscale_model_wrapper", None) is not None:
                     head_pad = int(self.upscale_model_wrapper.get_head_pad() or 0)
@@ -435,6 +441,7 @@ class UpscalePytorch:
                     profile_path=getattr(self, "profile_path", None),
                     precision=precision_label,
                     opt_level=resolved_opt_level,
+                    generation=generation,
                 )
                 from . import tensor_rt_handler as _trt_handler_module
                 from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
@@ -488,6 +495,7 @@ class UpscalePytorch:
                     pinned_flavor=pin_env if pin_env in FLAVORS else None,
                     measured_build_s=measured_build_s or None,
                     measured_ms_per_frame=measured_ms_per_frame or None,
+                    generation=generation,
                 )
                 log(format_decision(self.preflight_decision))
                 chosen_flavor = self.preflight_decision.flavor or selectable[0]

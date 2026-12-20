@@ -30,7 +30,12 @@ from .gpu_profile import (
     HardwareFingerprint,
     MeasurementRecord,
 )
-from .preflight import candidate_flavors, resolve_preflight
+from .preflight import (
+    candidate_flavors,
+    generation_for_capability,
+    normalize_generation,
+    resolve_preflight,
+)
 from .trt_engine_cache import EngineIdentity, cached_engine_flavors
 from .trt_flavor import (
     FLAVOR_AUTO,
@@ -495,6 +500,7 @@ def ensure_runtime_flavor(
     device_probe: object = None,
     precision: str = "fp16",
     opt_level: int | None = None,
+    generation: str | None = None,
 ) -> TrtFlavorDecision:
     """Ensure one vendor root is active before torch_tensorrt/tensorrt are imported.
 
@@ -560,6 +566,11 @@ def ensure_runtime_flavor(
             device_probe=device_probe,
         )
 
+    if generation is None:
+        probe = _read_device_probe(device_probe)
+        generation = generation_for_capability(_probe_fields(probe)[1])
+    else:
+        generation = normalize_generation(generation)
     decision = resolve_preflight(
         preflight,
         arch_name=arch_name,
@@ -572,6 +583,7 @@ def ensure_runtime_flavor(
         pinned_flavor=None,
         measured_build_s=measured_build_s or None,
         measured_ms_per_frame=measured_ms_per_frame or None,
+        generation=generation,
     )
     chosen = decision.flavor or selectable[0]
     pin = normalize_flavor(environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
