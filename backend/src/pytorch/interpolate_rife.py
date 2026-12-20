@@ -284,6 +284,7 @@ class InterpolateRifeTorch(BaseInterpolate):
             from .preflight import (
                 candidate_flavors,
                 format_decision,
+                generation_for_capability,
                 resolve_preflight,
             )
             from .trt_engine_cache import (
@@ -357,6 +358,11 @@ class InterpolateRifeTorch(BaseInterpolate):
 
             pin_env = normalize_flavor(os.environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
             gpu_name = torch.cuda.get_device_name(self.device)
+            try:
+                capability = torch.cuda.get_device_capability(self.device)
+            except Exception:
+                capability = None
+            generation = generation_for_capability(capability)
 
             def _identities_for(flavor: str, tensorrt_version: str, torch_tensorrt_version: str):
                 identity_common = dict(
@@ -403,6 +409,7 @@ class InterpolateRifeTorch(BaseInterpolate):
                 profile_path=getattr(self, "profile_path", None),
                 precision=precision_label,
                 opt_level=resolved_opt_level,
+                generation=generation,
             )
             from . import tensor_rt_handler as _trt_handler_module
             from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
@@ -456,6 +463,7 @@ class InterpolateRifeTorch(BaseInterpolate):
                 pinned_flavor=pin_env if pin_env in FLAVORS else None,
                 measured_build_s=measured_build_s or None,
                 measured_ms_per_frame=measured_ms_per_frame or None,
+                generation=generation,
             )
             log(format_decision(self.preflight_decision))
             chosen_flavor = self.preflight_decision.flavor or selectable[0]

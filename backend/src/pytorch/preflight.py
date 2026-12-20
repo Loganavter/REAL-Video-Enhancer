@@ -70,6 +70,17 @@ _PROFILES: dict[str, list[tuple[int, float | None, float | None, float | None, f
     ],
 }
 
+#: Optional generation-specific anchor overrides.  The base ``_PROFILES`` table
+#: was measured on Ada (RTX 4060 Ti, CC 8.9); a generation with no entry for
+#: this architecture falls back to that table.  Add a generation table when a
+#: full same-session matrix for that NVIDIA generation has been measured.
+_GENERATION_PROFILES: dict[str, dict[str, list[tuple[int, float | None, float | None, float | None, float | None]]]] = {
+    "turing": {},
+    "ampere": {},
+    "ada": {},
+    "blackwell": {},
+}
+
 
 def normalize_mode(value: str | None) -> str:
     """A stored/requested mode as one of MODES; unknown values mean "auto"."""
@@ -81,6 +92,55 @@ def normalize_flavor(value: object) -> str | None:
     """``standard``/``rtx`` or None for auto/unknown (policy input, never raises)."""
     text = str(value or "").strip().lower()
     return text if text in FLAVORS else None
+
+
+def _capability_pair(value: object) -> tuple[int, int] | None:
+    if isinstance(value, (tuple, list)) and len(value) >= 2:
+        try:
+            return int(value[0]), int(value[1])
+        except (TypeError, ValueError):
+            return None
+    text = str(value or "").strip().replace(",", ".")
+    if not text:
+        return None
+    parts = text.split(".")
+    try:
+        major = int(parts[0])
+        minor = int(parts[1]) if len(parts) > 1 else 0
+    except (TypeError, ValueError):
+        return None
+    return major, minor
+
+
+def generation_for_capability(capability: object) -> str | None:
+    """Map an NVIDIA compute capability (``"8.9"`` or ``(8, 9)``) to a generation.
+
+    Unknown capabilities return ``None``; callers then use the base profile table.
+    """
+    pair = _capability_pair(capability)
+    if pair is None:
+        return None
+    major, minor = pair
+    if major == 7 and minor >= 5:
+        return "turing"
+    if major == 8:
+        return "ada" if minor >= 9 else "ampere"
+    if major in (10, 12):
+        return "blackwell"
+    return None
+
+
+def normalize_generation(value: object) -> str | None:
+    """A generation name (or a capability string/tuple) or None for auto/unknown."""
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if not text:
+        return None
+    if text in _GENERATION_PROFILES:
+        return text
+    by_cap = generation_for_capability(value)
+    return by_cap if by_cap is not None else text
 
 
 def _normalize_flavors(values: Iterable[object] | None) -> tuple[str, ...] | None:
@@ -135,10 +195,19 @@ class PreflightDecision:
     build_wait_s: float | None = None
     #: Flavors the policy was told are selectable in this process (None = caller did not say).
     available_flavors: tuple[str, ...] | None = None
+    #: Normalized NVIDIA generation used for anchor lookup, if known.
+    generation: str | None = None
 
 
-def _anchor(arch_name: str | None, params: int | None):
-    anchors = _PROFILES.get(arch_name or "")
+def _anchor(arch_name: str | None, params: int | None, generation: str | None = None):
+    gen = normalize_generation(generation)
+    anchors = None
+    if gen is not None:
+        gen_table = _GENERATION_PROFILES.get(gen)
+        if gen_table:
+            anchors = gen_table.get(arch_name or "")
+    if not anchors:
+        anchors = _PROFILES.get(arch_name or "")
     if not anchors:
         return None
     if params:
@@ -212,9 +281,10 @@ def _flavor_components(
     runtime_scale: object = 1.0,
     measured_build_s: object = None,
     measured_ms_per_frame: object = None,
+    generation: str | None = None,
 ) -> tuple[float | None, float | None]:
     """(build_wait_s, total_s) for one flavor, after scales and measured overrides."""
-    anchor = _anchor(arch_name, params)
+    anchor = _anchor(arch_name, params, generation)
     anchor_build = anchor_ms = None
     if anchor is not None:
         _p, best_build, best_ms, fast_build, fast_ms = anchor
@@ -257,6 +327,7 @@ def estimate(
     runtime_scale: float | Mapping[str, float] = 1.0,
     measured_build_s: Mapping[str, float] | None = None,
     measured_ms_per_frame: Mapping[str, float] | None = None,
+    generation: str | None = None,
 ):
     """(fast_total_s, best_total_s) for `frames`, or None when the anchor lacks a side.
 
@@ -269,16 +340,18 @@ def estimate(
     if not frames or int(frames) <= 0:
         return None
     n = int(frames)
-    anchor = _anchor(arch_name, params)
+    anchor = _anchor(arch_name, params, generation)
     _fast_wait, fast_total = _flavor_components(
         arch_name, params, width, height, n, FLAVOR_RTX,
         build_scale=build_scale, runtime_scale=runtime_scale,
         measured_build_s=measured_build_s, measured_ms_per_frame=measured_ms_per_frame,
+        generation=generation,
     )
     _best_wait, best_total = _flavor_components(
         arch_name, params, width, height, n, FLAVOR_STANDARD,
         build_scale=build_scale, runtime_scale=runtime_scale,
         measured_build_s=measured_build_s, measured_ms_per_frame=measured_ms_per_frame,
+        generation=generation,
     )
     if anchor is None and fast_total is None and best_total is None:
         return None
@@ -301,6 +374,7 @@ def resolve_preflight(
     max_build_s: float | None = None,
     measured_build_s: Mapping[str, float] | None = None,
     measured_ms_per_frame: Mapping[str, float] | None = None,
+    generation: str | None = None,
 ) -> PreflightDecision:
     """Resolve the requested preflight mode to the concrete "fast" or "best" builder.
 
@@ -328,6 +402,7 @@ def resolve_preflight(
     measured_build = _normalized_measured(measured_build_s)
     measured_ms = _normalized_measured(measured_ms_per_frame)
     budget = _positive_finite(max_build_s)
+    gen = normalize_generation(generation)
     calibrated = (
         any(_scale_for(build_scale, f) != 1.0 for f in FLAVORS)
         or any(_scale_for(runtime_scale, f) != 1.0 for f in FLAVORS)
@@ -343,6 +418,7 @@ def resolve_preflight(
             runtime_scale=runtime_scale,
             measured_build_s=measured_build,
             measured_ms_per_frame=measured_ms,
+            generation=gen,
         )
 
     def build_wait_for(flavor: str) -> float | None:
@@ -358,6 +434,7 @@ def resolve_preflight(
             arch_name, params, width, height, n, flavor,
             build_scale=build_scale, runtime_scale=runtime_scale,
             measured_build_s=measured_build, measured_ms_per_frame=measured_ms,
+            generation=gen,
         )
         return wait
 
@@ -382,6 +459,7 @@ def resolve_preflight(
             cache_hit=cache_hit,
             build_wait_s=wait,
             available_flavors=avail,
+            generation=gen,
         )
 
     def choose_cached(preferred: str | None) -> str | None:
@@ -521,6 +599,8 @@ def format_decision(decision: PreflightDecision) -> str:
         parts.append(f"flavor {decision.flavor}")
     if decision.arch:
         parts.append(decision.arch)
+    if decision.generation:
+        parts.append(f"generation {decision.generation}")
     if decision.frames:
         parts.append(f"{decision.frames} frames")
     if decision.cache_hit:
