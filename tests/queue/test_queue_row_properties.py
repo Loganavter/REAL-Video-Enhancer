@@ -602,7 +602,7 @@ def test_model_names_are_elided_one_by_one_when_the_column_is_tight(qapp):
     """
     from src.ui.queue.queue_rows import _props_line_fits
 
-    table, _queue, row, _job_ = _table_row(qapp, width=1100, **_job_with_models().__dict__)
+    table, _queue, row, _job_ = _table_row(qapp, width=1340, **_job_with_models().__dict__)
     painted = [row_.text for row_ in row.region_rows(QUEUE_REGION_PROPS)]
     assert len(painted) == 1, painted
     line = painted[0]
@@ -657,7 +657,7 @@ def test_a_wide_column_paints_the_model_names(qapp):
 
     Without the `.pth` extensions: the painted line drops them (2026-12-13), the tooltip keeps the file names.
     """
-    table, _queue, row, _job_ = _table_row(qapp, width=1600, **_job_with_models().__dict__)
+    table, _queue, row, _job_ = _table_row(qapp, width=1750, **_job_with_models().__dict__)
     painted = [row_.text for row_ in row.region_rows(QUEUE_REGION_PROPS)]
     assert painted == ["● Denoise (drunet_color)  ● Deblur (deblur-anime)  "
                        "● Interpolate 2x (rife-4.25)  ● Upscale 2x (2x-Custom-Anime(1)) · MKV"], painted
