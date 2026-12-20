@@ -10,7 +10,7 @@ import build_app
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_build_py_retired_builders_fail_loudly():
+def test_build_py_only_offers_the_pyinstaller_pipeline():
     for builder in ("cx_freeze", "nuitka"):
         completed = subprocess.run(
             [sys.executable, str(REPO_ROOT / "build.py"), "--build", builder],
@@ -20,9 +20,7 @@ def test_build_py_retired_builders_fail_loudly():
             text=True,
         )
         assert completed.returncode == 2, (builder, completed.stdout, completed.stderr)
-        combined = completed.stdout + completed.stderr
-        assert "retired" in combined.lower()
-        assert "--build pyinstaller" in combined
+        assert "invalid choice" in (completed.stdout + completed.stderr).lower()
 
 
 def test_build_py_gui_default_is_safe_noop():

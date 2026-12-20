@@ -137,18 +137,13 @@ git clone --recurse-submodules https://github.com/TNTwise/REAL-Video-Enhancer --
 ```
 # Building:
 
-<p>3 supported build methods: </p>
-<p> - pyinstaller (recommended for Win/Mac) <br/>
-    - cx_freeze (recommended for Linux) <br/>
-    - nuitka (experimental)
-</p>
-<p>supported python versions: </p>
-<p> - 3.10 3.11, 3.12 <br/>
-</p>
+The application is packaged with the spec-driven PyInstaller pipeline (`build/rve.spec`, `build/build_app.py`) on Windows, Linux and macOS:
 
 ```
-python3 build.py --build BUILD_OPTION --copy_backend
+python3 build.py --build pyinstaller --copy_backend
 ```
+
+Supported Python versions: 3.10, 3.11, 3.12.
 
 # Colab Notebook
  <a href="https://github.com/tntwise/REAL-Video-Enhancer-Colab">Colab Notebook</a>
@@ -180,8 +175,7 @@ python3 build.py --build BUILD_OPTION --copy_backend
 | SPAN | Upscaling | https://github.com/hongyuanyu/SPAN 
 | Spandrel | CUDA upscaling model architecture support | https://github.com/chaiNNer-org/spandrel 
 | ChaiNNer | Model Scale Detection | https://github.com/chaiNNer-org/chainner
-| cx_Freeze | Tool for creating standalone executables from Python scripts (Linux build) | https://github.com/marcelotduarte/cx_Freeze 
-| PyInstaller | Tool for creating standalone executables from Python scripts (Windows/Mac builds) | https://github.com/pyinstaller/pyinstaller
+| PyInstaller | Tool for creating standalone executables from Python scripts (Windows/Linux/Mac builds) | https://github.com/pyinstaller/pyinstaller
 | Feather Icons | Open source icons library | https://github.com/feathericons/feather 
 | PySceneDetect | Transition detection library for python | https://github.com/Breakthrough/PySceneDetect/
 | Python Standalone Builds | Backend inference using portable python, helps when porting to different platforms. | https://github.com/indygreg/python-build-standalone |
