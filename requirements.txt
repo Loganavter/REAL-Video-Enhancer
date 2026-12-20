@@ -1,4 +1,9 @@
 PySide6-essentials==6.8.0.2
+# The UI is built on toolkit widgets; sli-ui-toolkit 2026.12.20 declares
+# PySide6-Essentials>=6.6,!=6.12.0,<6.13 (compatible with the 6.8.0.2 pin above)
+# and markdown>=3.4, imported at toolkit import time.
+sli-ui-toolkit==2026.12.20
+markdown>=3.4
 requests
 numpy==2.1.3
 av>=14
@@ -12,4 +17,3 @@ yt-dlp
 validators
 packaging
 pillow
-

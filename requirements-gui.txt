@@ -1,0 +1,3 @@
+-r requirements.txt
+# Pinned PyInstaller used by build/build_app.py and build/rve.spec.
+pyinstaller==6.16.0

@@ -1,4 +1,4 @@
-"""The app ships Fira Mono, so its 25 pt display face stops falling back to Noto Sans.
+"""The app ships Fira Mono Medium, so its 25 pt display face stops falling back to Noto Sans.
 
 Why this file exists (measured 2026-11-24): the Home page's display label is built with
 ``apply(self.label, DISPLAY_PT, family="Fira Mono")`` (``src/ui/pages/home_page.py:106``), but this host has Fira
@@ -7,10 +7,10 @@ heading in the wrong face without an error. The red state this file was written 
 
     QFontInfo(QFont("Fira Mono")).family() == "Noto Sans"
 
-The fix is the bundle, not another literal: ``src/ui/text/bundled_fonts.py`` registers the three TTFs in ``src/ui/text/fonts/``
-with ``QFontDatabase.addApplicationFont``, and ``src/ui/theme/toolkit_boot.py::ensure()`` calls it before the theme and
-before any page is built. The last test reads the resolved font off the real window, because the requested string was
-always ``Fira Mono`` - a test on the request would have been green before the fix.
+The fix is the bundle, not another literal: ``src/ui/text/bundled_fonts.py`` registers the one Medium TTF in
+``src/ui/text/fonts/`` with ``QFontDatabase.addApplicationFont``, and ``src/ui/theme/toolkit_boot.py::ensure()`` calls
+it before the theme and before any page is built. The last test reads the resolved font off the real window, because
+the requested string was always ``Fira Mono`` - a test on the request would have been green before the fix.
 
 All of it is offscreen; nothing here needs a window.
 """
@@ -34,8 +34,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 FONT_DIR = ROOT / "src" / "ui" / "text" / "fonts"
-FAMILY = "Fira Mono"
-TTFS = ("FiraMono-Regular.ttf", "FiraMono-Medium.ttf", "FiraMono-Bold.ttf")
+FAMILY = "Fira Mono Medium"
+TTFS = ("FiraMono-Medium.ttf",)
 
 
 def _ensure():
@@ -62,7 +62,9 @@ def test_the_face_ships_with_its_license_next_to_the_loader():
 
     readme = (FONT_DIR / "README.md").read_text(encoding="utf-8")
     assert "mozilla/Fira" in readme, "the README must name where the files came from"
-    assert "FiraMono-Bold.ttf" in readme and "559,175" in readme, "the README must state the size cost"
+    assert "FiraMono-Medium.ttf" in readme and "177,995" in readme, "the README must state the size cost"
+    assert not (FONT_DIR / "FiraMono-Regular.ttf").exists(), "only the Medium face ships"
+    assert not (FONT_DIR / "FiraMono-Bold.ttf").exists(), "only the Medium face ships"
 
 
 # --- registration ---------------------------------------------------------------------------------
@@ -91,18 +93,18 @@ def test_ensure_is_idempotent(qapp):
     assert len(QFontDatabase.families()) == count_after_first, "the second call added a font again"
 
 
-def test_the_bundled_face_is_bold_capable(qapp):
-    """The display heading is styled from the same face; a Regular-only bundle would silently fake bold."""
-    _ensure()
+def test_only_the_medium_face_is_registered_and_offered(qapp):
+    """One bundled face: Fira Mono Medium, without the legacy Fira Mono alias as a second combo entry."""
+    from src.ui.text.typography import available_families
 
-    styles = [style.lower() for style in QFontDatabase.styles(FAMILY)]
-    assert "bold" in styles, f"no bold style in {styles}"
+    registered = _ensure()
+    assert registered == (FAMILY,), registered
+    families = available_families()
+    assert families[0] == FAMILY, families[:3]
+    assert "Fira Mono" not in families, "the Medium file's legacy alias must not be offered as a second bundled face"
 
-    bold = QFont(FAMILY)
-    bold.setBold(True)
-    info = QFontInfo(bold)
-    assert info.family().startswith(FAMILY)
-    assert info.bold() or info.weight() >= QFont.Weight.DemiBold
+    info = QFontInfo(QFont(FAMILY))
+    assert info.family() == FAMILY
 
 
 def test_a_missing_file_is_reported_and_does_not_raise(qapp, monkeypatch, caplog):
@@ -143,7 +145,7 @@ def _build_shell(qapp):
 
 
 def test_the_home_display_label_resolves_to_the_bundled_face(qapp):
-    """The point of the feature, read off the widget: 25 pt on the Home page is painted in Fira Mono, not Noto Sans."""
+    """The point of the feature, read off the widget: 25 pt on the Home page is painted in Fira Mono Medium, not Noto Sans."""
     from sli_ui_toolkit.widgets import Text
 
     _, window = _build_shell(qapp)

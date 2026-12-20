@@ -634,6 +634,10 @@ TYPE_MARKERS: dict[str, str] = {
     "test_window_scale.py": "window",  # also slow
     "test_window_typography.py": "window",
     "test_yuv8_pipe.py": "render",
+    "test_build_entrypoints.py": "gate",
+    "test_requirements_and_workflow.py": "gate",
+    "test_spec_data.py": "gate",
+    "test_validate_bundle_data.py": "gate",
 }
 
 # The orthogonal set: files that ALSO carry `slow` (measured wall time, not a subject).

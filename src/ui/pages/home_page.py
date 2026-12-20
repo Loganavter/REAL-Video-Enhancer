@@ -169,7 +169,8 @@ class HomePagePage:
         sizePolicy2.setHorizontalStretch(0)
         sizePolicy2.setVerticalStretch(0)
         sizePolicy2.setHeightForWidth(self.label.sizePolicy().hasHeightForWidth())
-        apply(self.label, DISPLAY_PT, family="Fira Mono")
+        from ..text.bundled_fonts import FAMILY as BUNDLED_FONT_FAMILY
+        apply(self.label, DISPLAY_PT, family=BUNDLED_FONT_FAMILY)
         # `Text` re-derives its own size policy on every style pass (Fixed vertically unless it word-wraps), so the
         # Designer's Preferred/Expanding is stated after `apply`, the pass that would otherwise drop it.
         self.label.setSizePolicy(sizePolicy2)

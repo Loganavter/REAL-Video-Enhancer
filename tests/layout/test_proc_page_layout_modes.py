@@ -5,15 +5,16 @@ of every cell is a number from that sweep, not a tolerance; the COLUMN is derive
 live viewport, so a geometry change moves `layout_policy` and not fifteen copies of its arithmetic:
 
 * page horizontal scroll is **0 in every cell** (it was 353 px at 2.0 in the design window before the policy);
-* each pane keeps at least **320 px** of width (the preview's usability floor; 338 at 2.0 is its own hint);
+* each pane keeps at least **320 px** of width (the preview's usability floor; its own minimum hint is wider at the
+  raised factors: 372 at 1.5, 432 at 1.75 and 492 at 2.0 on the 2026-12-20 Fira Mono Medium metrics);
 * in `side` the column never goes under its own content floor (the factor form `column_floor_for_factor`, below
   which General's own inner horizontal scroll would return), so the General tab's inner horizontal scroll stays 0;
 * in `stack` both panes take the body's full content width (viewport - `BODY_INSET_PX` of body margins) and the
   preview sits above the column.
 
 The 1.0 identity is pinned separately: 500 px column, the preview as the body's remainder (537 px on the 2026-12-10
-geometry), a 1061x868 body, no page scroll of either axis, the 367 px strip and its four tabs. That is the page the
-owner ships at 1.0, and this wave must not move it.
+geometry), a 1061x868 body, no page scroll of either axis, the 393 px strip and its four tabs. That is the page the
+owner ships at 1.0; the 2026-12-20 wider default face moved the strip labels, not the body.
 
 Everything is offscreen and builds the real `MainWindowShell`; the compiled resource blob is stubbed because a test
 tree has no build step for it.
@@ -56,7 +57,10 @@ WINDOWS = (1050, 1163, 1366)
 #: `(factor, window) -> mode`. Only the MODE is pinned: the column is the app's own answer for the live viewport
 #: (`layout_decision` in `side`, `viewport - scaled_px(BODY_INSET_PX)` in `stack`), so the 15 cells state one
 #: arithmetic instead of fifteen copies of it. 2026-12-10 (the plate's 13/8 band, the pages' 2 px padding, the
-#: window's 8 px margin) moved the columns; the modes did not move, which is what this table is about.
+#: window's 8 px margin) moved the columns while the modes stayed. 2026-12-20 (the wider default face, Fira Mono
+#: Medium) raised the preview pane's own minimum hint (432 at 1.75, 492 at 2.0), which pushes 1.75/1163 (432 + 569 +
+#: 42 = 1043 > 1002 px viewport) and 2.0/1366 (492 + 650 + 48 = 1190 > 1186 px viewport) into stack; every other
+#: mode is unchanged.
 EXPECTED = {
     (1.0, 1050): SIDE,
     (1.0, 1163): SIDE,
@@ -68,11 +72,11 @@ EXPECTED = {
     (1.5, 1163): SIDE,
     (1.5, 1366): SIDE,
     (1.75, 1050): STACK,
-    (1.75, 1163): SIDE,
+    (1.75, 1163): STACK,
     (1.75, 1366): SIDE,
     (2.0, 1050): STACK,
     (2.0, 1163): STACK,
-    (2.0, 1366): SIDE,
+    (2.0, 1366): STACK,
 }
 
 
@@ -325,7 +329,7 @@ def test_every_measured_cell_has_no_page_scroll_and_both_panes_usable(qapp, proc
 
 
 def test_one_point_zero_is_unchanged_at_the_design_window(qapp, process_state):
-    """The identity gate: the shipped 1.0 page - 500 / the preview remainder, a 1061x868 body, no scroll, a 367 px strip.
+    """The identity gate: the shipped 1.0 page - 500 / the preview remainder, a 1061x868 body, no scroll, a 393 px strip.
 
     The body is a RENDERED measurement, so it stays a pinned number: the 2026-12-10 geometry wave (the window's 8 px
     outer margin, the page plate's 13/8 band, the pages' own 2 px padding where Qt's default was 9) left the 1.0 body
@@ -347,7 +351,7 @@ def test_one_point_zero_is_unchanged_at_the_design_window(qapp, process_state):
         assert area.horizontalScrollBar().maximum() == 0
         assert area.verticalScrollBar().maximum() == 0, (
             "at 1.0 in a 900 px window the page body fits; a vertical range here would move the page")
-        assert page._tab_strip.strip_fit().needed == 367
+        assert page._tab_strip.strip_fit().needed == 393
         assert page._tab_strip.strip_fit().fits
         assert page.processSettingsContainer.count() == 4
     finally:
@@ -385,7 +389,12 @@ def test_a_live_factor_change_reapplies_the_policy_without_a_restart(qapp, proce
 
 
 def test_a_window_drag_reapplies_the_policy_without_a_factor_change(qapp, process_state):
-    """2.0 stacks at 1163 and fits side by side at 1366; only the window width moved."""
+    """2.0 stacks at 1163 and 1366 and fits side by side at 1400; only the window width moved.
+
+    The wider default face raised the preview pane's minimum hint to 492 px at 2.0, so side by side needs
+    650 (column floor) + 492 (preview floor) + 48 (frame + gap) = 1190 px of viewport. The 1366 px window yields
+    1186 and stacks; at 1400 the viewport is 1220 and the capped column is 680.
+    """
     shell, win = _shell(qapp, 2.0, 1163)
     try:
         page = shell.procPage_page
@@ -393,12 +402,21 @@ def test_a_window_drag_reapplies_the_policy_without_a_factor_change(qapp, proces
 
         win.resize(1366, WINDOW_HEIGHT)
         _settle(qapp)
-        assert page.layout_mode == SIDE, "at 1366 the capped column still covers its 650 px content floor"
+        assert page.layout_mode == STACK, (
+            "at 1366 the preview's 492 px floor leaves the column 646 px, 4 px under its 650 px content floor")
+        mode, expected = _policy(page, 2.0)
+        assert mode == STACK
+        assert page.policy_column == expected
+        assert page.pageScroll.horizontalScrollBar().maximum() == 0
+
+        win.resize(1400, WINDOW_HEIGHT)
+        _settle(qapp)
+        assert page.layout_mode == SIDE, "at 1400 the capped column still covers its 650 px content floor"
         mode, expected = _policy(page, 2.0)
         assert mode == SIDE
         assert page.policy_column == expected
         assert abs(page.processContainer.width() - expected) <= 1, (
-            f"at 2.0 in a 1366 px window the column is {expected} px (the policy's answer), "
+            f"at 2.0 in a 1400 px window the column is {expected} px (the policy's answer), "
             f"not {page.processContainer.width()}")
         assert page.pageScroll.horizontalScrollBar().maximum() == 0
 

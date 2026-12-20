@@ -3176,6 +3176,12 @@ class QueueRowsView(SurfaceScrollArea):
         with queue_trace.span("create"):
             row = QueueRowButton(self._body, index=index, metrics=self._metrics, text=text, colors=self._colors,
                                  source=self._source, split=self._col_split)
+        if self._painted:
+            # Painted-path rows are hidden renderers: the view forwards pointer moves to them itself, so the
+            # app-wide hover coordinator must not also reconcile (and clear) them as hidden widgets on every move.
+            from sli_ui_toolkit.ui.widgets.helpers import unregister_hover_widget
+
+            unregister_hover_widget(row)
         return row, True
 
     def _layout_rows(self) -> None:

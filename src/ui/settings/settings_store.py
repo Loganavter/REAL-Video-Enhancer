@@ -42,10 +42,10 @@ def validate_language(value: str | None) -> str:
     return language if language in SUPPORTED_LANGUAGES else DEFAULT_LANGUAGE
 
 
-#: The interface face the app opens in when nothing else is chosen: EMPTY means "follow the application's own face",
-#: which is the face `toolkit_theme.install` states and the one every layout pin in this tree was measured against.
-#: The bundle is still always offered and always available: `src/ui/text/bundled_fonts.py` registers Fira Mono from
-#: ``src/ui/text/fonts/`` at startup, and `typography.available_families()` keeps it first among the installed families.
+#: The interface face the app opens in when nothing else is chosen: EMPTY means the Default entry, which links to the
+#: bundled ``Fira Mono Medium`` face (`src/ui/text/bundled_fonts.py`); if that bundle fails to register, Default
+#: falls back to the application's own face. The explicit "System" entry uses ``SYSTEM_FONT_FAMILY`` and clears the
+#: override so `UiFont` follows `QApplication.font()`.
 #: The interface scale the app opens at: 1.00 is the design size every layout in this tree was measured against.
 DEFAULT_UI_SCALE: str = "1.00"
 #: The clamp `UiScale.set_factor` enforces; the Settings slider spans exactly this range (BlinkTable's 50..250).
@@ -84,21 +84,26 @@ def validate_theme(value: str | None) -> str:
 
 
 DEFAULT_FONT_FAMILY: str = ""
+#: The explicit System entry: clears the UiFont override and follows QApplication.font() (the old meaning of Default).
+SYSTEM_FONT_FAMILY: str = "__system__"
 
 
 def validate_font_family(value: str | None, available=None) -> str:
-    """`value` when it names a usable family, :data:`DEFAULT_FONT_FAMILY` otherwise.
+    """`value` when it names a usable family or the System sentinel, :data:`DEFAULT_FONT_FAMILY` otherwise.
 
     `available` is the collection of family names the machine reports
     (``src/ui/text/typography.py::available_families``). ``None`` means the caller cannot enumerate them yet - the value is
     only trimmed then, because "is this face installed" is a question about the host, and this module is the settings
     owner, not a font registry. A value that is present but not in `available` is REFUSED and logged by name, then
-    replaced by the default (the application face): a `settings.txt` from another machine, or a hand edit, must not ask
-    Qt for a face nobody has and must never cost the window.
+    replaced by the default (the bundled ``Fira Mono Medium`` face, or the application face when the bundle is absent):
+    a `settings.txt` from another machine, or a hand edit, must not ask Qt for a face nobody has and must never cost the
+    window.
     """
     family = (value or "").strip()
     if not family:
         return DEFAULT_FONT_FAMILY
+    if family == SYSTEM_FONT_FAMILY:
+        return SYSTEM_FONT_FAMILY
     if available is not None and family not in available:
         log(f"font family: {family!r} is not installed; keeping the default face")
         return DEFAULT_FONT_FAMILY

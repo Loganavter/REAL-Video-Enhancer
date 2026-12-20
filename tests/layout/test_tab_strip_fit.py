@@ -33,13 +33,13 @@ from src.ui.pages.proc_page import TabButtonFactory, TabStripHost, fit_tab_strip
 #: The process page's four labels at the app's font, as their buttons measure them (label + the shared style's
 #: padding), the bar's own chrome and spacings around them, and the column the page caps itself at.
 PROC_LABELS = ("General", "Encoder Options", "Render Queue", "Logs")
-PROC_WIDTHS = (68, 118, 106, 51)
+PROC_WIDTHS = (74, 132, 110, 53)
 PROC_GAP = 24
 PROC_COLUMN = 500
 
 #: The settings page's four labels and the wide column they sit in.
 SETTINGS_LABELS = ("RVE Settings", "Output Settings", "Render Settings", "Advanced")
-SETTINGS_WIDTHS = (94, 113, 113, 79)
+SETTINGS_WIDTHS = (110, 132, 132, 82)
 SETTINGS_GAP = 24
 SETTINGS_COLUMN = 1027
 
@@ -52,22 +52,22 @@ def test_the_process_strip_fits_its_real_column():
 
     assert fit.fits, f"the four process labels need {fit.needed} px and the column has {PROC_COLUMN}"
     assert fit.overflow == 0
-    assert fit.needed == 367, "the pinned need changed - re-measure the labels before editing this number"
+    assert fit.needed == 393, "the pinned need changed - re-measure the labels before editing this number"
 
 
 def test_the_process_strip_reports_its_overflow_when_the_column_narrows():
-    """The defect: 300 px of bar, 367 px of tabs - the last tab sits outside it."""
+    """The defect: 300 px of bar, 393 px of tabs - the last tab sits outside it."""
     fit = fit_tab_strip(PROC_WIDTHS, 300, gap=PROC_GAP)
 
     assert not fit.fits
-    assert fit.overflow == 67, "a strip that does not fit must say exactly how much does not"
+    assert fit.overflow == 93, "a strip that does not fit must say exactly how much does not"
 
 
 def test_the_settings_strip_fits_its_real_column():
     fit = fit_tab_strip(SETTINGS_WIDTHS, SETTINGS_COLUMN, gap=SETTINGS_GAP)
 
     assert fit.fits
-    assert fit.needed == 423
+    assert fit.needed == 480
 
 
 def test_a_single_huge_label_reports_the_whole_strip_as_overflow():
@@ -96,7 +96,7 @@ def test_the_answer_is_measured_in_whole_pixels():
 
 @pytest.fixture()
 def narrow_strip(qapp):
-    """The process page's strip in a bar too narrow for it: 367 px of tabs, ~300 px of room."""
+    """The process page's strip in a bar too narrow for it: 393 px of tabs, ~300 px of room."""
     built = _build_strip(qapp, 300)
     yield built
     built[3].close()
