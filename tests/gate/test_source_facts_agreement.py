@@ -137,12 +137,35 @@ def test_the_facts_card_shows_the_declared_format_and_depth(qapp) -> None:
 def test_the_two_depth_rules_agree_on_one_name(name, expected) -> None:
     """`get_bit_depth` (`p10le?10:8`) and `source_bit_depth` disagreed; one of them decided the pipe."""
     sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "backend"))
+    from src.utils.ffprobe import parse_probe_document
     from src.utils.video_info import FFMpegInfoWrapper
 
-    probe = object.__new__(FFMpegInfoWrapper)
-    line = f"Stream #0:0: Video: hevc (Main 10), {name}(tv, bt709, progressive), 1920x1080"
-    probe.stream_line, probe.stream_line_2 = line, None
-    probe.ffmpeg_output_stripped, probe.ffmpeg_output_raw = line.lower(), line
+    class _SnapshotProbe:
+        def __init__(self, snapshot):
+            self._snapshot = snapshot
+
+        def snapshot(self):
+            return self._snapshot
+
+        def declared_frame_count(self):
+            return None
+
+        def packet_count(self, **_kwargs):
+            return None
+
+        def has_pts_gaps(self, **_kwargs):
+            return None
+
+    document = {
+        "format": {"format_name": "matroska,webm"},
+        "streams": [{
+            "codec_type": "video", "codec_name": "hevc", "width": 1920, "height": 1080,
+            "pix_fmt": name,
+        }],
+    }
+    snapshot = parse_probe_document(document, probe_version="test")
+    assert snapshot is not None
+    probe = FFMpegInfoWrapper("clip.mkv", probe=_SnapshotProbe(snapshot))
 
     assert source_bit_depth(name) == expected
     assert probe.get_bit_depth() == expected, f"the probe answered {probe.get_bit_depth()} for {name}"
