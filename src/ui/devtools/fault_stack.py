@@ -1,6 +1,6 @@
 """Dump every thread's Python stack on SIGUSR1 - the only way to sample a hung window without ptrace.
 
-The GUI thread froze after a render (user, 2026-11-22) and there was no way to look inside it: `py-spy`/`gdb` need ptrace,
+The GUI thread froze after a render (measured 2026-11-22) and there was no way to look inside it: `py-spy`/`gdb` need ptrace,
 and this host runs `kernel.yama.ptrace_scope=1`, so nothing but a parent (root) may attach. A signal handler is allowed
 from the same user, and `faulthandler` writes the stacks from *inside* the process.
 

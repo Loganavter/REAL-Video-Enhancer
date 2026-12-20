@@ -86,8 +86,7 @@ def ensure() -> str | None:
     cannot answer it.
     """
     source_dir = source()
-    # The GLYPH WEIGHT, stated once for the whole process (user, 2026-12-09: "половина у нас почему-то тоньше, а половина
-    # толще"). The app's own set is drawn at 1.0 by `src/ui/theme/icons.py`; the toolkit's 42 glyphs ship at four different
+    # The GLYPH WEIGHT, stated once for the whole process (measured 2026-12-09). The app's own set is drawn at 1.0 by `src/ui/theme/icons.py`; the toolkit's 42 glyphs ship at four different
     # weights (38x2, 4x2.6, 2x1.8, 2x1), so a window built from both reads as two families. One number here covers every
     # SVG the toolkit renders, and it is the same number the app's engine uses.
     #

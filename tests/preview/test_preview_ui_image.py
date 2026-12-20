@@ -123,13 +123,13 @@ def test_the_changelog_panel_opens_on_the_shipped_file():
     assert proc.returncode == 0, proc.stderr[-1500:]
     got = json.loads(proc.stdout.strip().splitlines()[-1])
     assert got["shipped_chars"] > 1000, f"the shipped changelog is {got['shipped_chars']} chars"
-    assert got["panel_before_head"] == ["RVE 2.4.1"], got["panel_before_head"]
+    assert got["panel_before_head"] == ["Unreleased"], got["panel_before_head"]
     # `HomeTab.applyFetchedNotes` returns EARLY while the home page is current - "never replace text the user is
     # looking at" (its own docstring) - and writes the cache first. The old assertion here demanded the opposite
     # (a fetched update replacing the panel), which stopped being true when that guard landed; the suite went red on
     # every run since and everyone learned to read past it. The contract that exists has two halves, and both are
     # asserted now.
-    assert got["panel_on_home_head"][0] == "RVE 2.4.1", (
+    assert got["panel_on_home_head"][0] == "Unreleased", (
         f"a fetch must not paste over the panel the user is reading, got {got['panel_on_home_head']}")
     assert got["panel_off_home_head"][0] == "9.9.9", (
         f"on another page the fetched notes DO replace the panel, got {got['panel_off_home_head']}")

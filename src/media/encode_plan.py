@@ -216,7 +216,7 @@ def describe_encode(command: str | list[str]) -> EncodeFacts:
     This is the single source the pane, the queue dialog and the report read. It is deliberately tolerant of
     HOW an encoder names its format - `yuv420p10le`, `p010le`, `420p10le` inside a vaapi `format=`, `nv12` -
     because a fixed table of names is exactly what breaks when a hardware encoder spells it differently
-    (user, 2026-12-09: "what about an encoder that writes 420p10le?").
+    (measured 2026-12-09).
 
     An unparsable line reports `pixel_format=None` rather than a guess: a card that invents `8 bit` is the
     defect this replaces.

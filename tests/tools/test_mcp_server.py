@@ -6,7 +6,7 @@ Two layers are worth pinning, and both are testable on the portable interpreter:
   that drifts from the backend fails at runtime with "no handler", which is the one failure an agent cannot debug from
   the outside;
 * the **transport** — `initialize`, `tools/list`, `tools/call` (success and the two error paths: unknown tool, bad
-  arguments) over the same in-process subclass BlinkTable's suite uses. The live behaviour (boot a window, screen truth)
+  arguments) over the same in-process subclass the sibling app's suite uses. The live behaviour (boot a window, screen truth)
   is exercised by `src/devtools/live/live.sh` and the session record, not here: a test that needs Xvfb is not a test.
 """
 

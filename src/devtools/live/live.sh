@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# live.sh — a private, self-serve live instance of RVE (the RVE analogue of BlinkTable's MCP control surface).
+# live.sh — a private, self-serve live instance of RVE (the RVE analogue of the sibling app's MCP control surface).
 #
 # Why this exists: the offscreen platform has no QRhi and re-renders on grab(), so it cannot answer "does this paint",
 # "does this composite", "is the frame stale" — and the user is not always at the machine to be the instrument. This
@@ -30,7 +30,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"            # the RVE checkout
 TOOLKIT="${RVE_TOOLKIT_PATH:-$(dirname "$ROOT")/sli-ui-toolkit/src}"
 VENV="${RVE_VENV:-/workspace/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/venv}"
-BASE_STATE="${RVE_LIVE_STATE:-/tmp/opencode/live}"
+BASE_STATE="${RVE_LIVE_STATE:-/tmp/rve/live}"
 STATE="$BASE_STATE"
 # The app derives its drop box from argv[0]'s directory; the boot entry lives in src/devtools/live, and every
 # waiter watches the path stated explicitly below.

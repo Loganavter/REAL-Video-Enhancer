@@ -1,6 +1,6 @@
 """One fact, one writer - enforced for the pane's picture state and for the pair's commit counter.
 
-Two of the four infrastructure pieces in `projects/rve/docs/notes/blinktable-infrastructure-2026-11-27.md` §3 (items 3
+Two of the four infrastructure pieces in `projects/rve/docs/notes/the sibling app-infrastructure-2026-11-27.md` §3 (items 3
 and 4), turned into gates instead of review notes:
 
 1. **The pane's "which picture am I showing" state has ONE writer per fact.** `VideoPreviewSurface` holds the result

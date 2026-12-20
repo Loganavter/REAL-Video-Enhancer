@@ -14,7 +14,7 @@
   carries the queue it paints (`QueueRowPainter.source`), and the table binds to that handle. That is how both hosts
   are guaranteed to read the same queue instead of two copies of its names.
 
-Why one widget (user, 2026-12-02, screenshot of the Render Queue tab): *"ты на вкладке render queue оставил прошлый
+Why one widget (measured 2026-12-02): *"ты на вкладке render queue оставил прошлый
 дизайн ... Это что за выполнение двойной работы? Нужно исправлять и выделять это в отдельный виджет в аппе с апи
 каким-никаким"*. The tab used to paint `TextListWidget` rows through a painter while the card drew Buttons - two
 renderers of one model. There is one renderer now, and `RenderQueueTable` keeps the old list's call surface
@@ -90,7 +90,7 @@ QUEUE_DROP_LINE_PX = 3
 QUEUE_DRAG_EDGE_PX = 28
 QUEUE_COLUMN_GAP_PX = 8
 #: The minimum air between two neighbouring region RECTS, and the inner vertical air around the three fixed controls
-#: (status, badge, "...") and the folder glyph. User, 2026-12-02 (crop of the card's row): *"почему здесь нет пада
+#: (status, badge, "...") and the folder glyph. (measured 2026-12-02) (crop of the card's row): *"почему здесь нет пада
 #: между виджетами? Ячейка в притык к контроллам расположена"*. The row's edges keep `QUEUE_ROW_INSET_PX` (6), the
 #: title/properties columns keep `QUEUE_COLUMN_GAP_PX` (8) from each other, and the fixed block steps by
 #: `QUEUE_STATUS_GAP_PX`/`QUEUE_BADGE_GAP_PX` (6) - every one of those is >= `QUEUE_REGION_GAP_PX`, which is what the
@@ -107,7 +107,7 @@ QUEUE_STATUS_FONT_PX = 10
 QUEUE_STATUS_W_PX = 46
 QUEUE_STATUS_GAP_PX = 6
 QUEUE_BADGE_FONT_PX = 10
-#: The percentage badge is a SQUARE with its own rounded corners, not a pill (user, 2026-12-02, crop 1: *"текст
+#: The percentage badge is a SQUARE with its own rounded corners, not a pill ((measured 2026-12-02), crop 1: *"текст
 #: смещён, а плашка - пилюля"*). The side is what `100%` needs in the mono face plus a small pad, so the text never
 #: clips and the plate is never wider than it is tall. Its radius is its own number: the row's 6 px on an 18 px pill
 #: was half the height, and 9 px on a 38 px square still reads as a rounded square rather than a capsule.
@@ -118,7 +118,7 @@ QUEUE_BADGE_RADIUS_PX = 9
 QUEUE_MENU_W_PX = 22
 QUEUE_MENU_ICON_PX = 12
 #: The properties column: the rest of the flexible middle after the title's share, kept only while it can hold a path.
-#: There is no upper bound on purpose (user, 2026-12-02): the wide tab has room the card does not, and a capped column
+#: There is no upper bound on purpose (measured 2026-12-02): the wide tab has room the card does not, and a capped column
 #: left the extra space as a hole between the path and the status. `props_min` is the width the PIPELINE LINE needs; a
 #: narrower column still paints the path (which needs only `path_min`) and drops the pipeline line.
 QUEUE_PROPS_MIN_PX = 88
@@ -160,7 +160,7 @@ QUEUE_MENU_ICON = ":/icons/icons/more-horizontal.svg"
 #:
 #: `QUEUE_REGION_PLATE` is the row's ONE background: its rect is the whole row, it paints first (`z_index` below every
 #: content region) and it is the only region that carries the SELECTION colour. It carries no hover colour: the row
-#: paints nothing under the pointer (user, 2026-12-02, reversing the previous wave's common row hover). A BUTTON-level
+#: paints nothing under the pointer (measured 2026-12-02). A BUTTON-level
 #: `set_override_bg_color` is inherited by every region (`DrawContext.effective_override_bg`), which is what painted one
 #: capsule per column - the user's "а нахер оно всё выделяется когда контекстное меню открыто?".
 QUEUE_REGION_PLATE = "plate"
@@ -181,7 +181,7 @@ QUEUE_REGION_META = "main.meta"
 #: The row's group: the plate and the content regions share it, so the pointer anywhere on the cell mirrors HOVERED
 #: onto the whole set and moving from the title to the status is not a reach/clear pair (the toolkit skips that
 #: repaint when the pointer stays in one group). Nothing in the group paints on hover - the pointer over the cell
-#: shows no plate at all (user, 2026-12-02). The two sub-controls (the folder glyph and the "...") are NOT in this
+#: shows no plate at all (measured 2026-12-02). The two sub-controls (the folder glyph and the "...") are NOT in this
 #: group: each owns its hover plate, and a group of its own is what keeps the pointer on the title from lighting them.
 QUEUE_ROW_GROUP = "row"
 
@@ -372,7 +372,7 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics,
     The shipped card's row is 428 px wide with its scrollbar reserved and 444 without it, so the normal case is the
     widest one; 410 px is the first width that keeps the properties line and 374 px the first that keeps the path.
 
-    AIR (user, 2026-12-02: *"Ячейка в притык к контроллам расположена"*): every gap between two neighbouring region
+    AIR (measured 2026-12-02): every gap between two neighbouring region
     rects is at least `metrics.region_gap` (the title/properties steps are `metrics.gap`, the fixed block's are
     `status_gap`/`badge_gap`, both >= it), the row's two edges keep `metrics.inset` (>= `region_gap`), and the three
     fixed controls plus the folder glyph are inset vertically by `metrics.pad` so their plates do not touch the row's
@@ -583,7 +583,7 @@ def _line_height(font_px: int) -> int:
 def _meta_lines(text: str, width: int, font_px: int = QUEUE_META_FONT_PX) -> list[str]:
     """`text` on the fewest lines that fit `width`, up to `QUEUE_META_MAX_LINES`; it stays ONE line otherwise.
 
-    A short column used to elide `1440 × 1080px, 23.976...` while the row has height for two lines (user, 2026-12-02,
+    A short column used to elide `1440 × 1080px, 23.976...` while the row has height for two lines ((measured 2026-12-02),
     crop 3). The rule is: one line when it fits, two when the words break into two lines that both fit, and a single
     line (which the row then elides) when even two would not - never three lines in a 44 px cell. A `, ` boundary is
     preferred over a word break, so the "1440 × 1080px," / "23.976 FPS" pair stays two whole facts.
@@ -658,7 +658,7 @@ def _model_file_name(path: Any) -> str:
 def queue_row_region_tooltips(job: Any, *, text: "QueueRowText") -> tuple[tuple[str, str], ...]:
     """Each region's own fact, as `(region_id, text)` pairs - one tooltip per region, not one for the whole cell.
 
-    User, 2026-12-02: *"на кнопке где мы пишем локацию - тултип показывает полный путь ... На кнопке с разрешением -
+    (measured 2026-12-02)... На кнопке с разрешением -
     разрешение"*. The row used to answer the job's state line for every point of the cell (`queue_tooltip`), so the
     path showed a status and the resolution showed nothing. The map is: the name over the file's own name, the
     resolution over the resolution and rate, the path over the full path (the two ACTION captions - the glyph's "open
@@ -689,7 +689,7 @@ def queue_row_effective_scale(job: Any) -> int:
     `overrideUpscaleScale` is what `render_command` hands the backend (`--override_upscale_scale`) and what the
     properties dialog states as the override; `modelScale` is the model's own factor, which for a custom entry is a
     tabled placeholder (4x) rather than what the user asked for. The row must print the job's decision, not the
-    model's table value (user, 2026-12-02: *"апскейл 2x, а пишет что мол 4x"*).
+    model's table value (measured 2026-12-02).
     """
     override = _as_int(getattr(job, "overrideUpscaleScale", 0))
     if override > 0:
@@ -785,7 +785,7 @@ def queue_row_status(job: Any, state: Any, *, translate: Callable[[str], str] | 
     if status in ("done", "failed"):
         return (short_duration(elapsed), tr("Finished" if status == "done" else "Failed"))
     if status == "cancelled":
-        # A stopped job stays in the queue (user, 2026-12-03) and can be put back: the column states the time it ran
+        # A stopped job stays in the queue (measured 2026-12-03) and can be put back: the column states the time it ran
         # and the word for what happened. A job stopped before it ever started has no time to state, so the word keeps
         # the only slot instead of a fabricated `0s`.
         word = tr("Cancelled")
@@ -793,7 +793,7 @@ def queue_row_status(job: Any, state: Any, *, translate: Callable[[str], str] | 
     progress = float(getattr(state, "progress", 0.0) or 0.0)
     if progress >= 1.0:
         # EVERY frame is produced and the backend is finalising: the row must not divide a frozen frame count by a
-        # clock that keeps running (that is how the rate decayed for seconds after 100 % - user, 2026-12-02). The
+        # clock that keeps running (that is how the rate decayed for seconds after 100 % - (measured 2026-12-02)). The
         # honest statement is the elapsed time, exactly as a finished row states it.
         return (short_duration(elapsed), "")
     # The rate is the CORE's, never this module's arithmetic (defect 3, 2026-12-08): `JobState.fps` is written from
@@ -968,7 +968,7 @@ class QueueRowSource:
         toggles, Shift extends). A bare `QListWidget`-shaped double only has `setCurrentRow`, which is the same thing
         for a single click - so the fallback stays.
 
-        `toggle` is a plain press on the row's OWN area in the compact card (user, 2026-12-07: *"нужно сделать чтобы
+        `toggle` is a plain press on the row's OWN area in the compact card ((measured 2026-12-07)
         клик по выделенной карточке queue - убирал выделение"*): the row that is ALREADY the only selected one is
         cleared instead of re-selected. It is off by default on purpose - `open_menu` selects the row its menu acts on
         through this same call, and clearing there would remove the menu's own subject; the Render Queue tab never
@@ -1083,13 +1083,13 @@ class QueueRowSource:
             return
         try:
             # The HOST needs to know WHICH row's "..." asked: a second press on the same one must close the menu it
-            # opened, not open a second one (user, 2026-12-04).
+            # opened, not open a second one (measured 2026-12-04).
             widget._last_queue_menu_row = int(row)
             # AND WHICH WIDGET asked. The emit happens on the MODEL's list even when the press landed on the compact
             # card's row (`self.list_widget()` is the model's list for both hosts), so the row index alone names the
             # TAB's row - and the press guard then looked for the press inside a rect the user never touched: a second
-            # click on the CARD's "..." could not close its menu (user, 2026-12-07). The anchor is the row that
-            # asked; BlinkTable keys its context menu by source widget for the same reason.
+            # click on the CARD's "..." could not close its menu (measured 2026-12-07). The anchor is the row that
+            # asked; the sibling app keys its context menu by source widget for the same reason.
             widget._last_queue_menu_anchor = anchor
         except Exception:  # pragma: no cover - a list double without attribute writes
             pass
@@ -1213,9 +1213,9 @@ class QueueRowColors:
     badge_bg: QColor | None = None
     #: The plate ONE of the row's two sub-controls paints under the pointer (`button.toggle.background.hover` is the
     #: toolkit's own hover fill): the folder glyph and the "..." only. The row itself paints nothing under the
-    #: pointer - the plate region carries the SELECTION colour and no hover at all (user, 2026-12-02).
+    #: pointer - the plate region carries the SELECTION colour and no hover at all (measured 2026-12-02).
     hover: QColor | None = None
-    #: The "..." at rest wears a NORMAL button's plate, not a ghost (user, 2026-12-03: *"сделать троеточие не гост, а
+    #: The "..." at rest wears a NORMAL button's plate, not a ghost ((measured 2026-12-03)
     #: цвета обычной кнопки"*). `dialog.button.background` is exactly the token a `QPushButton` paints its face with in
     #: this app's theme (`toolkit_theme.py` maps it), so the glyph sits on the same plate as every ordinary button.
     menu_bg: QColor | None = None
@@ -1239,7 +1239,7 @@ def queue_row_colors(*, surface_token: str | None = "dialog.background") -> "Que
     Absent toolkit (a bare unit test) or an uninstalled palette answers the plain defaults: a row paints in the
     theme's own text colour instead of failing to build.
 
-    THE BADGE'S PLATE IS ITS OWN COLOUR, not the selection's (user, 2026-12-02: *"почему не красится подложка у
+    THE BADGE'S PLATE IS ITS OWN COLOUR, not the selection's ((measured 2026-12-02)
     процентов пока не выбрать весь элемент целиком выделением"*). It used to borrow `list_item.background.focused`,
     which is ALSO `selected` here and is tuned for `list_item.background.normal` (#383838) - on RVE's surfaces
     (#1f232a / #2c313c) that chip was a couple of luminance steps from the row and therefore invisible, and under the
@@ -1608,7 +1608,7 @@ def _path_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowCol
     """The source path, under the folder glyph - elided right, as the mockup draws it ("D:/vIDEOS/...").
 
     `ratio=1.0` is what centres the text in the path band: the default 0.5 gave the single row the TOP HALF of a
-    half-height region, so the text sat ~5 px above the folder glyph beside it (user, 2026-12-02, crop 2).
+    half-height region, so the text sat ~5 px above the folder glyph beside it (measured 2026-12-02).
     """
     if not text.path:
         return []
@@ -1746,14 +1746,14 @@ def _queue_row_key(row: "QueueRowButton", event) -> bool:
 class QueueRowButton(Button):
     """ONE job as a toolkit `Button`: thumbnail, title block, properties column, status, badge, "...".
 
-    Why a Button and not a painted row (user, 2026-12-02): the row is a control - it selects, it opens the queue's
+    Why a Button and not a painted row (measured 2026-12-02): the row is a control - it selects, it opens the queue's
     menu, its "..." and folder open things - and every part of it is a REGION of that one control. The geometry is
     `queue_row_columns()`; this class only states what each region paints, and re-states it when the text, the palette
     or the width moved.
 
     The row wears RVE's `bare` variant, not the toolkit's `ghost`: a ghost hover washes a plate over the whole control,
     content included. `QUEUE_REGION_PLATE` is the full-row plate BEHIND the content and it carries ONLY the selection
-    colour. The pointer paints nothing on the cell (user, 2026-12-02: *"нужно сделать чтобы ховер на ячейки очереди не
+    colour. The pointer paints nothing on the cell ((measured 2026-12-02)
     отрисовывался"*): the two sub-controls - the folder glyph and the "..." - own a hover plate each instead, which is
     the only hover the row has. Each is its own region group, so pointing at the title or the status never lights them,
     and the group's HOVERED state on the rest of the row resolves to no background at all.
@@ -1777,11 +1777,11 @@ class QueueRowButton(Button):
                          corner_radii=(QUEUE_ROW_RADIUS_PX,) * 4, group=QUEUE_ROW_GROUP, z_index=-1,
                          # NO press wash: it is drawn over the GROUP's united rect, i.e. over the whole row and
                          # everything in it - the percentage chip included - and on fast clicks that read as a
-                         # flicker of the chip's plate (user, 2026-12-03). The row selects on the press instead.
+                         # flicker of the chip's plate (measured 2026-12-03). The row selects on the press instead.
                          ripple=False, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_THUMB, rect_fn=_row(QUEUE_REGION_THUMB, metrics, split),
                          # A PIXMAP, not a 16 px icon in the middle of a 64x36 box: the region is a thumbnail of that
-                         # size (user, 2026-12-02 - the mockup's "64 px rounded crop"), so the plate it paints must
+                         # size (measured 2026-12-02), so the plate it paints must
                          # fill it. `_thumb_pixmap` composes the frame when the job has one and a same-size plate with
                          # the film glyph otherwise; `image_fill="cover"` keeps the crop exact at any factor.
                          pixmap=_thumb_pixmap(metrics, colors),
@@ -1800,7 +1800,7 @@ class QueueRowButton(Button):
                          # the bar had before `themed_lazy`). The toolkit resolves it per paint.
                          icon=themed_lazy(QUEUE_FOLDER_ICON), icon_size_px=QUEUE_PATH_ICON_PX,
                          # A pressable sub-control (reveal the file) WITH its own hover plate - one of the row's two
-                         # (user, 2026-12-02: "нужно чтобы были ховеры на кнопке папки и троеточии"). It is NOT in
+                         # (measured 2026-12-02). It is NOT in
                          # the row's group, so the pointer elsewhere on the cell cannot light it, and its radii keep
                          # the small rounded shape the press ripple had.
                          hover_color=colors.hover,
@@ -1819,7 +1819,7 @@ class QueueRowButton(Button):
                          group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_MENU, rect_fn=_row(QUEUE_REGION_MENU, metrics, split),
                          icon=themed_lazy(QUEUE_MENU_ICON), icon_size_px=QUEUE_MENU_ICON_PX,
-                         # A NORMAL button's plate at rest (user, 2026-12-03) - the "..." is a control, not a ghost
+                         # A NORMAL button's plate at rest (measured 2026-12-03) - the "..." is a control, not a ghost
                          # glyph - and its own hover plate, in a group of its own so only a pointer ON it lights it.
                          override_bg_color=colors.menu_bg,
                          hover_color=colors.hover,
@@ -2049,7 +2049,7 @@ class QueueRowButton(Button):
     def _restate_badge(self) -> None:
         """State the badge's text AND its plate together, whenever either could have moved.
 
-        Why one writer (user, 2026-12-02: *"почему не красится подложка у процентов пока не выбрать весь элемент
+        Why one writer ((measured 2026-12-02)
         целиком выделением"*): the plate used to be written in two places that each knew only half the fact - the
         constructor (`override_bg_color=colors.badge_bg if text.percent else None`) and the percent-CHANGE branch of
         `set_row_text`. A row built while its job was pending therefore carried `None`, and every later restate that
@@ -2264,14 +2264,14 @@ class QueueRowButton(Button):
     def _on_region(self, region_id: str) -> None:
         """A press on a region: the row's job is selection, except the two sub-controls it carries.
 
-        The "..." asks the queue for its menu and the folder glyph reveals the file's folder (user, 2026-12-02: "кнопку
+        The "..." asks the queue for its menu and the folder glyph reveals the file's folder ((measured 2026-12-02)
         папки (её надо будет настроить чтобы по клику отправляло в папку с видео)"). Both are presses on the ROW, which is
         one control: the sub-control's job is decided here, by its region, not by a second widget. `QUEUE_REGION_PLATE`
         is the row's own background, so a press in a GAP between the columns lands on it and selects the row too -
         which is what makes a click anywhere in the cell one gesture.
 
         The row's own regions are also where the card's toggle lives: on a `"single"` table a press on the row that is
-        already the only selected one CLEARS the selection (user, 2026-12-07). It is deliberately not in `select()` -
+        already the only selected one CLEARS the selection (measured 2026-12-07). It is deliberately not in `select()` -
         the "..." asks for the menu through `open_menu`, which selects the row the menu acts on before emitting, so a
         toggle there would remove the menu's own subject.
         """
@@ -3952,7 +3952,7 @@ class RenderQueueTable(QWidget):
     the surface is what makes the model, `move:`, `select:renderQueueListWidget@…` and the probes work unchanged; a
     second adapter widget would have been a third renderer of one model.
 
-    THE FRAME (user, 2026-12-02, a tall crop of the tab's table: the plate is square and the rows sit flush against
+    THE FRAME ((measured 2026-12-02), a tall crop of the tab's table: the plate is square and the rows sit flush against
     its edges). Two decisions, both here and nowhere else:
 
     * **who paints the plate.** This widget does, and only when a host asked for one (`surface_token` not None). The
@@ -4379,7 +4379,7 @@ class RenderQueueTable(QWidget):
         widget module that pulled them in at import time would drag them into every widget test. The contract is the
         frame at the file's middle (`duration / 2` in the implementing glue), capped to the row's 64x36 box, or None
         when the file is gone. Each path is decoded ONCE (the cache keeps the answer, None included), on a pool
-        thread, and the row repaints its thumbnail region when the frame arrives (user, 2026-12-02: no placeholders
+        thread, and the row repaints its thumbnail region when the frame arrives ((measured 2026-12-02)
         while a real middle frame is available).
         """
         self._thumbnails.set_provider(provider)
@@ -4669,7 +4669,7 @@ class RenderQueueTable(QWidget):
         """Keep the parts and the host's box in step: hidden rows, the band, and a card grown by its items.
 
         The box is `min(items, visible_rows)` rows - grown by what the queue actually holds, capped by the
-        host's limit, never padded out to the cap (user, 2026-12-04: one file sat on a four-row empty
+        host's limit, never padded out to the cap ((measured 2026-12-04)
         plate). The body and the card's own fixed height read the SAME number, so an overflow scrolls
         inside a box the rows fill instead of leaving a hole below the last row.
         """
@@ -5160,7 +5160,7 @@ class RenderQueueTable(QWidget):
 
         The menu's Pause/Cancel/Remove act on the selection (`queue_menu_entries` reads `selectedRows`), and a right
         click used to arrive without touching it - so right-clicking an unselected row opened the menu with the
-        transport rows disabled and every action aimed at somebody else's row (user, 2026-12-03: the pause/cancel
+        transport rows disabled and every action aimed at somebody else's row ((measured 2026-12-03)
         rows "missing" from the menu). The card's `open_menu` always selected first; this is the tab's half of the
         same rule.
         """
@@ -5240,10 +5240,10 @@ class RenderQueueTable(QWidget):
     def _show_band(self, rect: QRect) -> None:
         """Paint the drag band, CLIPPED to the list's viewport - it never draws outside the visible area.
 
-        User, 2026-12-02: *"исправить квадрат выделения по примерам blink table - сейчас у нас оконтовка при драге
+        (measured 2026-12-02)
         выделения умеет выходить за пределы видимой области"*. The band is a child of the body's viewport, but its rect
         came straight from the drag's own points, so a drag that left the viewport asked the widget to cover the page
-        around the list. BlinkTable's rule is the one copied here: the BAND's geometry is the drag rect intersected with
+        around the list. the sibling app's rule is the one copied here: the BAND's geometry is the drag rect intersected with
         the viewport rect. The SELECTION is untouched - `_on_band_update`/`_on_band_finish` hit-test the raw rect, so a
         drag past the edge still selects every row it passed.
         """

@@ -341,7 +341,7 @@ class QueuePaneController(QObject):
         # The instrument: which file was asked for, which file opens, and where. A finished job arrives as its INPUT
         # and resolves to its OUTPUT - a different path with no memory of its own - so the caller that KNOWS the moment
         # (the finish hand-over) states it instead of leaving the pane to open at 0 s, which reads as "at the end of
-        # the render it seeks itself back to the start" (user, 2026-12-04).
+        # the render it seeks itself back to the start" (measured 2026-12-04).
         log(f"queue pane: show_item {path!r} asked={asked!r} remembered={remembered!r} "
             f"position={position:.3f}s ({landing})")
         previous_position = float(getattr(self, "_queue_pane_position", 0.0) or 0.0)

@@ -76,7 +76,7 @@ class RveBackend:
     def __init__(self, *, repo_root: Path | None = None, state_dir: Path | None = None,
                  control_dir: Path | None = None, timeout_s: float = DEFAULT_TIMEOUT_S) -> None:
         self.repo_root = (repo_root or _repo_root()).resolve()
-        base_state = Path(state_dir or os.environ.get("RVE_LIVE_STATE", "/tmp/opencode/live"))
+        base_state = Path(state_dir or os.environ.get("RVE_LIVE_STATE", "/tmp/rve/live"))
         # live.sh writes the instance's state dir (a lease moves it under the lease's runtime dir) into
         # <base>/state_dir; the server follows the same pointer, so `live.sh up` and the MCP tools agree on the
         # instance without an explicit env var.

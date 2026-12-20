@@ -7,8 +7,7 @@ question "what is that rectangle on my screen" had no in-app answer, only screen
 `RVE_UI_INSPECTOR=1` installs it: the tool window opens next to the app, and a **Shift+click** on any widget in the app
 commits it to the inspector. Ctrl+Shift+I brings the tool window back after the app takes focus.
 
-The toolbar also carries **Dump widget** and **Dump window** (user, 2026-12-02: "добавь в меню инспектора дампы
-аналогично blinktable"): one writes the selected widget's subtree - or the whole last-focused window when nothing is
+The toolbar also carries **Dump widget** and **Dump window** (measured 2026-12-02): one writes the selected widget's subtree - or the whole last-focused window when nothing is
 selected - to a JSON file in the temp dir, copies the path to the clipboard and says so in the toolbar. The dump itself
 is `src/ui/devtools/ui_dump.py`; this module only wires the buttons to it.
 

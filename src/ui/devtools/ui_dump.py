@@ -2,7 +2,7 @@
 
 RVE had no in-app answer to "what is that rectangle": the inspector shows one widget at a time and a screenshot shows
 pixels without names. The sibling app ships a Dump widget / Dump window pair in its inspector and this is RVE's analogue
-(user, 2026-12-02: "добавь в меню инспектора дампы аналогично blinktable"), minus the parts RVE does not have (there is
+(measured 2026-12-02), minus the parts RVE does not have (there is
 no action registry here, so no action binding per node).
 
 Shape, and why each field is there:

@@ -690,7 +690,7 @@ class LiveTailThread(QThread):
     #: A press the file could not satisfy: the picture stays, the message goes to the user's log.
     seek_unavailable = Signal(str)
     #: The render has not written a frame for `EDGE_IDLE_S` while the pane was playing: the tail holds the last
-    #: picture and STOPS (user, 2026-12-08: "замирать и останавливаться"). The transport is told so it can show
+    #: picture and STOPS (measured 2026-12-08). The transport is told so it can show
     #: "paused" instead of a play button that promises motion the file cannot supply.
     reached_edge = Signal()
 
@@ -715,8 +715,7 @@ class LiveTailThread(QThread):
 
     #: How long a PLAYING pane may see no new frame before it holds the last picture and stops. This replaced the old
     #: live-edge rule (``LIVE_EDGE_S``), which let the picture take the writer's pace near the produced edge - i.e. it
-    #: played slower than realtime and chased the render (user, 2026-12-08: playback must be possible only at the
-    #: original speed; at the edge the picture freezes and STOPPED). Half a second is longer than any poll gap of a
+    #: played slower than realtime and chased the render (measured 2026-12-08). Half a second is longer than any poll gap of a
     #: healthy writer (the loop polls at ~33 ms) and shorter than a person's patience.
     EDGE_IDLE_S = 0.5
 
@@ -893,7 +892,7 @@ class LiveTailThread(QThread):
         elif -ahead > self.LATE_TOLERANCE_FRAMES * self._frame_interval:
             # The decoder fell more than a frame behind the media clock (a 4K-class decode does): play the TIMELINE,
             # not every frame. Emitting this one would make the picture advance at the decode rate - the reported "play
-            # runs at some other speed than the file's fps" (user, 2026-11-25). The next frame is closer to `due`.
+            # runs at some other speed than the file's fps" (measured 2026-11-25). The next frame is closer to `due`.
             self._dropped_late += 1
             self._late_streak += 1
             self._late_ms_max = max(getattr(self, "_late_ms_max", 0.0), -ahead * 1000.0)

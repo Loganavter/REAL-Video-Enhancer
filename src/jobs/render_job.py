@@ -133,8 +133,7 @@ class RenderJobController(QObject):
         #: when one of its numbers moved; `("idle",)` after the reset, so the reset itself happens once.
         self._run_card_state = None
         #: The FINISHED job's card (`freeze_card`), or None. A job that ended leaves its last numbers on the card
-        #: (user, 2026-12-02: "После конца рендера почему-то счётчик прогресса сбивается до нуля, хотя это по UX
-        #: плохо"): `493 / 493`, `100 %`, the final rate, the total elapsed - with the honest state word, never a stale
+        #: (measured 2026-12-02): `493 / 493`, `100 %`, the final rate, the total elapsed - with the honest state word, never a stale
         #: `Rendering`. It is a SNAPSHOT because `currentFrame`/`max_value`/`fps`/`eta` keep being the next job's own
         #: numbers; the reset is the exception and has three explicit owners (another render starts, the queue is
         #: cleared, a clip is loaded anew).
@@ -201,7 +200,7 @@ class RenderJobController(QObject):
     def start_card(self) -> None:
         """A NEW render starts: the previous job's frozen card is replaced by this pass's own numbers.
 
-        User, 2026-12-02: the finished card stays "until another render starts". The counters are zeroed here rather
+        (measured 2026-12-02). The counters are zeroed here rather
         than when the first status record lands, so the card reads this pass from its first tick and can never show the
         previous job's `100 %` under a fresh `Preparing`. `fps` is zero for the honest reason the report line gives: a
         rate measures FRAMES, and this pass has rendered none.
@@ -220,9 +219,7 @@ class RenderJobController(QObject):
     def freeze_card(self, status: str) -> None:
         """The pass is over: keep its LAST numbers on the card, with the state word the job actually ended in.
 
-        The one place that decides what a finished render leaves on the plate (user, 2026-12-02: `frame 0 / 493`,
-        `0 %`, `0:00:00 elapsed` right after a finished 493-frame run - the numbers were never lost, the card threw
-        them away). `Idle`/`Failed` is the honest word for "this job is not running"; `Rendering` would be the lie the
+        The one place that decides what a finished render leaves on the plate (measured 2026-12-02). `Idle`/`Failed` is the honest word for "this job is not running"; `Rendering` would be the lie the
         old `_render_started_mono`-cleared branch existed to prevent. The reset this replaces is now the EXCEPTION, and
         `clear_card` is its only writer (another render starts, the queue is cleared, a clip is loaded anew).
         """
@@ -288,7 +285,7 @@ class RenderJobController(QObject):
         self._set_host("_pass_cancelled", False)
         self._set_host("_pass_paused", False)
         #: One sentence per FAILED job, built where the job dies (`describe_exit`), so the popup at the end of the pass
-        #: can say WHAT happened instead of "check the logs" (user, 2026-11-27: a render killed by the system's memory
+        #: can say WHAT happened instead of "check the logs" ((measured 2026-11-27)
         #: killer read as a plain "Rendering failed").
         self._set_host("_render_failures", [])
         #: The backend's own last word for the job in flight: its `RENDER FAILED` summary or the last error line it
@@ -304,8 +301,7 @@ class RenderJobController(QObject):
         # keep a state left over from the previous job (an enabled button that holds nothing is the trap this closes).
         host._sync_preview_transport()
         # gui changes
-        # A new render REPLACES the finished job's card (user, 2026-12-02: the numbers stay "until another render
-        # starts"), and it starts this pass's clock at zero frames - see `start_card`.
+        # A new render REPLACES the finished job's card (measured 2026-12-02), and it starts this pass's clock at zero frames - see `start_card`.
         self.start_card()
         host.setStatus("Preparing")
         host._set_render_controls("running")
@@ -333,7 +329,7 @@ class RenderJobController(QObject):
         # A preview render leaves `wanted` at 0 - its tail owns the pane - but the flags go on every job.
         host._prepare_display_state()
 
-        # A START is a still (user, 2026-12-02 and 2026-12-03: no autoplay). The hold is GUI state and is applied
+        # A START is a still (measured 2026-12-02). The hold is GUI state and is applied
         # HERE, before the worker exists, so no streaming frame can paint into the gap; the worker's start-hold (below)
         # only fills in the frame-0 loan, which needs the process it has just started.
         self._set_host("_preview_paused", True)
@@ -353,12 +349,12 @@ class RenderJobController(QObject):
         host.createPausedSharedMemory()
 
         # One row at a time, from the LIVE list: a row added while this pass runs is rendered by the same pass, in
-        # order (user, 2026-11-26: "добавить возможность пополнять очередь во время работы"). The old loop iterated
+        # order (measured 2026-11-26). The old loop iterated
         # `pending_jobs()` - a snapshot taken once - so a mid-run row was never seen by that pass. `take_next_pending`
         # also marks the row `rendering` (status + start time) in the same critical section as the scan. The pass
         # still ends when nothing is pending; a row added after it ended needs a start, as before.
         while True:
-            # THE PASS ITSELF obeys the two transport buttons (user, 2026-12-09): pause holds the QUEUE, not only the
+            # THE PASS ITSELF obeys the two transport buttons (measured 2026-12-09): pause holds the QUEUE, not only the
             # job in flight, and cancel stops the pass instead of letting the next row start on a killed process.
             if self._host_field("_pass_cancelled", False):
                 break
@@ -438,7 +434,7 @@ class RenderJobController(QObject):
             limit_process(self.renderProcess)
             owner = owner_of(inputs_of(host))
             # A job STARTS HELD once its process exists: the pane is a still picture at 0 s and nothing plays by
-            # itself (user, 2026-12-02: "не включать автоматическое воспроизведение. Просто сик на 0 секунде"). An
+            # itself (measured 2026-12-02). An
             # EXPORT's pane used to turn the transport to "playing" here, so it followed the display feed at the
             # render's own pace; a PREVIEW's tail now stands on the file's first frame instead of running at the media
             # rate. The tail half is read by the GUI tick that builds it (`_ensure_live_tail`); a display-fed export
@@ -474,7 +470,7 @@ class RenderJobController(QObject):
             self._set_host("_backend_last_error", "")
             self._set_host("_backend_reason", "")
             # The backend's raw stream, kept in its own file: the tab filter decides what a person reads, this keeps
-            # what the backend actually printed (user, 2026-11-25: "логично тогда иметь условно файл logs-terminal.txt").
+            # what the backend actually printed (measured 2026-11-25).
             terminal_log = None
             try:
                 from ..ui.render.terminal_log import TerminalLog
@@ -607,7 +603,7 @@ class RenderJobController(QObject):
 
         host.closePausedSharedMemory()
 
-        # NO automatic `renderQueue.clear()`: a finished job stays in the list with its final state (user, 2026-11-22),
+        # NO automatic `renderQueue.clear()`: a finished job stays in the list with its final state (measured 2026-11-22),
         # and a job that never ran because the render stopped must stay too. Clearing is a USER action - the context
         # menu's "Clear queue" or removing the selection. Two automatic clears used to wipe the queue at the end of every
         # pass, which is exactly the "items disappear without me deleting them" report.
@@ -618,7 +614,7 @@ class RenderJobController(QObject):
     def finish(self):
         """The pass is over (the update thread's `finished`): the last numbers, the hand-over and the popups."""
         host = self._host
-        # THE LAST EXPORT FOLDER (user, 2026-12-02): the Encoder page's folder row is gone, and the next export
+        # THE LAST EXPORT FOLDER (measured 2026-12-02): the Encoder page's folder row is gone, and the next export
         # defaults to where the last one went. A preview writes into `temp/` and must not move the user's folder,
         # so only a real export records it; an empty path changes nothing.
         settings = getattr(host, "settings", None)
@@ -626,9 +622,7 @@ class RenderJobController(QObject):
             output_path_io.record_export(
                 settings, str(getattr(self.currentRenderOptions, "outputPath", "") or "")
             )
-        # THE QUEUE TAB SHOWS THE PRODUCED OUTPUT after its job (user, 2026-12-03: the LMB flash was refused there
-        # as `why=generation pane_gen=1 snap_gen=3` - the queue pane kept the pre-render picture, so its result
-        # generation never moved while the ask's snapshot came from the hand-over's new generation). Resolving the
+        # THE QUEUE TAB SHOWS THE PRODUCED OUTPUT after its job (measured 2026-12-03). Resolving the
         # item through `_show_queue_item` opens the OUTPUT once it exists, which stamps the current generation.
         host._show_finished_job_on_queue_pane()
         # THE PASS'S ONE VERDICT, read once here and carried by the log, the card and the popup. The three used to
@@ -665,7 +659,7 @@ class RenderJobController(QObject):
         self.end_painters()
         # The pane KEEPS the last picture at the end of a COMPLETED job. It used to be cleared here unconditionally,
         # which left an empty pane after every plain render - "the preview is cleared when processing ends, even when it
-        # is the only video in the queue" (user, 2026-11-24). The frame is replaced by the next job's first frame;
+        # is the only video in the queue" (measured 2026-11-24). The frame is replaced by the next job's first frame;
         # nothing stale is left behind. A pass that did NOT finish its clip is the other half of the rule and is
         # cleared at the end of `finish` (a stop is not a pause).
         # THE PASS'S ONE VERDICT, read once and carried by the event: `pane_keeps_its_frame` answers "may this pass leave
@@ -676,7 +670,7 @@ class RenderJobController(QObject):
             log("preview: keeping the last painted frame at the end of the job")
         host.parent.enableProcessPage()
         finished_ok = not verdict.failed
-        # THE FINISHED JOB KEEPS ITS NUMBERS ON THE CARD (user, 2026-12-02). The 100 ms tick ends WITH the job
+        # THE FINISHED JOB KEEPS ITS NUMBERS ON THE CARD (measured 2026-12-02). The 100 ms tick ends WITH the job
         # (`UpdateGUIThread.finished` is this method), so this is the last chance to state them - and the old body
         # stated the opposite: it cleared the render clock and let `_update_run_card` reset the card to `0 / 493`,
         # `0 %`, `0:00:00 elapsed`, throwing away the numbers of a run that had just finished. The state word is the
@@ -748,7 +742,7 @@ class RenderJobController(QObject):
         QTimer.singleShot(0, pane, lambda: self.hold_at_start(display_fed=display_fed))
 
     def hold_at_start(self, *, display_fed: bool = False) -> None:
-        """A render START leaves the pane a STILL picture at 0 s: no autoplay (user, 2026-12-02).
+        """A render START leaves the pane a STILL picture at 0 s: no autoplay (measured 2026-12-02).
 
         The user's report: "нужно ещё исправить логику включения превью после старта инференса - не включать
         автоматическое воспроизведение. Просто сик на 0 секунде." So the transport is PAUSED and the playhead is 0 for

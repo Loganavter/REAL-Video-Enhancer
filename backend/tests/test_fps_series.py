@@ -1,6 +1,6 @@
 """The run's speed series: bounded, monotonic, and a WINDOW rate that can show a slowdown.
 
-Measured need (user, 2026-11-28): the Properties window printed the per-phase AVERAGES
+Measured need (measured 2026-11-28): the Properties window printed the per-phase AVERAGES
 (`phases_ms_per_frame`), so a stall, a ramp or a section where the pipeline fell apart averaged into one plausible
 number. The report now carries `fps_series` - sparse `(frame, seconds)` samples from the render loop, turned into
 `frames`/`seconds`/`fps` lists here - and the window paints it as a curve.

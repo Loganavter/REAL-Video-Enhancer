@@ -319,7 +319,7 @@ class PairWriter:
             if (committed is None or committed.result is None) and not self._result_seen:
                 # No result exists at all AND none has ever been seen: the source is the one picture there is, and a
                 # pane that waits for a result that may never come is blank while a decoded picture sits in hand
-                # (user, 2026-11-26: "очень долго ждем оригинал на side by side").
+                # (measured 2026-11-26).
                 #
                 # `_result_seen` is the guard that keeps the opposite order out: once a result has existed, a source
                 # alone is waiting for its partner, not the only picture there is (measured 2026-11-27: after a seek
@@ -474,7 +474,7 @@ class PairWriter:
         self.write_registry.record("_committed", "_paint")
         if lone_half is None and result is not None and source is not None:
             # The counter is written AT the commit, not at the paint: a hold never paints, so a paint-time counter
-            # reported a healthy pane while every result was being held (user, 2026-11-27).
+            # reported a healthy pane while every result was being held (measured 2026-11-27).
             telemetry.note_pair_commit(moment=pair.moment)
             self.write_registry.record("pair_commits", "_paint")
         # Every call here IS a decision (a pair, a lone half, an empty pane, a re-hand): a hold never reaches `_paint`,

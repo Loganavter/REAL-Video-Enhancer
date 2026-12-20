@@ -1535,7 +1535,8 @@ class Render:
                 # finalise - the user's "а из чего там считается фпс уже после 100%? где-то секунд 5 ещё он что-то
                 # там себе считает" (2026-12-02). The last value computed from real frames is reused instead.
                 if int(frames_rendered) != getattr(self, "_fps_frames_at", None):
-                    elapsed = time() - info.startTime
+                    elapsed = (info.elapsed_seconds() if hasattr(info, "elapsed_seconds")
+                               else time() - info.startTime)
                     if elapsed > 0:
                         # Keep the FRACTION: the card and the queue cell format one decimal, and rounding here made
                         # that decimal a fake `.0` (measured 2026-12-14: backend rounded 7.4 -> 7.0 in the status block).

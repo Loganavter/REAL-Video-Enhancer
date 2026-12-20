@@ -2,14 +2,46 @@
 name: build-prerelease
 
 on:
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 env:
-  APP_VERSION: 2.4.1
+  APP_VERSION: 2.4.2
+  LINUX_CLIENT_PYTHON_VER: 3.12.9
 
 jobs:
 
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce allowed triggers/branches
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          event="${{ github.event_name }}"
+          ref="${{ github.ref }}"
+
+          if [[ "$event" == "pull_request" ]]; then
+            echo "OK: pull_request event"
+            exit 0
+          fi
+
+          if [[ "$event" == "workflow_dispatch" && "$ref" == "refs/heads/dev" ]]; then
+            echo "OK: manual dispatch on dev"
+            exit 0
+          fi
+
+          echo "ERROR: This workflow is only allowed on:"
+          echo "  - pull_request"
+          echo "  - workflow_dispatch on refs/heads/dev"
+          echo "Got: event=$event ref=$ref"
+          exit 1
+
   build-Linux:
+    needs: [validate]
     runs-on: ubuntu-latest
     permissions: write-all
     steps:
@@ -30,8 +62,8 @@ jobs:
               libxrender-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev libgtk-3-0 \
               libpulse0 libwayland-cursor0 libwayland-egl1 libxcb-cursor0 libxcb-icccm4 \
               libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0
-            wget https://github.com/astral-sh/python-build-standalone/releases/download/20250317/cpython-3.10.16+20250317-x86_64-unknown-linux-gnu-install_only.tar.gz
-            tar xf cpython-3.10.16+20250317-x86_64-unknown-linux-gnu-install_only.tar.gz
+            wget https://github.com/astral-sh/python-build-standalone/releases/download/20250317/cpython-${{ env.LINUX_CLIENT_PYTHON_VER }}+20250317-x86_64-unknown-linux-gnu-install_only.tar.gz
+            tar xf cpython-${{ env.LINUX_CLIENT_PYTHON_VER }}+20250317-x86_64-unknown-linux-gnu-install_only.tar.gz
           '
 
       - name: Install Python dependencies in distrobox
@@ -73,6 +105,7 @@ jobs:
           if-no-files-found: error
 
   build-Linux_arm64:
+    needs: [validate]
     runs-on: ubuntu-22.04-arm
     permissions: write-all
     steps:
@@ -81,7 +114,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.10.16"
+          python-version: "${{ env.LINUX_CLIENT_PYTHON_VER }}"
 
       - name: Install system libraries
         run: |
@@ -114,6 +147,7 @@ jobs:
           if-no-files-found: error
 
   build-Windows:
+    needs: [validate]
     runs-on: windows-2022
     permissions: write-all
     steps:
@@ -161,6 +195,7 @@ jobs:
           if-no-files-found: error
 
   build-MacOS_x86_64:
+    needs: [validate]
     runs-on: macos-15-intel
     permissions: write-all
     steps:
@@ -192,6 +227,7 @@ jobs:
           if-no-files-found: error
 
   build-MacOS_arm64:
+    needs: [validate]
     runs-on: macos-14
     permissions: write-all
     steps:

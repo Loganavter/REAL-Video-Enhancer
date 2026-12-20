@@ -1,6 +1,6 @@
 """The app's ONE navigation graph: rail, current page, and the hand-off between them.
 
-BlinkTable keeps its shell sections in ``core/app_shell_navigation.py`` instead of scattering
+the sibling app keeps its shell sections in ``core/app_shell_navigation.py`` instead of scattering
 ``NavigationManager.register()`` calls across startup.  This module is that single owner for RVE.  Registration
 order is the traversal order: the rail is registered first (top), the current page second (below it), and every
 other page is UNREGISTERED — a hidden page must never become a Down target from the rail.
@@ -285,8 +285,7 @@ class AppNavigation:
         """Right off the rail: land on the page row NEAREST the button the user is standing on.
 
         It used to focus the page's FIRST row, so Right from the settings item at the bottom of the rail dropped the
-        cursor on the topmost control of the page (user, 2026-12-07: "при клике вправо всегда перемещает на самую
-        верхнюю строку содержания справа"). The rail is a column and the page is a column: the nearest-row rule the
+        cursor on the topmost control of the page (measured 2026-12-07). The rail is a column and the page is a column: the nearest-row rule the
         toolkit already uses for a cross-section handoff is the one that reads as "go into the page beside me".
         """
         if reason is None:
@@ -320,8 +319,7 @@ class AppNavigation:
     def _on_exit_left(self, reason=None) -> bool:
         """Left off a page: back to the rail button THIS page belongs to - the one the user came in through.
 
-        It used to focus the rail's first button (Home) whatever page was open (user, 2026-12-07: "и аналогично в
-        обратную сторону").
+        It used to focus the rail's first button (Home) whatever page was open (measured 2026-12-07).
         """
         if reason is None:
             reason = self._manager.current_focus_reason()

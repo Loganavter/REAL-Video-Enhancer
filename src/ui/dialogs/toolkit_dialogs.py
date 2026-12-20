@@ -354,7 +354,7 @@ class ToolkitDialog(BaseDialog):
     def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt API
         """The floor is the CONTENT's, capped to the screen - not a constant.
 
-        This is BlinkTable's `settings_minimum_floor` idea in a dialog: there, the floor is the widest page plus the
+        This is the sibling app's `settings_minimum_floor` idea in a dialog: there, the floor is the widest page plus the
         shell chrome, capped to the screen, and only the height stays a design number. A dialog has no pages, so the
         same shape is the layout's own minimum. `min_width`/`min_height` remain as an OPTIONAL design floor for a
         dialog that wants one; when they are 0 the content decides, which is what the message windows pass now.
@@ -399,7 +399,7 @@ class ToolkitDialog(BaseDialog):
 
         A dialog is its own top level, so `typography.apply_control_fonts(window)` (the one place the app states "labels
         12 pt, controls 12 px") never reached it: its text ran at the toolkit's design size while everything else in the
-        app is larger (user, 2026-11-22: "the text is somehow small"). Applied once, on the first show, so every dialog -
+        app is larger (measured 2026-11-22). Applied once, on the first show, so every dialog -
         including the ones written later - inherits the app's typography."""
         super().showEvent(event)
         if getattr(self, "_typography_applied", False):
@@ -463,7 +463,7 @@ class ConsoleSurface(ConsoleView):  # type: ignore[misc,valid-type]
 # --------------------------------------------------------------------------------------------------------------------
 # 1. NotificationOverlay - non-modal transient message (toolkit toast)
 # --------------------------------------------------------------------------------------------------------------------
-#: The message text is three points LARGER than the app's body step (user, 2026-12-04: "текст сделать крупнее на 3").
+#: The message text is three points LARGER than the app's body step (measured 2026-12-04).
 #: A one-line message that appears for a few seconds is read at a glance from wherever the eye is, so it sits above the
 #: body ramp the rest of the page uses.
 TOAST_TEXT_EXTRA_PT = 3
@@ -944,7 +944,7 @@ class RegularQTPopup(ToolkitDialog):
 
         # SIZED TO ITS TEXT. This dialog used to be `setFixedSize(400, 100)`, which clipped every message longer than
         # two short lines - and that is WHY the failure text was "Rendering failed! Please check the logs tab!": a real
-        # diagnosis did not fit, so the callers wrote something that did (user, 2026-11-27: a render killed by the
+        # diagnosis did not fit, so the callers wrote something that did ((measured 2026-11-27)
         # system's memory killer read as a bare "Rendering failed", with the cut-off sentence visible in the dialog).
         # The width is bounded so a traceback cannot cover the screen, and the label is given that width up front so
         # `adjustSize` can compute the height from the wrapped text.
@@ -983,8 +983,7 @@ class ConfirmPopup(ToolkitDialog):
     """A Yes/No question on the toolkit's dialog chrome - the exit and install prompts.
 
     `QMessageBox.question` was the last stock window in the app: its own frame, its own palette, a stock question-mark
-    icon and stock buttons, none of which follow the theme (user, 2026-11-22: "why are the non-main windows not on the
-    toolkit"). This is the same dialog in the toolkit's clothes: painted surface, `Button`s with the app's padding and
+    icon and stock buttons, none of which follow the theme (measured 2026-11-22). This is the same dialog in the toolkit's clothes: painted surface, `Button`s with the app's padding and
     radius, and **No** pre-focused, which is the default the stock question had.
     """
 

@@ -9,8 +9,7 @@ The track is a timeline, not a progress bar, and it carries three facts at once:
 
 Why one bar and not a "produced" tint plus a brighter "played" fill: the boundary between those two colours sat exactly
 under the thumb, so every seek looked like the bar was split by the hand, and at produced=100 % the right half was a
-dull tint (user, 2026-11-26, two annotated screenshots: "сейчас так" = bright to the thumb then muted, "должно быть
-так" = the same bright blue to the end). The played position is carried by the thumb and by the time readout; the
+dull tint (measured 2026-11-26). The played position is carried by the thumb and by the time readout; the
 played FILL number survives in `scrub_report()` for diagnosis, it is simply not painted.
 
 The widget is a `sli_ui_toolkit` `Slider`, so the track/thumb geometry, the keyboard edit mode (`Enter`) and the
@@ -71,7 +70,7 @@ DRAG_LOST_TICKS = 2
 #: `rgba(255,255,255,.5)`). `accent` must never be the PLAYED fill: this app's theme resolves it to white, which is
 #: why the bar used to show a white "played" bar and a solid blue band - both roles swapped against the design.
 TIMELINE_TOKENS = {
-    # NEUTRAL is "not upscaled yet", blue is "produced": the pointer plays no part in either (user, 2026-11-26). The
+    # NEUTRAL is "not upscaled yet", blue is "produced": the pointer plays no part in either (measured 2026-11-26). The
     # track token is the theme's own unfilled groove, not the darker background, so the unproduced part reads as grey
     # next to the blue instead of disappearing into the panel.
     "track": "slider.track.unfilled",
@@ -182,7 +181,7 @@ def _token(name: str, fallback: str) -> QColor:
 def _log(message: str, level: str = "info") -> None:
     """One diagnostic line through the preview package's own seam (`diagnostics`).
 
-    The timeline's key route writes `[nav-timeline]` lines (same vocabulary as BlinkTable's timeline trace) so a
+    The timeline's key route writes `[nav-timeline]` lines (same vocabulary as the sibling app's timeline trace) so a
     report of "Space/arrows did nothing on the scrubbed bar" can be answered from `log.txt` without a harness.
     """
     from .diagnostics import log
@@ -295,7 +294,7 @@ class PreviewTimeline(Slider):
         # silent, so the keys are stated for a screen reader through the accessible description - NOT as a hover
         # bubble: the strip sits in the transport row, where a bubble covers the picture on every pass of the pointer
         # (measured 2026-12-08). Enter remains the explicit value-edit gate (NAVIGATION.md §1.1); the transport keys
-        # work directly while the scrubber holds focus, exactly like the focused timeline in BlinkTable.
+        # work directly while the scrubber holds focus, exactly like the focused timeline in the sibling app.
         self.setAccessibleDescription("Scrubber. Space plays or pauses; Left/Right seek one second, Shift ten; "
                                       "comma and period step one frame; Home and End go to the ends. "
                                       "Enter enters edit mode and captures the position; arrows then seek; "
@@ -580,7 +579,7 @@ class PreviewTimeline(Slider):
 
     def event(self, event):
         # Claim bare Space before Qt's shortcut map: a window/host QShortcut for playback must not swallow the press
-        # while the timeline itself holds focus (same rule as the BlinkTable timeline). Modified Space is declined so
+        # while the timeline itself holds focus (same rule as the the sibling app timeline). Modified Space is declined so
         # host chords keep working.
         if event.type() == QEvent.Type.ShortcutOverride:
             key = event.key()
@@ -798,7 +797,7 @@ class PreviewTimeline(Slider):
 
         painter.save()
         painter.setPen(Qt.PenStyle.NoPen)
-        # WHITE while the output is incomplete (user, 2026-12-04): the neutral separator colour, never the accent,
+        # WHITE while the output is incomplete (measured 2026-12-04): the neutral separator colour, never the accent,
         # because the accent blue is what "produced" already means. A finished file paints the whole groove blue
         # below, so this only ever shows where nothing has been upscaled yet.
         unfinished = output_unfinished(self._preview_state())

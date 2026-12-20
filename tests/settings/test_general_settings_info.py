@@ -126,7 +126,7 @@ def test_set_video_info_fills_every_block_and_none_empties_the_pane(language, qa
     assert page.infoSizeOut.text() == "2880x2160"
     assert "24.0" in page.infoMetaIn.text() and "493" in page.infoMetaIn.text()
     assert "48.0" in page.infoMetaOut.text() and "986" in page.infoMetaOut.text()
-    # The "Nx upscale" tag is gone (user, 2026-12-09): the row states both resolutions and the tag restated one of
+    # The "Nx upscale" tag is gone (measured 2026-12-09): the row states both resolutions and the tag restated one of
     # them. The two attributes stay None so a caller that asks gets "there is no tag", not an AttributeError.
     assert page.infoTag is None and page.infoTagPlate is None
     # facts grid: the Encoder row states the PAIR (source codec -> encoder) exactly as Container states `mov -> mkv`;

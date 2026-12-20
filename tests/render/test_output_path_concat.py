@@ -2,7 +2,7 @@
 
 Measured 2026-12-08: `settings.txt` read
 
-    output_file_path,/tmp/opencode/bd_sample20s.mkv/tmp/opencode/live-queue-out/verb-queue.mkv
+    output_file_path,/tmp/rve/bd_sample20s.mkv/tmp/rve/live-queue-out/verb-queue.mkv
 
 - the path of the LOADED clip followed by the path of an old output, with no boundary a path reader can see (the
 record separator between them, `\\x1f`, is invisible in every readout that does not print a repr). What followed was a
@@ -51,8 +51,8 @@ from src.ui.files import output_path
 from test_output_path_owner import _Field, _settings, _window, _field_of  # noqa: E402
 
 #: The exact pair measured on 2026-12-08: the loaded clip and the scratch output a control probe queued before it.
-INPUT_FILE = "/tmp/opencode/bd_sample20s.mkv"
-OLD_OUTPUT = "/tmp/opencode/live-queue-out/verb-queue.mkv"
+INPUT_FILE = "/tmp/rve/bd_sample20s.mkv"
+OLD_OUTPUT = "/tmp/rve/live-queue-out/verb-queue.mkv"
 GLUED = INPUT_FILE + OLD_OUTPUT
 
 

@@ -61,7 +61,8 @@ class InformationWriteOut:
         outputHeight,
         totalOutputFrames,
     ):
-        self.startTime = time.time()
+        self.startTime = time.monotonic()
+        self.pauseStartTime = 0.0
         self.paused_shared_memory_id = paused_shared_memory_id
         self.width = outputWidth
         self.height = outputHeight
@@ -92,6 +93,12 @@ class InformationWriteOut:
     def get_is_paused(self):
         return self.isPaused
 
+    def elapsed_seconds(self):
+        """Seconds since the render started, excluding time spent paused."""
+        if self.isPaused:
+            return max(0.0, self.pauseStartTime - self.startTime)
+        return max(0.0, time.monotonic() - self.startTime)
+
     def remaining_seconds(self, framesRendered):
         """Seconds left, or -1 when there is no estimate yet (no frame rendered).
 
@@ -101,7 +108,7 @@ class InformationWriteOut:
         """
         if framesRendered <= 0:
             return -1.0
-        elapsed_time = time.time() - self.startTime
+        elapsed_time = self.elapsed_seconds()
         time_per_iteration = elapsed_time / framesRendered
         remaining_iterations = self.totalOutputFrames - framesRendered
         return max(0.0, remaining_iterations * time_per_iteration)
@@ -140,13 +147,20 @@ class InformationWriteOut:
         """
         i = 0
         while not self.stop:
-            if self.framesRendered > 0:
-                fps = round(self.framesRendered / (time.time() - self.startTime), 1)
+            isPaused = bool(self.pausedManager.pause_manager())
+            if isPaused and not self.isPaused:
+                self.pauseStartTime = time.monotonic()
+            elif self.isPaused and not isPaused:
+                self.startTime += time.monotonic() - self.pauseStartTime
+            self.isPaused = isPaused
+
+            if not self.isPaused and self.framesRendered > 0:
+                elapsed = max(self.elapsed_seconds(), 1e-6)
+                fps = round(self.framesRendered / elapsed, 1)
                 eta = self.calculateETA(framesRendered=self.framesRendered)
                 message = f"FPS: {fps} Current Frame: {self.framesRendered} ETA: {eta}"
                 if i == 0:
                     print("\n", file=sys.stderr)
                     i = 1
                 self.realTimePrint(message)
-                self.isPaused = self.pausedManager.pause_manager()
             time.sleep(0.5) # setting this to a higher value will reduce the cpu usage, and increase fps

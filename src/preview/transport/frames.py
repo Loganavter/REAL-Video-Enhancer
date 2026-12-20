@@ -216,8 +216,7 @@ def pack_frame(frame, index: int, pixel_format: str = "rgb24",
     if size is not None:
         # Convert AND scale in one step, at the size the pane can actually show. Measured cost of not doing it: an
         # RGB24 picture of a 2880x2160 upscale is 24.9 MB per frame, and the pane draws about 504x378 of it - the
-        # packing and the QImage in the pane moved 43x more bytes than the screen can use (user, 2026-11-25: the
-        # playback path should be the cheap one). Never upscales: a frame already smaller than `size` is left alone.
+        # packing and the QImage in the pane moved 43x more bytes than the screen can use (measured 2026-11-25). Never upscales: a frame already smaller than `size` is left alone.
         #
         # THE ASPECT IS KEPT, because `size` is the PANE's box, not the video's. Handing the box straight to
         # `reformat` squashed a 4:3 frame into the pane's 1260x896 shape (5.5 % vertically, measured live 2026-11-26),

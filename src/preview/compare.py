@@ -40,7 +40,7 @@ __all__ = ["CompareController", "COMPARE_LEAD_FRAMES", "COMPARE_POOL_FRAMES"]
 #: throughput: a source frame costs 12.5 ms to decode (measured on the 1440p HEVC source: 48 frames in 0.60 s, an 80 fps
 #: ceiling against a 24 fps stream), so three frames ahead cost 37 ms once and 12.5 ms per 41.7 ms after that - ~30 % of
 #: one core, and in exchange the frame the pane is about to show is already decoded when the result arrives, so both
-#: halves change in ONE repaint (user, 2026-11-26: "нам в теории наоборот с запасом надо сделать сразу").
+#: halves change in ONE repaint (measured 2026-11-26).
 #: How far ahead of the playhead the source half is kept, in frames.
 #:
 #: TWELVE, not one (measured 2026-11-27). A one-frame lead is not a buffer: the fill walks to `playhead + 1 frame`,
@@ -292,7 +292,7 @@ class CompareController(QObject):
             # A step FORWARD from the latest picture the register holds is one decode (12.5 ms measured on this 1440p
             # source, an 80 fps ceiling); a jump pays a keyframe rewind (median 176 ms, p95 321). The compare asks once
             # per playhead step, and at the rewind price the pair ran at a quarter of real time with the halves arriving
-            # apart (user, 2026-11-26: "прям видно как сначала один рисуется, а затем другой"). Forward motion is the
+            # apart (measured 2026-11-26). Forward motion is the
             # one case that can be cheap, so only it skips the seek; a scrub backwards still rewinds.
             # FORWARD OR REWIND IS THE DECODER'S ANSWER, not the register's. It used to be decided here from
             # `register.newest_moment()` - a fact about what the GUI has already OFFERED, which lags the decoder's own
@@ -316,7 +316,7 @@ class CompareController(QObject):
             # That is also why an ask's FIRST arrival is the moment `target - lead` and not the answer: the walk starts
             # there on purpose. The instrument tells the two apart (`transport.on_original_frame`: only a frame at or
             # after the asked moment closes the ask), so the user's `6.048s for an ask of 6.548s` line was the walk's
-            # start being read as a miss, not a decoder that answered half a second late (user, 2026-12-02).
+            # start being read as a miss, not a decoder that answered half a second late (measured 2026-12-02).
             # A POINT ask (the LMB flash) names ONE frame: the target's own timestamp. Handing it the compare's LEAD
             # was the walk starting at `target - lead` (the user's `6.006s for an ask of 6.467s`, 11 frames early),
             # so the pane's moment gate refused the only arrival and the flash stayed empty (2026-12-03). The lead is

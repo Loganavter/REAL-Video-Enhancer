@@ -1,8 +1,7 @@
 """How a queue row looks and what its hover line says - the job's state, not just its file name.
 
 The queue rows are painted by the host: `TextListWidget` stays a text list and takes a row painter plus a tooltip
-provider (user, 2026-11-22: a progress bar and a status line are not "text", and stuffing widgets into a text list is the
-wrong shape). Everything here is a pure function of the job's `JobState`, so the strings are testable without a window.
+provider (measured 2026-11-22). Everything here is a pure function of the job's `JobState`, so the strings are testable without a window.
 
 The three states the user asked for:
 

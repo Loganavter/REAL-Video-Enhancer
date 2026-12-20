@@ -232,7 +232,7 @@ def test_a_press_on_the_cards_kebab_closes_the_menu_it_opened(qapp, menu_tab):
     The context-menu signal is emitted on the MODEL's list for both hosts (`QueueRowSource.list_widget()`), so "the row
     that opened it" resolved by index named the TAB's row while the press was on the CARD's - the press guard looked
     for the press inside a rect the user never touched and never armed the toggle. The row that ASKED now travels with
-    the request (BlinkTable keys its context menu by source widget for the same reason).
+    the request (the sibling app keys its context menu by source widget for the same reason).
     """
     tab, _, _ = menu_tab
     card = tab._general_settings_page().infoQueueList

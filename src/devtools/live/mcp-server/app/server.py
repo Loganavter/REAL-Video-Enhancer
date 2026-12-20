@@ -2,7 +2,7 @@
 """Stdio entry point for the RVE live MCP server.
 
 The client launches this as a subprocess and speaks newline-delimited JSON-RPC 2.0 over stdin/stdout (logs go to
-stderr). No third-party dependency: the transport is `app/protocol.py` (adopted from BlinkTable's hardened one), the
+stderr). No third-party dependency: the transport is `app/protocol.py` (adopted from the sibling app's hardened one), the
 surface is `app/catalog.py`, the handlers are `app/backend.py`.
 
     python3 src/devtools/live/mcp-server/app/server.py            # serve on stdio
@@ -19,7 +19,7 @@ Wiring (opencode.jsonc)::
       }
     }
 
-Environment: ``RVE_REPO_ROOT`` (repo root), ``RVE_LIVE_STATE`` (instance state dir, default /tmp/opencode/live),
+Environment: ``RVE_REPO_ROOT`` (repo root), ``RVE_LIVE_STATE`` (instance state dir, default /tmp/rve/live),
 ``RVE_CONTROL_DIR`` (the app's control dir), ``RVE_MCP_TIMEOUT`` (seconds per control request).
 """
 

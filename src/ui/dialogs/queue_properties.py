@@ -1,11 +1,10 @@
 """The Render Queue's **Properties…** window: what the selected queue item's file actually is, and what RVE will do
 with it.
 
-User, 2026-11-24: *"we could steal the properties window from BlinkTable for a function -- properties in the render
-queue via the context menu (so you can see the video's properties)."* The window has **two tabs** (Video / RVE), and
+(measured 2026-11-24) The window has **two tabs** (Video / RVE), and
 the RVE tab carries the queue's own record - position, timestamps, models, coefficients and the run report's numbers.
 
-Structure taken from BlinkTable's `ImagePropertiesDialog` (``_reference/`` in that checkout): one painted document per
+Structure taken from the sibling app's `ImagePropertiesDialog` (``_reference/`` in that checkout): one painted document per
 tab with a heading per group and a real table per group, the file's own name as the title, a **Copy all** action, and -
 the rule that matters - **a value the probe could not measure renders as an em dash, never as a plausible default**.
 Its plugin machinery is deliberately not ported: RVE has no plugin system and one window does not need one.
@@ -33,8 +32,7 @@ user opens this window to inspect, and the timestamps alone never said whether t
 reads the output's size from disk the same way it reads the input's, so a run that has not written its output yet
 shows an em dash rather than ``0 B``.
 
-The report's speed is a CURVE, not an average (user, 2026-11-28: *"а в чем великий смысл тут у колонки Phases?
-Показали бы уж лучше какой-нибудь график обработки"*). The tab paints ``report["fps_series"]`` - the backend's sparse
+The report's speed is a CURVE, not an average (measured 2026-11-28). The tab paints ``report["fps_series"]`` - the backend's sparse
 ``(frame, seconds)`` samples turned into window rates - in a small ``QWidget`` above the document (``FpsChart``). The
 curve carries a crosshair - a vertical rule at the nearest sample, a dot on the line and a time/fps readout that
 follows the pointer - instead of a tooltip, and the per-phase averages that used to be a row are the document's first
@@ -979,7 +977,7 @@ def build_queue_properties(
 
 
 # --------------------------------------------------------------------------------------------------------------------
-# Rendering: typed document blocks, the way BlinkTable's properties page renders (`HeadingBlock` + `TableBlock`)
+# Rendering: typed document blocks, the way the sibling app's properties page renders (`HeadingBlock` + `TableBlock`)
 # --------------------------------------------------------------------------------------------------------------------
 def build_property_blocks(properties: QueueProperties, tab: PropertiesTab) -> tuple:
     """One tab's document: the file's name, which row this is, which probe answered, then a heading and table per group."""
@@ -1421,8 +1419,7 @@ class QueuePropertiesDialog(ToolkitDialog):
 
         # The toolkit's folder-tab host, never a stock QTabWidget: the app's tabs are painted by the toolkit, and a
         # QTabWidget here would be the one stock strip in a window that is otherwise the toolkit's.
-        # The MAIN WINDOW's strip, not the toolkit default (user, 2026-11-24: "the tabs are better styled like the main
-        # window's"): `tab_style()` + `TabButtonFactory` are the one look the process and settings pages already share, and
+        # The MAIN WINDOW's strip, not the toolkit default (measured 2026-11-24): `tab_style()` + `TabButtonFactory` are the one look the process and settings pages already share, and
         # a dialog with the stock folder tabs would be the third strip look in one app - the exact drift
         # `src/ui/widgets/tab_strip.py` exists to prevent.
         from ..pages.proc_page import TabButtonFactory

@@ -1,6 +1,6 @@
 """The inspector's dumps: a headless JSON snapshot of the live widget tree.
 
-User 2026-12-02: "добавь в меню инспектора дампы аналогично blinktable". The sibling app dumps layout + geometry and
+User 2026-12-02: "добавь в меню инспектора дампы аналогично the sibling app". The sibling app dumps layout + geometry and
 copies the file path; RVE had no in-app answer to "what is that rectangle", and a screenshot has pixels without names.
 
 The dump is plain data on purpose (no inspector internals): a widget that raises on one read contributes the rest, so a

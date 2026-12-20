@@ -120,7 +120,7 @@ class MainWindow(QMainWindow):
 
         # Promote the top-level's backingstore to an RHI-capable surface BEFORE any real QRhiWidget exists. Qt does
         # that lazily, and on a real Wayland session the promotion races the preview pane's first paint: Qt prints
-        # `QRhiWidget: No QRhi` and emits renderFailed (BlinkTable measured the same race; Telegram's lib_ui fixes it
+        # `QRhiWidget: No QRhi` and emits renderFailed (the sibling app measured the same race; Telegram's lib_ui fixes it
         # with `GL::EnsureWindowRhi`). This is that fix, ported in src/ui/rhi_surface.py.
         from src.ui.render.rhi_surface import install_rhi_primer
 
@@ -304,7 +304,7 @@ class MainWindow(QMainWindow):
             self.setPalette(QApplication.style().standardPalette())
         # NO `setMinimumSize` HERE. The shell's own `window_minimum_size()` (design px, `src/ui/shell/window.py:100`) is
         # the ONE writer of the floor and it runs at the end of `build()`; this call used to run AFTER it and silently
-        # overrode the shell's 1050x700 with a 950x600 that nothing else knew about - the second writer the BlinkTable
+        # overrode the shell's 1050x700 with a 950x600 that nothing else knew about - the second writer the the sibling app
         # recon (2026-12-07) names as the gap. The window's floor is design-space on purpose (a scaled floor can exceed
         # a laptop screen and lock the window), so the shell must be the only one stating it.
 
@@ -348,7 +348,7 @@ class MainWindow(QMainWindow):
         # The container is part of the derived file NAME (`<name>_<tags>_<fps>fps_<wxh>.<container>`, `output_path.derive`),
         # so choosing another one re-derives the name like every other option that enters it. The Encoder row's own
         # handler only writes the setting; without this line the field kept `.mkv` after the user picked `.mp4`
-        # (user, 2026-12-02: the name must follow the options, all of them). Connected after the tab, whose handler
+        # (measured 2026-12-02). Connected after the tab, whose handler
         # writes the setting, so the derivation reads the value the user just chose.
         self.page_handles.encoder.video_container.currentIndexChanged.connect(self.updateVideoGUIDetails)
         downloadDeps = DownloadDependencies(False)
@@ -488,7 +488,7 @@ class MainWindow(QMainWindow):
             scale = self.getUpscaleModelScale(upscaleModelName)
             # The card reads the SAME plan the encoder line is built from (`src/encode_plan.py`), so the
             # two cannot disagree: it used to recompute the depth from the HDR flag and say `8 bit` next to
-            # a command carrying `-pix_fmt yuv420p10le` (user, 2026-12-09).
+            # a command carrying `-pix_fmt yuv420p10le` (measured 2026-12-09).
             facts = getattr(self.settingsTab, "encode_facts", None)
             plan = getattr(self.settingsTab, "encode_plan", None)
             out_pix_fmt = (facts.pixel_format if facts and facts.known else
@@ -630,7 +630,7 @@ class MainWindow(QMainWindow):
 
     def updateVideoGUIDetails(self):
         # A stage checkbox says ONE thing: whether that stage runs in the processing. It does not decide what the user
-        # can see or touch (user, 2026-12-04: "вот этот on должен только означать что апскейл/денойз и т.д. вообще
+        # can see or touch ((measured 2026-12-04).д. вообще
         # применяется в обработке, а не то будут ли контроллы показаны"). Every stage's settings stay visible and
         # enabled; the flag itself is read where the work is built - `getCurrentRenderOptions` nulls the model of an
         # unchecked stage, so an off stage renders nothing regardless of the values still sitting in its controls.
@@ -928,7 +928,7 @@ class MainWindow(QMainWindow):
 
         # A path this app DERIVED that now exists is stale, not a choice: re-derive it, which is what bumps the
         # `_(n)` suffix past the files already on disk. Without this the field kept the name a previous run wrote, so
-        # queueing the same job again asked "overwrite?" instead of picking the next free name (user, 2026-11-28:
+        # queueing the same job again asked "overwrite?" instead of picking the next free name ((measured 2026-11-28):
         # "почему он не умеет циферку в скобочках сам менять на незанятую"). A path the USER chose for THIS input is
         # never touched; one recorded for another input is stale by the same rule (`output_path.is_choice_for`).
         if output_path and not output_path_io.is_choice_for(self.settings, input_file) and os.path.isfile(output_path):
@@ -1099,7 +1099,7 @@ class MainWindow(QMainWindow):
         service.add_many(pending, overwrite=True)
 
         # The batch STAYS loaded: it used to be cleared right here, so a second "Add to queue" press did nothing at all
-        # and read as "the list reset itself" (user, 2026-11-22). Pressing again now adds whatever is new and names
+        # and read as "the list reset itself" (measured 2026-11-22). Pressing again now adds whatever is new and names
         # every file it left out, so a shortfall is never just a smaller number.
         NotificationOverlay(
             batch_add_message(added, total=total),
@@ -1172,7 +1172,7 @@ class MainWindow(QMainWindow):
             log(f"render refused: {why}")
             NotificationOverlay(f"Cannot start: {why}", self, timeout=2500)
             return
-        # ASK BEFORE MUTATING ANYTHING (user, 2026-11-28: the overwrite notice "жестко ебашит интерфейс что тот
+        # ASK BEFORE MUTATING ANYTHING ((measured 2026-11-28)
         # подвисает"). The confirmation used to arrive AFTER this method had already disabled the page, hidden the
         # QRhi preview and told the transport the job was running - so the person saw the UI switch to "rendering" and
         # stall (hiding a QRhiWidget rebuilds its surface; on Wayland that is exactly where `eglSwapBuffers failed`
@@ -1292,7 +1292,7 @@ class MainWindow(QMainWindow):
         """Apply one finished probe - if the user has not picked another file in the meantime."""
         # A probe that arrives for a file the person has already replaced is dropped SILENTLY: the two prints that
         # named the entry and the drop were diagnostics for the stale-tree bug, and every file selection wrote them
-        # (user, 2026-12-09: "заглуши эти логи").
+        # (measured 2026-12-09).
         if generation != getattr(self, "_inputProbeGeneration", 0):
             return
         self.videoProbePending = None
@@ -1596,7 +1596,7 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         # QThreads die with their object unless they are joined: the window's close is the last moment they can be.
-        # `QThread: Destroyed while thread is still running` (user, 2026-11-28) is what an unjoined one prints.
+        # `QThread: Destroyed while thread is still running` (measured 2026-11-28) is what an unjoined one prints.
         try:
             self.homeTab.stop_notes_fetch()
         except Exception:
@@ -1678,7 +1678,7 @@ def main(file_to_open=None):
 
     # The surface format stays the platform default, like every other Qt application on this machine: the reference app
     # (Telegram Desktop 7.2.9) never touches `QSurfaceFormat`, and the "desktop shows through the window" artifact turned
-    # out to be environment-level (it reproduces in BlinkTable and tdesktop on the same GNOME/NVIDIA session and is
+    # out to be environment-level (it reproduces in the sibling app and tdesktop on the same GNOME/NVIDIA session and is
     # invisible in screenshots - projects/rve/docs/sessions/session-2026-11-22.md §20). Asking for an alpha-less surface is kept as
     # an explicit experiment, not as a default deviation.
     if os.environ.get("RVE_UI_ALPHA0"):

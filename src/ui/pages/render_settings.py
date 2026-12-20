@@ -18,7 +18,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `ComboBox` for a `QComboBox`,
 # `CheckBox` for a `QCheckBox` and `DoubleSpinBox` for a `QSpinBox`. Every stepped value in the app uses the toolkit's
 # VERTICAL step gutter (`DoubleSpinBox(show_step_buttons=True)`, the shape Qt's own `QSpinBox` has) - the wide
-# two-button `Stepper` is no longer built anywhere (user, 2026-12-04: one app, two stepper shapes). Nothing here
+# two-button `Stepper` is no longer built anywhere (measured 2026-12-04). Nothing here
 # needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import CheckBox, ComboBox, DoubleSpinBox, SurfacePanel, Text

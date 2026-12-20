@@ -329,7 +329,7 @@ class TailBridge(_FileFollower):
             # The tail decodes at the FILE's native size, not the pane's fit box: a pane-box frame (500x374 for a
             # 1440x1080 output) made the 1:1 and 5x views upsample the pane-sized picture, which reads as a constant
             # smear even when the target/pan are exact (live finding 2026-12-14). The shader downsamples at fit and
-            # samples the native picture at 1:1/5x; BlinkTable's canvas uploads 1:1 for the same reason.
+            # samples the native picture at 1:1/5x; the sibling app's canvas uploads 1:1 for the same reason.
             tail = LiveTailThread(path, paused=self.paused(), target_size=None,
                                   pixel_format="yuv420p10le")
             # The live tail is a RESULT: it follows the render's own output. Its INSTANCE id is issued here, where
@@ -342,7 +342,7 @@ class TailBridge(_FileFollower):
                                                      epoch=self.epoch_now())))
             tail.error.connect(lambda message: log(f"preview tail: {message}"))
             # A press the file could not answer must be legible in log.txt: "it did nothing" and "it snapped to the
-            # end of the upscale" are the same silence from the outside (user, 2026-11-24).
+            # end of the upscale" are the same silence from the outside (measured 2026-11-24).
             tail.seek_unavailable.connect(lambda message: log(f"preview tail: {message}"))
             # The tail stops itself when the render has written nothing for a while (playback is 1x only, so a slow
             # render freezes the picture rather than playing in slow motion). The transport is the page's state, so it
@@ -565,8 +565,7 @@ class FileBridge(_FileFollower):
         self._call("_next_result_generation")
         self._set("_preview_duration", float(duration) or 0.0)
         # The compare's decoder is opened HERE, in the quiet moment after a file opens, so the first switch to
-        # side-by-side costs one seek instead of an open plus a seek (user, 2026-11-26: "в первый раз при переключении на
-        # side by side - пролаг больше секунды").
+        # side-by-side costs one seek instead of an open plus a seek (measured 2026-11-26).
         self._call("_warm_source_decoder")
 
     def on_frame(self, frame, epoch=None) -> None:

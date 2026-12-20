@@ -17,7 +17,7 @@ import sys
 
 
 def _default_reports_path() -> str:
-    """The service cache root, per-OS (mirrors BlinkTable's app_paths rule, without Qt).
+    """The service cache root, per-OS (mirrors the sibling app's app_paths rule, without Qt).
 
     XDG_CACHE_HOME wins everywhere when set; otherwise the OS cache home: ~/.cache on Linux,
     ~/Library/Caches on macOS, %LOCALAPPDATA% (else ~/AppData/Local) on Windows.

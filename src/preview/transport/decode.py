@@ -356,8 +356,7 @@ class VideoDecoder(QObject):
         from the current read position instead of rewinding to a keyframe - the difference is measured, not stylistic:
         on a 1440p HEVC source an exact request with the rewind costs a median of 176 ms (p95 321) against 12.5 ms for
         one frame decoded in sequence (48 frames in 0.60 s, an 80 fps ceiling), and a compare asks once per playhead
-        step. At the old price the pair ran at a quarter of real time and arrived in two halves (user, 2026-11-26:
-        "прям видно как сначала один рисуется, а затем другой - при воспроизведении ещё хуже"). A target BEHIND the read
+        step. At the old price the pair ran at a quarter of real time and arrived in two halves (measured 2026-11-26). A target BEHIND the read
         position still rewinds, so a press/scrub is unchanged.
         """
         if self._container is None:

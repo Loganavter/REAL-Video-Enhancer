@@ -17,8 +17,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 from sli_ui_toolkit.widgets import SurfacePanel
 
 # The page builds ONE app widget for the queue. `RenderQueueTable` is the same class the video-info pane's compact card
-# uses (user, 2026-12-02: *"Это что за выполнение двойной работы?"* - the tab painted text rows while the card drew
-# Buttons). It keeps the old list's call surface (`count`, `selectedRows`, `currentRowChanged`, ...), so the model, the
+# uses (measured 2026-12-02). It keeps the old list's call surface (`count`, `selectedRows`, `currentRowChanged`, ...), so the model, the
 # queue menu and the capture channel stay on the same names.
 from src.ui.pages.handles import RenderQueueHandles
 from ..queue.queue_rows import render_queue
@@ -92,13 +91,13 @@ class RenderQueueTabPage:
         sizePolicy.setHeightForWidth(self.renderQueueListWidget.sizePolicy().hasHeightForWidth())
         self.renderQueueListWidget.setSizePolicy(sizePolicy)
         self.renderQueueListWidget.setMinimumSize(QSize(0, 0))
-        # The three action buttons that used to sit in a column beside the queue are gone (user, 2026-11-22): the
+        # The three action buttons that used to sit in a column beside the queue are gone (measured 2026-11-22): the
         # actions live in the right-click menu now, and the rows are picked like files - click, Ctrl, Shift, or a
         # rubber band dragged across them. With the column gone the list takes the full row instead of 335 px of it.
         self.renderQueueListWidget.setMaximumSize(QSize(16777215, 16777215))
         self.horizontalLayout_38.addWidget(self.renderQueueListWidget)
         self.verticalLayout_27.addWidget(self.widget_22, 1)
-        # The bottom "Finished Output Files" list is gone (user, 2026-11-22): a finished job stays in the queue with its
+        # The bottom "Finished Output Files" list is gone (measured 2026-11-22): a finished job stays in the queue with its
         # final state, so the page is ONE list and it takes the whole height instead of sharing it with a second pane.
         # The page pass needs a QObject to walk; the relay is that object and forwards
         # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).

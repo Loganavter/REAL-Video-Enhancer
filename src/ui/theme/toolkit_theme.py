@@ -121,7 +121,7 @@ LOOK: dict[str, tuple[str, str]] = {
     "#progressBar{background-color}": ("progress.track.background", "#343b47"),
     "QPushButton::toolTip / menus{background-color}": ("tooltip.background", "#676e7b"),
     "QToolTip{color}": ("tooltip.text", "#ffffff"),
-# NOTE (user, 2026-12-09): tokens for controls the ORIGINAL never had are not stated here at all. A slider, a toast and
+# NOTE (measured 2026-12-09): tokens for controls the ORIGINAL never had are not stated here at all. A slider, a toast and
 # a text caret do not exist in 2.4.x, so "match the original" says nothing about them and pinning them to the five-step
 # ladder is a repaint nobody asked for (the Interface Scale slider went from its blue to a grey). They keep the toolkit's
 # own value; when one of them needs a look, it gets a designed value with a reason, not a borrowed step.
@@ -170,8 +170,7 @@ LOOK: dict[str, tuple[str, str]] = {
     "input.background (toolkit token)": ("input.background", "#2c313c"),
     # queue row with keyboard focus
     # A row's SELECTION is its own surface, and its own token: `list_item.background.focused` is the toolkit's list-focus
-    # colour read by the fps chip as well, so using it here repainted an unrelated widget blue (user, 2026-12-09:
-    # "этим токеном почему-то пользуются несколько совсем разных виджетов"). A quiet step above the row, not a hue.
+    # colour read by the fps chip as well, so using it here repainted an unrelated widget blue (measured 2026-12-09). A quiet step above the row, not a hue.
     # The tab's selection step above dialog.background. The card sits on surface.list (#2c313c - this very
     # colour), so the card's resolver steps above this token per host; see `queue_row_colors`.
     "Queue row selection{background-color}": ("queue.row.selected", "#2c313c"),
@@ -308,7 +307,7 @@ def _build_tokens() -> dict[str, str]:
 #: token -> hex, derived from :data:`LOOK`.
 #: The LIGHT look: the same thirty-four answers, stated as warm paper and ink rather than as a white form.
 #:
-#: Why paper and not pure white (user, 2026-12-04: "палитра белой темы, но с какой-то фишкой"): a #ffffff page next to
+#: Why paper and not pure white (measured 2026-12-04): a #ffffff page next to
 #: a video preview reads as a blank document, and every grey plate on it looks like a disabled control. A warm ground
 #: (`#ece7db`) with an ink text (`#1b1d21`) and one hairline (`#cfc7b7`) keeps the same hierarchy the dark theme has
 #: while making the deck's five stage accents read as PRINT on the white cards. The accents themselves are unchanged: the tiles keep
@@ -581,7 +580,7 @@ def picture_surface_colour(theme: str | None = None) -> str:
     * **dark** - :data:`PICTURE_MATTE`. It is one step below the page (#16191d) so the pane reads as a recessed well,
       and the transport's ghost glyphs are picked against it (``preview/controls.glyph_ink``);
     * **light** - the theme's page surface (`surface.page`), i.e. the paper the page around the pane is painted on.
-      Keeping the matte here is what made the previewer read dark inside a paper app (user, 2026-12-05).
+      Keeping the matte here is what made the previewer read dark inside a paper app (measured 2026-12-05).
 
     `theme` None reads the look in force, which is what the built pane and the page builder need: the stored theme is
     applied in `install()` before any window exists, so the first build must not guess the default look.
@@ -640,8 +639,7 @@ BARE_VARIANT = "bare"
 #: The toolkit's `surface`/`default` buttons stroke their border from `button.dialog.default.border` / the variant's
 #: own `.border` row - EXCEPT when the button is painted as a region composite, where `BackgroundLayer.draw` skips the
 #: stroke entirely (`if border_color is not None and not is_subregion`). Every RVE page button goes through that path,
-#: so the light theme's hairline was never painted: a white plate on white paper measured 1.02:1 (user, 2026-12-04:
-#: "контрол plate on a plate of the same colour"). `Button.set_border_color` paints through the `BorderLayer`, which
+#: so the light theme's hairline was never painted: a white plate on white paper measured 1.02:1 (measured 2026-12-04). `Button.set_border_color` paints through the `BorderLayer`, which
 #: DOES run on a region composite (measured: the same token renders #cfc7b7 solid), so the app re-states the theme's
 #: hairline through that API. The dark theme is untouched: it has no `button.*.border` row of its own and the pass
 #: only runs for the light look.

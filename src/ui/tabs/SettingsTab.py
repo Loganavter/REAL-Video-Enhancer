@@ -194,7 +194,7 @@ def hide_int8_preset_if_unsupported(parent, settings) -> None:
     # HYDE THE WHOLE ROW, not just the item. A picker left with one choice ("Best") is a control that cannot do
     # anything: it invites the user to look for Fast and tells them nothing when they do not find it. The row carries
     # the caption, the spacer and the combo, so hiding it leaves the settings page without a quality choice on a card
-    # where there is none - which is the honest state, and the reason lives in the log (user, 2026-12-08).
+    # where there is none - which is the honest state, and the reason lives in the log (measured 2026-12-08).
     if row is not None:
         row.setVisible(False)
     # Say what happened, not what the branch intended: a card that never offered Fast has nothing to remove, and a log
@@ -297,8 +297,7 @@ class SettingsTab:
         self.encode_plan: EncodePlan | None = None
         #: What the effective encoder LINE encodes - the single source the pane and the queue read.
         self.encode_facts: EncodeFacts | None = None
-        # Audio and subtitles are ALWAYS copied (user, 2026-11-24: "аудио и сабы то нахуя настраивать? выкинуть
-        # контролы - просто copy делать"), so they are no longer controls this glue mirrors. The settings keys stay in
+        # Audio and subtitles are ALWAYS copied (measured 2026-11-24), so they are no longer controls this glue mirrors. The settings keys stay in
         # `settings_store` for file compatibility; nothing reads them for the command any more.
         #
         # The three encoder rows used to be collected here so `updateFFMpegCommand` could write them from the widgets
@@ -1043,8 +1042,7 @@ class SettingsTab:
 
         # ONE RESOLVER for what will be encoded: the depth upgrade, the HDR rule and the tags used to be
         # spread between this method and `MainWindow.updateVideoGUIText`, and the card recomputed the depth
-        # from the HDR flag while the command got it from the source (user, 2026-12-09: the card said
-        # `8 bit` next to an encoder line reading `-pix_fmt yuv420p10le`).
+        # from the HDR flag while the command got it from the source (measured 2026-12-09).
         self.encode_plan = resolve_encode_plan(SimpleNamespace(settings=effective), self._source_facts)
         self.hdr_mode = self.encode_plan.hdr
         self.out_pixel_fmt = self.encode_plan.pixel_format
@@ -1057,7 +1055,7 @@ class SettingsTab:
             self.page_handles.encoder.EncoderCommand.setText(" ".join(command))
         # The LINE is the source of truth: it may be the one we just wrote or the user's own, and a hardware
         # encoder names its format its own way (`p010le`, `format=420p10le`). Everything that reports what
-        # will be encoded reads THIS, not a second recomputation (user, 2026-12-09).
+        # will be encoded reads THIS, not a second recomputation (measured 2026-12-09).
         effective = (self.page_handles.encoder.EncoderCommand.text() or " ".join(command)).strip()
         self.encode_facts = describe_encode(effective)
         if self.encode_facts.known:

@@ -58,7 +58,7 @@ COMPARE_FILL_WINDOW_S = 0.08
 #:
 #: The arrival re-asks when the pane's moment is still unanswered (`transport.on_original_frame`), which is what a cold
 #: decoder needs: the press asks at the pane's moment, the freshly opened file publishes its FIRST frame, the pane's
-#: moment guard refuses it, and one more ask reaches the seek (user, 2026-12-02). `COMPARE_FILL_WINDOW_S` paces that
+#: moment guard refuses it, and one more ask reaches the seek (measured 2026-12-02). `COMPARE_FILL_WINDOW_S` paces that
 #: retry but does not end it: a decoder that can never reach the target (a seek its container refuses, a moment past
 #: the file's end) would be asked for ~12 times a second for as long as the button is held. Three covers the cold open
 #: (open -> first frame -> seek) plus one retry; after that silence is the honest answer, and the gap line already says
@@ -190,8 +190,7 @@ def source_fill(tab, playhead: float) -> None:
     # A PAUSED pane asks for one picture at its moment and never for a lead. The lead is a playback cost (the
     # decoder's ~8 frames/s latency is hidden only when the playhead is moving); with a still playhead it decodes
     # frames nobody will see - and, because the oldest entry went first, every lead walk used to evict the very
-    # picture the pane was showing (user, 2026-11-27: the original blinked a couple of times with playback never
-    # started). The register's own anchor rule now protects that picture; this one stops the waste at the ask.
+    # picture the pane was showing (measured 2026-11-27). The register's own anchor rule now protects that picture; this one stops the waste at the ask.
     # The hold is the HOST's answer (`PreviewHost.paused`), never a field read: one writer, one fact (phase 5b-6).
     paused = _host_paused(tab)
     # IS THE PLAYHEAD MOVING, or did it JUMP? Both are "not paused", and the difference decides what to ask for: a
@@ -271,8 +270,7 @@ def source_fill(tab, playhead: float) -> None:
         # decoded, and after the seek's `_next_result_generation` that picture belongs to the previous generation; if it
         # still sat in the register one source frame away from the new moment, `covered` was true and this branch stood
         # down - the pane's half-frame identity refused it, so nothing ever asked for the picture the pane shows and the
-        # left half stayed EMPTY for the rest of the hold (user, 2026-12-02: `pair hold half=result why=no-source` at
-        # five moments, `held_newest=6.548 playhead=6.548` while the pair never committed). A paused pane whose own
+        # left half stayed EMPTY for the rest of the hold (measured 2026-12-02). A paused pane whose own
         # moment is a gap asks ONCE for it, and the per-target budget (`COMPARE_FILL_MAX_TRIES`) bounds the asking.
         if strict:
             return
@@ -385,8 +383,7 @@ def rearm_source_fill(tab) -> None:
     The budget (`COMPARE_FILL_MAX_TRIES`) is keyed to `(moment, result generation)` because it is a statement about a
     PICTURE - and a mode switch mints neither. It lands at the same moment of the same generation, so entering `sbs`
     after a cold open had already spent the three asks inherited a spent budget, the fill stood down, and the pane kept
-    the retained result alone until a different event (a scrub) minted a generation (user, 2026-12-02:
-    `compare fill asks=1 ... held=0 playhead=3.504 held_newest=-`, then `asks=0` for 3 000 records). Both waits the
+    the retained result alone until a different event (a scrub) minted a generation (measured 2026-12-02). Both waits the
     entry has to survive are longer than the three asks' 240 ms window: a cold 1440p open (a few hundred ms) and a
     keyframe rewind (median 176 ms, p95 321 ms). The asks the entry deserves are counted from the entry, so this is
     called where the gesture lands - once per switch, not per ask.

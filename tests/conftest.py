@@ -5,7 +5,7 @@ i.e. ``backend/`` on the path). Before this file existed each invocation carried
 ``PYTHONPATH``, which is why the same suite was green in one shell and an ImportError in another.
 
 It also owns the two guards that would otherwise need plugins this interpreter does not have
-(plan-rve-transfer-blinktable-2026-11-21 §3, correction 1):
+(plan-rve-transfer-the sibling app-2026-11-21 §3, correction 1):
 
 * **process-wide Qt state** - ``QT_QPA_PLATFORM`` is pinned to ``offscreen`` before any test imports
   Qt, a session ``qapp`` fixture hands out the one ``QApplication``, and every test's teardown sweeps
@@ -312,7 +312,7 @@ def _hang_guard(request):
 
 # --- markers, assigned from the file path -------------------------------------------------------------------
 #
-# The technique measured in BlinkTable's suite: the everyday gate runs a TIER, not the whole world, and the tier is a
+# The technique measured in the sibling app's suite: the everyday gate runs a TIER, not the whole world, and the tier is a
 # property of the FILE, so a new test inherits it instead of relying on a decorator somebody has to remember.
 # There are two independent axes now:
 #

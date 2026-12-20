@@ -10,7 +10,7 @@ window after viewing a queue item aborted in the exit path even though the windo
 Two layers, both here so they can be tested without booting the whole window:
 
 * `drain_deferred_deletes(app)` - give `deleteLater()` widgets (offscreen exporters, QRhi surfaces) their
-  `DeferredDelete` events while Qt is still healthy, as BlinkTable's `__main__` does before its hard exit;
+  `DeferredDelete` events while Qt is still healthy, as the sibling app's `__main__` does before its hard exit;
 * `hard_exit(exit_code)` - on Windows end the process with `TerminateProcess(GetCurrentProcess(), code)` instead of
   `ExitProcess`, skipping DLL detach / atexit so a still-live native helper thread can never turn a normal close into
   a Qt abort. Logs, settings and geometry are already written by `aboutToQuit`/`shutdown` before `main()` gets here.

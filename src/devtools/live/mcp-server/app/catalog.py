@@ -5,7 +5,7 @@ probe_at/grab/repaint/rhi/click/drag/queue/select/move/job/audit/render). This c
 tools* so an agent acts structurally instead of moving a cursor: every tool has a JSON Schema, an output shape and
 explicit annotations, and the names say whether a call reads or writes.
 
-Rules kept from the reference implementation (BlinkTable's catalog): `verb_noun` snake_case names, descriptions that say
+Rules kept from the reference implementation (the sibling app's catalog): `verb_noun` snake_case names, descriptions that say
 what + when NOT, flat `inputSchema` with `additionalProperties: false`, `outputSchema` on every tool, all four
 annotation hints stated, and reads never share a tool with writes. The generic verb set stays reachable through
 `control_read` / `control_write`, restricted to the app's own read and write verbs respectively.

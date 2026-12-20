@@ -1,4 +1,4 @@
-"""The frame statistics count source packets, not CFR slots (user, 2026-11-25: "493/495").
+"""The frame statistics count source packets, not CFR slots (measured 2026-11-25).
 
 A container can carry a PTS gap: the user's clip has 493 video packets with one gap at 20.479 -> 20.604 s, while
 `duration x fps` (and OpenCV's `CAP_PROP_FRAME_COUNT`) says 495 CFR slots. The renderer's progress is source frames; the

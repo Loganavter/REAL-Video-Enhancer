@@ -4,7 +4,7 @@ The sibling app shows its keyboard routing as a readable stream (`[nav-card] Dow
 `UI_NAV_DEBUG`). RVE had the toolkit's technical trace only (`row_idx=11/19 col_idx=0/4`) behind a logger nobody sees
 without `--debug`, so "why did Down go there" needed a harness run.
 
-User, 2026-12-04: "да не инспектор, там буквально показывает что происходит по стрелочной навигации".
+(measured 2026-12-04).
 
 `install(window)` adds a small click-through HUD in the window's top-right corner and one line per key:
 

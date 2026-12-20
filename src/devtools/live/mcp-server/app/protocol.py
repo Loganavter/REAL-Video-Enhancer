@@ -1,6 +1,6 @@
 """Minimal, spec-conformant MCP JSON-RPC 2.0 loop over stdio.
 
-Adopted from BlinkTable's `mcp-server/app/protocol.py` (the hardened transport: envelope validation, error split,
+Adopted from the sibling app's `mcp-server/app/protocol.py` (the hardened transport: envelope validation, error split,
 catalog-driven lists); the catalog and the backend below are RVE's own.
 
 Why hand-written: the MCP spec revision ``2026-07-28`` is what this server

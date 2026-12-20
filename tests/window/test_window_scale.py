@@ -1,4 +1,4 @@
-"""The nav rail and the page insets follow the UI scale; the WINDOW does not - measured against BlinkTable.
+"""The nav rail and the page insets follow the UI scale; the WINDOW does not - measured against the sibling app.
 
 This is the last wave of the UI-scale migration: typography already follows the factor (the toolkit's squared-size
 `paint_font` bug is fixed upstream), the process column's DESIRED width grows strictly 500 -> 750 -> 1000 and its page
@@ -12,7 +12,7 @@ raw maximum).
 The pins, factor by factor (measured offscreen on the real `MainWindowShell`, not derived):
 
 * default size 1163x700 at EVERY factor, and the same 1050x700 minimum: the window is design space, the content inside
-  it scales (BlinkTable, measured 2026-11-24: `src/ui/layout_geometry.py` `resize_when_hidden=False` +
+  it scales (the sibling app, measured 2026-11-24: `src/ui/layout_geometry.py` `resize_when_hidden=False` +
   `shared_toolkit/ui/layout_sizing.py`, plus a contract test that forbids `scaled_px` in a window minimum). The
   first version of this wave DID scale the default - 2326x1400 at 2.0, wider than a 2000 px screen - and that is the
   defect this policy removes;
@@ -193,7 +193,7 @@ def test_the_window_size_is_design_space_at_every_factor_and_the_rail_is_not(fac
 def test_no_scale_call_reaches_the_window_size_functions():
     """The contract, mechanically: `window_default_size`/`window_minimum_size` must not resolve the factor.
 
-    BlinkTable guards the same rule with `tests/contracts/test_window_minimum_size_design_space.py`; a scaled floor can
+    the sibling app guards the same rule with `tests/contracts/test_window_minimum_size_design_space.py`; a scaled floor can
     exceed a user's screen height and a scaled default is how a 2x window ends up wider than the display.
     """
     tree = ast.parse(Path(shell_window.__file__).read_text(encoding="utf-8"))
@@ -248,7 +248,7 @@ def test_the_window_keeps_its_size_and_the_rail_grows_inside_it(qapp, factor_sta
 def test_a_live_factor_change_moves_the_rail_and_leaves_the_window_alone(qapp, factor_state):
     """The channel's `scale:<factor>` must re-resolve the rail, and must NOT resize the window.
 
-    Resizing on a scale change would undo a size the user chose by hand; BlinkTable's main-window policy returns before
+    Resizing on a scale change would undo a size the user chose by hand; the sibling app's main-window policy returns before
     `resize()` for exactly that reason.
     """
     builder, window = _shell(qapp, 1.0)
@@ -278,7 +278,7 @@ def test_a_live_factor_change_moves_the_rail_and_leaves_the_window_alone(qapp, f
 def test_the_minimum_is_design_space_and_the_page_stacks_at_two_point_zero(qapp, factor_state):
     """The minimum stays 1050x700 at 2.0, and the page does NOT scroll horizontally: it stacks.
 
-    The policy is BlinkTable's: a minimum is a usability floor, never a content floor. At 2.0 the honest content
+    The policy is the sibling app's: a minimum is a usability floor, never a content floor. At 2.0 the honest content
     minimum would be 2100x1400 - larger than any laptop - so the window keeps a floor a user can fit and the overflow
     lives in the page's own scroll surface. The layout policy is the other half: a 1000 px column plus a 338 px
     preview needs 1362 px of content in a 1009 px viewport, and the capped column (647) is 3 px under the General

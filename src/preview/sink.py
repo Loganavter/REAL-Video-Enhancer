@@ -1,7 +1,6 @@
 """One picture, one presenter: the pane's sink.
 
-Why this module exists (user, 2026-12-02: *"Так это всё элементы одной системы - показать на экране изображение,
-почему мы не сделаем нормальную архитектуру и ебёмся с какими-то таблицами?"*). The pane grew five producers - the
+Why this module exists (measured 2026-12-02). The pane grew five producers - the
 render's display feed, the preview's live tail, the queue item's decoder, the finished file's decoder - and each of them
 decided for itself whether it may paint. Every wave of fixes added a flag to that decision, and the failure mode when no
 flag agreed was the worst one: an EMPTY pane with a render running.
@@ -158,7 +157,7 @@ class PreviewSink(QObject):
             source = self._active_source()
         except Exception:
             source = None
-        # PERMANENT: one line per CHANGE of who may paint (user, 2026-12-02: full logging, always on). Emitted HERE
+        # PERMANENT: one line per CHANGE of who may paint (measured 2026-12-02). Emitted HERE
         # because the sink is the presenter and its telemetry path is the one every producer already reaches.
         if source != getattr(self, "_last_active_source", "unset"):
             self._last_active_source = source

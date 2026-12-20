@@ -96,8 +96,7 @@ class SourceRegister:
         Eviction is measured from the last `picture_for` call, not from "newest wins". The old rule was wrong in the
         one case a comparison actually spends its life in: a PAUSED pane asks for one moment over and over while the
         fill keeps a decode lead ahead of it, so every lead frame made the pane's own picture the oldest entry and it
-        was evicted by the next walk - the half went blank, then reappeared, then blanked again (user, 2026-11-27:
-        "теперь оригинал умеет пару раз померцать даже без запуска плей"). A cache must never drop the answer it is
+        was evicted by the next walk - the half went blank, then reappeared, then blanked again (measured 2026-11-27). A cache must never drop the answer it is
         being asked for.
         """
         if moment is None or picture is None:

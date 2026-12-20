@@ -51,7 +51,7 @@ def apply_wheel_requires_focus(root) -> int:
 
     Two layers: the walk over what exists now, and an application-wide filter for controls created later (dialogs,
     rebuilt combos) - otherwise a control made after this call kept the toolkit default and stepped on the wheel while
-    the page scrolled (user, 2026-11-22: "not every combo obeys the no-scroll policy").
+    the page scrolled (measured 2026-11-22).
 
     Idempotent: a control that already states the policy is skipped, so a second walk costs nothing.
     """

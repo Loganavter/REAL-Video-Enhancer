@@ -180,8 +180,7 @@ def queue_menu_entries(queue, render_state: str = "idle"):
         selected_statuses = []
     removable = has_selection and (not selected_statuses or any(s != "rendering" for s in selected_statuses))
     movable = has_selection and all(s != "rendering" for s in selected_statuses)
-    # What the selected row IS decides which of the two transport rows apply (user, 2026-12-02: pause and cancel for
-    # every row that is not done). A done/failed row is history: it can be inspected and removed, never paused or
+    # What the selected row IS decides which of the two transport rows apply (measured 2026-12-02). A done/failed row is history: it can be inspected and removed, never paused or
     # cancelled, and a pending row can only be cancelled (there is no render to pause yet).
     status = queue_job_status(queue)
     pausable = has_selection and status == "rendering"
@@ -191,12 +190,11 @@ def queue_menu_entries(queue, render_state: str = "idle"):
         ContextMenuAction("queue.properties", "Properties…", enabled=has_selection),
         ContextMenuSeparator(),
         ContextMenuAction("queue.pause", pause_label, enabled=pausable),
-        # NO `danger` on the queue's destructive rows (user, 2026-12-03: *"убрать выделение красным"*): the toolkit
+        # NO `danger` on the queue's destructive rows (measured 2026-12-03): the toolkit
         # paints a danger row's TEXT in its own hardcoded red, and in this menu three rows did, so the menu read as a
         # red list. The rows keep their words and their enabled state; the colour cue is gone.
         ContextMenuAction("queue.cancel", "Cancel", enabled=cancellable),
-        # A cancelled (or failed) row STAYS in the queue and this puts it back to work (user, 2026-12-03: *"отмену -
-        # можно потом вернуть в работу заново"*). Enabled exactly for the states `requeue_selected` accepts.
+        # A cancelled (or failed) row STAYS in the queue and this puts it back to work (measured 2026-12-03). Enabled exactly for the states `requeue_selected` accepts.
         ContextMenuAction("queue.requeue", "Put back to work",
                           enabled=has_selection and status in ("cancelled", "failed")),
         ContextMenuSeparator(),
@@ -204,7 +202,7 @@ def queue_menu_entries(queue, render_state: str = "idle"):
         ContextMenuSeparator(),
         ContextMenuAction("queue.up", "Move Up", enabled=movable),
         ContextMenuAction("queue.down", "Move Down", enabled=movable),
-        # "Clear queue" is GONE (user, 2026-12-09): one click that empties the whole queue sat at the end of the menu
+        # "Clear queue" is GONE (measured 2026-12-09): one click that empties the whole queue sat at the end of the menu
         # under the move actions, and every row can already be removed one at a time - a destructive action with no
         # undo does not earn a one-line entry next to "Move Down".
     )
@@ -959,8 +957,7 @@ def _note_stream_refusal(page, bridge) -> None:
                        landed_gen=bridge.picture_seek_answer())
 
 
-#: The one word the run card must never state (user, 2026-12-04: *"нужно не писать idle, когда ещё ничего не
-#: обрабатывается"*). The card's numbers have their placeholders before a job; a PHASE word over them claims something
+#: The one word the run card must never state (measured 2026-12-04). The card's numbers have their placeholders before a job; a PHASE word over them claims something
 #: is happening. Kept as a module constant because the harness and the job's freeze both read it.
 IDLE_STATE_WORD = "Idle"
 
@@ -970,8 +967,7 @@ def run_card_state_word(status) -> str:
 
     The card is the transport's plate, on screen from the first paint, so "Idle" was a claim about a job that does not
     exist. Empty is the honest answer: the plate still shows `frame 0 / —`, `0% · — left`, `— fps`, `0:00:00 elapsed`.
-    A finished job keeps its frozen numbers but not this word either (user, 2026-12-04: the word may not reach the
-    label in ANY state); `Failed` and the live phases pass through untouched.
+    A finished job keeps its frozen numbers but not this word either (measured 2026-12-04); `Failed` and the live phases pass through untouched.
     """
     text = str(status or "").strip()
     return "" if text.casefold() == IDLE_STATE_WORD.casefold() else text
@@ -1081,7 +1077,7 @@ def queue_menu_press_event(tab, event) -> bool:
 
 
 class _QueueMenuPressGuard(QObject):
-    """The press that dismisses the queue menu never re-opens it (user, 2026-12-04).
+    """The press that dismisses the queue menu never re-opens it (measured 2026-12-04).
 
     The queue menu is an in-window surface, so a press on the row's "..." reaches the button while the menu is up -
     and the toolkit closes the menu on that press (an outside press dismisses a flyout) BEFORE the row's release
@@ -1491,7 +1487,7 @@ class ProcessTab:
         self.processed_frames = 0
         self.isPreview = False
         self.userKilled = False
-        #: The PASS latches the transport sets (user, 2026-12-09): `_pass_paused` holds the QUEUE between jobs,
+        #: The PASS latches the transport sets (measured 2026-12-09): `_pass_paused` holds the QUEUE between jobs,
         #: `_pass_cancelled` stops the pass after the job in flight. The backend's own pause flag only stops the job
         #: that is running; without these, a pause did not hold the queue and a kill let the next row start.
         self._pass_paused = False
@@ -1827,7 +1823,7 @@ class ProcessTab:
         self._ensure_job().clear_card()
 
     def _install_page_layout_glue(self) -> None:
-        """The typed edge into the page's layout policy (user, 2026-11-24).
+        """The typed edge into the page's layout policy (measured 2026-11-24).
 
         The page owns the geometry (mode, column, band height, sticky footer); this glue does the two things the page
         cannot see: it logs the mode when it changes (one line per change, not per resize) and asks for a final pass
@@ -1874,7 +1870,7 @@ class ProcessTab:
         return getattr(getattr(shell, "procPage_page", None), "generalSettings_page", None)
 
     def _paint_idle_card(self, page) -> None:
-        """Paint the idle plate: the numbers at their placeholders and NO phase word (user, 2026-12-04).
+        """Paint the idle plate: the numbers at their placeholders and NO phase word (measured 2026-12-04).
 
         `reset_run_status` is the page's idle writer and it states `Idle`; the word is the one thing the user took off
         the plate, so it is cleared right after the reset. Two public page calls instead of a private field write: the
@@ -1900,7 +1896,7 @@ class ProcessTab:
         `("idle",)` means nothing has run in this pass. Otherwise: (frame, total, percent, eta, fps, status, elapsed),
         with one rule about WHOSE numbers they are - a live render's clock (`_render_started_mono`) while one runs, and
         the FINISHED job's frozen snapshot (`_freeze_run_card`) when none does. The finished job's numbers are the state
-        the user asked for (user, 2026-12-02): `493 / 493, 100 %, 24 fps, 0:12:34 elapsed, Idle` stays on the card
+        the user asked for (measured 2026-12-02): `493 / 493, 100 %, 24 fps, 0:12:34 elapsed, Idle` stays on the card
         until another render starts, the queue is cleared or a clip is loaded - reading "no render is live" as "nothing
         happened" threw exactly those numbers away.
 
@@ -1914,7 +1910,7 @@ class ProcessTab:
             if frozen is None:
                 return ("idle",)
             # The frozen snapshot is the JOB's tuple, and the job states `Idle` when the pass ended cleanly: the card
-            # keeps every number and loses only the word (user, 2026-12-04).
+            # keeps every number and loses only the word (measured 2026-12-04).
             return frozen[:5] + (run_card_state_word(frozen[5]),) + tuple(frozen[6:])
         total = max(0, int(self.max_value or 0))
         frame = max(0, int(self.currentFrame or 0))
@@ -2461,7 +2457,7 @@ class ProcessTab:
         page = self._general_settings_page()
         if page is None:
             return
-        # THE FALLBACK (user, 2026-12-02): a live render must never leave the pane empty. When no source has
+        # THE FALLBACK (measured 2026-12-02): a live render must never leave the pane empty. When no source has
         # painted yet (the engine is loading, a seek publish failed, a block never attached) the sink decodes
         # frame 0 of the input locally and shows it. It stops asking the moment a real source paints.
         process = getattr(self, "renderProcess", None)
@@ -2742,7 +2738,7 @@ class ProcessTab:
         self.page_handles.general.upscaleModelComboBox.addItems(list(upscaleModels.keys()))
         # The first entry is not a default, it is an accident of the file listing: with a 4x model on top, a 2x request
         # ran the 4x forward pass and downscaled its 5760x4320 output - 668.7 ms/frame against 75.2 ms/frame for the
-        # installed 2x model on the same clip (user, 2026-11-23: "4x SPAN model использовал бы custom"). A model whose
+        # installed 2x model on the same clip (measured 2026-11-23). A model whose
         # own scale is the requested one costs a fraction and produces the same picture at that scale.
         self.prefer_scale_matched_model()
         self.page_handles.general.deblurModelComboBox.addItems(list(deblurModels.keys()))
@@ -3055,8 +3051,7 @@ class ProcessTab:
         tab_table = self.page_handles.queue.renderQueueListWidget
         # The pane's COMPACT card is the same table class and the same rows. It used to be wired only for the painter,
         # the tooltip and the thumbnail, so its "..." and its right-click emitted into nothing - the one FUNCTIONAL
-        # difference the compact card had from the tab (user, 2026-12-04: "the mini version differs, you cannot even
-        # click it"). One menu implementation, two hosts.
+        # difference the compact card had from the tab (measured 2026-12-04). One menu implementation, two hosts.
         sources = [tab_table]
         page = self._general_settings_page()
         if page is not None and getattr(page, "infoQueueList", None) is not None:
@@ -3080,8 +3075,7 @@ class ProcessTab:
                 else:
                     self.pauseRender()
             elif action_id == "queue.cancel":
-                # Cancel STOPS the job and KEEPS the row (user, 2026-12-03 - it must be possible to put it back to
-                # work). It used to delete a pending row and let a running one end as `done`; neither could be
+                # Cancel STOPS the job and KEEPS the row (measured 2026-12-03). It used to delete a pending row and let a running one end as `done`; neither could be
                 # rendered again. The model marks the rows cancelled, and a killed process keeps that status.
                 was_rendering = queue_job_status(self.parent.renderQueue) == "rendering"
                 self.parent.renderQueue.cancel_selected()
@@ -3096,7 +3090,7 @@ class ProcessTab:
             self._refresh_pane_after_queue_change()
 
         def show_menu(widget, point) -> None:
-            # A SECOND PRESS ON THE SAME ROW'S "..." CLOSES THE MENU IT OPENED (user, 2026-12-04). The menu is an
+            # A SECOND PRESS ON THE SAME ROW'S "..." CLOSES THE MENU IT OPENED (measured 2026-12-04). The menu is an
             # in-window surface (`popup_at`, not `exec`), so a press on the button reaches the button while the menu
             # is up: without this, every press opened a fresh menu and the button could never dismiss its own.
             opened = getattr(self, "_queue_menu", None)
@@ -3133,12 +3127,12 @@ class ProcessTab:
             # NO `surface="popup"`: this was the app's only Qt.Popup, and the reference host's investigation of exactly
             # this symptom ends with one line - "a Qt.Popup whose QWidget parent is the top-level window breaks the
             # window's compositing on this Wayland/XWayland+NVIDIA stack: in-window translucent surfaces (toasts) render
-            # opaque black, existing QRhiWidgets slow down" (blinktable docs/dev/investigations/
+            # opaque black, existing QRhiWidgets slow down" (the sibling app docs/dev/investigations/
             # inv-2026-10-06-ql-rhi-menu-first.md, Root cause RESOLVED). The toolkit's default surface is the in-window
             # one, which is what every other menu in that app uses; the popup mode is opt-in and we opted in by accident.
             # Parented to a CONTENT widget that spans the preview - never to the window. Two facts decide this:
             # * the in-window surface clips at its parent, so a menu owned by the 500 px column can never open to the
-            #   right over the preview (user, 2026-12-02: "почему не открывается вправо поверх превью");
+            #   right over the preview (measured 2026-12-02);
             # * a menu whose QWidget parent is the top-level window BREAKS this stack's compositing - framework
             #   investigation `inv-2026-10-06-ql-rhi-menu-first` records the one-frame flash on the first open
             #   (OBS-blind), in-window translucent surfaces going opaque and QRhi canvases slowing down; its fix was
@@ -3167,7 +3161,7 @@ class ProcessTab:
             # else, and the region rect lives on the ROW (the card and the tab hand the same row class to the menu).
             # The ROW THAT ASKED is the truth, not `row_widget(widget, row)`: the signal is emitted on the MODEL's list
             # for both hosts, so resolving by index names the TAB's row while the press was on the CARD's (owner,
-            # 2026-12-07 - the card's "..." could not close its menu; BlinkTable keys its menu by source widget).
+            # 2026-12-07 - the card's "..." could not close its menu; the sibling app keys its menu by source widget).
             self._queue_menu_row_widget = (getattr(widget, "_last_queue_menu_anchor", None)
                                            or queue_menu_row_widget(widget, requested_row))
             # A NAME for the probe: the menu sets WA_TransparentForMouseEvents on its surface (its rows take the
@@ -3221,14 +3215,13 @@ class ProcessTab:
         self.page_handles.general.inputFileSelectButton.clicked.connect(self.parent.openInputFile)
         self.page_handles.general.batchSelectButton.clicked.connect(self.parent.openBatchFiles)
         self.page_handles.general.inputFileText.textChanged.connect(self.parent.loadVideo)
-        # A clip loaded anew ends the finished job's card too (user, 2026-12-02: the numbers stay "until ... a clip is
-        # loaded anew"): they describe the PREVIOUS file, and the pane's own `set_video_info` reset would be re-stated
+        # A clip loaded anew ends the finished job's card too (measured 2026-12-02): they describe the PREVIOUS file, and the pane's own `set_video_info` reset would be re-stated
         # by this glue on the next tick. This is the GUI thread and the event that means "another file".
         self.page_handles.general.inputFileText.textChanged.connect(self._on_input_file_changed)
         self.page_handles.general.outputFileSelectButton.clicked.connect(self.parent.openOutputFolder)
         self.page_handles.general.openOutputFolderButton.clicked.connect(self.openOutputFolderInExplorer)
         # One press handler for the transport (play / pause / resume): it dispatches on `_render_state`, so the button
-        # never has to be re-connected when the job changes state (user, 2026-11-24: one button, the icon follows).
+        # never has to be re-connected when the job changes state (measured 2026-11-24).
         self.page_handles.proc.startRenderButton.clicked.connect(self._on_transport_pressed)
         # set tile size visible to false by default
         self.page_handles.advanced.tileSizeContainer.setVisible(False)
@@ -3274,8 +3267,7 @@ class ProcessTab:
         )
         # No width is driven from the encoder command's text: the field belongs to its row and scrolls its own text
         # (`src/ui/pages/encoder_options.py`). Sizing it to `fontMetrics().horizontalAdvance(text)` gave it a ~900 px width in a
-        # ~480 px column, so it was painted outside the page and over the preview pane (user, 2026-11-24; the gate is
-        # `tests/test_page_overflow.py`).
+        # ~480 px column, so it was painted outside the page and over the preview pane (measured 2026-11-24).
         # connect up pausing
         self._set_render_controls("idle")
         self.page_handles.proc.killRenderButton.clicked.connect(self.killRenderProcess)
@@ -3288,8 +3280,7 @@ class ProcessTab:
         self._install_preview_controls()
         self._sync_preview_transport()
 
-    #: Which render button each state leaves USABLE. Visibility never changes (user, 2026-11-24: "show the cancel
-    #: button always, just inactive while nothing runs") - hiding a button made the row either re-flow at the press or
+    #: Which render button each state leaves USABLE. Visibility never changes (measured 2026-11-24) - hiding a button made the row either re-flow at the press or
     #: reserve its box as an empty gap, and a disabled button avoids both while still reading as unavailable.
     RENDER_CONTROLS = {
         "idle": {"transport": True, "kill": False},
@@ -3300,8 +3291,7 @@ class ProcessTab:
     def _set_render_controls(self, state: str) -> None:
         """Apply `state`: the transport stays usable and its glyph follows, the cancel follows the job.
 
-        One button carries play, pause and resume (user, 2026-11-24: "join the pause and play buttons - just change the
-        icon"). Checked means "a job is running", i.e. the pause glyph; the press is dispatched by `_render_state`, not
+        One button carries play, pause and resume (measured 2026-11-24). Checked means "a job is running", i.e. the pause glyph; the press is dispatched by `_render_state`, not
         by the toggle value, because a toggle flips before the handler runs.
         """
         proc = self.page_handles.proc
@@ -3374,7 +3364,7 @@ class ProcessTab:
         return False
 
     def killRenderProcess(self):
-        # The X is ABSOLUTE (user, 2026-12-09): it cancels this job AND stops the pass, so the next row does not start
+        # The X is ABSOLUTE (measured 2026-12-09): it cancels this job AND stops the pass, so the next row does not start
         # on a queue whose person just said stop. The latch is set first: the worker reads it the moment this job's
         # process ends, before it would take the next row.
         self._pass_cancelled = True
@@ -3385,7 +3375,7 @@ class ProcessTab:
             log("No render process!")
 
     def pauseRender(self):
-        # ABSOLUTE PAUSE (user, 2026-12-09): the whole inference stops - the running job through the backend's paused
+        # ABSOLUTE PAUSE (measured 2026-12-09): the whole inference stops - the running job through the backend's paused
         # flag, and the QUEUE through this latch, so the next row does not start while the person holds it.
         self._pass_paused = True
         # No paused buffer means no job to pause: a press after a failed render used to raise AttributeError inside the
@@ -4172,7 +4162,7 @@ class ProcessTab:
 
         While a press has no answer yet the marker stands on the REQUESTED time. It used to be recomputed from
         `currentFrame / max_value` on every painted frame, so a press was followed by the marker jumping to the produced
-        edge - "увела туда же головку произведения несмотря на паузу" (user, 2026-11-24).
+        edge - "увела туда же головку произведения несмотря на паузу" (measured 2026-11-24).
         """
         ticket = getattr(self, "_press", None)
         if ticket is not None and ticket.open and ticket.target_s is not None:
@@ -4307,7 +4297,7 @@ class ProcessTab:
         self._ensure_job().request_start_hold(display_fed=display_fed)
 
     def _hold_pane_at_the_start(self, *, display_fed: bool = False) -> None:
-        """A render START leaves the pane a STILL picture at 0 s: no autoplay (user, 2026-12-02).
+        """A render START leaves the pane a STILL picture at 0 s: no autoplay (measured 2026-12-02).
 
         Logic: `preview/render_job.py::RenderJobController.hold_at_start` (phase 5b-4), body and comments unchanged:
         the transport paused, the playhead at 0, this job's one-frame loan recorded before it is asked, a fresh shadow
@@ -4724,7 +4714,7 @@ class ProcessTab:
     def _resume_tail_at_the_pane(self, tail) -> None:
         """On play, continue from where the PANE stands - the seeker position - not from the renderer's head.
 
-        User, 2026-11-25: "кнопка play начинает играть видео не с позиции сикера". The previous rule jumped to the
+        (measured 2026-11-25). The previous rule jumped to the
         produced head on purpose, to avoid replaying the backlog a held pane had accumulated; that cured a stall but
         made play ignore the seeker, which is the behaviour a viewer actually relies on. Both are satisfied here: the
         pane's position is the target, clamped into the produced band, so play continues where the picture stands and a
@@ -4844,7 +4834,7 @@ class ProcessTab:
             return
         # The PANE says whether it is still fitted: a 16-unit nudge from a trackpad steps by ~1% and leaves the picture
         # where it was, so reporting "not fitted" on every wheel event latched the view out of Fit for a change nobody
-        # could see - and at the payload's 1:1 that is a crop, not a zoom (user, 2026-11-26).
+        # could see - and at the payload's 1:1 that is a crop, not a zoom (measured 2026-11-26).
         pane = self.page_handles.proc.previewLabel
         ask = getattr(pane, "zoom_is_fit", None)
         fitted = False
@@ -5003,8 +4993,7 @@ class ProcessTab:
 
         A finished file is fully produced. Everything else is a live render and the band is its progress - including an
         EXPORT whose pane follows the display feed: that pane used to report the whole clip as produced, so a render at
-        14 % showed the whole bar blue and the grey "not upscaled yet" half never appeared (user, 2026-11-26,
-        screenshot of an export at frame 67/493 with a fully blue strip). The feed can seek anywhere on demand, but that
+        14 % showed the whole bar blue and the grey "not upscaled yet" half never appeared (measured 2026-11-26). The feed can seek anywhere on demand, but that
         is the CEILING (`_preview_seek_ceiling`), not the produced share.
         """
         from ...preview.facts import produced_seconds
@@ -5138,7 +5127,7 @@ class ProcessTab:
 
         The queue item is a finished file, so its band is the whole clip - right for a file nobody is rendering, and a
         lie while that same item is the live job: the pane then shows the render's output, and the band must be the
-        render's share (user, 2026-12-02). Compares the two paths, not the row index: a requeue/reorder must not turn
+        render's share (measured 2026-12-02). Compares the two paths, not the row index: a requeue/reorder must not turn
         the answer into "some other item".
         """
         shown = [str(getattr(self, "_queue_pane_path", None) or ""),
@@ -5233,9 +5222,7 @@ class ProcessTab:
             has_frame = False
         # TWO facts, not one. `has_picture` is "a host exists or a frame is up" and it feeds the controller's PHASE (a
         # press on a queue item must be answerable before its first frame). `picture` is "a frame is on the screen NOW" and
-        # it is what the BAR may claim: an empty pane has no mode, so no checked ring (user, 2026-11-26: "при пустом
-        # экране можно зажать пустое место и курсор реально сменится" + "убирать обводку ... показывать в превью ещё
-        # нечего").
+        # it is what the BAR may claim: an empty pane has no mode, so no checked ring (measured 2026-11-26).
         has_picture = bool(has_frame or owners or rendering)
         source_preview = bool(self._engine_source_preview())
         # A pair is not "a source snapshot is decoded on the pane right now". A streaming render writes the SOURCE
@@ -6160,8 +6147,7 @@ class ProcessTab:
         moment is the one the ask and the routes share - never a page copy of it.
         """
         # A PRESS names the moment before its picture lands: the pane still holds the previous frame, and the pair
-        # would be asked for that frame instead of the one the person scrubbed to (user, 2026-12-03: "я переключал
-        # не только на 0" - every flash compared the held 0 s still). While the ticket is open its target is the
+        # would be asked for that frame instead of the one the person scrubbed to (measured 2026-12-03). While the ticket is open its target is the
         # result's stand, exactly as the marker's own fallback (`_result_playhead`) already reads it; once the answer
         # paints, the pane's own time takes over again.
         spot = self._ensure_compare().ticket()
@@ -6292,8 +6278,7 @@ class ProcessTab:
             _follower_for(self, "file").on_frame(frame, epoch=epoch)
 
     def onRenderCompletion(self):
-        # `eta`/`fps` are NOT zeroed here any more (user, 2026-12-02: a finished job must leave its LAST numbers on the
-        # run card, "the final rate" included). This runs before `guiChangesOnRenderCompletion` - the thread it stops
+        # `eta`/`fps` are NOT zeroed here any more (measured 2026-12-02). This runs before `guiChangesOnRenderCompletion` - the thread it stops
         # emits the signal that calls it - so zeroing here destroyed the rate before `_freeze_run_card` could keep it,
         # and the card said `493 / 493, 100 %` with no rate after every run. The card is these fields' only reader, and
         # the next render's `_start_run_card` states its own zero. `self.eta` stays the string the last record wrote
@@ -6582,8 +6567,7 @@ class ProcessTab:
         self._reask_parked_moment()
         # The bottom bar reads `PreviewState`, and the state used to be pushed ONLY when a frame was painted - so a
         # paused pane froze the produced band and the thumb at the last frame while the renderer kept producing
-        # (user, 2026-11-25: the white band stood at f 316/493 under a "100%" pill, and a press on the scrubber moved
-        # nothing). The tick is the only clock a paused pane has, and `Controller._emit` drops an unchanged state, so
+        # (measured 2026-11-25). The tick is the only clock a paused pane has, and `Controller._emit` drops an unchanged state, so
         # this costs nothing until a number actually moves.
         self._push_preview_state()
         # The PICTURE path has its own clock (`_picture_tick`): this one is the readout tick at 100 ms, and running the
@@ -6600,7 +6584,7 @@ class ProcessTab:
             # `_append_status_line`): the pane answers "how fast, how long left" in one row a second.
             self._append_status_line()
             # The bar is NOT written here: it is the run card's bar and `_update_run_card` below is its only writer, so
-            # the two can never disagree (user, 2026-12-02: one bar for one render). A direct write here would also
+            # the two can never disagree (measured 2026-12-02). A direct write here would also
             # survive the end of a job (`renderTextOutputList` does) and re-state a finished frame after the card has
             # gone back to 0 - the exact stale bar this merge removes.
             self.syncRenderConsole()

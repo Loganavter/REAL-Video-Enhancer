@@ -37,7 +37,7 @@ The rules this module enforces:
    it names the input it was chosen for. The record is `<token>\x1f<path>`, where the token is `rve-in:` + the input
    path PERCENT-ENCODED: the path the user chose is the only path-shaped thing in the value. The previous form stored
    the input path verbatim, so the value was two paths side by side. Measured 2026-12-08: `settings.txt` read
-   `/tmp/opencode/bd_sample20s.mkv/tmp/opencode/live-queue-out/verb-queue.mkv` (the input's path and the old output's
+   `/tmp/rve/bd_sample20s.mkv/tmp/rve/live-queue-out/verb-queue.mkv` (the input's path and the old output's
    path, the `\x1f` between them invisible to every reader that does not print a repr), the old output was taken for a
    choice the user made, so the name stopped following the options (no `_(n)` on an existing file) and every Add/Start
    asked the overwrite question about a name nobody chose - which parks a headless GUI behind the modal.
@@ -121,7 +121,7 @@ def is_single_path(value: str) -> bool:
     """Whether `value` is ONE path - a file or a folder - and not two paths glued into one string.
 
     The reported shape (measured 2026-12-08) is an input's path followed by an output's path, with no boundary a path
-    reader can see: `...bd_sample20s.mkv/tmp/opencode/live-queue-out/verb-queue.mkv`. A file name is a LEAF, so a
+    reader can see: `...bd_sample20s.mkv/tmp/rve/live-queue-out/verb-queue.mkv`. A file name is a LEAF, so a
     component that carries a file suffix and is followed by more path is the signature of that glue; the record
     separator inside the value is the signature of the pre-2026-12-09 record (also two paths in one value). Either way
     the value is not a path, and every caller treats it as "nothing stored" (`_read_record`).
@@ -346,7 +346,7 @@ def derive(derivation: Derivation, exists: Callable[[str], bool] = os.path.isfil
         return candidate
     # The suffix is MONOTONIC: the next name continues past the highest `_(n)` already on disk, instead of filling the
     # first gap. Filling gaps looked like "the app forgot", and it made a second run write `_(0)` while `_(2)` sat
-    # next to it (user, 2026-11-28: "почему он не умеет циферку в скобочках сам менять на незанятую" - the `(2)` in
+    # next to it ((measured 2026-11-28) - the `(2)` in
     # the name he quoted belongs to the MODEL file, while the app's own counter is the trailing `_(n)`).
     iteration = _next_suffix(os.path.dirname(candidate), os.path.basename(candidate), base, derivation.container)
     candidate = os.path.join(derivation.directory, f"{base}_({iteration}).{derivation.container}")

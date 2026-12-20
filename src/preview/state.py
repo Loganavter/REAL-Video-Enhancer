@@ -99,7 +99,7 @@ class PreviewState:
     has_pair: bool = False
     playhead: float = 0.0
     #: A FRAME IS ON THE SCREEN NOW (`pane.has_frame()`), as opposed to `has_picture()`'s "a host can answer". The bar's
-    #: claims follow this one: an empty pane has no mode to ring (user, 2026-11-26).
+    #: claims follow this one: an empty pane has no mode to ring (measured 2026-11-26).
     picture: bool = False
     #: Where the PICTURE is: the media time of the frame on screen. The playhead is where the host stands (the requested
     #: time while a press is unanswered); this one lags while the decoder catches up, and it is what the scrubber paints

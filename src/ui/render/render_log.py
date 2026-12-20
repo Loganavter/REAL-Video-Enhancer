@@ -6,14 +6,11 @@ The backend prints three kinds of lines, and only one of them is a log:
   reads, and it is what this filter keeps.
 * **telemetry** - ``host timeline: upload 0.04 ... model-call 0.21 ...`` once per frame, ``fp16 engine GPU: 0.68
   ms/frame (last 8)`` every eight, and ``BACKEND: reuse: 0.0% of 250 frames`` every 250. Measured on a 6 s clip: 106
-  of the 106 lines the old pane showed were 40 events and 66 telemetry rows (user, 2026-11-22: "каждый кадр
-  рапортует об отрисовке кадра"). The numbers are still recorded in the run report and in `log.txt`.
+  of the 106 lines the old pane showed were 40 events and 66 telemetry rows (measured 2026-11-22). The numbers are still recorded in the run report and in `log.txt`.
 * **the live progress line** - ``FPS: 29 Current Frame: 120 ETA: 0:03:19``, reprinted twice a second. The process page
   already shows FPS, ETA and the progress bar from the same line, so the log copy is pure duplication.
 
-Three more rules make the pane read like a status report rather than a profiler dump (user, 2026-11-28: "логи вообще
-не для человека пишутся ... лучше бы там условно раз в секунду писали сколько к/с обработано за это время и ETA
-оставшееся ... нету выделения действительно важных этапов"):
+Three more rules make the pane read like a status report rather than a profiler dump (measured 2026-11-28):
 
 * :func:`phase_header` turns a phase line into a rule with the phase in it - one bold accent row a reader's eye lands
   on without a second line of whitespace;

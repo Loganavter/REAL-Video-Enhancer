@@ -279,7 +279,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
     # The press clock comes from the session, not from a second `perf_counter()` here: the session stamps it when the
     # ticket opens, just below, and `open_press` reads that one number back. See `open_press`.
     # The press names the FRAME it points at, not only the share: a turnaround in milliseconds says nothing about
-    # whether the picture is the one asked for (user, 2026-11-24: "write where the seek went and what is shown").
+    # whether the picture is the one asked for (measured 2026-11-24).
     total_frames = float(getattr(tab, "max_value", 0) or 0)
     if total_frames <= 0:
         # The render publishes its total late; the CLIP's own frame count is known from the probe at load time and

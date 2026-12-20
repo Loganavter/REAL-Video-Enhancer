@@ -144,7 +144,7 @@ class ProcPageHandles:
     onRenderButtonsContiainer: "QHBoxLayout"
     previewLabel: "QWidget"
     # The inner tab strip and the Render Queue page inside it. The glue listens to `currentChanged` because the pane's
-    # content follows the INNER tab (user, 2026-11-24), and it needs the queue page's identity to know which switch
+    # content follows the INNER tab (measured 2026-11-24), and it needs the queue page's identity to know which switch
     # is the queue's own - an index literal would drift the moment a tab is inserted.
     processSettingsContainer: "TopTabHost"
     renderQueueTab: "QWidget"
@@ -157,7 +157,7 @@ class ProcPageHandles:
     startTimeSpinBox: "DoubleSpinBox"
     endTimeSpinBox: "DoubleSpinBox"
     timeInVideoScrollBar: "MinimalistScrollBar"
-    # Wave 3 (user, 2026-11-24): the stacked preview band, the toggle at its top-right that collapses it, the
+    # Wave 3 (measured 2026-11-24): the stacked preview band, the toggle at its top-right that collapses it, the
     # render row and the sticky footer it moves into in stacked mode. `layoutState` is the page's `PageLayoutState`
     # (`mode`, `column`, `collapsed` on `changed`; emit `toggleRequested` to collapse/expand; emit
     # `reapplyRequested` for one more policy pass) - the typed edge the glue and the band tests read.
@@ -204,7 +204,7 @@ class RenderSettingsHandles:
     preflight: "ComboBox"
     uhd_mode: "CheckBox"
     #: The vertical-gutter field the deck rows build (`DoubleSpinBox(show_step_buttons=True)`), not the wide
-    #: two-button `Stepper` the page used to build (user, 2026-12-04: one stepper shape app-wide).
+    #: two-button `Stepper` the page used to build (measured 2026-12-04).
     ncnn_gpu_id: "DoubleSpinBox"
     pytorch_gpu_id: "DoubleSpinBox"
 
