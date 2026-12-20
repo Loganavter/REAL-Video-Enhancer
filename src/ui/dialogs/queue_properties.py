@@ -1456,6 +1456,10 @@ class QueuePropertiesDialog(ToolkitDialog):
                 self.charts[tab.title] = chart
                 self.chart = chart
             scroll = OverlayScrollArea(page, reserve_scrollbar_space=False, corner_radius=0)
+            # The window-wide `apply_edge_fades` walk only covers the main window; this dialog is a separate
+            # top-level, so it states the fade on its own scrolling documents (content continuing past an edge
+            # fades out instead of ending at a hard cut).
+            scroll.set_edge_fade_enabled(True)
             # `Text(mode="rich")` is the toolkit's painted document: one surface that owns selection across all
             # the tables, which is why the rows are blocks and not one widget per line.
             document = Text(mode="rich", parent=scroll)
