@@ -4,9 +4,8 @@
 The actual packaging implementation lives in ``build/build_app.py`` (with
 ``build/rve.spec`` and ``build/spec_data.py``). This wrapper keeps the
 existing ``python build.py --build pyinstaller --copy_backend`` invocation
-working, runs the app/backend in the current interpreter (no throwaway
-virtual environment is created) and makes the retired CxFreeze/Nuitka choices
-fail loudly instead of silently producing an incomplete bundle.
+working, and runs the app/backend in the current interpreter (no throwaway
+virtual environment is created).
 """
 
 from __future__ import annotations
@@ -61,9 +60,9 @@ def main(argv=None):
     parser.add_argument("--run_backend", help="Run the backend in the current interpreter", action="store_true")
     parser.add_argument(
         "--build",
-        help="Build the application with a specific builder.",
+        help="Build the application with PyInstaller (or use 'gui' for a no-op).",
         default="gui",
-        choices=["pyinstaller", "cx_freeze", "nuitka", "gui"],
+        choices=["pyinstaller", "gui"],
     )
     parser.add_argument("--copy_backend", help="Copy the backend to the build directory", action="store_true")
     parser.add_argument(
@@ -94,15 +93,6 @@ def main(argv=None):
         if args.installer:
             build_args.append("--installer")
         return run_command(build_args)
-
-    if args.build in {"cx_freeze", "nuitka"}:
-        print(
-            f"ERROR: the '{args.build}' builder is retired and does not collect the app's runtime data "
-            "(shaders, fonts, tiles, i18n packs, toolkit data). Use '--build pyinstaller' "
-            "(build/build_app.py) instead.",
-            file=sys.stderr,
-        )
-        return 2
 
     print("No build requested (use --build pyinstaller, --run or --run_backend).")
     return 0
