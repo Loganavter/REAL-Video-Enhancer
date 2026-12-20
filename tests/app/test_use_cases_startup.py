@@ -184,6 +184,69 @@ def test_unrelated_lines_are_not_gpus():
     assert report == startup.BackendReport(ncnn_gpu_count=0, pytorch_gpu_count=1, half_precision=False)
 
 
+# --- the system information document ---------------------------------------------------------------
+
+def test_system_report_puts_the_gpu_in_hardware_and_humanizes_runtime_lines():
+    backend_output = (
+        "RVE Backend Version: 2.4.1-dev16\n"
+        "TensorRT Version: 10.12.0.36\n"
+        "TensorRT Flavor: standard\n"
+        "TensorRT Torch-TensorRT Version: 2.9.0+cu130\n"
+        "TensorRT Flavors Available: standard\n"
+        "TensorRT RTX Available: false\n"
+        "TensorRT Standard Available: true\n"
+        "PyTorch Version: 2.9.0+cu130\n"
+        "PyTorch GPU 0: NVIDIA GeForce RTX 4060 Ti\n"
+        "Half precision support: True\n"
+        "Available Backends: ['tensorrt', 'pytorch (cuda)']"
+    )
+    report = startup.format_system_report(
+        os_info="EndeavourOS rolling x86_64",
+        cpu_info="AMD Ryzen 5 5600 6-Core Processor",
+        ram_info="31.24 GB",
+        app_version="2.4.1",
+        python_version="3.12.9",
+        local_backend=True,
+        working_directory="/workspace/REAL-Video-Enhancer",
+        backend_output=backend_output,
+    )
+    lines = report.splitlines()
+    assert lines[0] == "System Information:"
+    gpu_index = lines.index("  GPU: NVIDIA GeForce RTX 4060 Ti")
+    software_index = lines.index("Software Information:")
+    assert gpu_index < software_index, "GPU belongs with the hardware facts, above Software Information"
+    assert not any("Available Disk Space" in line for line in lines)
+    assert "  RAM: 31.24 GB" in lines
+    assert "  REAL Video Enhancer: 2.4.1" in lines
+    assert "  Local backend: Yes" in lines
+    assert "  TensorRT: 10.12.0.36 (standard)" in lines
+    assert "  TensorRT flavors: standard" in lines
+    assert "  Torch-TensorRT: 2.9.0+cu130" in lines
+    assert "  PyTorch: 2.9.0+cu130" in lines
+    assert "  FP16 support: Yes" in lines
+    assert "  Backends: TensorRT, PyTorch (CUDA)" in lines
+    assert not any("PyTorch GPU 0" in line for line in lines), "the GPU line is not repeated under Software"
+    assert not any("TensorRT RTX Available" in line for line in lines)
+
+
+def test_system_report_dedupes_multiple_gpu_lines_and_handles_no_gpu():
+    report = startup.format_system_report(
+        os_info="Linux", cpu_info="CPU", ram_info="8.00 GB", app_version="1",
+        python_version="3", local_backend=False, working_directory="/w",
+        backend_output=(
+            "PyTorch GPU 0: GPU A\nPyTorch GPU 1: GPU B\nNCNN GPU 0: GPU A\n"
+        ),
+    )
+    assert "  GPU 0: GPU A" in report and "  GPU 1: GPU B" in report
+    assert report.count("GPU A") == 1 and report.count("GPU B") == 1
+    assert "  Local backend: No" in report
+    none = startup.format_system_report(
+        os_info="Linux", cpu_info="CPU", ram_info="8.00 GB", app_version="1",
+        python_version="3", local_backend=False, working_directory="/w", backend_output="",
+    )
+    assert "  GPU: Not detected" in none
+
+
 # --- the model download -----------------------------------------------------------------------------------
 
 class Downloader:
