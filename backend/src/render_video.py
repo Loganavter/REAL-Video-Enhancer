@@ -1161,9 +1161,12 @@ class Render:
         # stride-2 subsample first: the statistic is a block mean, so halving the grid changes
         # it by well under a level while cutting the read by 4x
         if tensor is not None and hr_frame._is_raw_payload():
-            # the tail wrote the pipe payload itself: the Y plane IS the luma, no decode needed
+            # the tail wrote the pipe payload itself: the Y plane IS the luma, no decode needed.
+            # yuv420p is uint8 codes /255; yuv420p10le is uint16 codes /1023, which lands on the same
+            # ~0.063..0.92 limited-range scale as the 8-bit path (both keep the tuner's units comparable).
             h, w = int(hr_frame.height), int(hr_frame.width)
-            luma = tensor[: h * w].view(1, 1, h, w).float() / 255.0
+            div = 255.0 if tensor.dtype == torch.uint8 else 1023.0
+            luma = tensor[: h * w].view(1, 1, h, w).float() / div
             luma = luma[:, :, ::2, ::2]
         else:
             if tensor is None:
@@ -1373,6 +1376,8 @@ class Render:
                       gpu_id=cached.gpu_id, hdr_mode=cached.hdr_mode, dtype=cached.dtype,
                       high_bitdepth=cached.high_bitdepth)
         frame.yuv10_output = cached.yuv10_output
+        frame.yuv10_matrix = getattr(cached, "yuv10_matrix", "bt709")
+        frame.yuv10_format = getattr(cached, "yuv10_format", "yuv420p10le")
         frame.yuv8_output = cached.yuv8_output
         frame.carry_identity_from(cached)
         # same stream as the correction's ops, so the ordering is preserved without a device barrier
@@ -1892,6 +1897,10 @@ class Render:
                                 seed_hr = getattr(frame, "_tensor", None)
                                 if seed_hr is None:
                                     seed_hr = frame.get_frame_tensor()
+                                # the payload corrector needs the luma matrix the tail wrote with (bt709 SDR /
+                                # bt2020 HDR); image pairs ignore it
+                                self.temporalCorrection.payload_matrix = str(
+                                    getattr(frame, "yuv10_matrix", "bt709") or "bt709").lower()
                                 if not self.temporalCorrection.seed(seed_hr, frame_tensor):
                                     self.temporalCorrection = None  # packed yuv payload: not a pair, it said why
                             except Exception as _corr_exc:      # never let the correction break a render

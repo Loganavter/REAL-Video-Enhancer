@@ -156,3 +156,13 @@ def test_an_8bit_source_declaring_another_matrix_does_not_pack_yuv():
     assert not pipe_is_yuv8(False, "yuv420p10le"), \
         "8-bit source, non-bt709 declaration: the pipe is rgb24, so nothing may be packed"
     assert not pipe_is_yuv8(True, "yuv420p10le"), "10-bit: the 10-bit packer owns the pipe"
+
+
+def test_the_tail_yuv10_gate_matches_the_planar_10bit_pipe_only():
+    from src.pytorch.upscale_torch import pipe_is_yuv10
+
+    assert pipe_is_yuv10(True, "yuv420p10le"), "10-bit planar pipe is the one the 10-bit tail writes"
+    assert not pipe_is_yuv10(True, "p010le"), "p010le is interleaved; the tail writes planar only"
+    assert not pipe_is_yuv10(True, "yuv420p"), "8-bit pipe is the 8-bit tail's format"
+    assert not pipe_is_yuv10(False, "yuv420p10le"), "8-bit frames must not emit 10-bit samples"
+    assert not pipe_is_yuv10(False, "p010le")
