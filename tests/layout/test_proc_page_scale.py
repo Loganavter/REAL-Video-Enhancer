@@ -4,17 +4,17 @@ User decisions (2026-11-24), stated here so every pin has a subject:
 
 * the process column's DESIRED width grows **strictly** with the factor - 500 design px, 750 at 1.5, 1000 at 2.0 -
   and the preview pane takes the remainder while it can. Since wave 2 of the 2026-11-24 layout policy, the invoice is
-  the policy's: at 1.5 in the design window the column yields to what the preview's 320 px floor leaves it (665 on the
-  2026-12-10 geometry: the plate's band, the pages' padding and the window's outer margin all moved), and at 2.0
-  the page stacks (both panes full width) instead of overflowing horizontally;
+  the policy's: at 1.5 in the design window the column yields to what the preview's own floor leaves it (the preview's
+  372 px minimum hint exceeds the 320 px usability floor, so the policy caps the column at 613 px on this geometry),
+  and at 2.0 the page stacks (both panes full width) instead of overflowing horizontally;
 * the process page body **scrolls**, through the toolkit's own `OverlayScrollArea` rather than a stock `QScrollArea`;
 * 1.0 is unchanged: the column is exactly 500 px and the four English labels still fit it whole.
 
-Two numbers are recorded rather than assumed, because the live run and this offscreen tree disagree about which factor
-they belong to: at 1.5 in English the four labels need **549 px**, so they fit the 665 px column (2026-12-10); the 732 px figure
-is the 2.0 strip. The overflow path is therefore pinned
-where it actually happens - the Russian labels at 1.5 need 685 px in a 665 px column - where the strip's own row has
-to carry the last tab and `layout_audit` must not call a scrollable bar clipped.
+Two numbers are recorded rather than assumed: with the wider default face (Fira Mono Medium, 2026-12-20) the four
+English labels need **591 px** at 1.5, so they fit the 613 px policy column; the **788 px** figure is the 2.0 strip. The
+overflow path is therefore pinned where it actually happens - the Russian labels at 1.5 need **688 px** in the 649 px
+policy column (648 applied by the splitter) - where the strip's own row has to carry the last tab and `layout_audit`
+must not call a scrollable bar clipped.
 
 Everything is offscreen and builds the real `MainWindowShell`; the compiled resource blob is stubbed because a test
 tree has no build step for it.
@@ -53,11 +53,11 @@ from src.ui.pages.proc_page import PROCESS_COLUMN_PX  # noqa: E402
 #: The English strip's natural width at each factor, measured off the real buttons on this tree (the pins below state
 #: them so a font or style change that moves the labels is a failure, not a surprise). At 1.0 the four widths are the
 #: same numbers `test_tab_strip_fit.py` pins one by one.
-STRIP_ENGLISH = {1.0: 367, 1.5: 549, 2.0: 732}
+STRIP_ENGLISH = {1.0: 393, 1.5: 591, 2.0: 788}
 
 #: The Russian strip at 1.5: the labels grow faster than the column (500 design px, so 750), which is the overflow the
 #: host's own row has to carry.
-STRIP_RUSSIAN_1_5 = 685
+STRIP_RUSSIAN_1_5 = 688
 
 #: The size every layout gate measures the shell at; the body fits its content here at 1.0, so 1.0 geometry is
 #: unchanged by the scroll area.

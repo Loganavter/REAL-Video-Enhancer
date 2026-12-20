@@ -59,6 +59,7 @@ from PySide6.QtCore import QCoreApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from src.ui.text import i18n
+from src.ui.text.typography import apply_control_fonts  # noqa: E402
 from src.ui.pages.general_settings import (  # noqa: E402
     GeneralSettingsPage,
     PipelineFacts,
@@ -117,6 +118,10 @@ def _page(qapp, language, *, factor: float = 1.0, width: int = 900) -> GeneralSe
     page = GeneralSettingsPage()
     root = page.build()
     i18n.install(root)
+    # The shell pins every toolkit control to CONTROL_PX through apply_control_fonts(window); a standalone page
+    # otherwise inherits the 12 pt body cascade, which the wider default face (Fira Mono Medium) pushes past half of
+    # the 900 px root at 2.0 and splits the output pair 432/410 instead of two equal shares.
+    apply_control_fonts(root)
     root.resize(width, 1500)
     root.show()
     _settle(qapp)
