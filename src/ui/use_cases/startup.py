@@ -46,16 +46,21 @@ def prepare_temp_directory(path: str, create_directory: Callable[[str], object])
 
 
 def download_missing_dependencies(dependency_types: Iterable[type] | None = None) -> list[str]:
-    """Instantiate each dependency and let it download itself; the class names, in the order tried.
+    """Instantiate each dependency and download only the missing ones; the class names downloaded, in order.
 
-    The list is what makes a launch legible in the log: four classes today (backend, python, ffmpeg, the VC runtime),
-    each of which may download a binary. A downloader that raises propagates - installing a broken dependency is not a
-    condition to continue past.
+    The list is what makes a launch legible in the log: the dependency classes (backend, python, ffmpeg,
+    ffprobe, the VC runtime), each of which may download a binary. A dependency whose ``is_installed()`` is
+    true is skipped, so an upgrade that adds one artifact (ffprobe) does not re-download the runtime or reopen
+    the VC runtime installer. A dependency type without the predicate is treated as missing. A downloader that
+    raises propagates - installing a broken dependency is not a condition to continue past.
     """
     types = tuple(dependency_types) if dependency_types is not None else _dependency_types()
     names: list[str] = []
     for dependency_type in types:
         dependency = dependency_type()
+        predicate = getattr(dependency, "is_installed", None)
+        if callable(predicate) and predicate():
+            continue
         dependency.download()
         names.append(dependency_type.__name__)
     return names

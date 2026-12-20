@@ -878,6 +878,43 @@ def test_a_packed_payload_is_copied_into_the_slot_not_converted():
     assert frame._pool is None and frame._pool_slot is None
 
 
+def _payload10_frame(FrameModule, torch, width, height, pooled):
+    """A frame holding a packed yuv420p10le payload (uint16 samples) of the given OUTPUT geometry."""
+    n = width * height
+    chroma = (height // 2) * (width // 2)
+    data = torch.arange(1, n + 2 * chroma + 1, dtype=torch.int32).to(torch.uint16)
+    frame = FrameModule.Frame(
+        backend="pytorch", width=width, height=height, device="cpu", gpu_id=0,
+        hdr_mode=True, dtype="float32", high_bitdepth=True,
+    )
+    frame.pooled_output = pooled
+    frame.yuv10_output = True
+    frame._tensor = data
+    return frame, data
+
+
+def test_a_packed_yuv420p10_payload_is_recognised_and_sized_by_the_payload():
+    torch, FrameModule = _torch_env(high_bitdepth=True)
+    width, height = 8, 6
+    frame, data = _payload10_frame(FrameModule, torch, width, height, pooled=True)
+    assert frame._is_raw_payload(), "a flat uint16 CUDA buffer is the 10-bit pipe payload, not an image"
+    assert frame._pooled_numel() == data.numel()
+    payload = frame.get_frame_bytes()
+    assert isinstance(payload, memoryview)
+    assert len(payload) == 2 * data.numel(), "12 bytes per input pixel: 6 uint16 samples"
+    assert bytes(payload) == data.numpy().tobytes(), "the samples must arrive unchanged"
+    frame.release_payload()
+
+
+def test_a_packed_yuv420p10_payload_without_the_ring_is_handed_on_as_uint16():
+    torch, FrameModule = _torch_env(high_bitdepth=True)
+    width, height = 8, 6
+    frame, data = _payload10_frame(FrameModule, torch, width, height, pooled=False)
+    out = frame.get_frame_bytes()
+    assert isinstance(out, np.ndarray) and out.dtype == np.uint16
+    assert out.tobytes() == data.numpy().tobytes()
+
+
 def test_a_packed_payload_without_the_ring_is_handed_on_as_bytes():
     torch, FrameModule = _torch_env()
     width, height = 8, 6
@@ -896,4 +933,4 @@ def test_an_image_tensor_is_never_mistaken_for_a_payload():
     frame._tensor = torch.rand(1, 3, 6, 8)
     assert not frame._is_raw_payload()
     frame._tensor = torch.zeros(1, 3, 4, 4, dtype=torch.uint16)
-    assert not frame._is_raw_payload(), "a 16-bit frame is an image, not a payload"
+    assert not frame._is_raw_payload(), "a 16-bit image is not a payload; only a flat 1-D uint16 buffer is"

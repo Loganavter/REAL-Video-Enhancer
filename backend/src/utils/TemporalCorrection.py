@@ -53,6 +53,26 @@ import torch.nn.functional as F
 
 from .util import log
 
+#: Luma coefficients for the payload correction (kept in sync with `pytorch/torch_utils.py::_LUMA_MATRICES`).
+_YUV_MATRICES = {
+    "bt709": (0.2126, 0.7152, 0.0722),
+    "bt2020": (0.2627, 0.6780, 0.0593),
+}
+
+
+def _payload_bits(tensor) -> int:
+    """8/10 for a 1-D uint8/uint16 payload tensor, 0 for an image (or a shape-only stand-in)."""
+    dtype = getattr(tensor, "dtype", None)
+    if dtype is None:
+        return 0
+    uint8 = getattr(torch, "uint8", None)
+    uint16 = getattr(torch, "uint16", None)
+    if uint8 is not None and dtype == uint8:
+        return 8
+    if uint16 is not None and dtype == uint16:
+        return 10
+    return 0
+
 
 class ReferenceFrameCorrector:
     """Stateful: keeps the previous emitted frame and its LR frame, both on the GPU.
@@ -70,6 +90,10 @@ class ReferenceFrameCorrector:
         self.mask_grad = float(mask_grad) / 255.0
         self._lr = None
         self._hr = None
+        #: 8/10 when `_hr` is a packed yuv420p / yuv420p10le pipe payload, 0 for an RGB image pair.
+        self._payload_bits = 0
+        #: Luma matrix the tail used for a packed 10-bit payload (set by the renderer before seed()).
+        self.payload_matrix = "bt709"
         #: One line for the first refusal of a pair, then silence: a per-frame exception is what this
         #: replaces, so a per-frame log line would be the same defect with a different name.
         self._refusal_logged = False
@@ -81,6 +105,7 @@ class ReferenceFrameCorrector:
     def reset(self) -> None:
         self._lr = None
         self._hr = None
+        self._payload_bits = 0
         self._refusal_logged = False
 
     def seed(self, hr_tensor: torch.Tensor, lr_tensor: torch.Tensor) -> bool:
@@ -92,13 +117,37 @@ class ReferenceFrameCorrector:
         be stored as the HR picture, after which every reuse raised ``tuple index out of range`` and emitted the
         cached frame verbatim while the reuse counter kept climbing.
         """
-        problem = self._image_pair_problem(hr_tensor, lr_tensor)
+        bits = _payload_bits(hr_tensor)
+        problem = (self._payload_pair_problem(hr_tensor, lr_tensor, bits) if bits
+                   else self._image_pair_problem(hr_tensor, lr_tensor))
         if problem is not None:
             self._refuse(problem)
             return False
         self._hr = hr_tensor
         self._lr = lr_tensor
+        self._payload_bits = bits
         return True
+
+    @staticmethod
+    def _payload_pair_problem(hr_tensor, lr_tensor, bits: int) -> str | None:
+        """Why a packed yuv420p[10le] HR payload is not a 2x pair for `lr`, or None when it is."""
+        lr_shape = tuple(getattr(lr_tensor, "shape", ()) or ())
+        if len(lr_shape) != 4:
+            return f"lr is {len(lr_shape)}-D {lr_shape}, not a channels-first image (1, C, H, W)"
+        if lr_shape[0] != 1 or lr_shape[1] != 3:
+            return f"lr {lr_shape} is not one 3-channel frame (1, 3, H, W)"
+        if min(lr_shape[2], lr_shape[3]) <= 0:
+            return f"lr {lr_shape} has an empty spatial axis"
+        expected = 6 * int(lr_shape[2]) * int(lr_shape[3])
+        try:
+            numel = int(hr_tensor.numel())
+        except Exception:
+            return "hr payload has no numel()"
+        if numel != expected:
+            name = "yuv420p10le" if bits == 10 else "yuv420p"
+            return (f"hr payload has {numel} samples, but a 2x {name} payload for lr {lr_shape} "
+                    f"has {expected}")
+        return None
 
     @staticmethod
     def _image_pair_problem(hr_tensor, lr_tensor) -> str | None:
@@ -133,6 +182,7 @@ class ReferenceFrameCorrector:
         """
         self._hr = None
         self._lr = None
+        self._payload_bits = 0
         if not self._refusal_logged:
             self._refusal_logged = True
             log(f"reuse correction: pair refused ({problem}); reuses emit the reference frame verbatim "
@@ -151,6 +201,10 @@ class ReferenceFrameCorrector:
         and the reuse is un-moved, which is exactly what it did before this existed.
         """
         if self._hr is None or self._lr is None:
+            return False
+        if self._payload_bits:
+            # A packed payload is warped plane-wise in its own format; the correction path keeps the
+            # un-moved geometry rather than converting the payload back to RGB just to shift it.
             return False
         problem = self._image_pair_problem(self._hr, self._lr)
         if problem is not None:
@@ -185,16 +239,35 @@ class ReferenceFrameCorrector:
         return F.grid_sample(x, grid, mode="bilinear", padding_mode="border", align_corners=True)
 
     # -- correction ----------------------------------------------------------------------
+    def _correction_field(self, lr_tensor: torch.Tensor, scale: int) -> torch.Tensor:
+        """The RGB residual field at HR scale: `nearest_s(lf + (1 + mask*(alpha-1))*hf)`."""
+        r = lr_tensor - self._lr
+        pad = self.blur // 2
+        lf = F.avg_pool2d(r, self.blur, stride=1, padding=pad)
+        hf = r - lf
+        loc = F.avg_pool2d(r.abs(), self.blur, stride=1, padding=pad).mean(dim=1, keepdim=True)
+        grey = lr_tensor.mean(dim=1, keepdim=True)
+        grad = (grey.diff(dim=2, prepend=grey[:, :, :1]).abs() +
+                grey.diff(dim=3, prepend=grey[:, :, :, :1]).abs())
+        keep = ((loc < self.mask_tau) & (grad < self.mask_grad)).to(r.dtype)
+        corr = lf + (1.0 + keep * (self.alpha - 1.0)) * hf
+        return F.interpolate(corr, scale_factor=scale, mode="nearest")
+
     @torch.inference_mode()
     def correct(self, lr_tensor: torch.Tensor) -> torch.Tensor | None:
         """Return the corrected frame, or None when no correction can be made (caller emits verbatim).
 
         The upscale factor comes from the pair's shapes, so 2x, 3x and 4x models all get the correction; a
         non-integer or anamorphic pair cannot be corrected by a single nearest upsample and is refused.
+        A packed yuv420p[10le] payload is corrected in its own planes: the RGB residual field is converted
+        to Y/Cb/Cr deltas and added to the 10-bit (or 8-bit) codes, so the int8 tail's payload path keeps
+        the correction instead of emitting the cached picture verbatim.
         """
         if self._lr is None or self._hr is None:
             self.refused += 1
             return None
+        if self._payload_bits:
+            return self._correct_payload(lr_tensor)
         problem = self._image_pair_problem(self._hr, self._lr)
         if problem is not None:
             self._refuse(problem)
@@ -214,18 +287,52 @@ class ReferenceFrameCorrector:
         if s_h != s_w or s_h < 2 or self._hr.shape[-2] != s_h * h or self._hr.shape[-1] != s_w * w:
             self.refused += 1
             return None
-        r = lr_tensor - self._lr
-        pad = self.blur // 2
-        lf = F.avg_pool2d(r, self.blur, stride=1, padding=pad)
-        hf = r - lf
-        loc = F.avg_pool2d(r.abs(), self.blur, stride=1, padding=pad).mean(dim=1, keepdim=True)
-        grey = lr_tensor.mean(dim=1, keepdim=True)
-        grad = (grey.diff(dim=2, prepend=grey[:, :, :1]).abs() +
-                grey.diff(dim=3, prepend=grey[:, :, :, :1]).abs())
-        keep = ((loc < self.mask_tau) & (grad < self.mask_grad)).to(r.dtype)
-        corr = lf + (1.0 + keep * (self.alpha - 1.0)) * hf
-        up = F.interpolate(corr, scale_factor=s_h, mode="nearest")
+        up = self._correction_field(lr_tensor, s_h)
         out = (self._hr + up).clamp_(0.0, 1.0)
+        self._hr = out
+        self._lr = lr_tensor
+        self.applied += 1
+        return out
+
+    def _correct_payload(self, lr_tensor: torch.Tensor) -> torch.Tensor | None:
+        """Correct a packed yuv420p (uint8) or yuv420p10le (uint16) 2x payload in its own planes."""
+        hr = self._hr
+        bits = int(self._payload_bits)
+        lr_shape = tuple(getattr(lr_tensor, "shape", ()) or ())
+        if lr_shape != tuple(self._lr.shape) or len(lr_shape) != 4 or lr_shape[0] != 1 or lr_shape[1] != 3:
+            self.refused += 1
+            return None
+        h, w = int(lr_shape[2]), int(lr_shape[3])
+        if h <= 0 or w <= 0:
+            self.refused += 1
+            return None
+        n = h * w
+        if int(hr.numel()) != 6 * n:
+            self.refused += 1
+            return None
+        up = self._correction_field(lr_tensor, 2)
+        x = up.float()
+        r_, g_, b_ = x[:, 0], x[:, 1], x[:, 2]
+        kr, kg, kb = _YUV_MATRICES.get(str(self.payload_matrix or "bt709").lower(),
+                                       _YUV_MATRICES["bt709"])
+        dy = kr * r_ + kg * g_ + kb * b_
+        du = (b_ - dy) * (0.5 / (1.0 - kb))
+        dv = (r_ - dy) * (0.5 / (1.0 - kr))
+        du_c = F.avg_pool2d(du.unsqueeze(1), 2)[:, 0]
+        dv_c = F.avg_pool2d(dv.unsqueeze(1), 2)[:, 0]
+        if bits == 8:
+            sy, ly, hy = 219.0, 16.0, 235.0
+            sc, lc, hc = 224.0, 16.0, 240.0
+        else:
+            sy, ly, hy = 876.0, 64.0, 940.0
+            sc, lc, hc = 896.0, 64.0, 960.0
+        y_plane = hr[: 4 * n].view(2 * h, 2 * w).float()
+        u_plane = hr[4 * n: 5 * n].view(h, w).float()
+        v_plane = hr[5 * n:].view(h, w).float()
+        y_out = (y_plane + dy[0] * sy).round().clamp(ly, hy)
+        u_out = (u_plane + du_c[0] * sc).round().clamp(lc, hc)
+        v_out = (v_plane + dv_c[0] * sc).round().clamp(lc, hc)
+        out = torch.cat((y_out.reshape(-1), u_out.reshape(-1), v_out.reshape(-1))).to(hr.dtype)
         self._hr = out
         self._lr = lr_tensor
         self.applied += 1

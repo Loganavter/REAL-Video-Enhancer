@@ -18,9 +18,11 @@ What this file pins is the contract that broke:
   ``reuse alignment failed`` nor ``reuse correction failed`` is printed;
 * a 4-D image pair still seeds - the rgb48/fp16 path is not what was refused.
 
-The algebra itself is pinned by ``test_temporal_correction.py`` (it needs torch). This file runs
-where torch is absent - the refusal path reads shapes only - and where it is present the 4-D test
-also runs the real correction, so both interpreters check the same contract.
+The algebra itself is pinned by ``test_temporal_correction.py`` (it needs torch), including the
+packed yuv420p / yuv420p10le payload pairs the corrector now accepts and corrects in their own
+planes (2026-12-20). This file runs where torch is absent - the refusal path reads shapes only -
+and where it is present the 4-D test also runs the real correction, so both interpreters check the
+same contract; its 1-D stand-in has no dtype, so it still exercises the non-image refusal.
 
 Offscreen, no GPU, no render: the corrector is driven directly and the ``Render`` methods on
 ``object.__new__`` with recording stand-ins. ``torch``/``cv2`` are stubbed exactly as
