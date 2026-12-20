@@ -437,3 +437,30 @@ def test_the_tune_row_aligns_with_the_encoder_rows(glue):
     host.hide()
     page.encoderOptions.setParent(None)
     host.deleteLater()
+
+
+def test_settings_glue_passes_the_host_vendor_probe_to_the_encoder_row(monkeypatch):
+    """The row's predicate must come from the host probe, not from a bare platform guess."""
+    from types import SimpleNamespace
+    from src.ui.tabs.SettingsTab import SettingsTab
+    import src.ui.system.GPUDetect as GD
+
+    seen = {}
+
+    class _Page:
+        def set_encoder_applicability(self, predicate):
+            seen["predicate"] = predicate
+
+    tab = object.__new__(SettingsTab)
+    tab.parent = SimpleNamespace(shell=SimpleNamespace(
+        procPage_page=SimpleNamespace(encoder_options_page=_Page())))
+    monkeypatch.setattr(GD, "compute_capability", lambda: (8, 9))
+    monkeypatch.setattr(GD, "host_gpu_vendors", lambda: {"nvidia"})
+    tab._apply_encoder_applicability()
+    predicate = seen["predicate"]
+    assert predicate("x265_nvenc") is True
+    assert predicate("av1_nvenc") is True
+    assert predicate("x264_vaapi") is False, "an NVIDIA-only host has no VAAPI encoders"
+    assert predicate("hevc_qsv") is False
+    assert predicate("hevc_amf") is False
+    assert predicate("libx264") is True
