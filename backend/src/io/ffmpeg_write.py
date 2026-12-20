@@ -54,6 +54,83 @@ def declares_gop(custom_encoder: str | None) -> bool:
                for token in str(custom_encoder).split())
 
 
+def resolve_pipe_pixel_format(high_bitdepth: bool, *, backend: str, torch_stage: bool,
+                              override_upscale_scale: bool = False,
+                              declared_color_space: str | None = None,
+                              encoder_tag: str | None = None, env=None) -> str:
+    """Pick the raw pipe format the renderer packs and the writer is told.
+
+    The 8-bit `yuv420p` pipe exists only when a torch stage can actually pack the frame
+    (`UpscalePytorch` for upscale/restoration, or a torch/TensorRT interpolator). With no
+    model, an ncnn/onnx model, or `override_upscale_scale` the frame reaching the writer is
+    RGB, so the writer must read rgb24. The BT.709 packer also keeps rgb24 for a source that
+    declares another matrix.
+    """
+    env = os.environ if env is None else env
+    pipe = (
+        "p010le"
+        if (env.get("RVE_P010") and encoder_tag in ("x265_nvenc", "av1_nvenc"))
+        else "yuv420p10le"
+    )
+    if not high_bitdepth:
+        if override_upscale_scale:
+            log("8-bit pipe: NOT packing yuv420p - override_upscale_scale resizes the payload "
+                "as RGB")
+        elif (backend in ("pytorch", "tensorrt") and torch_stage
+              and env.get("RVE_YUV8", "1") != "0"):
+            declared = (declared_color_space or "").lower()
+            if declared in ("", "bt709"):
+                pipe = "yuv420p"
+                log("8-bit pipe: packing yuv420p on the GPU - 1.5 bytes/px instead of rgb24's 3, "
+                    "and no ffmpeg scale filter (RVE_YUV8=0 reverts)")
+            else:
+                log(f"8-bit pipe: NOT packing yuv420p - the source declares {declared}, and the "
+                    f"packer's matrix is bt709 (keeping rgb24 so ffmpeg uses the declared one)")
+    return pipe
+
+
+def ensure_pipe_output_frame(frame, high_bitdepth: bool, pipe_pixel_format: str | None,
+                             yuv10_matrix: str = "bt709"):
+    """Give a frame the output-format flags the writer's pipe expects.
+
+    `UpscalePytorch` (upscale and extra restoration) sets these flags on the frame it returns.
+    The reader's passthrough frame and the interpolators' synthetic frames do not, so a
+    render with only interpolation, restoration or no model would hand the writer RGB bytes
+    on a declared YUV pipe (or the wrong YUV depth). This closes that seam once.
+    """
+    if frame is None or isinstance(frame, (bytes, bytearray, memoryview)):
+        return frame
+    pipe = str(pipe_pixel_format or "").lower()
+    if high_bitdepth:
+        target_format = pipe if pipe in ("yuv420p10le", "p010le") else "yuv420p10le"
+        matrix = str(yuv10_matrix or "bt709").lower()
+        if (getattr(frame, "yuv10_output", False)
+                and str(getattr(frame, "yuv10_format", "yuv420p10le") or "yuv420p10le").lower() == target_format
+                and str(getattr(frame, "yuv10_matrix", "bt709") or "bt709").lower() == matrix):
+            return frame
+        # A 10-bit SDR reader frame already carries planar yuv420p10le bytes; keep them as-is
+        # when the pipe asks for exactly that layout (no needless YUV -> RGB -> YUV round trip).
+        if (getattr(frame, "yuv10_input", False) and target_format == "yuv420p10le"
+                and getattr(frame, "_bytes", None) is not None):
+            frame.yuv10_output = True
+            frame.yuv10_matrix = matrix
+            frame.yuv10_format = target_format
+            return frame
+        tensor = frame.get_frame_tensor()
+        frame.set_frame_tensor(tensor)
+        frame.yuv10_output = True
+        frame.yuv10_matrix = matrix
+        frame.yuv10_format = target_format
+        return frame
+    if pipe == "yuv420p":
+        if getattr(frame, "yuv8_output", False):
+            return frame
+        tensor = frame.get_frame_tensor()
+        frame.set_frame_tensor(tensor)
+        frame.yuv8_output = True
+    return frame
+
+
 def resolve_output_pixel_format(requested: str | None, high_bitdepth: bool,
                                 interpolating: bool = False) -> str:
     """Output pixel format when the caller did not choose one.
@@ -63,12 +140,14 @@ def resolve_output_pixel_format(requested: str | None, high_bitdepth: bool,
     was swscale, inserted because the colour tags were declared on the *output* side - see
     `FFmpegWrite._color_tags`. With the tags on the input side the same 94-frame 2160p render
     takes 4.67 s at 10-bit against 4.64 s at 8-bit, so the ~6 dB are free.
-    An explicit request always wins, and interpolated frames keep 8-bit because the
-    interpolator works in 8 bits.
+    An explicit request always wins. Interpolation no longer forces 8-bit: the torch/TensorRT
+    interpolators work on float tensors and their synthetic frames go through the same
+    10-bit packer as the upscaler, while the byte-based ncnn interpolator is kept out of the
+    deep path by `Render` itself. `interpolating` stays in the signature for callers.
     """
     if requested:
         return requested
-    return "yuv420p10le" if (high_bitdepth and not interpolating) else "yuv420p"
+    return "yuv420p10le" if high_bitdepth else "yuv420p"
 
 
 #: The four ffmpeg output options that describe the encoded stream, and the attribute each is read from.

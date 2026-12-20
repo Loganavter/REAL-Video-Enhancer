@@ -245,3 +245,79 @@ def test_a_range_alone_does_not_override_the_hdr_defaults():
 ])
 def test_the_backend_hdr_signal_matches_the_gui_rule(transfer, primaries, expected):
     assert FB.is_hdr_signal(transfer, primaries) is expected
+
+
+# --- the pipe format and output flags reach every stage, not only the upscaler ---------------------
+
+
+class _FrameStub:
+    """Just the fields and conversions `ensure_pipe_output_frame` reads or writes."""
+
+    def __init__(self, *, yuv10_input=False, bytes_payload=None, yuv8_output=False,
+                 yuv10_output=False, yuv10_matrix="bt709", yuv10_format="yuv420p10le"):
+        self.yuv10_input = yuv10_input
+        self._bytes = bytes_payload
+        self.yuv8_output = yuv8_output
+        self.yuv10_output = yuv10_output
+        self.yuv10_matrix = yuv10_matrix
+        self.yuv10_format = yuv10_format
+        self.tensor_reads = 0
+        self.tensor_sets = 0
+
+    def get_frame_tensor(self):
+        self.tensor_reads += 1
+        return object()
+
+    def set_frame_tensor(self, tensor):
+        self.tensor_sets += 1
+        self._bytes = None
+
+
+def test_only_a_torch_stage_gets_the_8bit_yuv_pipe():
+    """No model, ncnn, and override resize keep rgb24; upscale/restoration/interpolation pack yuv420p."""
+    common = dict(high_bitdepth=False, backend="pytorch", declared_color_space="bt709",
+                  encoder_tag="x265_nvenc", env={})
+    assert FB.resolve_pipe_pixel_format(torch_stage=True, **common) == "yuv420p"
+    assert FB.resolve_pipe_pixel_format(torch_stage=False, **common) != "yuv420p"
+    assert FB.resolve_pipe_pixel_format(torch_stage=True, backend="ncnn", high_bitdepth=False,
+                                        declared_color_space="bt709", env={}) != "yuv420p"
+    assert FB.resolve_pipe_pixel_format(torch_stage=True, override_upscale_scale=True, **common) != "yuv420p"
+    assert FB.resolve_pipe_pixel_format(torch_stage=True, **dict(common, env={"RVE_YUV8": "0"})) != "yuv420p"
+    # a declared non-bt709 matrix keeps rgb24 because the packer is BT.709
+    assert FB.resolve_pipe_pixel_format(torch_stage=True, **dict(common, declared_color_space="bt601")) != "yuv420p"
+    # 10-bit keeps the 10-bit pipe regardless of the 8-bit guard
+    assert FB.resolve_pipe_pixel_format(torch_stage=False, **dict(common, high_bitdepth=True)) == "yuv420p10le"
+
+
+def test_an_8bit_rgb_frame_gets_the_yuv8_flag_only_for_a_yuv_pipe():
+    frame = _FrameStub(bytes_payload=b"rgb")
+    FB.ensure_pipe_output_frame(frame, False, "yuv420p")
+    assert frame.yuv8_output is True
+    assert frame.tensor_sets == 1 and frame._bytes is None
+
+    untouched = _FrameStub(bytes_payload=b"rgb")
+    FB.ensure_pipe_output_frame(untouched, False, "yuv420p10le")   # writer reads rgb24
+    assert untouched.yuv8_output is False
+    assert untouched.tensor_reads == 0 and untouched._bytes == b"rgb"
+
+
+def test_a_10bit_sdr_reader_frame_passes_its_packed_bytes_through():
+    """It already carries planar yuv420p10le: no needless YUV -> RGB -> YUV round trip."""
+    frame = _FrameStub(yuv10_input=True, bytes_payload=b"yuv420p10le")
+    FB.ensure_pipe_output_frame(frame, True, "yuv420p10le", "bt709")
+    assert frame.yuv10_output is True and frame.yuv10_format == "yuv420p10le"
+    assert frame.yuv10_matrix == "bt709"
+    assert frame.tensor_reads == 0 and frame._bytes == b"yuv420p10le"
+
+
+def test_10bit_interpolated_and_hdr_frames_are_packed_with_the_source_matrix():
+    frame = _FrameStub(bytes_payload=b"rgb48")
+    FB.ensure_pipe_output_frame(frame, True, "yuv420p10le", "bt2020")
+    assert frame.yuv10_output is True and frame.yuv10_matrix == "bt2020"
+    assert frame.yuv10_format == "yuv420p10le"
+    assert frame.tensor_sets == 1 and frame._bytes is None
+
+    # an upscaler frame that already carries the right flags is returned untouched
+    packed = _FrameStub(yuv10_output=True, yuv10_matrix="bt2020", yuv10_format="yuv420p10le")
+    FB.ensure_pipe_output_frame(packed, True, "yuv420p10le", "bt2020")
+    assert packed.tensor_reads == 0

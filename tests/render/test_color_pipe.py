@@ -127,6 +127,7 @@ def test_the_pipe_format_follows_the_packed_format_and_the_depth():
 
 @pytest.mark.parametrize("requested,high_bitdepth,interpolating,expected", [
     (None, True, False, "yuv420p10le"),      # a 10-bit source keeps its depth (it is free now)
+    (None, True, True, "yuv420p10le"),       # torch/TensorRT interpolation keeps the source depth too
     (None, False, False, "yuv420p"),
     ("yuv420p10le", True, False, "yuv420p10le"),   # opt-in, and worth ~6 dB
     ("yuv420p", True, False, "yuv420p"),     # an explicit request always wins
