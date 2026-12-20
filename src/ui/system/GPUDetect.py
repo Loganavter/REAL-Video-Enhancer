@@ -133,6 +133,108 @@ def render_node_vendors() -> set[str]:
     return vendors
 
 
+def _parse_vendor_names(text) -> set[str]:
+    """Vendor names found in adapter descriptions: `{'nvidia', 'intel', 'amd'}`.
+
+    `Win32_VideoController` / registry `DriverDesc` / `lspci` / `system_profiler` all name the
+    adapter in prose; this is the one place that turns those names into the vendor tokens the
+    encoder catalog understands. "Radeon" and "Advanced Micro Devices" are AMD spellings.
+    """
+    low = str(text or "").lower()
+    vendors: set[str] = set()
+    if "nvidia" in low:
+        vendors.add("nvidia")
+    if "intel" in low:
+        vendors.add("intel")
+    if "amd" in low or "radeon" in low or "advanced micro devices" in low:
+        vendors.add("amd")
+    return vendors
+
+
+def _windows_registry_gpu_names() -> list[str]:
+    """Display-adapter descriptions from the Windows display class registry key, or `[]`.
+
+    Reads `DriverDesc` for every numeric adapter subkey under the display class GUID. No child
+    process and no `wmic` (removed in Windows 11 24H2+): the same no-shell rule `getCPUInfo`
+    follows for the CPU name.
+    """
+    try:
+        import winreg
+
+        base = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+        names: list[str] = []
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base) as root:
+            index = 0
+            while True:
+                try:
+                    subkey = winreg.EnumKey(root, index)
+                except OSError:
+                    break
+                index += 1
+                if not str(subkey).isdigit():
+                    continue
+                try:
+                    with winreg.OpenKey(root, subkey) as key:
+                        desc, _kind = winreg.QueryValueEx(key, "DriverDesc")
+                    if str(desc).strip():
+                        names.append(str(desc))
+                except OSError:
+                    continue
+        return names
+    except Exception:
+        return []
+
+
+def host_gpu_vendors() -> set[str]:
+    """GPU vendors actually present on this host, as `{'nvidia', 'intel', 'amd'}`.
+
+    Linux reads the DRM render-node vendor ids (with an `lspci` fallback when no node is
+    visible); Windows reads the display-class registry adapter descriptions with an
+    `nvidia-smi` fallback (so a hybrid NVIDIA + basic-display machine still reports NVIDIA);
+    macOS reads `system_profiler`. Empty means the probe could not name a vendor - the
+    encoder catalog then offers software codecs only, never another vendor's hardware stack.
+    """
+    if PLATFORM == "linux":
+        vendors = render_node_vendors()
+        if vendors:
+            return vendors
+        try:
+            output = subprocess.check_output(
+                ["lspci"], text=True, timeout=5, stderr=subprocess.DEVNULL)
+            return _parse_vendor_names(output)
+        except Exception:
+            return set()
+    if PLATFORM == "win32":
+        vendors = _parse_vendor_names(" ".join(_windows_registry_gpu_names()))
+        if not vendors:
+            try:
+                output = subprocess.check_output(
+                    ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                     "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name"],
+                    text=True, timeout=10, stderr=subprocess.DEVNULL)
+                vendors = _parse_vendor_names(output)
+            except Exception:
+                vendors = set()
+        if "nvidia" not in vendors:
+            try:
+                output = subprocess.check_output(
+                    ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                    text=True, timeout=5, stderr=subprocess.DEVNULL)
+                vendors |= _parse_vendor_names(output)
+            except Exception:
+                pass
+        return vendors
+    if PLATFORM == "darwin":
+        try:
+            output = subprocess.check_output(
+                ["system_profiler", "SPDisplaysDataType"], text=True, timeout=10,
+                stderr=subprocess.DEVNULL)
+            return _parse_vendor_names(output)
+        except Exception:
+            return set()
+    return set()
+
+
 def compute_capability():
     """(major, minor) of the first CUDA GPU, or None when it cannot be determined without a full torch import."""
     try:
@@ -170,9 +272,32 @@ def int8_decision(vendor, capability):
     return True, f"compute capability {capability[0]}.{capability[1]}"
 
 
+def triton_available():
+    """Whether the backend Python can import Triton (the Fast preset's int8 kernels require it).
+
+    PyTorch's Linux wheels pull Triton in; its Windows wheels do not (Windows builds are the separate
+    `triton-windows` distribution, added to DownloadDeps). When it is missing the kernels import fails
+    with `No module named 'triton'` and the render silently falls back to the fp16 engine, so the
+    preset must not be advertised as available just because the GPU can run it.
+    """
+    try:
+        from ...constants import PYTHON_EXECUTABLE_PATH
+        result = subprocess.run(
+            [PYTHON_EXECUTABLE_PATH, "-c", "import triton, triton.language"],
+            capture_output=True, text=True, timeout=40,
+        )
+        return result.returncode == 0
+    except Exception:
+        return False
+
+
 def int8_body_available():
     """Whether the Fast preset can run here: (available, human-readable reason)."""
     capability = compute_capability()
     vendor = "Nvidia" if capability is not None else GPUDetect().getVendor()
-    return int8_decision(vendor, capability)
+    available, reason = int8_decision(vendor, capability)
+    if available and not triton_available():
+        return False, ("Triton is not installed in the backend Python (install the PyTorch/CUDA "
+                       "dependencies on the Download page)")
+    return available, reason
 

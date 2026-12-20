@@ -311,6 +311,20 @@ class RenderJobController(QObject):
         host._set_render_controls("running")
 
         host.startDiscordRPC()
+        # Capture the Process page's pending edits on the GUI thread for this pass: Encoder Options / Quality Preset
+        # live on the Process page while the one Apply button lives on the Settings page. The job must run what the
+        # controls show (the log's command used to say `--quality_preset best` while the combo showed Fast, because
+        # `build_command` read only the store and the widget edit was never harvested). This is a read-only snapshot:
+        # it does not write the store or settings.txt, and `readSettings()` below must not erase it.
+        pending = {}
+        try:
+            tab = getattr(getattr(host, "parent", None), "settingsTab", None)
+            reader = getattr(tab, "pending_changes", None)
+            if callable(reader):
+                pending = dict(reader())
+        except Exception:
+            pending = {}
+        self._set_host("_render_pending_settings", pending)
         host.settings.readSettings()
 
         # The pane's block must exist before the first backend does: the renderer only attaches and publishes into

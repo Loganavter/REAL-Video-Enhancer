@@ -41,8 +41,12 @@ def _make_root(tmp_path: Path, *flavors: str) -> Path:
 # --- vendor root path derivation ------------------------------------------------------------------
 def test_vendor_roots_use_the_frozen_directory_names():
     app = Path("/opt/rve")
-    assert tf.vendor_root("standard", app) == "/opt/rve/vendor/trt-standard-2.15.0"
-    assert tf.vendor_root("rtx", app) == "/opt/rve/vendor/trt-rtx-2.15.0"
+    assert tf.vendor_root("standard", app) == os.path.abspath(
+        os.path.join("/opt/rve", "vendor", "trt-standard-2.15.0")
+    )
+    assert tf.vendor_root("rtx", app) == os.path.abspath(
+        os.path.join("/opt/rve", "vendor", "trt-rtx-2.15.0")
+    )
     with pytest.raises(ValueError):
         tf.vendor_root("auto", app)
 
@@ -138,6 +142,28 @@ def test_unknown_env_value_is_an_error(tmp_path):
     app = _make_root(tmp_path, "standard")
     with pytest.raises(ValueError):
         tf.resolve_flavor("auto", app_root=app, env={"RVE_TRT_FLAVOR": "turbo"})
+
+
+def test_legacy_installed_runtime_fallback_only_without_vendor_roots(tmp_path, monkeypatch):
+    app = tmp_path / "empty"
+    app.mkdir()
+    monkeypatch.setattr(tf, "installed_runtime_flavor", lambda: tf.FLAVOR_STANDARD)
+
+    decision = tf.legacy_runtime_decision(app_root=app, env={"RVE_TRT_FLAVOR": "auto"})
+    assert decision is not None
+    assert decision.resolved == tf.FLAVOR_STANDARD
+    assert decision.runtime_package == "tensorrt"
+    assert "already-installed" in decision.reason
+
+    # A hard pin still requires its vendor root; an installed root keeps the
+    # normal vendor path instead of silently falling back to site-packages.
+    assert tf.legacy_runtime_decision(
+        app_root=app, env={"RVE_TRT_FLAVOR": "standard"}
+    ) is None
+    with_root = _make_root(tmp_path / "root", "standard")
+    assert tf.legacy_runtime_decision(
+        app_root=with_root, env={"RVE_TRT_FLAVOR": "auto"}
+    ) is None
 
 
 # --- bootstrap inserts exactly one vendor root ---------------------------------------------------

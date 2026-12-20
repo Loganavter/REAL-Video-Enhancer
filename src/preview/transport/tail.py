@@ -773,6 +773,9 @@ class LiveTailThread(QThread):
         #: timed out (audit 2026-11-27 §6.9). The lock makes "take what is there and leave nothing" one step.
         self._seek_lock = threading.Lock()
         self._pending_seek: tuple[float, bool] | None = None
+        #: The last target asked for through `seek` (also read by the transport to avoid asking twice for the same
+        #: resume: TailBridge.ensure seeks the render head, then _resume_tail_at_the_pane asks the same number).
+        self._last_seek_target: float | None = None
         self._stop_requested = False
         #: A preview stands still until its transport is pressed (the user's default), so `paused` starts True: the
         #: loop still reads until the FIRST frame exists (an empty pane would be "paused on nothing"), then holds it.
@@ -809,10 +812,18 @@ class LiveTailThread(QThread):
         Without it the ask is clamped to the published edge, which is right for an implicit follow and wrong for both of
         those (measured live 2026-11-24: a resume aimed at 2.544 s landed on 0.334 s because the edge still said 0.1).
         """
+        target = max(0.0, float(seconds))
         with self._seek_lock:
-            self._pending_seek = (max(0.0, float(seconds)), bool(attempt_past_edge))
+            self._pending_seek = (target, bool(attempt_past_edge))
+            self._last_seek_target = target
         # A new position re-anchors the media clock: the next frame is due NOW, not where the old position was.
+        # The loop clears it again when it APPLIES the seek (a frame from the old position may be in flight here).
         self._present_anchor = None
+
+    @property
+    def requested_target(self) -> float | None:
+        """The newest position asked for through `seek` (content seconds), or None before any ask."""
+        return getattr(self, "_last_seek_target", None)
 
     @property
     def paused(self) -> bool:
@@ -843,8 +854,7 @@ class LiveTailThread(QThread):
         """Hand the frame on at its MEDIA time, not as fast as the file grew.
 
         The reader polls every `interval_ms` and hands over whatever it found; with no pacing the picture advances at the
-        renderer's production rate, so a 23.976 fps source plays at whatever fps the upscaler happens to run at (owner,
-        2026-11-25: "кнопка play ... не с оригинальным фпс"). Here the media clock is anchored to the first presented
+        renderer's production rate, so a 23.976 fps source plays at whatever fps the upscaler happens to run at (measured 2026-11-25: play did not follow the source frame rate). Here the media clock is anchored to the first presented
         frame and advances with wall time; a frame is held back until its pts is reached, and a frame that is already
         late is shown at once so the picture catches up instead of falling further behind.
 
@@ -869,6 +879,15 @@ class LiveTailThread(QThread):
             self._present_anchor = anchor
         due = anchor[0] + (now - anchor[1])
         ahead = pts - due
+        if ahead > self.MAX_PRESENT_WAIT_S:
+            # A frame this far ahead of the media clock is not pacing jitter - it is a SEEK or a gap (a 4K tail seek
+            # can land seconds ahead of the old anchor). Sleeping at all here charged MAX_PRESENT_WAIT_S per frame:
+            # the 2026-12-19 session showed 9 frames at ~500 ms each (2 fps for 4.5 s) after Play jumped from 0.125 s
+            # to 7.007 s while the anchor still pointed at 0.125 s. Re-anchor on the frame we have: it is due NOW.
+            anchor = (pts, now)
+            self._present_anchor = anchor
+            due = pts
+            ahead = 0.0
         if ahead > 0.0:
             self._sleep(min(ahead, self.MAX_PRESENT_WAIT_S))
         elif -ahead > self.LATE_TOLERANCE_FRAMES * self._frame_interval:
@@ -994,6 +1013,12 @@ class LiveTailThread(QThread):
                         except Exception:
                             pass
                 if pending is not None:
+                    # The seek is being APPLIED here, after any frames the previous poll already moved through
+                    # `_present` (whose DirectConnection runs on this thread and may have set the anchor AFTER the
+                    # GUI cleared it in `seek`). Clear it here, in the thread that owns the clock, so the first
+                    # frame from the new position anchors the media clock and is due immediately.
+                    self._present_anchor = None
+                    self._idle_since = None
                     # A reader that has opened a container keeps `seek`'s own edge rule - its origin is known even
                     # while the container is momentarily dropped by a refused press. One that never has can only
                     # REMEMBER the position for the open (`TailReader.begin_at`); calling `seek` there is exactly

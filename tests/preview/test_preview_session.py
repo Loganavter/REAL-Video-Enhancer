@@ -379,3 +379,39 @@ def test_the_route_can_arm_the_time_it_really_asked_the_owner_for():
 
     assert ticket is not None and ticket.open is False, "the frame at the asked time answers, even off target_s"
     assert session.snapshot()["landed"] == pytest.approx(3.0)
+
+
+def test_progressive_frames_toward_the_target_paint_and_only_behind_or_overshoot_frames_are_stale():
+    """Rapid arrow seeks bounced backwards (measured 2026-12-19: frame 1.043 yanked the picture and thumb back from
+    10.042), but dropping every intermediate frame froze the picture until the last target landed — the industrial
+    scrub updates the picture as each ~50-250 ms step lands while the thumb/readout stay on the request. So a frame
+    BETWEEN the shown picture and the open target passes; behind-shown or past-target frames are stale."""
+    session = _session()
+    session.observe(Painted(media_time=4.0, index=96))
+    assert session.seek_to(10.042) is True
+    ticket = session.press(target_s=10.042)
+    ticket.decide(route="queue", answerable=True)
+    session.watch(10.042)
+
+    assert session.picture_stale(1.043, route="queue") is True, "a frame behind the shown picture must not paint"
+    assert session.picture_stale(4.795, route="queue") is False, "an intermediate frame toward the target paints"
+    assert session.picture_stale(8.795, route="queue") is False
+    assert session.picture_stale(10.5, route="queue") is True, "overshoot past the target must not paint"
+    assert session.picture_stale(10.010, route="queue") is False, "the target's frame answers the press"
+    assert session.picture_stale(4.795, route="decoder") is False, "another route's press is not compared"
+
+    session.observe(Painted(media_time=8.795, index=211))
+    assert ticket.open is True, "a progressive frame does not settle the press before its target"
+    session.observe(Painted(media_time=10.010, index=240))
+    assert ticket.open is False
+    assert session.picture_stale(1.043, route="queue") is False, "a closed press gates nothing"
+
+    backward = _session()
+    backward.observe(Painted(media_time=10.0, index=240))
+    assert backward.seek_to(5.0) is True
+    ticket = backward.press(target_s=5.0)
+    ticket.decide(route="queue", answerable=True)
+    backward.watch(5.0)
+    assert backward.picture_stale(12.0, route="queue") is True, "a frame behind the picture on a backward run is stale"
+    assert backward.picture_stale(7.0, route="queue") is False, "a backward step toward the target paints progressively"
+    assert backward.picture_stale(4.0, route="queue") is True, "overshoot past a backward target is stale"

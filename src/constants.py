@@ -1,4 +1,6 @@
+import getpass
 import os
+import re
 import sys
 import platform
 from PySide6.QtCore import QDir
@@ -37,7 +39,8 @@ def has_network() -> bool:
         _NETWORK_CACHE = networkCheck()
     return _NETWORK_CACHE
 
-LOCKFILE = QDir.tempPath() + "/REAL-Video-Enhancer.lock"
+_LOCK_USER = re.sub(r"[^A-Za-z0-9_.-]", "_", getpass.getuser() or "user") or "user"
+LOCKFILE = QDir.tempPath() + f"/REAL-Video-Enhancer-{_LOCK_USER}.lock"
 
 
 PLATFORM = sys.platform  # win32, darwin, linux
@@ -113,6 +116,11 @@ FFMPEG_PATH = (
     if PLATFORM == "win32"
     else os.path.join(CWD, "bin", "ffmpeg")
 )
+FFPROBE_PATH = (
+    os.path.join(CWD, "bin", "ffprobe.exe")
+    if PLATFORM == "win32"
+    else os.path.join(CWD, "bin", "ffprobe")
+)
 PYTHON_DIRECTORY = os.path.join(CWD, "python")
 
 PYTHON_EXECUTABLE_PATH = (
@@ -133,7 +141,7 @@ LIBS_PATH = os.path.join(
 )
 
 # is installed
-IS_INSTALLED = os.path.isfile(FFMPEG_PATH) and os.path.isfile(PYTHON_EXECUTABLE_PATH)
+IS_INSTALLED = os.path.isfile(FFMPEG_PATH) and os.path.isfile(FFPROBE_PATH) and os.path.isfile(PYTHON_EXECUTABLE_PATH)
 
 PAUSED_STATE_SHARED_MEMORY_ID = "/paused_state" + str(os.getpid())
 if (

@@ -271,6 +271,9 @@ class _Host:
     def push_state(self) -> None:
         pass
 
+    def _preview_session_existing(self):
+        return None
+
 
 @pytest.fixture()
 def decoder(monkeypatch):
@@ -373,6 +376,52 @@ def test_the_hand_back_falls_back_to_the_render_head_when_the_pane_has_no_moment
     controller.repaint_render_owner()
 
     assert host.live_tail.seeks == [(8.0, True)], host.live_tail.seeks
+
+
+def test_progressive_queue_frames_paint_but_stale_behind_and_overshoot_frames_are_dropped(decoder):
+    """Rapid arrow seeks leave frames of old targets in the delivery queue. Frames between the shown picture and the
+    open target paint progressively; a frame behind the picture or past the target never reaches the pane."""
+    from src.preview.session import Painted, PreviewSession
+
+    class _Clock:
+        def seek_to(self, seconds: float) -> bool:
+            return True
+
+    session = PreviewSession()
+    session.bind(clock=_Clock(), duration=20.0, reach=20.0, frame_interval=1.0 / 24.0)
+    host = _Host(jobs=[_job("/in/a.mkv")])
+    host._preview_session_existing = lambda: session
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller.on_row_changed(0)
+    queue_decoder = decoder.instances[-1]
+    session.observe(Painted(media_time=5.0, index=0))
+    assert session.seek_to(8.0) is True
+    session.press(target_s=8.0).decide(route="queue", answerable=True)
+    session.watch(8.0)
+
+    def frame(pts, index):
+        return SimpleNamespace(buffer=bytes(12), width=2, height=2, stride=6, format="rgb24", pts=pts, index=index)
+
+    pictures_before, painted_before = len(host.pictures), len(host.painted)
+    controller.on_frame(frame(1.043, 1), producer=queue_decoder, instance_id=queue_decoder.instance_id)
+    assert (len(host.pictures), len(host.painted)) == (pictures_before, painted_before), (
+        "a frame behind the shown picture reached the pane")
+
+    controller.on_frame(frame(6.5, 2), producer=queue_decoder, instance_id=queue_decoder.instance_id)
+    assert host.pictures[-1] == (QUEUE_SOURCE, pytest.approx(6.5)), "a progressive frame toward the target must paint"
+    assert host.painted[-1] == (6.5, 2)
+    session.observe(Painted(media_time=6.5, index=2))
+
+    after_progress = (len(host.pictures), len(host.painted))
+    controller.on_frame(frame(5.5, 3), producer=queue_decoder, instance_id=queue_decoder.instance_id)
+    controller.on_frame(frame(9.0, 4), producer=queue_decoder, instance_id=queue_decoder.instance_id)
+    assert (len(host.pictures), len(host.painted)) == after_progress, (
+        "a behind-shown or overshoot frame reached the pane")
+
+    controller.on_frame(frame(7.98, 5), producer=queue_decoder, instance_id=queue_decoder.instance_id)
+    assert host.pictures[-1] == (QUEUE_SOURCE, pytest.approx(7.98))
+    assert host.painted[-1] == (7.98, 5)
 
 
 def test_a_reused_decoder_keeps_its_instance_across_a_mint(decoder):
@@ -530,6 +579,34 @@ def test_a_still_after_the_handover_is_refused_like_a_frame():
 def _done_job(input_path: str, output_path: str):
     return SimpleNamespace(inputFile=input_path, outputPath=output_path,
                            state=SimpleNamespace(status="done"))
+
+
+def test_showing_the_same_file_at_the_same_moment_again_does_not_reseek(decoder):
+    """A cancelled queue-owned pass reaches `show_item` three times in one finish at the same position.
+
+    Measured 2026-12-19 after Cancel: `queue decoder rewind target=40.123 landed=40.123 exact=0` twice in a row, so
+    the pane re-decoded the moment it was already showing. The same file at the same moment is already on the pane:
+    only a new position or a new file seeks.
+    """
+    host = _Host(jobs=[SimpleNamespace(inputFile="/in/a.mkv", outputPath="/out/a.mkv",
+                                       state=SimpleNamespace(status="cancelled"))])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+
+    controller.show_item("/in/a.mkv", position=40.123)
+    queue_decoder = decoder.instances[-1]
+    assert queue_decoder.seeks == [pytest.approx(40.123)]
+
+    controller.show_item("/in/a.mkv", position=40.123)
+    controller.show_item("/in/a.mkv", position=40.123)
+    assert queue_decoder.seeks == [pytest.approx(40.123)], (
+        f"the same moment was re-seeked on the same open decoder: {queue_decoder.seeks}")
+    assert len(decoder.instances) == 1, "and the decoder is reused, never reopened"
+
+    controller.show_item("/in/a.mkv", position=41.0)
+    assert queue_decoder.seeks == [pytest.approx(40.123), pytest.approx(41.0)], (
+        "a different moment still seeks")
 
 
 def test_a_finished_job_hands_over_to_its_output_at_the_same_moment(decoder, tmp_path):

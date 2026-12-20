@@ -83,6 +83,26 @@ def _app_notice(message: str) -> None:
     log(message)
 
 
+class SettingsWithPending:
+    """Read-only view of the Settings store with pending widget edits overlaid for one command.
+
+    The Process page's Encoder Options rows and the Quality Preset row have no visible Apply button of their own:
+    the one Apply button lives on the Settings page. A widget edit is the pending value (the store stays untouched
+    until Apply/exit), but the job the user starts must run what the controls show - otherwise selecting Fast and
+    pressing Start rendered with the stored `best`, silently running fp16. The overlay only copies the mapping; no
+    file or store write happens, and every other reader still sees the pending edit as unsaved.
+    """
+
+    def __init__(self, settings, changes: dict[str, str]):
+        self.settings = {**settings.settings, **changes}
+        self.allowedSettings = settings.allowedSettings
+
+
+def with_pending(settings, changes: dict[str, str] | None):
+    """`settings` with `changes` overlaid when there are any; the store itself for an empty harvest."""
+    return SettingsWithPending(settings, changes) if changes else settings
+
+
 def build_command(render_options, settings, is_overwrite: bool = False, paths: RenderPaths | None = None,
                   notice=None, preflight_extra_frames: int = 0) -> list[str]:
     """The backend invocation for one render job, in the order the backend parses it.

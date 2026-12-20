@@ -246,6 +246,62 @@ def _log_fallback(message: str) -> None:
     logging.getLogger("RVE").warning(message)
 
 
+def installed_runtime_flavor() -> str | None:
+    """Flavor of a TensorRT runtime importable from ``sys.path`` without a vendor root.
+
+    Legacy checkouts install ``tensorrt`` / ``torch_tensorrt`` directly into the
+    interpreter's ``site-packages`` instead of under ``<app>/vendor``. This helper
+    probes package specs only (no import of torch/tensorrt at startup).
+    """
+    import importlib.util
+
+    def _has(name: str) -> bool:
+        try:
+            return importlib.util.find_spec(name) is not None
+        except (ImportError, ValueError, AttributeError):
+            return False
+
+    if not (_has("torch_tensorrt") or _has("torch_tensorrt_rtx")):
+        return None
+    if _has("tensorrt") and not _has("tensorrt_rtx"):
+        return FLAVOR_STANDARD
+    if _has("tensorrt_rtx") or _has("torch_tensorrt_rtx"):
+        return FLAVOR_RTX
+    if _has("tensorrt"):
+        return FLAVOR_STANDARD
+    return None
+
+
+def legacy_runtime_decision(
+    app_root: str | os.PathLike | None = None,
+    env: Mapping[str, str] | None = None,
+) -> TrtFlavorDecision | None:
+    """Decision for an already-installed runtime when no vendor roots exist.
+
+    Only used as a fallback after a vendor-root lookup fails under ``RVE_TRT_FLAVOR=auto``:
+    an explicit pin still requires its vendor root, and an installed vendor root keeps the
+    normal path. Returns ``None`` when there is no installed runtime to fall back to.
+    """
+    environ = os.environ if env is None else env
+    pin = normalize_flavor(
+        environ.get(ENV_VAR, FLAVOR_AUTO) if environ is not None else FLAVOR_AUTO
+    )
+    if pin in FLAVORS:
+        return None
+    if available_flavors(app_root):
+        return None
+    flavor = installed_runtime_flavor()
+    if flavor is None:
+        return None
+    return TrtFlavorDecision(
+        requested=flavor,
+        resolved=flavor,
+        runtime_package=runtime_package_for(flavor),
+        fallback=False,
+        reason="using already-installed TensorRT runtime (no vendor root installed)",
+    )
+
+
 def _install_message(requested: str, app_root: str | os.PathLike | None, extra: str = "") -> str:
     roots = "; ".join(f"{flavor}: {vendor_root(flavor, app_root)}" for flavor in FLAVORS)
     head = extra or f"TensorRT flavor {requested!r} is not available"
@@ -450,6 +506,8 @@ __all__ = [
     "bootstrap_flavor",
     "bootstrap_vendor_root",
     "flavor_deferred",
+    "installed_runtime_flavor",
+    "legacy_runtime_decision",
     "normalize_flavor",
     "resolve_flavor",
     "runtime_package_for",

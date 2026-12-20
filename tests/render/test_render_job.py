@@ -580,3 +580,24 @@ def test_the_generation_rises_on_a_job_start_and_a_served_seek_and_never_on_a_re
         f"the job start did not mint one token: {started_at} -> {controller._result_generation}")
     assert host.calls.index("mint") < host.calls.index("build_command")
     assert controller.return_codes == [0], f"the fake process did not close the pass cleanly: {controller.return_codes}"
+
+
+def test_start_snapshots_pending_process_page_edits_for_the_worker(monkeypatch):
+    """The Fast combo lives on the Process page and is pending until Apply; the pass must snapshot it on the GUI thread."""
+    _Thread.made.clear()
+    controller, host = _job()
+    seen = []
+
+    class _SettingsTab:
+        def pending_changes(self):
+            seen.append("pending")
+            return {"quality_preset": "fast"}
+
+    host.parent = SimpleNamespace(enableProcessPage=lambda: None, settingsTab=_SettingsTab())
+    controller.worker = lambda queue: None
+
+    controller.start(_Queue([_row()]))
+
+    assert seen == ["pending"], "the pending harvest was not read at start"
+    assert host._render_pending_settings == {"quality_preset": "fast"}
+    assert "readSettings" in host.calls, "the store was not still re-read for the pass"

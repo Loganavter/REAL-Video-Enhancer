@@ -75,7 +75,9 @@ def test_the_arrows_seek_one_second_through_the_clip(controls, pane):
     seen = _emitted(controls)
     _press(pane, Qt.Key.Key_Left)
     _press(pane, Qt.Key.Key_Right)
-    assert [value for _command, value in seen] == [pytest.approx(3.171), pytest.approx(5.171)]
+    # The picture has not ticked between the two key presses: the second step composes on the still-open target
+    # (4.171 - 1 = 3.171, then 3.171 + 1 = 4.171), so Left-then-Right returns to where it started.
+    assert [value for _command, value in seen] == [pytest.approx(3.171), pytest.approx(4.171)]
     assert all(command is PreviewCommand.SEEK_TO for command, _value in seen)
 
 
@@ -85,7 +87,36 @@ def test_shift_arrows_jump_ten_seconds_and_stay_inside_the_clip(controls, pane):
     _press(pane, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
     values = [value for _command, value in seen]
     assert values[0] == pytest.approx(0.0), "a 10 s jump back from 4.171 must clamp at the start, not go negative"
-    assert values[1] == pytest.approx(14.171)
+    # The second Shift+Right steps from the target the first press asked for (the clamped start), not from the
+    # still-painted 4.171 s frame.
+    assert values[1] == pytest.approx(10.0)
+
+
+def test_holding_an_arrow_walks_the_target_while_the_picture_catches_up(controls, pane):
+    """Every auto-repeat must advance the ask, not repeat the same one.
+
+    With the state frozen at the painted frame (4.171 s), five Right presses in a row ask for 5.171, 6.171 ... 9.171
+    instead of minting five superseding presses for 5.171. Once the picture lands on the last ask, the next Right
+    starts from there again.
+    """
+    seen = _emitted(controls)
+    for _ in range(5):
+        _press(pane, Qt.Key.Key_Right)
+    assert [round(value, 3) for _command, value in seen] == [5.171, 6.171, 7.171, 8.171, 9.171]
+    controls.set_state(READY.with_(playhead=9.171, played=9.171))
+    seen.clear()
+    _press(pane, Qt.Key.Key_Right)
+    assert [round(value, 3) for _command, value in seen] == [10.171]
+
+
+def test_repeated_right_at_the_clip_end_asks_once_until_the_picture_lands(controls, pane):
+    """Holding Right against the end does not mint a fresh superseding ticket per auto-repeat for the same moment."""
+    controls.set_state(PreviewState(phase=PreviewPhase.READY, duration=20.0, produced=20.0, playhead=19.5,
+                                    played=19.5, fps=24.0, has_pair=True))
+    seen = _emitted(controls)
+    for _ in range(4):
+        _press(pane, Qt.Key.Key_Right)
+    assert seen == [(PreviewCommand.SEEK_TO, pytest.approx(20.0))]
 
 
 def test_comma_and_period_step_one_frame(controls, pane):
@@ -93,6 +124,50 @@ def test_comma_and_period_step_one_frame(controls, pane):
     _press(pane, Qt.Key.Key_Comma)
     _press(pane, Qt.Key.Key_Period)
     assert seen == [(PreviewCommand.STEP_BACK, None), (PreviewCommand.STEP_FORWARD, None)]
+
+
+def test_comma_typed_with_shift_on_a_russian_layout_steps_back(controls, pane):
+    """A comma typed with Shift on the Russian layout steps back.
+
+    On the Russian layout the comma is Shift + the period key (text `,`, key may still read Key_Period/Key_Comma with
+    ShiftModifier). The pane's `QShortcut(",")` does not match that chord, so the KeyPress reaches the pane and the
+    layout-proof fallback must map by character, not by key code + bare modifiers.
+    """
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtGui import QKeyEvent
+
+    seen = _emitted(controls)
+    for key in (Qt.Key.Key_Period, Qt.Key.Key_Comma):
+        event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.ShiftModifier, ",")
+        QCoreApplication.sendEvent(pane, event)
+        assert event.isAccepted(), (key, "comma with Shift was not consumed")
+    assert seen == [(PreviewCommand.STEP_BACK, None), (PreviewCommand.STEP_BACK, None)]
+
+
+def test_a_held_russian_comma_keeps_its_direction_when_shift_is_released_mid_hold():
+    """On the Russian layout comma is Shift + the period key (measured 2026-12-19); releasing one key out of sync during
+    the hold delivered a period KeyPress for the SAME native key and fired STEP_FORWARD, cancelling the STEP_BACK.
+    A held physical key may repeat its starting direction but never reverse; a release ends the gesture."""
+    import types
+
+    from src.preview.timeline import FrameStepGuard
+
+    def native_event(vk, scan):
+        return types.SimpleNamespace(nativeVirtualKey=lambda: vk, nativeScanCode=lambda: scan)
+
+    guard = FrameStepGuard()
+    oem2 = native_event(191, 53)          # VK_OEM_2 / scan 0x35: period unshifted, comma with Shift (RU)
+    oem_period = native_event(190, 52)    # VK_OEM_PERIOD (US period key)
+    assert guard.allow(oem2, -1) is True, "Shift+period starts a STEP_BACK"
+    assert guard.allow(oem2, -1) is True, "auto-repeat while Shift is held keeps stepping back"
+    assert guard.allow(oem2, +1) is False, "Shift released mid-hold turns the same key into '.', must not cancel"
+    assert guard.allow(oem2, +1) is False, "the guard keeps suppressing opposite repeats until the key is released"
+    guard.release(oem2)
+    assert guard.allow(oem2, +1) is True, "after a release the same key as '.' is a fresh, deliberate step forward"
+    assert guard.allow(oem_period, +1) is True, "another physical key is independent"
+    synthetic = types.SimpleNamespace(nativeVirtualKey=lambda: 0, nativeScanCode=lambda: 0)
+    assert guard.allow(synthetic, -1) is True and guard.allow(synthetic, +1) is True, (
+        "synthetic events without native identity are not tracked")
 
 
 def test_home_and_end_go_to_the_ends(controls, pane):

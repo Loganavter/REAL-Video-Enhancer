@@ -25,7 +25,7 @@ import pytest
 
 from src.sidecar_paths import report_path_for_output, srcpts_path_for_output
 from src.ui.render.RenderQueue import RenderOptions
-from src.ui.render.render_command import RenderPaths, build_command
+from src.ui.render.render_command import RenderPaths, build_command, with_pending
 
 
 PATHS = RenderPaths(
@@ -282,6 +282,19 @@ def test_an_unknown_quality_preset_falls_back_to_best():
     """An old settings.txt can hold a value the current build no longer offers; the backend must still get one."""
     command = build_command(options(), FakeSettings(quality_preset="turbo"), paths=PATHS, notice=lambda _m: None)
     assert command[command.index("--quality_preset") + 1] == "best"
+
+
+def test_pending_quality_preset_overlays_the_store_for_the_command_without_writing_it():
+    """Selecting Fast on the Process page is pending until Apply/exit, but the started job must run Fast."""
+    stored = FakeSettings(quality_preset="best")
+
+    command = build_command(options(), with_pending(stored, {"quality_preset": "fast"}),
+                            paths=PATHS, notice=lambda _m: None)
+
+    assert command[command.index("--quality_preset") + 1] == "fast"
+    assert stored.settings["quality_preset"] == "best", "building a command must not harvest the pending edit"
+    plain = build_command(options(), with_pending(stored, {}), paths=PATHS, notice=lambda _m: None)
+    assert plain[plain.index("--quality_preset") + 1] == "best"
 
 
 def test_scene_detection_off_is_one_flag_and_no_threshold():

@@ -193,6 +193,54 @@ class PreviewSession:
             return float(ticket.target_s)
         return self._last_painted
 
+    def picture_stale(self, media_time, *, route: str | None = None) -> bool:
+        """Whether a picture at *media_time* must NOT paint while a seek press is open.
+
+        Rapid arrow seeks open one press per key while the decoder still walks to the moments it was asked for
+        (a keyframe rewind of a 1 s GOP costs 100-300 ms). A target a newer press replaced still finishes its
+        decode and emits a frame. Dropping every such frame kept the picture frozen until the last key's target
+        landed; painting every one of them without a rule let an old frame yank the picture backwards. The
+        industrial behaviour is PROGRESSIVE: a frame that moves the picture from where it is TOWARD the open
+        press's target is shown (the picture updates as each ~50-250 ms decode lands), while the scrubber thumb and
+        readout stay on the requested target (`_queue_pane_playhead` / `_result_playhead`). A frame is stale only
+        when it lies behind the picture already shown, overshoots the target in the direction of travel, belongs
+        to another route's press, or when no press is open (then every frame passes through).
+        """
+        ticket = self._ticket
+        if ticket is None or not ticket.open:
+            return False
+        if ticket.route not in ("queue", "decoder", "tail"):
+            return False
+        if route is not None and ticket.route != route:
+            return False
+        asked = self._asked()
+        if asked is not None:
+            try:
+                asked = float(asked)
+            except (TypeError, ValueError):
+                asked = None
+        if asked is None:
+            return False
+        try:
+            media = float(media_time)
+        except (TypeError, ValueError):
+            return False
+        tolerance = max(0.05, 2.0 * self._frame_interval)
+        if abs(media - asked) <= tolerance:
+            return False                      # the frame that answers (closes) the press
+        shown = self._last_painted
+        if shown is None:
+            return False                      # no picture yet: nothing to move away from
+        try:
+            shown = float(shown)
+        except (TypeError, ValueError):
+            return False
+        if asked > shown:
+            return not (shown < media < asked)  # forward: keep only frames between picture and target
+        if asked < shown:
+            return not (asked < media < shown)  # backward: keep only frames between target and picture
+        return True
+
     def watch(self, seconds: float | None) -> None:
         """Record the time the press actually asked the USER for.
 

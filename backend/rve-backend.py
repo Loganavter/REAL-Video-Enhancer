@@ -149,7 +149,9 @@ class HandleApplication:
             FlavorUnavailableError,
             bootstrap_flavor,
             flavor_deferred,
+            legacy_runtime_decision,
             normalize_flavor,
+            set_active_decision,
         )
         import os as _os
 
@@ -168,7 +170,18 @@ class HandleApplication:
         try:
             return bootstrap_flavor(preflight=preflight)
         except FlavorUnavailableError as error:
-            if self.args.backend == "tensorrt" or pin in FLAVORS:
+            if pin in FLAVORS:
+                raise
+            # Legacy layout: tensorrt/torch_tensorrt installed directly in site-packages
+            # (no <app>/vendor roots). BackendDetect already reports such a runtime, so
+            # the backend must accept it too under auto/unpinned.
+            legacy = legacy_runtime_decision()
+            if legacy is not None:
+                set_active_decision(legacy)
+                from src.utils.util import log as _log
+                _log(f"TensorRT flavor: {legacy.resolved} ({legacy.reason})")
+                return legacy
+            if self.args.backend == "tensorrt":
                 raise
             return None
 

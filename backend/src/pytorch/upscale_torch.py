@@ -33,6 +33,17 @@ def pipe_is_yuv8(high_bitdepth: bool, pipe_pixel_format: str) -> bool:
     """
     return (not high_bitdepth) and pipe_pixel_format == "yuv420p"
 
+
+def pipe_is_yuv10(high_bitdepth: bool, pipe_pixel_format: str) -> bool:
+    """Does the 10-bit pipe carry packed planar yuv420p10le (not rgb48le and not p010le)?
+
+    `RVE_PIPE=rgb48le` restores the RGB pipe for an A/B, and `RVE_P010` selects the interleaved P010 layout;
+    the tail kernel writes planar yuv420p10le only, so both opt-outs must keep the RGB tail. This mirrors
+    `UpscalePytorch._pack_yuv` and the `yuv10_output` flag the Frame receives.
+    """
+    return (bool(high_bitdepth) and str(pipe_pixel_format or "").lower() == "yuv420p10le"
+            and str(os.environ.get("RVE_PIPE", "")).lower() != "rgb48le")
+
 HAS_PYTORCH_CUDA = CudaChecker().HAS_PYTORCH_CUDA
 import numpy as np
 def process_output(output, hdr_mode):
@@ -584,7 +595,7 @@ class UpscalePytorch:
                     )
                     self._slot_models = [model]
                     for _ in range(self.num_streams - 1):
-                        self._slot_models.append(torch.jit.load(engine_path).eval())
+                        self._slot_models.append(TorchTensorRTHandler.load_engine_path(engine_path).eval())
                 measured_build = None
                 build_seconds = getattr(trtHandler, "build_seconds", None)
                 if isinstance(build_seconds, dict):
@@ -895,13 +906,26 @@ class UpscalePytorch:
                     # matrix - the body must keep returning RGB.
                     body.out_yuv = bool(getattr(body, "tail_yuv", False) and self.yuv8_output
                                         and self.pipe_pixel_format == "yuv420p")
+                    # The 10-bit sibling: only when the pipe really carries planar yuv420p10le and the
+                    # packer's default chroma siting (avg over the 2x2 block) is the one the tail kernel
+                    # implements. A non-default RVE_YUV10_CHROMA keeps the RGB tail so the packer applies
+                    # the requested siting instead of silently ignoring it.
+                    body.out_yuv10 = bool(
+                        getattr(body, "tail_yuv10", False)
+                        and pipe_is_yuv10(self.high_bitdepth, self.pipe_pixel_format)
+                        and str(os.environ.get("RVE_YUV10_CHROMA", "avg")).lower() == "avg")
+                    body.yuv10_matrix = self._pipe_matrix() if body.out_yuv10 else None
                     # Log the DECISION, not the flag. With RVE_TAIL_YUV=1 by default, a gate that refuses
                     # silently makes an A/B on 10-bit (or non-bt709) material read two identical arms - and
                     # the honest conclusion from that is "the optimisation does nothing", which is wrong.
-                    log("int8 tail output: %s (RVE_TAIL_YUV=%s -> tail_yuv=%s, yuv8_output=%s, pipe=%s)",
-                        "yuv420p payload" if body.out_yuv else "fp16 RGB tensor",
+                    log("int8 tail output: %s (RVE_TAIL_YUV=%s -> tail_yuv=%s, yuv8_output=%s, pipe=%s; "
+                        "RVE_TAIL_YUV10=%s -> tail_yuv10=%s, out_yuv10=%s, matrix=%s)",
+                        "yuv420p payload" if body.out_yuv else
+                        ("yuv420p10le payload" if body.out_yuv10 else "fp16 RGB tensor"),
                         os.environ.get("RVE_TAIL_YUV", "1"), getattr(body, "tail_yuv", None),
-                        self.yuv8_output, self.pipe_pixel_format)
+                        self.yuv8_output, self.pipe_pixel_format,
+                        os.environ.get("RVE_TAIL_YUV10", "1"), getattr(body, "tail_yuv10", None),
+                        body.out_yuv10, body.yuv10_matrix)
                     log("int8: built (supports=%s)", Int8Body.supports(model))
                 except Exception as error:  # noqa: BLE001
                     log("int8: build failed (%s)", error)

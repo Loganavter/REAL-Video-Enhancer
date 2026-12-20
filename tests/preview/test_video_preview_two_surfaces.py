@@ -68,6 +68,13 @@ def _release(widget, point: QPointF, button=Qt.MouseButton.LeftButton) -> QMouse
     return event
 
 
+def _move(widget, point: QPointF, button=Qt.MouseButton.LeftButton) -> QMouseEvent:
+    event = QMouseEvent(QEvent.Type.MouseMove, QPointF(point), QPointF(point),
+                        Qt.MouseButton.NoButton, button, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(widget, event)
+    return event
+
+
 def _wheel(widget, point: QPointF, delta: int = 120) -> QWheelEvent:
     event = QWheelEvent(QPointF(point), QPointF(point), QPoint(0, 0), QPoint(0, delta),
                         Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
@@ -97,6 +104,21 @@ def test_the_default_mode_is_single_and_its_flash_is_unchanged(surface):
     assert surface._showing_original is False
     assert surface._original is None, "one frame is held at a time: the release clears it"
     assert asked == [4.0], "the release asks for nothing"
+
+
+def test_set_progress_updates_the_numbers_without_repainting_the_surface(surface):
+    """A progress pulse must not repaint the RHI pane: the pane paints no strip of its own.
+
+    The held-preview session of 2026-12-19 (level 2) showed `frames=0 paints=10 int_ms=100 up=0` and ~1 500
+    identical `draw ... record=paint` lines while the picture stood still: `_refresh_held_progress` called
+    `set_progress` whenever the renderer produced a frame, and `set_progress` called `self.update()`. The visible
+    band reads `PreviewState`; `_progress` only feeds the standing-source ask and the draw log.
+    """
+    calls: list[int] = []
+    surface.update = lambda: calls.append(1)           # the widget's own repaint request, spied
+    surface.set_progress(rendered=12.0, total=100.0, playhead=3.25, duration=10.0)
+    assert surface._progress == (12.0, 100.0, 3.25, 10.0)
+    assert calls == [], "set_progress scheduled a full-pane repaint although the picture did not change"
 
 
 def test_an_unknown_view_mode_is_refused_and_the_pane_keeps_its_mode(surface):
@@ -567,6 +589,42 @@ def test_a_middle_drag_pans_the_result_in_sbs_even_from_the_original_half(surfac
     assert surface._frame_rect().left() == pytest.approx(before_result - 40.0)
     assert surface._original_rect().left() == pytest.approx(before_original - 40.0), (
         "the same drag moves the original by the same amount")
+
+
+def test_pan_gestures_announce_that_playback_must_park(surface):
+    """Measured 2026-12-19: LMB hold/pan in single mode while the tail played (`paused=0`, 30.113 -> 40.04 s)
+    emitted `hold on`/`pan apply`/`hold off` and NO pause - the frame kept moving under the hand, so the compare
+    could never match. The pane announces every gesture that starts a pan: middle button, a compare mode's LMB, and
+    single mode's LMB drag once it crosses the threshold (the press itself is the compare flash, which also parks
+    playback in the host)."""
+    started: list[int] = []
+    surface.panStarted.connect(lambda: started.append(1))
+
+    # Middle-button pan on the picture (single mode): one announcement, nothing on the motion.
+    _press(surface, PICTURE_POINT, Qt.MouseButton.MiddleButton)
+    assert started == [1], "a middle-button pan must announce itself so playback stops"
+    _move(surface, QPointF(PICTURE_POINT.x() - 10.0, PICTURE_POINT.y()), Qt.MouseButton.MiddleButton)
+    assert started == [1], "the pan is announced once at its start, not per motion"
+    _release(surface, PICTURE_POINT, Qt.MouseButton.MiddleButton)
+
+    # Single-mode LMB press is the flash (asks original); a drag crossing the threshold starts a pan and announces.
+    started.clear()
+    _press(surface, PICTURE_POINT)
+    assert started == [], "the press alone is not a pan yet"
+    _move(surface, QPointF(PICTURE_POINT.x() - 40.0, PICTURE_POINT.y()))
+    assert started == [1], "single mode's LMB drag must announce its pan once the threshold is crossed"
+    _move(surface, QPointF(PICTURE_POINT.x() - 70.0, PICTURE_POINT.y()))
+    assert started == [1], "continuing the same drag is not a second pan start"
+    _release(surface, QPointF(PICTURE_POINT.x() - 70.0, PICTURE_POINT.y()))
+
+    # A compare mode's LMB is a drag from the press: announced at the press, not again on the motion.
+    started.clear()
+    surface.set_view_mode("sbs")
+    _press(surface, QPointF(PANE_SIZE[0] * 0.25, PANE_SIZE[1] / 3.0))
+    assert started == [1], "a compare-mode LMB press starts a pan and must pause playback"
+    _move(surface, QPointF(PANE_SIZE[0] * 0.25 - 20.0, PANE_SIZE[1] / 3.0))
+    assert started == [1]
+    _release(surface, QPointF(PANE_SIZE[0] * 0.25 - 20.0, PANE_SIZE[1] / 3.0))
 
 
 def test_an_lmb_drag_pans_a_compare_mode_and_shows_a_hand(surface):

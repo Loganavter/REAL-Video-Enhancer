@@ -1,6 +1,6 @@
 """The two preview bars: floating tools over the picture, the transport in the letterbox.
 
-Layout E (owner-approved mockup, 2026-11-25; produced pill removed 2026-11-26):
+Layout E (approved mockup, 2026-11-25; produced pill removed 2026-11-26):
 
 * **top** - the three view modes and the zoom row (`-` Fit `1:1` `+`) are each a CAPSULE (one SurfacePanel behind the
   group's buttons). The three mode buttons wear the SAME rounded outline (one recipe for the group, user 2026-11-28),
@@ -25,6 +25,7 @@ blocked (a state write must never look like a click), updates the time readout a
 
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 
 from PySide6.QtCore import QEvent, QRect, QRectF, Qt, Signal
@@ -47,7 +48,8 @@ from .actions import (
     visible_for,
 )
 from .state import PreviewCommand, PreviewState
-from .timeline import PreviewTimeline, format_content_time, not_ready, output_missing
+from .timeline import (FrameStepGuard, PreviewTimeline, format_content_time, frame_step_for_event,
+                       not_ready, output_missing)
 from .verbs import can_run
 from ..ui.layout.layout_metrics import scale_layout
 from .actions import (BAR_MEMBER_VARIANT, BAR_PLATE_BORDER_TOKEN, BAR_PLATE_TOKEN,
@@ -434,6 +436,15 @@ class PreviewControls(QWidget):
         # button in them dead (measured live 2026-11-25: the top tools and the transport ignored the pointer).
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._state = PreviewState()
+        #: The last RELATIVE keyboard seek this bar asked for while the picture is still catching up:
+        #: `(target_seconds, monotonic_stamp, direction)`. Rapid arrow steps compose on this target instead of on the
+        #: last painted frame, so holding Left/Right scrubs at the key-repeat rate and the decoder only has to chase
+        #: the latest moment (measured 2026-12-19: every auto-repeat re-asked the
+        #: same target because the picture had not moved yet, superseding itself dozens of times per second).
+        self._seek_intent: tuple[float, float, int] | None = None
+        #: The pane's frame-step keys are handled in `eventFilter` (character-first, on every layout) so one guard
+        #: can keep a held comma/period key's direction across a Shift release; see FrameStepGuard.
+        self._frame_step_guard = FrameStepGuard()
         self._buttons: dict[str, Button] = {}
         #: The focusable bar buttons in VISUAL order (top row then transport row). One ring row: Left/Right and
         #: Home/End walk this list, Enter/Space activate. Hidden (overflowed) buttons are filtered out at walk time.
@@ -737,6 +748,12 @@ class PreviewControls(QWidget):
         #: from "the press never landed").
         self.timeline.setObjectName("preview_timeline")
         self.timeline.seekRequested.connect(self._on_seek_requested)
+        # The focused scrubber's own transport map (the pane's WidgetShortcuts only fire when the PANE has focus):
+        # every route lands on the same predicate-gated emit or the same clamped seek helper as the pane's keys.
+        self.timeline.playPauseRequested.connect(self._on_timeline_play_pause)
+        self.timeline.seekByRequested.connect(self.seek_by)
+        self.timeline.seekEdgeRequested.connect(self._on_timeline_seek_edge)
+        self.timeline.stepRequested.connect(self._on_timeline_step)
         layout.addWidget(self.timeline, 1)
 
     def _build_shortcuts(self) -> None:
@@ -754,6 +771,12 @@ class PreviewControls(QWidget):
         self._shortcuts: list[QShortcut] = []
         for spec in ACTIONS:
             if not spec.shortcut:
+                continue
+            if spec.command in (PreviewCommand.STEP_BACK, PreviewCommand.STEP_FORWARD):
+                # Frame steps are answered by `eventFilter` on the pane (character-first: `.`/`,` on any layout),
+                # not by a QShortcut: a QShortcut fires before the filter and cannot see the native key release, so
+                # a Russian comma (Shift+period key) whose Shift is released mid-hold would then fire STEP_FORWARD
+                # and cancel the STEP_BACK (FrameStepGuard keeps the held gesture's direction).
                 continue
             shortcut = QShortcut(QKeySequence(spec.shortcut), self._pane)
             shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
@@ -791,6 +814,22 @@ class PreviewControls(QWidget):
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt spelling
         if event.type() == QEvent.Type.KeyPress and watched in self._nav_buttons:
             if self._bar_key(watched, event):
+                return True
+        if watched is self._pane and event.type() == QEvent.Type.KeyRelease:
+            # A release of the physical key ends the held gesture; the next press (even the opposite direction on
+            # the same key, e.g. comma then period on the Russian layout) is a new deliberate step.
+            self._frame_step_guard.release(event)
+        if watched is self._pane and event.type() == QEvent.Type.KeyPress:
+            # The pane's one frame-step route, layout-proof and character-first (see frame_step_for_event): `.` steps
+            # forward, `,` back, on the US and Russian layouts alike (no catalog QShortcut for these two keys).
+            step = frame_step_for_event(event)
+            if step is not None:
+                if not self._frame_step_guard.allow(event, step):
+                    _log(f"[nav-timeline] -> step suppressed frames={step:+d} (same key still held, modifier changed; "
+                         f"key={event.key()} mods={event.modifiers()} text={event.text()!r})")
+                else:
+                    self._emit_verb(PreviewCommand.STEP_BACK if step < 0 else PreviewCommand.STEP_FORWARD)
+                event.accept()
                 return True
         if watched is self._pane and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
             self.setGeometry(QRect(0, 0, self._pane.width(), self._pane.height()))
@@ -1068,14 +1107,21 @@ class PreviewControls(QWidget):
         """Start a catalog verb only if the one predicate allows it (button, shortcut and menu all come here)."""
         self._emit_verb(spec.command, spec.value)
 
-    def _emit_verb(self, command: PreviewCommand, value: object = None) -> None:
+    def _emit_verb(self, command: PreviewCommand, value: object = None) -> bool:
         """The single guarded emit: a disabled button, its shortcut and a menu entry ask the same question.
 
         The button is already disabled by `set_state`; this guard exists because the key chord and the overflow menu are
-        not widgets that Qt disables, and before W3.5 they emitted regardless (C7).
+        not widgets that Qt disables, and before W3.5 they emitted regardless (C7). Answers whether the command was
+        emitted, so a relative seek can remember only an accepted target.
         """
-        if can_run(command, self._state, value):
-            self.commandRequested.emit(command, value)
+        if not can_run(command, self._state, value):
+            return False
+        if command is not PreviewCommand.SEEK_TO:
+            # Any other transport/view command ends a pending relative-arrow run: the next arrow must start from the
+            # fresh position, not from an intent issued before a play/step/mode change.
+            self._seek_intent = None
+        self.commandRequested.emit(command, value)
+        return True
 
     # -- the one state pass ------------------------------------------------------------------------
 
@@ -1142,6 +1188,9 @@ class PreviewControls(QWidget):
     #: time and the timeline reports it that way (`SEEK_TO` takes seconds).
     SEEK_STEP = 1.0
     SEEK_JUMP = 10.0
+    #: How long a relative arrow step keeps leading the next step while the picture catches up, seconds. Matches the
+    #: scrubber's own ask-hold window: an ask nothing answers must not own the next arrow for ever.
+    SEEK_INTENT_HOLD_S = 3.0
 
     def _playhead(self) -> float:
         """Where the viewer is: the frame on SCREEN when known, else the requested position."""
@@ -1150,25 +1199,95 @@ class PreviewControls(QWidget):
             return float(state.played)
         return float(state.playhead)
 
+    def _pending_seek_target(self, playhead: float, now: float) -> float | None:
+        """The still-open relative-arrow target, or `None` once the picture has answered it / it expired.
+
+        Same three closers the scrubber uses for its own pending ask: the picture reached the target, a forward ask
+        was passed, or the ask stood unanswered past `SEEK_INTENT_HOLD_S`. A target outside the clip is also dropped.
+        """
+        intent = self._seek_intent
+        if intent is None:
+            return None
+        target, stamp, direction = intent
+        if (now - float(stamp)) > self.SEEK_INTENT_HOLD_S:
+            return None
+        duration = float(self._state.duration)
+        tolerance = max(0.05, 2.0 * self._state.frame_interval())
+        if duration > 0.0 and (target < 0.0 or target > duration + 1e-6):
+            return None
+        # A growing file cannot show past its produced edge: an intent there was refused, not answered; do not let
+        # it carry the next Left/Right further past the edge.
+        if target > self._state.seekable_ceiling() + tolerance:
+            return None
+        if abs(playhead - target) <= tolerance:
+            return None
+        if direction > 0 and playhead > target:
+            return None
+        return float(target)
+
     def seek_by(self, delta: float) -> None:
         """Move the view by `delta` seconds through the session, which is the only place a target is clamped.
 
         The pane's key route and the scrubber share this method, and it asks the one predicate: a keyboard seek must not
         outrun the disabled scrubber (W3.5, C7's neighbour).
+
+        RELATIVE steps compose on the still-open arrow target, not on the last painted frame: while a seek is in
+        flight (a keyframe rewind of a 1 s GOP takes ~100-300 ms) the picture has not moved yet, so computing from
+        `state.played` turned every auto-repeat into the SAME target - each press superseded the previous one without
+        moving the viewer further. Holding an arrow now walks the target at the key-repeat rate; the decoder's single
+        pending-seek slot coalesces the intermediate moments and lands on the latest one.
         """
-        target = max(0.0, self._playhead() + float(delta))
+        now = time.monotonic()
+        playhead = self._playhead()
+        pending = self._pending_seek_target(playhead, now)
+        if pending is None:
+            self._seek_intent = None
+            base = playhead
+        else:
+            base = pending
+        target = max(0.0, base + float(delta))
         if self._state.duration > 0.0:
             target = min(target, float(self._state.duration))
-        self._emit_verb(PreviewCommand.SEEK_TO, target)
+        # Holding an arrow against a clip edge asks for the same moment again: one open ask already covers it, and
+        # minting a fresh press/ticket per auto-repeat only churns the gate.
+        if pending is not None and abs(target - pending) <= 1e-9:
+            return
+        direction = 1 if target > playhead else (-1 if target < playhead else 0)
+        if self._emit_verb(PreviewCommand.SEEK_TO, target):
+            self._seek_intent = (float(target), now, direction)
+        else:
+            self._seek_intent = None
 
     def seek_to_start(self) -> None:
+        self._seek_intent = None
         self._emit_verb(PreviewCommand.SEEK_TO, 0.0)
 
     def seek_to_end(self) -> None:
+        self._seek_intent = None
         self._emit_verb(PreviewCommand.SEEK_TO, float(self._state.duration))
 
     def _on_seek_requested(self, seconds: float) -> None:
+        # A direct strip click/drag is an absolute ask: the next arrow starts from where the viewer lands, not from a
+        # previous keyboard intent.
+        self._seek_intent = None
         self._emit_verb(PreviewCommand.SEEK_TO, float(seconds))
+
+    # -- the focused scrubber's transport map (see PreviewTimeline.keyPressEvent) ---------------------
+
+    def _on_timeline_play_pause(self) -> None:
+        self._emit_verb(PreviewCommand.PLAY_PAUSE)
+
+    def _on_timeline_seek_edge(self, edge: str) -> None:
+        if edge == "start":
+            self.seek_to_start()
+        elif edge == "end":
+            self.seek_to_end()
+
+    def _on_timeline_step(self, frames: int) -> None:
+        if frames < 0:
+            self._emit_verb(PreviewCommand.STEP_BACK)
+        elif frames > 0:
+            self._emit_verb(PreviewCommand.STEP_FORWARD)
 
     def button(self, spec_id: str) -> Button | None:
         """The widget behind an id (tests and the live proof read the real button, not a look-alike)."""

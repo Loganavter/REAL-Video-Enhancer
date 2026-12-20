@@ -32,11 +32,36 @@ from PySide6.QtGui import QColor, QIcon, QIconEngine, QPainter, QPixmap
 #: `None` keeps whatever the file says.
 ICON_STROKE_WIDTH: float | None = 1.0
 
+#: Smallest physical stroke, in DEVICE pixels, the SVG renderer should draw. The 24-unit viewBox at a 20 px icon box
+#: (the preview zoom glyphs) turns a 1.0-unit stroke into 0.83 px at Windows 100% scaling; Qt's SVG rasterizer then
+#: anti-aliases it into pale grey (measured: max alpha 210/255, only 20-23 pixels >= 160 alpha) while the neighbours
+#: in the same capsule are crisp text. On Wayland at 125-200% the same 20 logical px rasterize at 25-40 physical px,
+#: so the original 1.0 stroke already stays visible there. The optical rule below keeps the chosen light 1.0
+#: stroke on high-DPI screens and raises it ONLY when the physical raster is too small to show it (capped at the
+#: shipped Feather 2.0, never bolder).
+ICON_MIN_PHYSICAL_STROKE_PX = 1.3
+_ICON_VIEWBOX_UNITS = 24.0
+
 _STROKE = re.compile(r'stroke-width="[0-9.]+"')
 
 
-def _with_stroke_weight(source: str | QByteArray) -> QByteArray:
-    """`source` as SVG bytes, with every `stroke-width` set to :data:`ICON_STROKE_WIDTH`.
+def stroke_width_for_size(rendered_px: float | None) -> float | None:
+    """Design-unit stroke for an icon rasterized at *rendered_px* physical pixels; `None` keeps the file's own."""
+    base = ICON_STROKE_WIDTH
+    if base is None:
+        return None
+    try:
+        px = float(rendered_px) if rendered_px is not None else 0.0
+    except (TypeError, ValueError):
+        px = 0.0
+    if px <= 0.0:
+        return float(base)
+    optical = ICON_MIN_PHYSICAL_STROKE_PX * _ICON_VIEWBOX_UNITS / px
+    return max(float(base), min(2.0, optical))
+
+
+def _with_stroke_weight(source: str | QByteArray, *, rendered_px: float | None = None) -> QByteArray:
+    """`source` as SVG bytes, with every `stroke-width` set to :func:`stroke_width_for_size`.
 
     A path is read through `QFile` so resource paths (`:/icons/...`) and disk paths behave the same; an unreadable
     source answers an EMPTY array, which the caller's `QSvgRenderer` rejects - the same "no icon" the stub resource blob
@@ -54,9 +79,10 @@ def _with_stroke_weight(source: str | QByteArray) -> QByteArray:
         handle.close()
     if not data:
         return QByteArray()
-    if ICON_STROKE_WIDTH is None:
+    stroke = stroke_width_for_size(rendered_px)
+    if stroke is None:
         return QByteArray(data)
-    text = _STROKE.sub(f'stroke-width="{ICON_STROKE_WIDTH:g}"', data.decode("utf-8", "replace"))
+    text = _STROKE.sub(f'stroke-width="{stroke:.3f}"', data.decode("utf-8", "replace"))
     return QByteArray(text.encode("utf-8"))
 
 
@@ -71,13 +97,14 @@ class GlyphEngine(QIconEngine):
     def clone(self) -> "GlyphEngine":  # noqa: D401 - Qt requires the English name
         return GlyphEngine(self._source, self._colour)
 
-    def _renderer(self):
+    def _renderer(self, size: QSize | None = None):
         from PySide6.QtSvg import QSvgRenderer
 
-        return QSvgRenderer(_with_stroke_weight(self._source))
+        rendered_px = None if size is None else min(size.width(), size.height())
+        return QSvgRenderer(_with_stroke_weight(self._source, rendered_px=rendered_px))
 
     def pixmap(self, size: QSize, mode, state) -> QPixmap:  # noqa: N802 - Qt API
-        renderer = self._renderer()
+        renderer = self._renderer(size)
         pixmap = QPixmap(size)
         pixmap.fill(Qt.GlobalColor.transparent)
         if not renderer.isValid():

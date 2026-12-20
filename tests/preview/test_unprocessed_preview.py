@@ -281,6 +281,39 @@ def test_a_failed_pass_is_not_a_source_preview():
     assert ProcessTab._queue_source_preview(tab) is True, "a clean stop keeps the source preview"
 
 
+def test_a_cancelled_row_is_a_source_preview_before_the_finish_handler_runs(qapp):
+    """The dark flicker on Cancel (measured 2026-12-19): the worker marks the row `cancelled` BEFORE the GUI finish
+    handler flips `_render_state` to idle. In that gap the page called the pane "not processed yet"
+    (`preview unprocessed -> shown (not_ready=1, picture=1, produced=0.0, playhead=40.123...)`) over the stopped
+    pass's INPUT, and hid it again one tick later. A cancelled row under a run that is no longer alive is the same
+    source preview as an idle one, so the plate never comes up."""
+    from src.preview.engine import pane_verdict, plate_stands
+
+    row = SimpleNamespace(inputFile="/tmp/clip.mov", state=SimpleNamespace(status="cancelled"))
+    tab = SimpleNamespace(_render_state="running", _render_failures=[],
+                          _queue_output_missing=lambda: True, _queue_owns_pane=lambda: True,
+                          currentRenderOptions=SimpleNamespace(inputFile="/tmp/clip.mov"),
+                          _queue_pane_input="/tmp/clip.mov",
+                          parent=SimpleNamespace(renderQueue=SimpleNamespace(getQueue=lambda: [row])))
+    tab._queue_row_status = lambda: ProcessTab._queue_row_status(tab)
+
+    answer = ProcessTab._queue_source_preview(tab)
+    assert answer is True, "a cancelled row is not a render in flight: its input is watchable"
+    verdict = pane_verdict(source_preview=answer, failed=False, has_picture=True, duration=CLIP,
+                           band_s=0.0, askable_s=CLIP, moment_s=6.0, fps=FPS, source="queue_file")
+    assert plate_stands(verdict) is False, "the dark screen must not cover the stopped pass's own picture"
+
+    row.state.status = "rendering"
+    assert ProcessTab._queue_source_preview(tab) is False, "a running row remains a render in flight"
+    verdict = pane_verdict(source_preview=False, failed=False, has_picture=True, duration=CLIP,
+                           band_s=0.0, askable_s=0.0, moment_s=6.0, fps=FPS, source="queue_file")
+    assert plate_stands(verdict) is True, "and its unproduced moment still shows the honest plate"
+
+    row.state.status = "cancelled"
+    tab._render_state = "idle"
+    assert ProcessTab._queue_source_preview(tab) is True, "the idle answer after finish is unchanged"
+
+
 def test_the_window_holds_the_queue_the_plate_reads():
     """`_queue_pane_failed` and the video line read `parent.renderQueue` - the page has no `renderQueue` field.
 

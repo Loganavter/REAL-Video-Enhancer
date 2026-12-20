@@ -4,11 +4,11 @@ The pane, the properties dialog and the renderer each read their own fact before
 the container's `nb_frames`, `duration x fps` and the container's `Duration`. One file could therefore be named three
 ways (the user's `493/495`).
 
-The backend now answers one fact with the reading named on it (`Frame Count Measured:`), and the app's consumers read
-that one line - `VideoLoader` (the window's `videoFrameCount` / `videoLength`) and `parse_backend_info` (the
-properties dialog's Frames / Duration rows). This file drives both from ONE probe text, which is how they are kept
-from drifting apart again: the text is synthetic on purpose (no clip is committed and no backend is started), and it is
-exactly the shape `print_video_info` now prints.
+The backend answers one fact with the reading named on it (`Frame Count Measured:` / the shared ffprobe snapshot's
+`frame_count_measured`), and the app's consumers read that one answer - `VideoLoader` (the window's
+`videoFrameCount` / `videoLength`) and the properties dialog's `probe_video_file` (its Frames / Duration rows). This
+file drives both from ONE source document, which is how they are kept from drifting apart again: the backend text and
+the ffprobe JSON are synthetic on purpose (no clip is committed and no backend is started).
 """
 
 from __future__ import annotations
@@ -37,6 +37,18 @@ Is HDR: False
 Bit Depth: 10 bit
 """
 
+#: The same file as one ffprobe JSON document: the shared snapshot the properties dialog reads.
+FFPROBE_DOCUMENT = {
+    "format": {"format_name": "matroska,webm", "duration": "20.500000", "bit_rate": "4000000"},
+    "streams": [{
+        "codec_type": "video", "codec_name": "hevc", "width": 1920, "height": 1080,
+        "pix_fmt": "yuv420p10le", "r_frame_rate": "24/1", "avg_frame_rate": "24/1",
+        "nb_frames": "495", "duration": "20.500000", "bit_rate": "4000000",
+        "color_range": "tv", "color_space": "bt709", "color_primaries": "bt709",
+        "color_transfer": "bt709",
+    }],
+}
+
 
 class _Pipe:
     def __init__(self, body: str) -> None:
@@ -56,6 +68,22 @@ class _Process:
         self.stderr = _Pipe("")
 
 
+class _FakeProbe:
+    """The shared probe's seam: a snapshot plus optional packet count, no ffprobe process."""
+
+    def __init__(self, snapshot, *, packets=None, probe_version="ffprobe version 7.0"):
+        self._snapshot = snapshot
+        self._packets = packets
+        self.reason = None
+        self.probe_version = probe_version
+
+    def snapshot(self):
+        return self._snapshot
+
+    def packet_count(self):
+        return self._packets
+
+
 def _loader(monkeypatch, text: str = PROBE_TEXT):
     """A `VideoLoader` over one probe text - no subprocess, no backend runtime."""
     import src.Util
@@ -69,25 +97,23 @@ def _loader(monkeypatch, text: str = PROBE_TEXT):
     return loader
 
 
-def _dialog_probe(text: str = PROBE_TEXT):
+def _dialog_probe():
+    from backend.src.utils.ffprobe import parse_probe_document
     from src.ui.dialogs.queue_properties import probe_video_file
 
-    return probe_video_file(
-        "clip.mkv",
-        mediainfo_reader=lambda _path, _binary=None: (None, "", "no mediainfo binary on this machine"),
-        header_reader=lambda _path, _ffmpeg=None: ("", "ffmpeg printed no header"),
-        backend_probe=lambda _path: __import__(
-            "src.ui.dialogs.queue_properties", fromlist=["parse_backend_info"]
-        ).parse_backend_info(text),
-    )
+    snapshot = parse_probe_document(FFPROBE_DOCUMENT, probe_version="ffprobe version 7.0")
+    assert snapshot is not None
+    return probe_video_file("clip.mkv", probe=_FakeProbe(snapshot))
 
 
-# --- the one text, read by every consumer --------------------------------------------------------
+# --- the one source, read by every consumer ------------------------------------------------------
 
-def test_the_probe_text_carries_the_count_and_the_duration_with_their_reading():
-    from src.ui.dialogs.queue_properties import parse_backend_info
+def test_the_probe_snapshot_carries_the_count_and_the_duration_with_their_reading():
+    from backend.src.utils.ffprobe import parse_probe_document
 
-    fields = parse_backend_info(PROBE_TEXT)
+    snapshot = parse_probe_document(FFPROBE_DOCUMENT, probe_version="ffprobe version 7.0")
+    assert snapshot is not None
+    fields = snapshot.fields
     assert fields["frames"] == 495
     assert fields["frame_count_measured"] == "nb_frames"
     assert fields["duration"] == 20.5
@@ -95,10 +121,12 @@ def test_the_probe_text_carries_the_count_and_the_duration_with_their_reading():
 
 
 def test_the_window_and_the_dialog_name_one_number_and_one_length(monkeypatch):
-    from src.ui.dialogs.queue_properties import parse_backend_info
+    from backend.src.utils.ffprobe import parse_probe_document
 
     loader = _loader(monkeypatch)
-    fields = parse_backend_info(PROBE_TEXT)
+    snapshot = parse_probe_document(FFPROBE_DOCUMENT, probe_version="ffprobe version 7.0")
+    assert snapshot is not None
+    fields = snapshot.fields
     assert loader.total_frames == fields["frames"] == 495, "one file, one count, whichever consumer asks"
     assert loader.frame_count_measured == fields["frame_count_measured"] == "nb_frames"
     # 495 / 24 would be 20.625: the length is the container's own Duration, not a frames / fps re-derivation.
@@ -126,8 +154,21 @@ def test_the_dialog_shows_which_reading_answered(monkeypatch):
 
 
 def test_a_probe_that_reports_no_reading_keeps_the_bare_number():
-    """An older backend (no `Measured:` line) still answers the count - the kind is additive, not required."""
-    from src.ui.dialogs.queue_properties import parse_backend_info
+    """A snapshot without a `frame_count_measured` value still answers the count - the kind is additive."""
+    from backend.src.utils.ffprobe import VideoProbeSnapshot
+    from src.ui.dialogs.queue_properties import build_queue_properties, probe_video_file
 
-    fields = parse_backend_info("Total Frames: 495\nDuration: 20.5 seconds\nFPS: 24.0\n")
-    assert fields["frames"] == 495 and "frame_count_measured" not in fields
+    snapshot = VideoProbeSnapshot(
+        fields={"frames": 495, "duration": 20.5},
+        audio=(), text=(), video_stream=None, format={}, probe_version="",
+    )
+    probe = probe_video_file("clip.mkv", probe=_FakeProbe(snapshot))
+    job = types.SimpleNamespace(inputFile="clip.mkv", outputPath="", state=None)
+    properties = build_queue_properties(job, probe=lambda _path: probe)
+    rows = {
+        row.label: row
+        for tab in properties.tabs
+        for section in tab.sections
+        for row in section.rows
+    }
+    assert rows["Frames"].value == "495"

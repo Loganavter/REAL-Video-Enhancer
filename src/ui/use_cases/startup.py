@@ -17,6 +17,7 @@ Two rules the functions keep:
 
 from __future__ import annotations
 
+import ast
 from dataclasses import dataclass
 from typing import Callable, Iterable, Sequence
 
@@ -46,16 +47,21 @@ def prepare_temp_directory(path: str, create_directory: Callable[[str], object])
 
 
 def download_missing_dependencies(dependency_types: Iterable[type] | None = None) -> list[str]:
-    """Instantiate each dependency and let it download itself; the class names, in the order tried.
+    """Instantiate each dependency and download only the missing ones; the class names downloaded, in order.
 
-    The list is what makes a launch legible in the log: four classes today (backend, python, ffmpeg, the VC runtime),
-    each of which may download a binary. A downloader that raises propagates - installing a broken dependency is not a
-    condition to continue past.
+    The list is what makes a launch legible in the log: the dependency classes (backend, python, ffmpeg,
+    ffprobe, the VC runtime), each of which may download a binary. A dependency whose ``is_installed()`` is
+    true is skipped, so an upgrade that adds one artifact (ffprobe) does not re-download the runtime or reopen
+    the VC runtime installer. A dependency type without the predicate is treated as missing. A downloader that
+    raises propagates - installing a broken dependency is not a condition to continue past.
     """
     types = tuple(dependency_types) if dependency_types is not None else _dependency_types()
     names: list[str] = []
     for dependency_type in types:
         dependency = dependency_type()
+        predicate = getattr(dependency, "is_installed", None)
+        if callable(predicate) and predicate():
+            continue
         dependency.download()
         names.append(dependency_type.__name__)
     return names
@@ -112,6 +118,155 @@ def parse_backend_report(full_output: str) -> BackendReport:
         pytorch_gpu_count=pytorch_gpu_count,
         half_precision=half_precision,
     )
+
+
+def _split_field(line: str) -> tuple[str, str] | None:
+    label, separator, value = str(line).strip().partition(":")
+    if not separator or not label.strip():
+        return None
+    return label.strip(), value.strip()
+
+
+def _format_yes_no(value) -> str:
+    return "Yes" if str(value).strip().lower() == "true" else "No"
+
+
+def _format_flavor_list(raw: str) -> str:
+    flavors = [part.strip() for part in str(raw or "").split(",") if part.strip()]
+    return ", ".join("RTX" if flavor.lower() == "rtx" else flavor.lower() for flavor in flavors)
+
+
+def _format_backends(raw: str) -> str:
+    try:
+        parsed = ast.literal_eval(str(raw).strip())
+    except (ValueError, SyntaxError):
+        return str(raw).strip()
+    if not isinstance(parsed, (list, tuple)):
+        return str(raw).strip()
+    names = []
+    for item in parsed:
+        text = str(item).strip()
+        lowered = text.lower()
+        if lowered == "tensorrt":
+            names.append("TensorRT")
+        elif lowered == "ncnn":
+            names.append("NCNN")
+        elif lowered.startswith("pytorch (") and lowered.endswith(")"):
+            names.append(f"PyTorch ({text[len('pytorch ('):-1].upper()})")
+        elif text:
+            names.append(text)
+    return ", ".join(names) if names else "None"
+
+
+def _gpu_names(backend_output: str) -> list[str]:
+    """Unique GPU names the backend reported under its PyTorch/NCNN device lines, in first-seen order."""
+    names: list[str] = []
+    for line in str(backend_output or "").splitlines():
+        field = _split_field(line)
+        if field is None:
+            continue
+        label, value = field
+        lowered = label.lower()
+        if not (lowered.startswith("pytorch gpu ") or lowered.startswith("ncnn gpu ")):
+            continue
+        if value and value not in names:
+            names.append(value)
+    return names
+
+
+def format_system_report(
+    *,
+    os_info: str,
+    cpu_info: str,
+    ram_info: str,
+    app_version: str,
+    python_version: str,
+    local_backend: bool,
+    working_directory: str,
+    backend_output: str,
+) -> str:
+    """The Home page's System Information document: hardware facts first, then software/runtime.
+
+    GPU names are collected from the backend's device lines and shown with the hardware instead of being
+    repeated under Software. Disk free space is deliberately absent: it changes constantly and says nothing
+    about whether this machine can run the app. Booleans read Yes/No, the backend list is humanised, and
+    redundant TensorRT availability flags collapse into the selected version/flavor.
+    """
+    lines = ["System Information:", f"  OS: {os_info}", f"  CPU: {cpu_info}"]
+    gpus = _gpu_names(backend_output)
+    if not gpus:
+        lines.append("  GPU: Not detected")
+    elif len(gpus) == 1:
+        lines.append(f"  GPU: {gpus[0]}")
+    else:
+        lines.extend(f"  GPU {index}: {name}" for index, name in enumerate(gpus))
+    lines.append(f"  RAM: {ram_info}")
+
+    lines.extend([
+        "",
+        "Software Information:",
+        f"  REAL Video Enhancer: {app_version}",
+        f"  Python: {python_version}",
+        f"  Local backend: {'Yes' if local_backend else 'No'}",
+        f"  Working directory: {working_directory}",
+    ])
+
+    fields: dict[str, str] = {}
+    extras: list[str] = []
+    for raw in str(backend_output or "").splitlines():
+        field = _split_field(raw)
+        if field is None:
+            if str(raw).strip():
+                extras.append(str(raw).strip())
+            continue
+        label, value = field
+        lowered = label.lower()
+        if lowered.startswith("pytorch gpu ") or lowered.startswith("ncnn gpu "):
+            continue
+        if lowered == "rve backend version":
+            fields["rve_backend"] = value
+        elif lowered == "tensorrt version":
+            fields["tensorrt"] = value
+        elif lowered == "tensorrt flavor":
+            fields["tensorrt_flavor"] = value
+        elif lowered == "tensorrt torch-tensorrt version":
+            fields["torch_tensorrt"] = value
+        elif lowered == "tensorrt flavors available":
+            fields["tensorrt_flavors"] = value
+        elif lowered in ("tensorrt rtx available", "tensorrt standard available"):
+            continue
+        elif lowered == "pytorch version":
+            fields["pytorch"] = value
+        elif lowered == "ncnn version":
+            fields["ncnn"] = value
+        elif lowered == "half precision support":
+            fields["fp16"] = value
+        elif lowered == "available backends":
+            fields["backends"] = value
+        else:
+            extras.append(raw.strip())
+
+    if fields.get("rve_backend"):
+        lines.append(f"  RVE Backend: {fields['rve_backend']}")
+    if fields.get("tensorrt"):
+        tensorrt = fields["tensorrt"]
+        if fields.get("tensorrt_flavor"):
+            tensorrt += f" ({fields['tensorrt_flavor']})"
+        lines.append(f"  TensorRT: {tensorrt}")
+    if fields.get("torch_tensorrt"):
+        lines.append(f"  Torch-TensorRT: {fields['torch_tensorrt']}")
+    if fields.get("tensorrt_flavors"):
+        lines.append(f"  TensorRT flavors: {_format_flavor_list(fields['tensorrt_flavors'])}")
+    if fields.get("pytorch"):
+        lines.append(f"  PyTorch: {fields['pytorch']}")
+    if fields.get("ncnn"):
+        lines.append(f"  NCNN: {fields['ncnn']}")
+    if fields.get("fp16"):
+        lines.append(f"  FP16 support: {_format_yes_no(fields['fp16'])}")
+    if fields.get("backends"):
+        lines.append(f"  Backends: {_format_backends(fields['backends'])}")
+    lines.extend(f"  {line}" for line in extras)
+    return "\n".join(lines)
 
 
 def install_sigint_quit(app, *, window=None, interval_ms: int = 200) -> None:

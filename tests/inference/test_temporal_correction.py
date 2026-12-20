@@ -130,3 +130,67 @@ def test_a_mismatched_aspect_refuses():
     c.seed(hr, lr)
     assert c.correct(lr.clone()) is None
     assert c.refused == 1
+
+
+# -- packed pipe payloads (int8 tail yuv420p / yuv420p10le) -----------------------------
+
+def _pack_payload(torch, rgb, bits):
+    from src.pytorch.torch_utils import TorchUtils
+    utils = TorchUtils.__new__(TorchUtils)
+    utils.sync_all_streams = lambda: None
+    arr = utils.tensor_to_yuv420p10(rgb) if bits == 10 else utils.tensor_to_yuv420p(rgb)
+    return torch.from_numpy(arr).to(torch.uint16 if bits == 10 else torch.uint8)
+
+
+@pytest.mark.parametrize("bits", [8, 10])
+def test_a_payload_pair_seeds_and_an_unchanged_frame_round_trips(bits):
+    torch = pytest.importorskip("torch")
+    c = ReferenceFrameCorrector()
+    lr = torch.rand(1, 3, 8, 8)
+    payload = _pack_payload(torch, torch.rand(1, 3, 16, 16), bits)
+    assert c.seed(payload, lr) is True
+    assert c._payload_bits == bits
+    out = c.correct(lr.clone())
+    assert out is not None and out.shape == payload.shape and out.dtype == payload.dtype
+    assert torch.equal(out, payload), "zero residual must not perturb a packed payload"
+    assert c.applied == 1 and c.refused == 0
+
+
+@pytest.mark.parametrize("bits,scale", [(8, 219.0), (10, 876.0)])
+def test_a_flat_shift_moves_the_payload_y_codes_at_the_limited_range_scale(bits, scale):
+    torch = pytest.importorskip("torch")
+    c = ReferenceFrameCorrector()
+    lr = torch.full((1, 3, 8, 8), 0.5)
+    payload = _pack_payload(torch, torch.full((1, 3, 16, 16), 0.5), bits)
+    c.seed(payload, lr)
+    out = c.correct(lr + 0.10)
+    assert out is not None
+    n = 8 * 8
+    delta = float((out[: 4 * n].float() - payload[: 4 * n].float()).mean())
+    assert 0.095 * scale <= delta <= 0.14 * scale, (bits, delta)
+
+
+def test_the_payload_corrector_uses_the_matrix_it_was_told():
+    torch = pytest.importorskip("torch")
+    lr = torch.zeros(1, 3, 8, 8)
+    payload = _pack_payload(torch, torch.zeros(1, 3, 16, 16), 10)
+    results = {}
+    for matrix in ("bt709", "bt2020"):
+        c = ReferenceFrameCorrector()
+        c.payload_matrix = matrix
+        c.seed(payload, lr)
+        shifted = lr.clone()
+        shifted[:, 0] = 0.1                      # red-only shift: Y gain differs by matrix
+        out = c.correct(shifted)
+        n = 8 * 8
+        results[matrix] = float(out[: 4 * n].float().mean())
+    assert results["bt2020"] > results["bt709"], results
+
+
+def test_a_payload_pair_with_the_wrong_sample_count_is_refused():
+    torch = pytest.importorskip("torch")
+    c = ReferenceFrameCorrector()
+    lr = torch.zeros(1, 3, 8, 8)
+    bad = torch.zeros(6 * 8 * 8 - 1, dtype=torch.uint16)
+    assert c.seed(bad, lr) is False
+    assert c._hr is None and c._payload_bits == 0

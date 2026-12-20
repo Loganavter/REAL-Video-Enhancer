@@ -81,30 +81,33 @@ class ActionSpec:
 
 #: The catalog. One list for both bars: `bar` puts a control in the picture's top row or the transport below it.
 ACTIONS: tuple[ActionSpec, ...] = (
+    # The glyph boxes are OPTICAL sizes: the bundled 24-unit viewBox carries 3 units of inset per side, so a 24 px
+    # box paints ~20 px of ink (the earlier 20 px box painted 16 px, visibly smaller than the 12 px labels beside it
+    # and smaller than the same controls on Linux where the glyphs read at their full size (measured 2026-12-19).
     ActionSpec(
         id="mode_single", command=PreviewCommand.SET_MODE, value="single", tip="Single picture (1)",
-        icon=icon("square"), icon_size=20, checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
+        icon=icon("square"), icon_size=24, checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
         shortcut="1",
         visible_when=lambda s: s.has_pair,
         checked_when=lambda s: s.mode == "single",
     ),
     ActionSpec(
         id="mode_sbs", command=PreviewCommand.SET_MODE, value="sbs", tip="Side by side: source | result (2)",
-        icon=icon("columns"), icon_size=20, checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
+        icon=icon("columns"), icon_size=24, checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
         shortcut="2",
         visible_when=lambda s: s.has_pair,
         checked_when=lambda s: s.mode == "sbs",
     ),
     ActionSpec(
         id="mode_split", command=PreviewCommand.SET_MODE, value="split", tip="Split: source left of the divider (3)",
-        icon=icon("divide-square"), icon_size=20, checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
+        icon=icon("divide-square"), icon_size=24, checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
         shortcut="3",
         visible_when=lambda s: s.has_pair,
         checked_when=lambda s: s.mode == "split",
     ),
     ActionSpec(
         id="zoom_out", command=PreviewCommand.ZOOM_OUT, tip="Zoom out (-)", icon=icon("zoom-out"),
-        variant=BARE_VARIANT, group="zoom", bar=TOP, size=(28, 30), priority=30,
+        icon_size=20, variant=BARE_VARIANT, group="zoom", bar=TOP, size=(28, 30), priority=30,
         shortcut="-",
     ),
     # The two captions inside the zoom capsule: a WORD beside the glyphs is what lets the row state the fitted
@@ -123,22 +126,22 @@ ACTIONS: tuple[ActionSpec, ...] = (
     ),
     ActionSpec(
         id="zoom_in", command=PreviewCommand.ZOOM_IN, tip="Zoom in (+)", icon=icon("zoom-in"),
-        variant=BARE_VARIANT, group="zoom", bar=TOP, size=(28, 30), priority=30,
+        icon_size=20, variant=BARE_VARIANT, group="zoom", bar=TOP, size=(28, 30), priority=30,
         shortcut="Shift+=",   # the "+" key on a US layout; the pane also takes bare "="
     ),
     ActionSpec(
         id="step_back", command=PreviewCommand.STEP_BACK, tip="One frame back (,)", icon=icon("skip-back"),
-        variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, shortcut=",",
+        icon_size=20, variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, shortcut=",",
     ),
     ActionSpec(
         id="play", command=PreviewCommand.PLAY_PAUSE, tip="Play / pause",
-        icon=icon("play"), icon_size=18, bar=BOTTOM, size=(36, 36), priority=100,
+        icon=icon("play"), icon_size=22, bar=BOTTOM, size=(36, 36), priority=100,
         shortcut="Space",
         icon_when=lambda s: icon("pause") if s.playing() else icon("play"),
     ),
     ActionSpec(
         id="step_forward", command=PreviewCommand.STEP_FORWARD, tip="One frame forward (.)", icon=icon("skip-forward"),
-        variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, shortcut=".",
+        icon_size=20, variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, shortcut=".",
     ),
 )
 

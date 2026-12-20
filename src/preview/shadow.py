@@ -164,6 +164,13 @@ class ShadowEngine:
         try:
             if telemetry.level() < 2:
                 return
+            if new is before:
+                # The engine returns the SAME state object for a repeated report (`Wanted` every feed tick,
+                # `DisplayAttached`/`SourcePreview`/`Progressed` on every 100 ms page push, `Progressed` while the
+                # numbers stand still). Logging those no-ops turned level 2 into a flood: the 2026-12-19 session
+                # wrote 13 475 `engine event` lines in ~3 minutes, burying the real transitions. Only a state
+                # change is an event; the page's per-frame telemetry already covers the frames themselves.
+                return
             serial = getattr(event, "serial", None)
             source = getattr(event, "source", None)
             # A clear's own cause (a grey-band park vs an explicit clear) travels with the event. Without this field

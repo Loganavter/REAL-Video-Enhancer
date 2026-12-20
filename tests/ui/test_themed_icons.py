@@ -80,6 +80,34 @@ def test_a_small_glyph_paints_its_ink_not_a_ghost(qapp):
     assert min(shades) <= 60, f"a 16 px glyph never reaches its ink (darkest shade {min(shades)} of 255)"
 
 
+def test_small_glyphs_get_an_optical_minimum_physical_stroke(qapp):
+    """The preview zoom-out/zoom-in glyphs looked unreadable next to crisp `Fit`/`1:1` text on
+    Windows 100% scaling. `stroke-width="1"` in the 24-unit viewBox becomes 0.83 px in a 20 px box there; Qt's SVG
+    antialiasing fades it to pale grey (max alpha 210/255, only 23 pixels >= 160 alpha). The optical rule keeps the
+    light 1.0 stroke when the physical raster is large enough (Wayland 125-200%, DPR 2), and raises it only below
+    that, never past the shipped Feather 2.0."""
+    from PySide6.QtGui import QImage
+
+    from src.ui.theme import icons as icon_module
+    from src.ui.theme.icons import themed_icon
+
+    assert icon_module.stroke_width_for_size(20) == pytest.approx(1.3 * 24.0 / 20.0)
+    assert icon_module.stroke_width_for_size(24) == pytest.approx(1.3)
+    assert icon_module.stroke_width_for_size(38) == pytest.approx(1.0), "high-DPI keeps the light host stroke"
+    assert icon_module.stroke_width_for_size(None) == pytest.approx(1.0)
+
+    zoom = str(Path(__file__).resolve().parents[2] / "icons" / "zoom-in.svg")
+    icon_module._ICON_CACHE.clear()
+    try:
+        image = themed_icon(zoom, QColor("#ffffff")).pixmap(QSize(20, 20)).toImage()
+    finally:
+        icon_module._ICON_CACHE.clear()
+    image = image.convertToFormat(QImage.Format.Format_RGBA8888)
+    alphas = [image.pixelColor(x, y).alpha() for y in range(image.height()) for x in range(image.width())]
+    assert max(alphas) >= 250, f"20 px zoom glyph still fades out (max alpha {max(alphas)} of 255)"
+    assert sum(1 for a in alphas if a >= 160) >= 45, "the 20 px zoom glyph has too few solid stroke pixels"
+
+
 def test_a_tinted_glyph_carries_the_scale_it_was_asked_for(qapp):
     """`tinted` renders at the painter's scale, and the pixmap is tagged with that same scale.
 

@@ -10,7 +10,8 @@ from ...Util import currentDirectory, open_folder, log
 # window's entry point and `ProcessTab` import `Settings` from this module, and that edge is not this move's subject.
 from ..settings.settings_store import Settings, validate_theme, validate_ui_scale
 from ...media.VideoInfo import VideoLoader
-from ...media.encode_plan import PIXEL_FORMAT_ITEMS, EncodeFacts, EncodePlan, SourceFacts, describe_encode, resolve_encode_plan
+from ...media.encode_plan import (PIXEL_FORMAT_ITEMS, EncodeFacts, EncodePlan, SourceFacts, describe_encode,
+                                  pixel_format_label, resolve_encode_plan)
 from ...media.video_probe import is_probeable_input, source_bit_depth
 from ..widgets.combo_depth_warning import ComboDepthWarning, depth_warning_state
 from ..pages.handles import WindowHandles
@@ -207,9 +208,13 @@ def hide_int8_preset_if_unsupported(parent, settings) -> None:
         settings.writeSetting("quality_preset", "best")
         best = combo.findData("best")
         combo.setCurrentIndex(0 if best < 0 else best)
-    applyQualityPresetTooltip(
-        combo, extra="Not offered on this card: it needs an NVIDIA card whose int8 tensor cores our kernels can target "
-                    "(Ampere / RTX 30-series or newer).")
+    if "Triton" in reason:
+        extra = ("Not offered: the Fast preset needs Triton in the backend Python. "
+                 "Install the PyTorch/CUDA dependencies on the Download page.")
+    else:
+        extra = ("Not offered on this card: it needs an NVIDIA card whose int8 tensor cores our kernels can target "
+                 "(Ampere / RTX 30-series or newer).")
+    applyQualityPresetTooltip(combo, extra=extra)
 
 
 #: What the unsaved-changes prompt can answer. `stay` is the closed/escape case too: a dialog dismissed without a
@@ -477,11 +482,11 @@ class SettingsTab:
             ("preview_enabled", self._apply_preview_enabled),
         ]
 
-    def applySettings(self) -> None:
-        """Harvest every settings control, write ONLY the differences, save once, then apply the effects.
+    def _write_pending_changes(self) -> dict[str, str]:
+        """Write the harvest differences into the store and the file once; return what was written.
 
-        This is the one place a pending edit reaches the store. A row handler writes nothing - the widgets hold the
-        value - so an unchanged form is a genuine no-op (no write, no save, no effect).
+        The shared half of Apply and of the exit path (`persist_pending_settings`): nothing here touches live
+        effects, so a closing window can keep the user's pending choices without rebuilding pages or a theme.
         """
         changes = self.pending_changes()
         if changes:
@@ -491,6 +496,32 @@ class SettingsTab:
             self.settings.writeOutCurrentSettings()
             self.encoder_command_cleared = False
             self.output_path_owned = False
+        return changes
+
+    def persist_pending_settings(self) -> dict[str, str]:
+        """Exit path: save pending edits (presets on the Process page have no visible Apply button) without effects.
+
+        The Encoder Options tab lives on the Process page while the one Apply button lives on the Settings page, so
+        changing Video Encoder Speed / Video Tune / Quality Preset changes what the next render uses immediately but
+        stayed pending in the widgets and was silently discarded when the window closed. Closing now writes the
+        same harvest Apply would, without applying live effects (theme, language, scale) during teardown.
+        """
+        changes = self._write_pending_changes()
+        if changes:
+            try:
+                log(f"settings: saved pending changes on exit {sorted(changes)}")
+            except Exception:
+                pass
+        return changes
+
+    def applySettings(self) -> None:
+        """Harvest every settings control, write ONLY the differences, save once, then apply the effects.
+
+        This is the one place a pending edit reaches the store. A row handler writes nothing - the widgets hold the
+        value - so an unchanged form is a genuine no-op (no write, no save, no effect).
+        """
+        changes = self._write_pending_changes()
+        if changes:
             # The command line is a DERIVED display, not an applied effect: rebuild it from what was just stored.
             self.updateFFMpegCommand()
             for _name, apply_effect in self._effect_handlers():
@@ -523,10 +554,10 @@ class SettingsTab:
         """
         try:
             from ...models import VideoEncoderCatalog as catalog
-            from ..system.GPUDetect import compute_capability, render_node_vendors
+            from ..system.GPUDetect import compute_capability, host_gpu_vendors
 
             capability = compute_capability()
-            vendors = render_node_vendors()
+            vendors = host_gpu_vendors()
             if capability is not None:
                 vendors = vendors | {"nvidia"}
             page = getattr(
@@ -534,6 +565,8 @@ class SettingsTab:
                 "encoder_options_page", None)
             setter = getattr(page, "set_encoder_applicability", None)
             if callable(setter):
+                log(f"encoder row: hardware probe compute_capability={capability} "
+                    f"vendors={sorted(vendors)} platform={PLATFORM}")
                 setter(lambda name: catalog.encoder_applicable(
                     name, compute_capability=capability, vendors=vendors, platform=PLATFORM))
         except Exception:
@@ -867,7 +900,13 @@ class SettingsTab:
         `populate_video_encoder_speed` rebuilds the row with its signals blocked, so the rebuild is not an edit. The
         rung it lands on becomes the pending value (the widget is the record); Apply writes it. A codec without a
         speed control (prores / ffv1 / utvideo) leaves the stored value alone - another codec can still run it.
+
+        Changing codec does not change the output bit depth: the Video Pixel Format selection is carried untouched
+        across the speed/tune rebuild. The snapshot/restore is a guard against a toolkit rebuild touching a sibling
+        combo on a live window; it logs only when it actually had to put the value back.
         """
+        pixel_combo = getattr(self.page_handles.encoder, "video_pixel_format", None)
+        pixel_before = pixel_combo.currentText() if pixel_combo is not None else None
         encoder = self.page_handles.encoder.encoder
         current = self.page_handles.encoder.video_encoder_speed.currentData()
         populate_video_encoder_speed(
@@ -879,6 +918,18 @@ class SettingsTab:
             self.page_handles.encoder.video_tune.currentData() or self.settings.settings.get(
                 "video_tune", "")
         )
+        if pixel_combo is not None and pixel_before and pixel_combo.currentText() != pixel_before:
+            after = pixel_combo.currentText()
+            was_blocked = pixel_combo.signalsBlocked()
+            pixel_combo.blockSignals(True)
+            try:
+                pixel_combo.setCurrentText(pixel_before)
+            finally:
+                pixel_combo.blockSignals(was_blocked)
+            log(f"encoder settings: codec change reset the pixel format to {after!r}; kept {pixel_before!r}")
+        if pixel_combo is not None and pixel_before:
+            log(f"encoder settings: codec changed to {encoder.currentText()!r} "
+                f"(pixel format {pixel_before!r})")
 
     def _effective_settings(self) -> dict[str, str]:
         """The store's values with every settings control's current value laid over them.
@@ -922,23 +973,6 @@ class SettingsTab:
         now has its own `currentIndexChanged` handler in `connectWriteSettings`, like every other row, so the dict is
         written by the control the user touched and read here.
         """
-        # The pending widgets are the not-yet-applied settings, so the line the page shows follows the ROWS (the
-        # task allows re-deriving this dependent row from widget state) while the store stays untouched until Apply.
-        effective = self._effective_settings()
-        self.out_pixel_fmt = effective["video_pixel_format"]
-        pxfmtDict = {
-                "yuv420p": "yuv420p",
-                "yuv422p": "yuv422p",
-                "yuv444p": "yuv444p",
-                "yuv420p (10 bit)": "yuv420p10le",
-                "yuv422p (10 bit)": "yuv422p10le",
-                "yuv444p (10 bit)": "yuv444p10le",
-            }
-        # The dict maps the combo's ITEMS; a stored value the combo cannot show is now kept (the restore no longer
-        # overwrites it from the widget) and passed through instead of raising `KeyError` at launch. The row's
-        # disagreement is named by `setting_mirror_mismatches`, not repaired here.
-        self.out_pixel_fmt = pxfmtDict.get(self.out_pixel_fmt, self.out_pixel_fmt)
-
         input_file = self.page_handles.general.inputFileText.text()
         # The window reads the selected file ONCE, on its own thread (`MainWindow._probeInputFile`), and keeps the
         # loader. While that read is in flight there is nothing to learn yet, and probing here would start a SECOND
@@ -979,6 +1013,33 @@ class SettingsTab:
                 color_primaries=self.ffmpegInfoWrapper.color_primaries or "",
                 color_transfer=self.ffmpegInfoWrapper.color_transfer or "",
             )
+            # A newly probed source proposes its own matching delivery depth ONCE (visible pending choice, logged):
+            # a 10-bit clip with the stored 8-bit default selects `yuv420p (10 bit)` before the command is built,
+            # instead of quietly encoding 8-bit and making the user find the red depth warning. A deliberate choice
+            # the user makes afterwards is kept; the resolver still never rewrites the combo behind their back.
+            combo_pixel = getattr(getattr(self.page_handles, "encoder", None), "video_pixel_format", None)
+            source_pixel = str(self._source_facts.pixel_format or "")
+            if combo_pixel is not None and source_pixel:
+                if source_pixel != getattr(self, "_pixel_format_auto_source", None):
+                    self._pixel_format_auto_source = source_pixel
+                    self._auto_pixel_format_for_source(combo_pixel, source_pixel)
+
+        # The pending widgets are the not-yet-applied settings, so the line the page shows follows the ROWS (the
+        # task allows re-deriving this dependent row from widget state) while the store stays untouched until Apply.
+        effective = self._effective_settings()
+        self.out_pixel_fmt = effective["video_pixel_format"]
+        pxfmtDict = {
+                "yuv420p": "yuv420p",
+                "yuv422p": "yuv422p",
+                "yuv444p": "yuv444p",
+                "yuv420p (10 bit)": "yuv420p10le",
+                "yuv422p (10 bit)": "yuv422p10le",
+                "yuv444p (10 bit)": "yuv444p10le",
+            }
+        # The dict maps the combo's ITEMS; a stored value the combo cannot show is now kept (the restore no longer
+        # overwrites it from the widget) and passed through instead of raising `KeyError` at launch. The row's
+        # disagreement is named by `setting_mirror_mismatches`, not repaired here.
+        self.out_pixel_fmt = pxfmtDict.get(self.out_pixel_fmt, self.out_pixel_fmt)
 
         # ONE RESOLVER for what will be encoded: the depth upgrade, the HDR rule and the tags used to be
         # spread between this method and `MainWindow.updateVideoGUIText`, and the card recomputed the depth
@@ -1014,7 +1075,73 @@ class SettingsTab:
         self._sync_pixel_format_depth_warning()
         self.parent.updateVideoGUIText()  # type: ignore[attr-defined]
 
-    def takeBackEncoderCommand(self) -> None:
+    def _auto_pixel_format_for_source(self, combo, source_format: str) -> bool:
+        """New source probed: select the source-matching delivery format when the current pick is shallower.
+
+        Only the shallower case moves: a stored 10-bit choice is never lowered for an 8-bit source, and a user's
+        choice after the probe (even a deliberate 8-bit one) is left to the warning, not overwritten on every tick.
+        """
+        labels = [combo.itemText(index) for index in range(combo.count())]
+        if not labels:
+            return False
+        current = combo.currentText()
+        chosen_depth = source_bit_depth(PIXEL_FORMAT_ITEMS.get(current, current))
+        state = depth_warning_state(
+            source_format=source_format,
+            chosen_depth=chosen_depth,
+            item_labels=labels,
+            enabled=True,
+        )
+        if not state.active or not (0 <= state.recommended_index < len(labels)):
+            return False
+        label = labels[state.recommended_index]
+        if not label or label == current:
+            return False
+        was_blocked = combo.signalsBlocked()
+        combo.blockSignals(True)
+        try:
+            combo.setCurrentText(label)
+        finally:
+            combo.blockSignals(was_blocked)
+        log(f"encoder settings: pixel format auto-set to {label!r} for source {source_format!r} "
+            f"(was {current!r})")
+        return True
+
+    def _inherit_manual_pixel_format(self) -> None:
+        """Carry the manual command line's bit depth into the Video Pixel Format row before rows take it back.
+
+        A typed line (`-c:v hevc_nvenc ... -pix_fmt yuv420p10le`) is 10-bit even when the combo still sits on its
+        stored/derived `yuv420p` default. On an encoder (or speed/tuning/quality) change the row takes the command
+        back and the line is rebuilt from the rows - without this read the 10-bit choice vanished ("битность
+        скидывается при смене кодировщика"). The combo's own change bypasses this so picking an 8-bit format still
+        works. The move is signal-blocked: it is a carry-over, not a user edit and not another regeneration.
+        """
+        handles = getattr(self.page_handles, "encoder", None)
+        field = getattr(handles, "EncoderCommand", None)
+        combo = getattr(handles, "video_pixel_format", None)
+        if field is None or combo is None:
+            return
+        text = str(field.text() or "").strip()
+        if not text:
+            return
+        try:
+            facts = describe_encode(text)
+        except Exception:
+            return
+        if not getattr(facts, "known", False) or not getattr(facts, "pixel_format", None):
+            return
+        label = pixel_format_label(facts.pixel_format)
+        if label is None or combo.currentText() == label:
+            return
+        was_blocked = combo.signalsBlocked()
+        combo.blockSignals(True)
+        try:
+            combo.setCurrentText(label)
+        finally:
+            combo.blockSignals(was_blocked)
+        log(f"encoder settings: kept the manual command's pixel format {facts.pixel_format!r} ({label})")
+
+    def takeBackEncoderCommand(self, *, keep_pixel_format: bool = False) -> None:
         """A row change hands the command line back to the settings, once.
 
         `encoder_command` exists so a line the user TYPED survives a restart. It used to be able to outlive its own
@@ -1026,9 +1153,14 @@ class SettingsTab:
         A user changing one of those rows is asking for a different command, so the row wins and the stored manual
         line is dropped. Nothing is taken back when the row was not touched: a typed command still survives a
         restart, which is the behaviour the setting exists for.
+
+        `keep_pixel_format=True` is the Video Pixel Format row's own change: the combo is the new depth and must not
+        be overwritten by the old line. Every other row inherits the line's pixel format first.
         """
         if not self.encoder_command_user:
             return
+        if not keep_pixel_format:
+            self._inherit_manual_pixel_format()
         self.encoder_command_user = False
         self._sync_encoder_field_muted()
         # The removal is PENDING: the stored manual line is still in the file until Apply writes the difference.
@@ -1036,10 +1168,43 @@ class SettingsTab:
         log("encoder settings: a row the command is built from changed - the generated command takes the field back")
         self.publishEncoderSource()
 
+    def onPixelFormatRowChanged(self, *_args) -> None:
+        """The Video Pixel Format row moved: it IS the new bit depth; the row takes the line back as-is."""
+        self.takeBackEncoderCommand(keep_pixel_format=True)
+        self.updateFFMpegCommand()
+        combo = getattr(self.page_handles.encoder, "video_pixel_format", None)
+        if combo is not None:
+            log(f"encoder settings: pixel format row changed to {combo.currentText()!r}")
+
     def regenerateEncoderCommand(self) -> None:
-        """The row changed: let the settings own the line again, then write it out."""
+        """The row changed: let the settings own the line again, then write it out.
+
+        Deliberately no snapshot/restore around `updateFFMpegCommand`: that call may legitimately SELECT the
+        source-matching format once on a newly probed source (`_auto_pixel_format_for_source`). The former guard
+        here copied the pre-selection 8-bit value back and was the very "pixel format resets" defect: the 15:41
+        log showed `pixel format auto-set to 'yuv420p (10 bit)'` immediately followed by
+        `rebuilding the command reset the pixel format to 'yuv420p (10 bit)'; kept 'yuv420p'`.
+        """
         self.takeBackEncoderCommand()
         self.updateFFMpegCommand()
+
+    def effective_encoder(self) -> str:
+        """The codec that will ENCODE, for the info/queue cards.
+
+        `settings['encoder']` is the row's value and is the truth only while the app
+        generates the line. Once a custom command is active it is what executes, so the
+        card must read its `-c:v` (measured 2026-12-11: the queue said `libx264` while the ffmpeg log
+        and the output file said `hevc_nvenc`, 2026-12-11).
+        """
+        if self.encoder_command_user:
+            text = self.page_handles.encoder.EncoderCommand.text()
+            tokens = text.split()
+            for flag in ("-c:v", "-codec:v", "-vcodec"):
+                if flag in tokens:
+                    index = tokens.index(flag)
+                    if index + 1 < len(tokens):
+                        return tokens[index + 1]
+        return str(self.settings.settings.get("encoder", ""))
 
     def publishEncoderSource(self) -> None:
         """Tell the General page's info pane WHICH encoder fact will run (settings audit 2026-11-27, F5).
@@ -1108,7 +1273,7 @@ class SettingsTab:
             self.regenerateEncoderCommand
         )
         self.page_handles.encoder.video_pixel_format.currentIndexChanged.connect(
-            self.regenerateEncoderCommand
+            self.onPixelFormatRowChanged
         )
         self.page_handles.render_settings.auto_hdr_mode.stateChanged.connect(
             self.regenerateEncoderCommand

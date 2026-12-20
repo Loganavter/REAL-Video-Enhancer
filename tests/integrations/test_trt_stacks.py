@@ -59,8 +59,10 @@ def test_stack_ids_and_flavors_are_frozen():
 
 
 def test_vendor_roots_are_exact_paths_under_the_app_root():
-    assert TrtStacks.vendor_root("/opt/rve", "standard") == "/opt/rve/vendor/trt-standard-2.15.0"
-    assert TrtStacks.vendor_root("/opt/rve", "rtx") == "/opt/rve/vendor/trt-rtx-2.15.0"
+    # Expected paths go through os.path.join: on Windows the production path builder joins with "\\"
+    # (a literal "/opt/rve/vendor/..." expectation was a POSIX-only test and failed on the Windows host).
+    assert TrtStacks.vendor_root("/opt/rve", "standard") == os.path.join("/opt/rve", "vendor", "trt-standard-2.15.0")
+    assert TrtStacks.vendor_root("/opt/rve", "rtx") == os.path.join("/opt/rve", "vendor", "trt-rtx-2.15.0")
     assert TrtStacks.vendor_root("/srv/app", "standard") == os.path.join("/srv/app", "vendor", "trt-standard-2.15.0")
     assert TrtStacks.vendor_root("/srv/app", "standard") != TrtStacks.vendor_root("/srv/app", "rtx")
     with pytest.raises(ValueError):
@@ -163,18 +165,18 @@ def test_install_argv_per_stack_is_exact_and_isolated():
     standard = TrtStacks.install_argv("standard", "/app/python/bin/python3", "/opt/rve")
     assert standard == _expected_install_argv(
         "/app/python/bin/python3",
-        "/opt/rve/vendor/trt-standard-2.15.0",
+        os.path.join("/opt/rve", "vendor", "trt-standard-2.15.0"),
         STANDARD_PACKAGES,
     )
     rtx = TrtStacks.install_argv("rtx", "/app/python/bin/python3", "/opt/rve")
     assert rtx == _expected_install_argv(
         "/app/python/bin/python3",
-        "/opt/rve/vendor/trt-rtx-2.15.0",
+        os.path.join("/opt/rve", "vendor", "trt-rtx-2.15.0"),
         RTX_PACKAGES,
     )
     for argv, forbidden_package in ((standard, "torch-tensorrt-rtx"), (rtx, "torch_tensorrt")):
         assert "--target" in argv
-        assert argv[argv.index("--target") + 1].startswith("/opt/rve/vendor/")
+        assert argv[argv.index("--target") + 1].startswith(os.path.join("/opt/rve", "vendor") + os.sep)
         assert "--no-deps" in argv
         assert "https://pypi.nvidia.com" in argv
         assert "--isolated" in argv
@@ -187,8 +189,8 @@ def test_uninstall_argv_removes_only_its_own_vendor_root():
     standard = TrtStacks.uninstall_argv("standard", "/py", "/opt/rve")
     rtx = TrtStacks.uninstall_argv("rtx", "/py", "/opt/rve")
     assert standard[0] == "/py" and standard[1] == "-c"
-    assert standard[-1] == "/opt/rve/vendor/trt-standard-2.15.0"
-    assert rtx[-1] == "/opt/rve/vendor/trt-rtx-2.15.0"
+    assert standard[-1] == os.path.join("/opt/rve", "vendor", "trt-standard-2.15.0")
+    assert rtx[-1] == os.path.join("/opt/rve", "vendor", "trt-rtx-2.15.0")
     assert standard[-1] != rtx[-1]
     for argv, other_root in ((standard, rtx[-1]), (rtx, standard[-1])):
         assert "rmtree" in argv[2]

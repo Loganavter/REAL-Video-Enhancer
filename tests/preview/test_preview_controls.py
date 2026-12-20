@@ -944,6 +944,21 @@ def test_every_button_resolves_its_design_size_exactly_once(interface_scale):
             f"{spec.id} at {interface_scale}: icon box {button.property('iconSizePx')}, expected {spec.icon_size}")
 
 
+def test_the_bar_glyph_boxes_are_optical_sizes_for_their_buttons():
+    """The preview bar glyphs keep their old optical size on Windows: the 24-unit feather viewBox carries 3 units of
+    inset per side, so a 20 px box paints only 16 px of ink and a 16 px box ~13 px - smaller than the labels beside
+    them (measured 2026-12-19). The boxes are stated as optical sizes, not raw SVG canvases."""
+    specs = {spec.id: spec for spec in ACTIONS}
+    for spec_id in ("mode_single", "mode_sbs", "mode_split"):
+        assert specs[spec_id].icon_size == 24, f"{spec_id}: mode glyphs must be 24 px boxes in their 30 px buttons"
+    for spec_id in ("zoom_out", "zoom_in"):
+        assert specs[spec_id].icon_size == 20, f"{spec_id}: zoom glyphs must match the Fit / 1:1 text height"
+    assert specs["play"].icon_size == 22, "the play triangle's narrower bounding box needs the larger box"
+    for spec_id in ("mode_single", "mode_sbs", "mode_split", "zoom_out", "zoom_in", "play"):
+        spec = specs[spec_id]
+        assert spec.icon_size <= min(spec.size), f"{spec_id}: a glyph box may not outgrow its button"
+
+
 def test_a_mode_toggle_emits_set_mode_and_keeps_one_checked(controls):
     emitted: list[tuple[object, object]] = []
     controls.commandRequested.connect(lambda command, value: emitted.append((command, value)))

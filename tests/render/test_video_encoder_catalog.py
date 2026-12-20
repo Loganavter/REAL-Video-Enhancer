@@ -196,15 +196,78 @@ def test_applicability_gates_the_hardware_encoders():
     assert catalog.encoder_applicable("x265_nvenc", vendors={"nvidia"}) is True
     assert catalog.encoder_applicable("av1_nvenc", compute_capability=(8, 6)) is False
     assert catalog.encoder_applicable("av1_nvenc", compute_capability=(8, 9)) is True
-    # VAAPI needs a render node (any vendor); without one there is nothing to encode on.
+    # VAAPI is the Linux Intel/AMD path: an NVIDIA DRM node is not a VAAPI encoder, and
+    # Windows/macOS do not have VAAPI at all.
     assert catalog.encoder_applicable("x264_vaapi", vendors={"intel"}) is True
     assert catalog.encoder_applicable("x264_vaapi", vendors={"amd"}) is True
+    assert catalog.encoder_applicable("x264_vaapi", vendors={"nvidia"}) is False
+    assert catalog.encoder_applicable("x264_vaapi", vendors={"nvidia", "intel"}) is True
     assert catalog.encoder_applicable("x264_vaapi") is False
-    # QSV is Intel's, AMF is AMD's; on Windows (no render-node probe) both stay offered.
+    assert catalog.encoder_applicable("x264_vaapi", vendors={"intel"}, platform="win32") is False
+    # QSV is Intel's, AMF is AMD's; the vendor probe must name the vendor on both Linux and
+    # Windows - a Windows NVIDIA host used to get both because `platform == "win32"` was a
+    # blanket offer, which is why the row showed the whole catalog.
     assert catalog.encoder_applicable("hevc_qsv", vendors={"intel"}) is True
     assert catalog.encoder_applicable("hevc_qsv", vendors={"amd"}) is False
-    assert catalog.encoder_applicable("hevc_qsv", platform="win32") is True
+    assert catalog.encoder_applicable("hevc_qsv", vendors={"nvidia"}, platform="win32") is False
+    assert catalog.encoder_applicable("hevc_qsv", platform="win32") is False
+    assert catalog.encoder_applicable("hevc_qsv", vendors={"intel"}, platform="win32") is True
     assert catalog.encoder_applicable("hevc_amf", vendors={"amd"}) is True
     assert catalog.encoder_applicable("hevc_amf", vendors={"intel"}) is False
-    assert catalog.encoder_applicable("hevc_amf", platform="win32") is True
-    assert catalog.encoder_applicable("hevc_amf", platform="darwin") is False
+    assert catalog.encoder_applicable("hevc_amf", vendors={"nvidia"}, platform="win32") is False
+    assert catalog.encoder_applicable("hevc_amf", platform="win32") is False
+    assert catalog.encoder_applicable("hevc_amf", vendors={"amd"}, platform="win32") is True
+    assert catalog.encoder_applicable("hevc_amf", vendors={"amd"}, platform="darwin") is False
+
+
+def test_a_windows_nvidia_host_offers_only_software_and_nvenc():
+    """The reported shape: Windows + RTX 4060 Ti showed every codec in the catalog."""
+    offered = [
+        name for name in catalog.ENCODERS
+        if catalog.encoder_applicable(name, compute_capability=(8, 9),
+                                      vendors={"nvidia"}, platform="win32")
+    ]
+    assert offered == [
+        "libx264", "libx265", "vp9", "av1", "prores", "ffv1", "utvideo",
+        "x264_nvenc", "x265_nvenc", "av1_nvenc",
+    ], offered
+
+
+def test_the_host_vendor_parser_reads_adapter_descriptions():
+    from src.ui.system.GPUDetect import _parse_vendor_names
+
+    assert _parse_vendor_names("NVIDIA GeForce RTX 4060 Ti") == {"nvidia"}
+    assert _parse_vendor_names("Intel(R) UHD Graphics 630") == {"intel"}
+    assert _parse_vendor_names("AMD Radeon RX 7900 XTX") == {"amd"}
+    assert _parse_vendor_names("Advanced Micro Devices, Inc. Radeon") == {"amd"}
+    assert _parse_vendor_names("NVIDIA GeForce RTX 4060 Ti\nIntel(R) UHD Graphics") == {"nvidia", "intel"}
+    assert _parse_vendor_names("Microsoft Basic Display Adapter") == set()
+    assert _parse_vendor_names(None) == set()
+
+
+def test_host_gpu_vendors_reads_windows_registry_and_falls_back_to_nvidia_smi(monkeypatch):
+    import src.ui.system.GPUDetect as GD
+
+    monkeypatch.setattr(GD, "PLATFORM", "win32")
+    monkeypatch.setattr(GD, "_windows_registry_gpu_names", lambda: ["NVIDIA GeForce RTX 4060 Ti"])
+    assert GD.host_gpu_vendors() == {"nvidia"}
+
+    # No registry entries: PowerShell CIM is the fallback; NVIDIA + Intel hybrid reports both.
+    monkeypatch.setattr(GD, "_windows_registry_gpu_names", lambda: [])
+    monkeypatch.setattr(GD.subprocess, "check_output",
+                        lambda *a, **k: "NVIDIA GeForce RTX 4060 Ti\nIntel(R) UHD Graphics\n")
+    assert GD.host_gpu_vendors() == {"nvidia", "intel"}
+
+    # PowerShell also fails: nvidia-smi is the last NVIDIA witness; an AMD-only failure stays empty
+    # rather than inventing the other vendor's stack.
+    calls = []
+
+    def only_nvidia(cmd, *a, **k):
+        calls.append(cmd)
+        if cmd[0] == "nvidia-smi":
+            return "NVIDIA GeForce RTX 4060 Ti\n"
+        raise OSError("no powershell")
+
+    monkeypatch.setattr(GD.subprocess, "check_output", only_nvidia)
+    assert GD.host_gpu_vendors() == {"nvidia"}
+    assert any(cmd[0] == "nvidia-smi" for cmd in calls)

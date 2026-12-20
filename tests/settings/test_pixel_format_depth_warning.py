@@ -237,3 +237,42 @@ def test_the_settings_page_warns_below_the_source_and_the_switch_silences_it(
     tab.page_handles.app_settings.pixel_format_depth_warning.setChecked(False)
     assert helper.warning_active is False
     assert tab.pending_changes().get("pixel_format_depth_warning") == "False"
+
+
+def test_a_new_ten_bit_source_auto_selects_the_matching_delivery_format(
+        tmp_path, monkeypatch, qapp) -> None:
+    """Probing a 10-bit source proposes 10-bit delivery once; the warning is for a user's later 8-bit pick."""
+    import types as _types
+    tab, store = _glue(qapp, tmp_path, monkeypatch, {})
+    combo = tab.page_handles.encoder.video_pixel_format
+    assert combo.currentText() == "yuv420p"
+    # The window's probe result for the loaded input (the shipped path `updateFFMpegCommand` reuses).
+    window = tab.parent
+    window.page_handles.general.inputFileText.setText("/fixed/ten-bit.mov")
+    window.videoProbePath = "/fixed/ten-bit.mov"
+    window.videoProbe = _types.SimpleNamespace(
+        pixel_format="yuv420p10le", color_space="bt709", color_primaries="bt709",
+        color_transfer="bt709", fps=24.0, duration=1.0, frame_count=24, width=1920, height=1080,
+        is_hdr=False, bit_depth=10, video_codec="hevc", container="mov",
+    )
+
+    tab.updateFFMpegCommand()
+
+    assert combo.currentText() == "yuv420p (10 bit)", (
+        "a 10-bit source left the stored 8-bit default as the delivery format")
+    assert "-pix_fmt yuv420p10le" in tab.page_handles.encoder.EncoderCommand.text()
+    assert tab.pending_changes().get("video_pixel_format") == "yuv420p (10 bit)"
+
+    # A codec change re-runs regenerateEncoderCommand -> updateFFMpegCommand; it must not undo the auto-selection.
+    encoder = tab.page_handles.encoder.encoder
+    encoder.setCurrentIndex(encoder.findData("x265_nvenc"))
+    assert combo.currentText() == "yuv420p (10 bit)", (
+        "changing the codec reverted the source-matching 10-bit selection back to yuv420p")
+    assert "-pix_fmt yuv420p10le" in tab.page_handles.encoder.EncoderCommand.text()
+
+    # A deliberate 8-bit pick after the probe is the user's call: warning, not a silent re-selection.
+    combo.setCurrentText("yuv420p")
+    assert combo.currentText() == "yuv420p"
+    tab.updateFFMpegCommand()
+    assert combo.currentText() == "yuv420p", "the auto-pick overrode the user's later 8-bit choice"
+    assert tab.page_handles.encoder.video_pixel_format._pixel_format_depth_warning.warning_active is True
