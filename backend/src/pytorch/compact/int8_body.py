@@ -31,10 +31,17 @@ import torch
 from .int8_kernels import (body_prologue_kernel, dequantise_nhwc, dequantise_nhwc_to_nchw,
                           head_int8_kernel, quantise_nchw_to_nhwc, quantise_nchw_to_nhwc_prelu,
                           hop_padded_kernel, quantise_nhwc, quantise_nhwc_prelu, tail_int8_kernel,
-                          tail_int8_shuffle_kernel, tail_int8_yuv_kernel)
+                          tail_int8_shuffle_kernel, tail_int8_yuv_kernel, tail_int8_yuv10_kernel)
 from ...utils.LogPolicy import debug_enabled
 
 __all__ = ["Int8Body", "smooth_scales", "is_smooth_noop"]
+
+#: Luma coefficients for the 10-bit tail colour conversion; kept in sync with
+#: `pytorch/torch_utils.py::_LUMA_MATRICES` (non-constant luminance, the form the packer uses).
+_YUV10_MATRICES = {
+    "bt709": (0.2126, 0.7152, 0.0722),
+    "bt2020": (0.2627, 0.6780, 0.0593),
+}
 
 
 class _NoEvent:
@@ -219,6 +226,14 @@ class Int8Body:
         self.tail_yuv = bool(str(os.environ.get("RVE_TAIL_YUV", "1")).lower() in ("1", "true", "yes")
                              and self.tail_shuffle and self.tail_scale == 2)
         self.out_yuv = self.tail_yuv
+        # 10-bit sibling of `out_yuv`: the same epilogue writes planar yuv420p10le (uint16, 12 bytes per
+        # input pixel) instead of fp16 RGB, so the 10-bit pipe copies the payload instead of running
+        # `tensor_to_yuv420p10` over a 2x larger RGB tensor. The upscaler narrows this to the yuv420p10le
+        # pipe (and the avg chroma siting the kernel implements); RVE_TAIL_YUV10=0 restores the RGB tail.
+        self.tail_yuv10 = bool(str(os.environ.get("RVE_TAIL_YUV10", "1")).lower() in ("1", "true", "yes")
+                               and self.tail_shuffle and self.tail_scale == 2)
+        self.out_yuv10 = self.tail_yuv10
+        self.yuv10_matrix = "bt709"
         # the padded-width guards belong HERE: they need the two opt-ins' decisions, which are made above
         if self.cpad != int(feat) and not self.head_fused:
             raise ValueError(f"a padded width ({feat} -> {self.cpad}) needs the fused head kernel; this model "
@@ -945,7 +960,25 @@ class Int8Body:
                     self._ts_log = True
                     _lg.getLogger("RVE").warning(
                         "int8 tail FUSED with shuffle+residual: one kernel, scale %d", self.tail_scale)
-                if self.out_yuv:
+                if self.out_yuv10:
+                    # conv + shuffle + residual + 10-bit limited-range colour, one kernel, straight into the
+                    # pipe's planar yuv420p10le layout: 12 bytes per input pixel (6 uint16 samples) instead of
+                    # the fp16 RGB intermediate plus tensor_to_yuv420p10.
+                    if not getattr(self, "_ty10_log", False):
+                        self._ty10_log = True
+                        _lg.getLogger("RVE").warning(
+                            "int8 tail writes the payload: yuv420p10le %.2f MB directly from the epilogue "
+                            "(no fp16 RGB intermediate, pack copies instead of converting), matrix %s",
+                            12.0 * n_pix / 2**20, self.yuv10_matrix)
+                    kr, kg, kb = _YUV10_MATRICES.get(str(self.yuv10_matrix or "bt709").lower(),
+                                                     _YUV10_MATRICES["bt709"])
+                    out = torch.empty(6 * n_pix, device=x.device, dtype=torch.uint16)
+                    tail_int8_yuv10_kernel[grid](src, self._tail_taps, self._tail_sigma, self._tail_bias,
+                                                 x.clamp(0.0, 1.0), out, h, w, BLOCK_M=self.block_m,
+                                                 CIN=self.cpad, COUT=self.tail_conv.out_channels,
+                                                 COUT_PAD=16, SCALE=self.tail_scale,
+                                                 KR=kr, KG=kg, KB=kb, num_warps=self.warps)
+                elif self.out_yuv:
                     # conv + shuffle + residual + BT.709 limited-range colour, one kernel, straight into
                     # the pipe's yuv420p layout: 6 bytes per input pixel, no second pass and no cat().
                     # 4 Y in the 2H x 2W plane, then U and V in two H x W planes.
@@ -1073,7 +1106,9 @@ class Int8Body:
         import time as _t
 
         was_yuv = self.out_yuv
+        was_yuv10 = self.out_yuv10
         self.out_yuv = False
+        self.out_yuv10 = False
         t_build = t_score = 0.0
         try:
             with torch.no_grad():
@@ -1133,6 +1168,7 @@ class Int8Body:
             return best, scores
         finally:
             self.out_yuv = was_yuv
+            self.out_yuv10 = was_yuv10
 
     # ---- self-certification: the body has to prove itself on the frame it calibrated on
     def certify(self, x, bar: float = FIRST_FRAME_SANITY):
@@ -1156,10 +1192,12 @@ class Int8Body:
             # the payload path returns bytes, not an RGB tensor: the gross gate needs the tensor, so
             # turn the packing off for the one call that compares against the model
             _yuv, self.out_yuv = self.out_yuv, False
+            _yuv10, self.out_yuv10 = self.out_yuv10, False
             try:
                 got = self(x).float()
             finally:
                 self.out_yuv = _yuv
+                self.out_yuv10 = _yuv10
         diff = ((got - ref).abs() * 255.0).amax(dim=1)
         share = float((diff > 8).float().mean()) * 100.0
         return share, self.sanity_ok(share, bar)

@@ -389,6 +389,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_display_box.py": "video",
     "test_display_bridge.py": "preview",
     "test_display_channel.py": "video",
+    "test_display_raw_payload.py": "video",
     "test_display_wiring.py": "video",
     "test_export_gop.py": "video",
     "test_download_deps_trt.py": "contracts",
