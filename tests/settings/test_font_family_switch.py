@@ -5,10 +5,9 @@
 (the bundled face first) above the app's own default, the choice is persisted as `font_family`, a restart opens in it,
 and a live switch repaints the built tree without rebuilding it.
 
-The default is the face the app has always opened in: an EMPTY `font_family` means "no `UiFont` override", so the
-application face `toolkit_theme.install` states stays in force - the face every layout pin in `tests` was
-measured against. The bundled Fira Mono is always listed and reachable, but choosing it is a user act, not the
-first launch.
+The default (`font_family` empty) links to the bundled Fira Mono Medium face. The explicit System entry
+(`SYSTEM_FONT_FAMILY`) clears the override and follows the application face `toolkit_theme.install` states; other
+installed families are listed after those two entries.
 
 Red before the change: `grep -n "font" src/ui/*.py` found no selector, no persisted key and no apply, so on the
 pre-change tree `DEFAULT_FONT_FAMILY` does not import, `RveSettingsPage` has no `font_family` control, and `UiFont.family()`
@@ -37,6 +36,8 @@ BODY_LABEL = "customModelImportLabel"
 
 #: A shot at a face every desktop build carries; only used to pick a *resolvable* second family, never asserted.
 FAMILY_PREFERENCES = ("DejaVu Sans", "Liberation Sans", "Noto Sans", "FreeSans")
+#: The bundled face Default links to.
+DEFAULT_FACE = "Fira Mono Medium"
 
 
 def _settings(tmp_path):
@@ -85,7 +86,8 @@ def font_state():
     ui_font = UiFont.get_instance()
     language_before = i18n.current_language()
     yield ui_font
-    ui_font.set_family(None)
+    from src.ui.text.typography import apply_font_family, available_families
+    apply_font_family("", available_families())
     i18n.configure_i18n(language_before)
 
 
@@ -147,19 +149,22 @@ def _resolved_application_family() -> str:
 # --- the validator is the store's, and it refuses instead of crashing ---------------------------------------------
 
 
-def test_the_default_is_the_application_face_not_a_pinned_bundle():
-    """An absent value must not pin a face: it means "no override", which is the look every layout pin measured."""
+def test_the_default_links_to_the_bundled_medium_face(qapp, font_state):
+    """An absent value is Default: it applies the bundled Fira Mono Medium face, not the system face."""
     from src.ui.settings.settings_store import DEFAULT_FONT_FAMILY, validate_font_family
+    from src.ui.text.typography import apply_font_family, available_families
 
     assert DEFAULT_FONT_FAMILY == ""
     for absent in (None, "", "   "):
         assert validate_font_family(absent) == DEFAULT_FONT_FAMILY
+    assert apply_font_family("", available_families()) == ""
+    assert font_state.family() == DEFAULT_FACE
 
 
 def test_an_installed_family_is_kept():
     from src.ui.settings.settings_store import validate_font_family
 
-    assert validate_font_family("DejaVu Sans", ("DejaVu Sans", "Fira Mono")) == "DejaVu Sans"
+    assert validate_font_family("DejaVu Sans", ("DejaVu Sans", DEFAULT_FACE)) == "DejaVu Sans"
 
 
 def test_an_unknown_family_is_refused_and_named(monkeypatch):
@@ -169,7 +174,7 @@ def test_an_unknown_family_is_refused_and_named(monkeypatch):
     messages: list[str] = []
     monkeypatch.setattr(settings_store, "log", messages.append)
 
-    got = settings_store.validate_font_family("No Such Face 12345", ("Fira Mono",))
+    got = settings_store.validate_font_family("No Such Face 12345", (DEFAULT_FACE,))
     assert got == settings_store.DEFAULT_FONT_FAMILY
     assert any("No Such Face 12345" in message for message in messages), messages
 
@@ -193,7 +198,7 @@ def test_the_key_round_trips_through_the_settings_file(tmp_path):
 
 def test_the_window_opens_in_the_saved_family(qapp, tmp_path, font_state):
     """The row is restored from `settings.txt` and the built labels are painted in it."""
-    family = _other_family(qapp, _application_family())
+    family = _other_family(qapp, DEFAULT_FACE)
     settings = _settings(tmp_path)
     settings.writeSetting("font_family", family)
 
@@ -210,9 +215,9 @@ def test_a_window_without_settings_opens_in_the_default_face(qapp, font_state):
     """A bare `QMainWindow` (tests, live harness) has no store; that is the first launch, not a missing face."""
     builder, window = _build(qapp, None)
     try:
-        assert font_state.family() == _application_family()
+        assert font_state.family() == DEFAULT_FACE
         assert _combo(builder).currentData() == ""
-        assert _resolved_family(_body_label(window)) == _resolved_application_family()
+        assert _resolved_family(_body_label(window)) == DEFAULT_FACE
     finally:
         window.close()
 
@@ -229,7 +234,7 @@ def test_a_garbled_stored_family_falls_back_to_the_default(qapp, tmp_path, font_
 
     builder, window = _build(qapp, settings)
     try:
-        assert font_state.family() == _application_family()
+        assert font_state.family() == DEFAULT_FACE
         assert _combo(builder).currentData() == ""
         assert any("No Such Face 12345" in message for message in messages), messages
     finally:
@@ -239,20 +244,22 @@ def test_a_garbled_stored_family_falls_back_to_the_default(qapp, tmp_path, font_
 # --- the live path: the selector repaints the built tree, no rebuild ----------------------------------------------
 
 
-def test_the_selector_lists_the_machines_families_under_the_default(qapp, tmp_path, font_state):
-    """The row offers the app's default and then exactly what this machine reports, the bundled face first."""
+def test_the_selector_lists_default_system_and_the_machines_families(qapp, tmp_path, font_state):
+    """Default (bundled Medium), System, then the other installed families - the bundled face is not repeated."""
+    from src.ui.settings.settings_store import SYSTEM_FONT_FAMILY
     from src.ui.text.typography import available_families
 
     builder, window = _build(qapp, _settings(tmp_path))
     try:
         combo = _combo(builder)
         listed = [combo.itemData(index) for index in range(combo.count())]
-        assert listed[0] == "", "the first entry must mean 'the application's own face'"
-        assert listed[1:] == list(available_families()), (
-            "the row does not offer exactly this machine's families")
+        assert listed[0] == "", "the first entry is Default"
+        assert listed[1] == SYSTEM_FONT_FAMILY, "the second entry is System"
+        assert listed[2:] == [f for f in available_families() if f != DEFAULT_FACE], (
+            "the row does not offer exactly the non-bundled families after Default and System")
         assert combo.currentData() == ""
-        assert "Fira Mono" in listed[1:], "the bundled face is not offered"
-        assert len(listed) > 2, "the machine reports no second family, so the switch has nothing to switch to"
+        assert DEFAULT_FACE not in listed[2:], "Default already links to the bundled face"
+        assert len(listed) > 3, "the machine reports no second family, so the switch has nothing to switch to"
     finally:
         window.close()
 
@@ -274,14 +281,14 @@ def test_a_row_choice_is_pending_and_the_apply_effect_repaints_the_built_tree(qa
         page = builder.settingsPage_page
         tab = builder.settingsPage_page.rve_settings_page
         label = _body_label(window)
-        assert _resolved_family(label) == _resolved_application_family()
+        assert _resolved_family(label) == DEFAULT_FACE
 
-        family = _other_family(qapp, _application_family())
+        family = _other_family(qapp, DEFAULT_FACE)
         combo.setCurrentIndex(combo.findData(family))
         _settle(qapp)
 
-        assert font_state.family() == _application_family(), "a row change applied the face before Apply"
-        assert _resolved_family(label) == _resolved_application_family()
+        assert font_state.family() == DEFAULT_FACE, "a row change applied the face before Apply"
+        assert _resolved_family(label) == DEFAULT_FACE
         assert settings.settings["font_family"] == DEFAULT_FONT_FAMILY, "a row change persisted the face"
         assert "font_family,\n" in (tmp_path / "settings.txt").read_text(encoding="utf-8")
 
@@ -300,10 +307,10 @@ def test_a_row_choice_is_pending_and_the_apply_effect_repaints_the_built_tree(qa
         window.close()
 
 
-def test_choosing_the_default_again_returns_to_the_application_face(qapp, tmp_path, font_state):
-    """The first entry is a real choice too: it must clear the override when applied, not be skipped as "empty"."""
+def test_choosing_the_default_again_returns_to_the_bundled_face(qapp, tmp_path, font_state):
+    """The first entry is a real choice too: it applies the bundled Fira Mono Medium face."""
     settings = _settings(tmp_path)
-    family = _other_family(qapp, _application_family())
+    family = _other_family(qapp, DEFAULT_FACE)
     settings.writeSetting("font_family", family)
 
     builder, window = _build(qapp, settings)
@@ -320,8 +327,29 @@ def test_choosing_the_default_again_returns_to_the_application_face(qapp, tmp_pa
         builder._font_family_chosen(window)   # the Apply effect
         _settle(qapp)
 
-        assert font_state.family() == _application_family(), "the default entry did not drop the override"
-        assert _resolved_family(label) == _resolved_application_family(), "the built label kept the old face"
+        assert font_state.family() == DEFAULT_FACE, "the default entry did not return to the bundled face"
+        assert _resolved_family(label) == DEFAULT_FACE, "the built label kept the old face"
         assert settings.settings["font_family"] == family, "the effect wrote the store"
+    finally:
+        window.close()
+
+
+def test_choosing_system_follows_the_application_face(qapp, tmp_path, font_state):
+    """The System entry clears the UiFont override and follows QApplication.font()."""
+    from src.ui.settings.settings_store import SYSTEM_FONT_FAMILY
+
+    builder, window = _build(qapp, _settings(tmp_path))
+    try:
+        combo = _combo(builder)
+        label = _body_label(window)
+        assert _resolved_family(label) == DEFAULT_FACE
+
+        combo.setCurrentIndex(combo.findData(SYSTEM_FONT_FAMILY))
+        _settle(qapp)
+        builder._font_family_chosen(window)
+        _settle(qapp)
+
+        assert font_state.family() == _application_family()
+        assert _resolved_family(label) == _resolved_application_family()
     finally:
         window.close()

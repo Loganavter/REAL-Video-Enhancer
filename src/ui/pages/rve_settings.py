@@ -149,11 +149,17 @@ class RveSettingsPage:
         # QComboBox's own policy: as wide as its longest item, exactly as tall as its hint - the same statement as
         # the language row, so the two neighbouring controls cannot drift apart.
         self.font_family.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        # The first entry is the app's own default face - an empty value means "no family override", so `UiFont`
-        # follows the face the theme states. The bundled face is the first INSTALLED family after it
-        # (`available_families`), so it is always reachable even on a host whose font listing lags.
+        # Default is the bundled Fira Mono Medium face (the "link" to the one shipped face); System clears the
+        # override so UiFont follows the application face. The bundled family is not repeated as a third spelling;
+        # the remaining entries are the families this machine reports.
+        from ..text import bundled_fonts
+        from ..settings.settings_store import SYSTEM_FONT_FAMILY
+
         self.font_family.addItem(QCoreApplication.translate("MainWindow", u"Default", None), "")
+        self.font_family.addItem(QCoreApplication.translate("MainWindow", u"System", None), SYSTEM_FONT_FAMILY)
         for _family in available_families():
+            if _family == bundled_fonts.FAMILY:
+                continue
             self.font_family.addItem(_family, _family)
         self.fontFamilyLayout.addWidget(self.font_family)
         self.verticalLayout_20.addLayout(self.fontFamilyLayout)
@@ -257,6 +263,7 @@ class RveSettingsPage:
         self.theme.setItemText(0, QCoreApplication.translate("MainWindow", u"Dark", None))
         self.theme.setItemText(1, QCoreApplication.translate("MainWindow", u"Light", None))
         self.font_family.setItemText(0, QCoreApplication.translate("MainWindow", u"Default", None))
+        self.font_family.setItemText(1, QCoreApplication.translate("MainWindow", u"System", None))
         self.openRVEFolderBtn.setText(QCoreApplication.translate("MainWindow", u"Open RVE Folder", None))
         # A tooltip is a catalogue document assembled from parts (`src/ui/text/i18n.py::tooltip`): it is rebuilt here with
         # the labels, not left at the language the page was built in.

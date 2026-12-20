@@ -106,8 +106,9 @@ def available_families() -> tuple[str, ...]:
         # No Qt application yet: there is no list to read, and asking `QFontDatabase` would abort the process.
         return ()
     families = [family for family in bundled_fonts.ensure() if family]
+    aliases = set(getattr(bundled_fonts, "ALIASES", ()))
     for family in QFontDatabase.families():
-        if family and family not in families:
+        if family and family not in families and family not in aliases:
             families.append(family)
     return tuple(families)
 
@@ -121,17 +122,29 @@ def apply_font_family(family: str | None, available=None) -> str:
     rebuild. The builder (:mod:`src.ui.shell.window`) calls this for the saved value at startup and the RVE Settings
     row calls it for a live choice; nothing else may touch the family.
 
-    ``family`` is validated first (:func:`settings_store.validate_font_family`): blank or unknown falls back to the
-    app's default face (an empty override, so ``UiFont`` follows ``QApplication.font()`` again), with the refused name
-    in the log, so a garbled ``settings.txt`` cannot ask Qt for a missing face.
+    ``family`` is validated first (:func:`settings_store.validate_font_family`): blank is the Default entry, which
+    links to the bundled ``Fira Mono Medium`` face; ``SYSTEM_FONT_FAMILY`` clears the override so ``UiFont`` follows
+    ``QApplication.font()`` again; an unknown name falls back to the bundled default with the refused name in the
+    log, so a garbled ``settings.txt`` cannot ask Qt for a missing face. If the bundle itself failed to register,
+    Default falls back to the application face.
     """
     from sli_ui_toolkit.managers import UiFont
 
-    from ..settings.settings_store import validate_font_family
+    from ..settings.settings_store import SYSTEM_FONT_FAMILY, validate_font_family
 
     resolved = validate_font_family(family, available)
-    UiFont.get_instance().set_family(resolved or None)
-    return resolved
+    if resolved == SYSTEM_FONT_FAMILY:
+        UiFont.get_instance().set_family(None)
+        return resolved
+    if resolved:
+        UiFont.get_instance().set_family(resolved)
+        return resolved
+    from . import bundled_fonts
+
+    bundled = bundled_fonts.FAMILY
+    face = bundled if (available is None or bundled in available) else None
+    UiFont.get_instance().set_family(face)
+    return "" if face else resolved
 
 
 def _is_toolkit_text(widget) -> bool:

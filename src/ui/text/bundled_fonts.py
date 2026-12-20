@@ -1,9 +1,10 @@
 """The fonts RVE ships with itself, registered once per process.
 
-Why this exists: the Home page's 25 pt display label asks for the family ``Fira Mono``
-(``src/ui/text/typography.py::DISPLAY_PT``, ``src/ui/pages/home_page.py``). A host that has Fira **Code** installed but
-not Fira **Mono** answers ``fc-match "Fira Mono"`` with ``NotoSans-Regular``, and Qt then paints the heading in the
-wrong face without a word. The user decided to bundle the face rather than accept the fallback.
+Why this exists: the app's own display and monospace face is the bundled **Fira Mono Medium**
+(``src/ui/text/typography.py::DISPLAY_PT``, ``src/ui/pages/home_page.py``, and the default UI face). A host that has
+Fira **Code** installed but not Fira **Mono** answers ``fc-match "Fira Mono"`` with ``NotoSans-Regular``, and Qt then
+paints the heading in the wrong face without a word. The user decided to bundle the Medium face rather than accept the
+fallback; Regular and Bold are not shipped (Medium is the one face the app uses).
 
 ``ensure()`` is the one entry point. It is idempotent: the first call loads the bundled TTFs with
 ``QFontDatabase.addApplicationFont`` and caches the family names Qt reports; every later call returns the same tuple
@@ -20,12 +21,11 @@ import logging
 import os
 import threading
 
-#: Every file in ``fonts/`` that carries the face, in the order it should be loaded (regular first).
-FONT_FILES: tuple[str, ...] = (
-    "FiraMono-Regular.ttf",
-    "FiraMono-Medium.ttf",
-    "FiraMono-Bold.ttf",
-)
+#: The one bundled face: Medium. The upstream file also exposes the legacy family alias ``Fira Mono``; the app
+#: canonicalises it to ``Fira Mono Medium`` so the selector offers one bundled face, not two spellings of it.
+FAMILY: str = "Fira Mono Medium"
+ALIASES: tuple[str, ...] = ("Fira Mono",)
+FONT_FILES: tuple[str, ...] = ("FiraMono-Medium.ttf",)
 
 #: The directory the bundled files live in, next to this module.
 FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
@@ -72,11 +72,13 @@ def ensure() -> tuple[str, ...]:
                     _LOG.warning("bundled fonts: Qt refused to load %s", path)
                     continue
                 for family in QFontDatabase.applicationFontFamilies(font_id):
-                    if family and family not in found:
+                    if family and family not in ALIASES and family not in found:
                         found.append(family)
         except Exception as exc:  # never let a font file cost the application its window
             _LOG.warning("bundled fonts: registration failed: %s", exc)
             return ()
 
+        if FAMILY in found:
+            found = [FAMILY]
         _FAMILIES = tuple(found)
         return _FAMILIES

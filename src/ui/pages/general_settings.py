@@ -98,7 +98,7 @@ ENCODER_SOURCE_ROW = "encoder"
 ENCODER_SOURCE_COMMAND = "encoder_command"
 
 #: The pane's values are aligned digits that must not jitter while a run counts, so they keep one monospace face.
-INFO_MONO_FAMILY = "Fira Mono"
+INFO_MONO_FAMILY = "Fira Mono Medium"
 
 #: The pane's own DESIGN geometry (the chosen mockup, variant A). The column's WIDTH is the page's (never stated
 #: here); these are only the insets the three blocks breathe with.
