@@ -31,7 +31,6 @@ from src.Util import (
     getOSInfo,
     getRAMAmount,
     getCPUInfo,
-    getAvailableDiskSpace,
     FileHandler,
     log,
     createDirectory
@@ -314,27 +313,15 @@ class MainWindow(QMainWindow):
         self.QConnect()
         # set up tabs
         self.page_handles.general.backendComboBox.addItems(self.backends)
-        printOut = (
-            "System Information:\n"
-            + "OS: "
-            + getOSInfo()
-            + "\n"
-            + "CPU: "
-            + getCPUInfo()
-            + "\n"
-            + "RAM: "
-            + getRAMAmount()
-            + "\n"
-            + "Available Disk Space: "
-            + str(round(getAvailableDiskSpace(), 2))
-            + "GB"
-            + "\n"
-            + "\nSoftware Information:\n"
-            + f"REAL Video Enhancer Version: {version}\n"
-            + f"Python Version: {Python().get_version()}\n"
-            + f"Utilizing local backend: {USE_LOCAL_BACKEND}\n"
-            + f"Working Directory: {CWD}\n"
-            + self.fullOutput
+        printOut = startup_io.format_system_report(
+            os_info=getOSInfo(),
+            cpu_info=getCPUInfo(),
+            ram_info=getRAMAmount(),
+            app_version=version,
+            python_version=Python().get_version(),
+            local_backend=USE_LOCAL_BACKEND,
+            working_directory=CWD,
+            backend_output=self.fullOutput,
         )
         self.page_handles.home.systemInfoText.setText(printOut)
         log(printOut)
