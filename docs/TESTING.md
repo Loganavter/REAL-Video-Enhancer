@@ -105,3 +105,8 @@ and nothing else, so a copied `--randomly-seed=...` / `--timeout=...` would kill
 `pytest.ini` documents this. In place of `pytest-timeout`, `tests/conftest.py` arms a stdlib
 `faulthandler.dump_traceback_later()` per test (`RVE_TEST_HANG_S`, default 300 s) which prints every thread's stack on
 overrun and never fails the test. Collection order is already deterministic, so nothing has to be pinned.
+
+## Performance benchmarks
+
+This page covers the test suite only. Performance measurement, the TensorRT-RTX vs standard TensorRT
+auto-selection map and the stack-update benchmark gate live in [BENCHMARKING.md](BENCHMARKING.md).
