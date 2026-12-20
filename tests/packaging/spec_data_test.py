@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+import spec_data
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _names_by_dest(entries):
+    grouped = {}
+    for source, dest in entries:
+        grouped.setdefault(dest, set()).add(Path(source).name)
+    return grouped
+
+
+def test_app_data_collects_every_required_root():
+    entries = spec_data.collect_app_data(REPO_ROOT)
+    grouped = _names_by_dest(entries)
+
+    # Shaders: every .qsb on disk lands under its package path.
+    qsb_files = sorted((REPO_ROOT / "src/preview/widgets/shaders").glob("*.qsb"))
+    assert qsb_files
+    shader_names = {path.name for path in qsb_files}
+    assert shader_names <= grouped["src/preview/widgets/shaders"]
+    for source, dest in entries:
+        if dest == "src/preview/widgets/shaders":
+            assert source.endswith(".qsb")
+
+    # Fonts: Fira Mono Medium only, with README/OFL, path preserved.
+    font_names = grouped["src/ui/text/fonts"]
+    assert "FiraMono-Medium.ttf" in font_names
+    assert "README.md" in font_names
+    assert [name for name in font_names if name.lower().endswith((".ttf", ".otf"))] == [
+        "FiraMono-Medium.ttf"
+    ]
+
+    # Tile preview loops.
+    tile_names = grouped["assets/tiles"]
+    assert "interp.webp" in tile_names
+    assert "upscale.webp" in tile_names
+    for source, dest in entries:
+        if dest == "assets/tiles":
+            assert source.endswith(".webp")
+
+    # i18n packs keep their language subdirectories.
+    assert "pack.json" in grouped["src/ui/text/i18n_packs/en"]
+    assert "pack.json" in grouped["src/ui/text/i18n_packs/ru"]
+
+    # Root files resolved by HomeTab / licensing.
+    assert "CHANGELOG.md" in grouped["."]
+    assert "LICENSE" in grouped["."]
+    assert "qt.conf" in grouped["."]
+    assert "logo-v2.ico" in grouped["icons"]
+
+
+def test_required_app_data_categories():
+    groups = spec_data.required_app_data(REPO_ROOT)
+    for category in ("shaders", "fonts", "tiles", "i18n_packs", "changelog", "license"):
+        assert category in groups
+        assert groups[category], f"{category} has no discovered source files"
+    assert "src/ui/text/fonts/FiraMono-Medium.ttf" in groups["fonts"]
+    assert "src/ui/text/i18n_packs/en/pack.json" in groups["i18n_packs"]
+    assert "src/ui/text/i18n_packs/ru/pack.json" in groups["i18n_packs"]
+    assert groups["changelog"] == ("CHANGELOG.md",)
+    assert groups["license"] == ("LICENSE",)
+    assert all(path.endswith(".qsb") for path in groups["shaders"])
+
+
+def test_collect_tree_filters_and_preserves_structure(scratch):
+    root = scratch()
+    (root / "nested").mkdir(parents=True)
+    (root / "a.qsb").write_bytes(b"a")
+    (root / "ignore.txt").write_text("x", encoding="utf-8")
+    (root / "nested" / "b.qsb").write_bytes(b"b")
+
+    collected = spec_data.collect_tree(root, "shaders", include_suffixes={".QSB"})
+    pairs = {(Path(source).name, dest) for source, dest in collected}
+    assert pairs == {
+        ("a.qsb", "shaders"),
+        ("b.qsb", "shaders/nested"),
+    }
+
+
+def test_collect_toolkit_data_from_synthetic_install(scratch):
+    toolkit_root = scratch() / "site"
+    icons = toolkit_root / "sli_ui_toolkit" / "resources" / "assets" / "icons"
+    shaders = (
+        toolkit_root
+        / "sli_ui_toolkit"
+        / "ui"
+        / "widgets"
+        / "composite"
+        / "gpu_fill"
+        / "shaders"
+    )
+    (icons / "dark").mkdir(parents=True)
+    shaders.mkdir(parents=True)
+    (icons / "home.svg").write_text("<svg/>", encoding="utf-8")
+    (icons / "dark" / "copy.svg").write_text("<svg/>", encoding="utf-8")
+    (icons / "notes.txt").write_text("not data", encoding="utf-8")
+    (shaders / "fill.vert.qsb").write_bytes(b"shader")
+    (shaders / "source.frag").write_text("not qsb", encoding="utf-8")
+
+    entries = spec_data.collect_toolkit_data(toolkit_root)
+    pairs = {(Path(source).name, dest) for source, dest in entries}
+    assert pairs == {
+        ("home.svg", "sli_ui_toolkit/resources/assets/icons"),
+        ("copy.svg", "sli_ui_toolkit/resources/assets/icons/dark"),
+        ("fill.vert.qsb", "sli_ui_toolkit/ui/widgets/composite/gpu_fill/shaders"),
+    }
+
+    required = spec_data.required_toolkit_data(toolkit_root)
+    assert set(required["toolkit_icons"]) == {
+        "sli_ui_toolkit/resources/assets/icons/home.svg",
+        "sli_ui_toolkit/resources/assets/icons/dark/copy.svg",
+    }
+    assert required["toolkit_shaders"] == (
+        "sli_ui_toolkit/ui/widgets/composite/gpu_fill/shaders/fill.vert.qsb",
+    )
+
+
+def test_collect_toolkit_data_missing_package_is_empty(scratch):
+    assert spec_data.collect_toolkit_data(scratch()) == []
+    required = spec_data.required_toolkit_data(scratch())
+    assert required == {"toolkit_icons": (), "toolkit_shaders": ()}
+
+
+def test_discover_project_submodules_covers_dynamic_packages():
+    modules = set(spec_data.discover_project_submodules(REPO_ROOT))
+    assert "src.devtools" in modules
+    assert "src.ui.tabs.HomeTab" in modules
+    assert "src.ui.pages.home_page" in modules
+    assert "src.ui.theme.toolkit_boot" in modules
+    assert "src.ui.text.i18n" in modules
+    assert all(module == "src" or module.startswith("src.") for module in modules)
+
+
+def test_spec_is_valid_python_and_wires_required_collection():
+    spec_path = REPO_ROOT / "build" / "rve.spec"
+    text = spec_path.read_text(encoding="utf-8")
+    compile(text, str(spec_path), "exec")
+    assert "REAL-Video-Enhancer.py" in text
+    assert "collect_app_data" in text
+    assert "collect_toolkit_data" in text
+    assert "collect_pyside6_data" in text
+    assert "collect_pyside6_binaries" in text
+    assert 'collect_submodules("sli_ui_toolkit")' in text
+    assert "discover_project_submodules" in text
+    assert "BUILD_CONSOLE" in text
+    assert "console=BUILD_CONSOLE" in text
+    assert "logo-v2.ico" in text
+    assert "pathex=[str(REPO_ROOT)" in text
+    assert "runtime_hooks=" in text
