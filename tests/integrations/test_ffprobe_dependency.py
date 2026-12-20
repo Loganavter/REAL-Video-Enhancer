@@ -222,3 +222,30 @@ def test_ffprobe_is_a_dependency_defined_after_ffmpeg():
     assert "FFMpeg" in names and "FFProbe" in names
     assert names.index("FFProbe") == names.index("FFMpeg") + 1
     assert issubclass(DownloadDeps.FFProbe, DownloadDeps.Dependency)
+
+
+def test_dependency_installed_predicates_follow_installed_artifacts(tmp_path, monkeypatch):
+    monkeypatch.setattr(DownloadDeps.FFProbe, "download_path", str(tmp_path / "ffprobe_archive"))
+    probe = DownloadDeps.FFProbe()
+    probe.installed_path = str(tmp_path / "bin" / "ffprobe")
+    assert probe.is_installed() is False
+    Path(probe.installed_path).parent.mkdir()
+    Path(probe.installed_path).write_text("probe", encoding="utf-8")
+    assert probe.is_installed() is True
+
+    monkeypatch.setattr(DownloadDeps.Python, "download_path", str(tmp_path / "python" / "python.tar.gz"))
+    monkeypatch.setattr(DownloadDeps, "PYTHON_EXECUTABLE_PATH", str(tmp_path / "python" / "python3"))
+    python_dep = DownloadDeps.Python()
+    assert python_dep.is_installed() is False
+    Path(DownloadDeps.PYTHON_EXECUTABLE_PATH).parent.mkdir(parents=True, exist_ok=True)
+    Path(DownloadDeps.PYTHON_EXECUTABLE_PATH).write_text("python", encoding="utf-8")
+    assert python_dep.is_installed() is True
+
+    monkeypatch.setattr(DownloadDeps.Backend, "download_path", str(tmp_path / "backend.tar.gz"))
+    monkeypatch.setattr(DownloadDeps, "USE_LOCAL_BACKEND", False)
+    monkeypatch.setattr(DownloadDeps, "BACKEND_PATH", str(tmp_path / "backend"))
+    backend = DownloadDeps.Backend()
+    assert backend.is_installed() is False
+    Path(DownloadDeps.BACKEND_PATH).mkdir()
+    (Path(DownloadDeps.BACKEND_PATH) / "rve-backend.py").write_text("", encoding="utf-8")
+    assert backend.is_installed() is True

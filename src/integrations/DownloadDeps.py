@@ -53,6 +53,10 @@ class Dependency(ABC):
     @abstractmethod
     def download(self) -> None: ...
 
+    def is_installed(self) -> bool:
+        """Whether this dependency's installed artifact is already present on disk."""
+        return bool(self.installed_path) and os.path.exists(str(self.installed_path))
+
     def get_if_update_available(self) -> bool: ...
     def update_if_updates_available(self) -> None: ...
 
@@ -62,6 +66,8 @@ class Backend(Dependency):
     download_path = os.path.join(CWD, "backend.tar.gz")
     installed_path = BACKEND_PATH
 
+    def is_installed(self) -> bool:
+        return USE_LOCAL_BACKEND or os.path.isfile(os.path.join(BACKEND_PATH, "rve-backend.py"))
 
     def get_download_link(self) -> str:
         backend_url = f"https://github.com/TNTwise/REAL-Video-Enhancer/releases/download/RVE-{version}/backend-v{version}.tar.gz"
@@ -108,6 +114,9 @@ class Python(Dependency):
     download_path = os.path.join(CWD, "python", "python.tar.gz")
     installed_path = PYTHON_DIRECTORY
     is_update_available: bool
+
+    def is_installed(self) -> bool:
+        return os.path.isfile(PYTHON_EXECUTABLE_PATH)
 
     def get_download_link(self) -> str:
         link = f"https://github.com/TNTwise/REAL-Video-Enhancer-models/releases/download/models/cpython-{PYTHON_VERSION}+20250317-"
