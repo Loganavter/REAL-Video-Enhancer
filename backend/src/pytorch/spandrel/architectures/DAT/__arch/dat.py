@@ -268,6 +268,10 @@ class Spatial_Attention(nn.Module):
 
         # use mask for shift window
         if mask is not None:
+            # calculate_mask() builds its mask in the model's default float32: cast it to attn's
+            # own dtype so a fused fp16/precision-cast attention stays in one dtype. Adding a
+            # float32 mask promotes attn to float32 and `attn @ v` then fails on the fp16 v.
+            mask = mask.to(device=attn.device, dtype=attn.dtype)
             nW = mask.shape[0]
             attn = attn.view(B, nW, self.num_heads, N, N) + mask.unsqueeze(1).unsqueeze(
                 0
@@ -949,9 +953,9 @@ class DAT(nn.Module):
         self.img_range = img_range
         if in_chans == 3:
             rgb_mean = (0.4488, 0.4371, 0.4040)
-            self.mean = torch.Tensor(rgb_mean).view(1, 3, 1, 1)
+            self.register_buffer('mean', torch.Tensor(rgb_mean).view(1, 3, 1, 1), persistent=False)
         else:
-            self.mean = torch.zeros(1, 1, 1, 1)
+            self.register_buffer('mean', torch.zeros(1, 1, 1, 1), persistent=False)
         self.upscale = upscale
         self.upsampler = upsampler
 
@@ -1053,7 +1057,6 @@ class DAT(nn.Module):
         """
         Input: x: (B, C, H, W)
         """
-        self.mean = self.mean.type_as(x)
         x = (x - self.mean) * self.img_range
 
         if self.upsampler == "pixelshuffle":

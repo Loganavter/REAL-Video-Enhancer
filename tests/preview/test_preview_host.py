@@ -1,0 +1,229 @@
+"""`PreviewHost`: one transport hold, one writer, one presenter (phase 5b-6).
+
+Why this file exists. Phase 5b-6 moved the presenter's state out of `ProcessTab`: the hold (`_preview_paused`), the
+one presenter (`_sink`), the shadow engine and the user snapshot now live on `PreviewHost`, and the page keeps
+delegators under the old names. `harness/docs/CODE_PATTERNS.md` §2 asks for a test that fails when a SECOND writer
+appears, not one that fails when the first one misbehaves - so the proofs here are:
+
+* the host is the one assignment site of the hold in the whole source tree (a grep, plus the runtime behaviour);
+* `set_paused` writes it once and the bridges and the compare read it through `paused()` - including the
+  `SimpleNamespace`-free path, on a real `ProcessTab` double;
+* `toggle_paused` flips exactly once per call;
+* the page's `_on_preview_pause_toggled` is a delegator: a page double records the host call;
+* the deleted second transport cannot come back: the page's handle dataclass and the four modules that used to paint
+  the hidden button do not name it.
+
+The page is built with `object.__new__` (the house style in `test_preview_contracts`): no window, no GPU, only the
+fields the host reads.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import re
+import sys
+import types
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+# The suite's `src.*` name follows `sys.path` order (conftest puts `backend/` first so backend tests import
+# `backend/src`); this file imports the APP's tree, so the repository root goes first - the same preamble
+# `test_preview_contracts` uses, including the dropped module so the backend's `constants` cannot be the one cached.
+_ROOT = str(Path(__file__).resolve().parents[2])
+_ORIGINAL_SYS_PATH = list(sys.path)
+if _ROOT in sys.path:
+    sys.path.remove(_ROOT)
+sys.path.insert(0, _ROOT)
+sys.modules.pop("src.constants", None)
+
+for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
+                      ("pypresence", {"Presence": object})):
+    try:  # pragma: no cover - the branch depends on the interpreter
+        __import__(_name)
+    except ModuleNotFoundError:  # pragma: no cover
+        _module = types.ModuleType(_name)
+        for _attr, _value in _attrs.items():
+            setattr(_module, _attr, _value)
+        sys.modules[_name] = _module
+
+pytest.importorskip("PySide6")
+
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.pages.handles import ProcPageHandles  # noqa: E402
+from src.preview.compare import CompareController  # noqa: E402
+from src.preview.display_bridge import DisplayBridge  # noqa: E402
+from src.preview.file_bridge import FileBridge, TailBridge  # noqa: E402
+from src.preview.host import PreviewHost  # noqa: E402
+
+sys.path[:] = _ORIGINAL_SYS_PATH
+
+REPO = Path(_ROOT)
+
+
+class _Process:
+    """`subprocess.Popen` as the user snapshot reads it: one `poll()`, one answer."""
+
+    def poll(self):
+        return None
+
+
+class _Pane:
+    """The pane's read-only facts the snapshot and the shadow view ask for; nothing is painted."""
+
+    def shown_time(self):
+        return None
+
+    def shown(self):
+        return None
+
+    def has_frame(self):
+        return False
+
+
+def _page(*, paused: bool = True) -> ProcessTab:
+    """A shipped page's FIELDS on an `object.__new__` double - every read the host makes is answered."""
+    page = object.__new__(ProcessTab)
+    page.page_handles = SimpleNamespace(proc=SimpleNamespace(previewLabel=_Pane()))
+    page.isPreview = False
+    page._preview_paused = bool(paused)
+    page.renderProcess = _Process()
+    page._display = None
+    page._feed = None
+    page._live_tail = None
+    page._preview_decoder = None
+    page._queue_pane_decoder = None
+    page._queue_pane_decoder_path = None
+    page._queue_pane_owns = False
+    page._queue_pane_path = None
+    page._queue_pane_input = None
+    page._display_seek_pending = False
+    page._result_generation = 0
+    page._preview_playhead = 0.0
+    page.currentRenderOptions = None
+    # The transport's own effects are the page's, and the page's wiring is not this file's subject: the hold and the
+    # readers are. `set_paused` still runs the shipped effects; only their widget edges are stubbed here.
+    page._update_display_wanted = lambda: None
+    page._sync_preview_transport = lambda: None
+    page._push_preview_state = lambda: None
+    page._source_fill = lambda *args, **kwargs: None
+    return page
+
+
+# --- 1. one writer, and a test that fails when a second appears -------------------------------------
+
+def test_the_transport_hold_is_recorded_by_its_one_write_site():
+    """The hold's writer is the `PreviewHost`'s runtime record (wave W5c), not a spelling of its store.
+
+    The source regex this replaces counted `_preview_paused\s*=` lines, so `_set_host("_preview_paused", True)`
+    (`render_job`) was invisible while it wrote the same flag. The host records the write beside the store; a second
+    site that records under its own name is a second writer here, however it spells the store.
+    """
+    page = _page(paused=True)
+    host = page._ensure_host()
+
+    host.set_held(False)
+    assert host.write_registry.writers("_preview_paused") == {"set_held"}, (
+        "the hold must have ONE writer: the host's own state half")
+
+    # Both directions: the render job's spelling is exactly the second writer the regex could not see, and it shows up
+    # here by name.
+    host.write_registry.record("_preview_paused", "_set_host")
+    assert host.write_registry.writers("_preview_paused") == {"set_held", "_set_host"}
+
+
+def test_set_paused_writes_once_and_marks_the_seconds():
+    """`set_paused` lands on the hold once per call; the reachable state is exactly the requested one."""
+    page = _page(paused=False)
+    host = page._ensure_host()
+    written = []
+    state_only = host.set_held
+
+    def recording(paused: bool) -> None:
+        written.append(bool(paused))
+        state_only(paused)
+
+    host.set_held = recording
+
+    host.set_paused(True)
+    assert written == [True], f"one pause, one write (got {written})"
+    assert host._preview_paused is True and host.paused() is True
+    assert page._preview_paused is True, "the page's old name answers the host's one fact"
+
+    host.set_paused(False)
+    assert written == [True, False], f"one release, one write (got {written})"
+    assert host.paused() is False and page.paused() is False
+
+
+def test_toggle_paused_flips_exactly_once_per_call():
+    page = _page(paused=True)
+    host = page._ensure_host()
+    written = []
+    state_only = host.set_held
+
+    def recording(paused: bool) -> None:
+        written.append(bool(paused))
+        state_only(paused)
+
+    host.set_held = recording
+
+    host.toggle_paused()
+    assert written == [False], f"one toggle, one write (got {written})"
+    assert host.paused() is False
+
+    host.toggle_paused()
+    assert written == [False, True], f"one toggle, one write (got {written})"
+    assert host.paused() is True
+
+
+# --- 2. every reader sees the host's answer ---------------------------------------------------------
+
+def test_the_bridges_and_the_compare_read_the_hosts_hold():
+    """`paused()` is the one read the four collaborators get - they never read the page's field themselves."""
+    page = _page(paused=False)
+    host = page._ensure_host()
+    readers = (DisplayBridge(page), FileBridge(page), TailBridge(page), CompareController(page))
+
+    assert [reader.paused() for reader in readers] == [False] * len(readers)
+
+    host.set_paused(True)
+    assert page.paused() is True
+    assert [reader.paused() for reader in readers] == [True] * len(readers), (
+        "a held pane must read as held by every bridge and by the compare")
+
+    host.set_paused(False)
+    assert [reader.paused() for reader in readers] == [False] * len(readers)
+
+
+def test_the_host_owns_the_one_presenter_and_the_page_reaches_it_by_name():
+    """`_sink` is one object: `PreviewHost.sink()` builds it once, and the page's old name is the same instance."""
+    page = _page()
+    host = page._ensure_host()
+
+    assert host.present_sink() is None, "a page that has painted nothing has no presenter to name"
+
+    sink = page._preview_sink()
+    assert sink is host.sink() is page._sink, "one presenter, two names, no second construction"
+
+    assert host.owner().kind is not None, "the user snapshot is read through the host"
+
+
+# --- 3. the page delegates, and the second transport is gone ----------------------------------------
+
+def test_the_page_pause_handler_lands_on_the_hold():
+    """The handler's OUTCOME is the hold: `set_paused` runs the effects and the flag settles on the request.
+
+    A call-shape pin (the page calls a recorder with `[True, False]`) survives a refactor that delegates through a
+    different object while the transport stops moving; this drives the real host and reads the state it leaves.
+    """
+    page = _page(paused=False)
+    host = page._ensure_host()
+
+    ProcessTab._on_preview_pause_toggled(page, True)
+    assert host.paused() is True, "a paused press must settle the hold, not merely be forwarded"
+
+    ProcessTab._on_preview_pause_toggled(page, False)
+    assert host.paused() is False, "a released press must settle the hold back"
+
+

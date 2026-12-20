@@ -1,0 +1,613 @@
+"""Preflight engine-build mode: TensorRT-RTX fast build vs standard TensorRT best runtime.
+
+The measured trade on RTX 4060 Ti (harness trt-opt-levels + 2026-12-18 remeasure):
+
+    model                 standard TRT build   RTX build   standard ms   RTX ms
+    RealESRGAN Compact    38.03 s               1.43 s      10.82         20.17
+    ESRGAN 64nf23nb       1693.2 s              14.3 s      416.70        660.33
+    OmniSR 64nf5nr        2636.9 s              14.6 s      278.10        327.04
+    SCUNet                1022.3 s              23.9 s      175.86        123.63
+    DRUNet                ~983 s (720p)          2.0 s      62.2          79.7
+    SwinIR-M              unknown               30.9 s      unknown       1772.6
+    DAT                   unknown               68.0 s      unknown       3606.1
+
+"fast" is the RTX builder (seconds to build, usually a little slower per frame);
+"best" is the full TensorRT builder (minutes to hours to build, usually faster per frame).
+"auto" is a rough total-time estimate for the clip: build wait + frames x per-frame time.
+If the model or its standard-TensorRT build/runtime is unmeasured, "auto" picks "fast",
+because an unknown wait is the worst thing to make the user sit through.
+
+Cache-aware policy: the caller can state which TensorRT flavors are available in this
+process and which flavors already have a compatible cached engine. A cache hit is decided
+before any build estimate: there is no build wait for that flavor, so it is preferred over
+building the other stack (unless RVE_TRT_FLAVOR pins a flavor, which is never switched).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+from numbers import Real
+from typing import Iterable
+
+MODES = ("auto", "fast", "best")
+
+FLAVORS = ("standard", "rtx")
+FLAVOR_STANDARD = "standard"
+FLAVOR_RTX = "rtx"
+MODE_TO_FLAVOR = {"fast": FLAVOR_RTX, "best": FLAVOR_STANDARD}
+FLAVOR_TO_MODE = {FLAVOR_RTX: "fast", FLAVOR_STANDARD: "best"}
+
+#: All anchors are stated at one shape and scaled by pixel count (rough linear estimate).
+_ANCHOR_PX = 854 * 480
+
+#: arch -> list of (params, best_build_s, best_ms, fast_build_s, fast_ms) at 854x480.
+#: None for best_* means the standard build was never measured (or never finished).
+_PROFILES: dict[str, list[tuple[int, float | None, float | None, float | None, float | None]]] = {
+    "RealESRGAN Compact": [
+        (603532, 38.03, 10.82, 1.43, 20.17),
+    ],
+    "ESRGAN": [
+        (16700867, 1693.214, 416.70, 14.32, 660.33),
+    ],
+    "OmniSR": [
+        (805376, 2636.874, 278.10, 14.64, 327.04),
+    ],
+    "SCUNet": [
+        (17946072, 1022.306, 175.86, 23.90, 123.63),
+    ],
+    "DRUNet": [
+        # 720p anchors divided by 2.248 (pixels relative to 854x480) to state one shape.
+        (32640960, 437.0, 27.66, 0.91, 35.42),
+    ],
+    "SwinIR": [
+        (11723659, None, None, 30.90, 1772.62),
+        (932328, None, None, 20.08, 339.64),
+    ],
+    "DAT": [
+        (11220231, None, None, 67.99, 3606.14),
+    ],
+}
+
+#: Optional generation-specific anchor overrides.  The base ``_PROFILES`` table
+#: was measured on Ada (RTX 4060 Ti, CC 8.9); a generation with no entry for
+#: this architecture falls back to that table.  Add a generation table when a
+#: full same-session matrix for that NVIDIA generation has been measured.
+_GENERATION_PROFILES: dict[str, dict[str, list[tuple[int, float | None, float | None, float | None, float | None]]]] = {
+    "turing": {},
+    "ampere": {},
+    "ada": {},
+    "blackwell": {},
+}
+
+
+def normalize_mode(value: str | None) -> str:
+    """A stored/requested mode as one of MODES; unknown values mean "auto"."""
+    text = str(value or "").strip().lower()
+    return text if text in MODES else "auto"
+
+
+def normalize_flavor(value: object) -> str | None:
+    """``standard``/``rtx`` or None for auto/unknown (policy input, never raises)."""
+    text = str(value or "").strip().lower()
+    return text if text in FLAVORS else None
+
+
+def _capability_pair(value: object) -> tuple[int, int] | None:
+    if isinstance(value, (tuple, list)) and len(value) >= 2:
+        try:
+            return int(value[0]), int(value[1])
+        except (TypeError, ValueError):
+            return None
+    text = str(value or "").strip().replace(",", ".")
+    if not text:
+        return None
+    parts = text.split(".")
+    try:
+        major = int(parts[0])
+        minor = int(parts[1]) if len(parts) > 1 else 0
+    except (TypeError, ValueError):
+        return None
+    return major, minor
+
+
+def generation_for_capability(capability: object) -> str | None:
+    """Map an NVIDIA compute capability (``"8.9"`` or ``(8, 9)``) to a generation.
+
+    Unknown capabilities return ``None``; callers then use the base profile table.
+    """
+    pair = _capability_pair(capability)
+    if pair is None:
+        return None
+    major, minor = pair
+    if major == 7 and minor >= 5:
+        return "turing"
+    if major == 8:
+        return "ada" if minor >= 9 else "ampere"
+    if major in (10, 12):
+        return "blackwell"
+    return None
+
+
+def normalize_generation(value: object) -> str | None:
+    """A generation name (or a capability string/tuple) or None for auto/unknown."""
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if not text:
+        return None
+    if text in _GENERATION_PROFILES:
+        return text
+    by_cap = generation_for_capability(value)
+    return by_cap if by_cap is not None else text
+
+
+def _normalize_flavors(values: Iterable[object] | None) -> tuple[str, ...] | None:
+    if values is None:
+        return None
+    found: list[str] = []
+    for value in values:
+        flavor = normalize_flavor(value)
+        if flavor is not None and flavor not in found:
+            found.append(flavor)
+    return tuple(found)
+
+
+def candidate_flavors(
+    runtime_flavor: object | None = None,
+    installed_flavors: Iterable[object] | None = None,
+    pinned_flavor: object | None = None,
+) -> tuple[str, ...]:
+    """The flavors this process may select for a cache lookup.
+
+    A hard ``RVE_TRT_FLAVOR`` pin wins; otherwise an already-imported runtime stack is
+    the only stack that can run in this process; without one, the installed vendor roots
+    are the candidates (``standard`` first); a legacy checkout with no roots falls back to
+    ``standard`` (the handler still performs its own runtime check).
+    """
+    pin = normalize_flavor(pinned_flavor)
+    if pin is not None:
+        return (pin,)
+    runtime = normalize_flavor(runtime_flavor)
+    if runtime is not None:
+        return (runtime,)
+    installed = _normalize_flavors(installed_flavors) or ()
+    if installed:
+        return installed
+    return (FLAVOR_STANDARD,)
+
+
+@dataclass(frozen=True)
+class PreflightDecision:
+    requested: str
+    resolved: str
+    reason: str
+    arch: str | None = None
+    frames: int | None = None
+    fast_total_s: float | None = None
+    best_total_s: float | None = None
+    #: Concrete stack the resolved mode maps to (``fast`` -> rtx, ``best`` -> standard).
+    flavor: str | None = None
+    #: True when a compatible engine was already cached for the chosen flavor; the estimate was skipped.
+    cache_hit: bool = False
+    #: 0.0 on a cache hit (nothing to build); None when no build-wait split was computed.
+    build_wait_s: float | None = None
+    #: Flavors the policy was told are selectable in this process (None = caller did not say).
+    available_flavors: tuple[str, ...] | None = None
+    #: Normalized NVIDIA generation used for anchor lookup, if known.
+    generation: str | None = None
+
+
+def _anchor(arch_name: str | None, params: int | None, generation: str | None = None):
+    gen = normalize_generation(generation)
+    anchors = None
+    if gen is not None:
+        gen_table = _GENERATION_PROFILES.get(gen)
+        if gen_table:
+            anchors = gen_table.get(arch_name or "")
+    if not anchors:
+        anchors = _PROFILES.get(arch_name or "")
+    if not anchors:
+        return None
+    if params:
+        return min(anchors, key=lambda a: abs(a[0] - int(params)))
+    return anchors[-1]
+
+
+def _scale(width: int | None, height: int | None) -> float:
+    try:
+        if width and height and int(width) > 0 and int(height) > 0:
+            return (int(width) * int(height)) / float(_ANCHOR_PX)
+    except (TypeError, ValueError):
+        pass
+    return 1.0
+
+
+def _positive_finite(value: object) -> float | None:
+    """A finite positive number, or None for non-finite/non-positive/wrong-type input."""
+    if isinstance(value, bool) or not isinstance(value, Real):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number) or number <= 0.0:
+        return None
+    return number
+
+
+def _scale_for(value: object, flavor: str) -> float:
+    raw = value.get(flavor) if isinstance(value, Mapping) else value
+    number = _positive_finite(raw)
+    return 1.0 if number is None else number
+
+
+def _measured_for(mapping: object, flavor: str) -> float | None:
+    if not isinstance(mapping, Mapping) or flavor not in mapping:
+        return None
+    raw = mapping.get(flavor)
+    if isinstance(raw, bool) or not isinstance(raw, Real):
+        return None
+    try:
+        number = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number) or number < 0.0:
+        return None
+    return number
+
+
+def _normalized_measured(mapping: object) -> dict[str, float] | None:
+    if not isinstance(mapping, Mapping):
+        return None
+    normalized: dict[str, float] = {}
+    for flavor in FLAVORS:
+        value = _measured_for(mapping, flavor)
+        if value is not None:
+            normalized[flavor] = value
+    return normalized or None
+
+
+def _flavor_components(
+    arch_name: str | None,
+    params: int | None,
+    width: int | None,
+    height: int | None,
+    frames: int,
+    flavor: str,
+    *,
+    build_scale: object = 1.0,
+    runtime_scale: object = 1.0,
+    measured_build_s: object = None,
+    measured_ms_per_frame: object = None,
+    generation: str | None = None,
+) -> tuple[float | None, float | None]:
+    """(build_wait_s, total_s) for one flavor, after scales and measured overrides."""
+    anchor = _anchor(arch_name, params, generation)
+    anchor_build = anchor_ms = None
+    if anchor is not None:
+        _p, best_build, best_ms, fast_build, fast_ms = anchor
+        if flavor == FLAVOR_RTX:
+            anchor_build, anchor_ms = fast_build, fast_ms
+        else:
+            anchor_build, anchor_ms = best_build, best_ms
+
+    factor = _scale(width, height)
+    measured_build = _measured_for(measured_build_s, flavor)
+    measured_ms = _measured_for(measured_ms_per_frame, flavor)
+
+    if measured_build is not None:
+        build_s = measured_build
+    elif anchor_build is not None:
+        build_s = anchor_build * factor * _scale_for(build_scale, flavor)
+    else:
+        build_s = None
+
+    if measured_ms is not None:
+        ms = measured_ms
+    elif anchor_ms is not None:
+        ms = anchor_ms * _scale_for(runtime_scale, flavor)
+    else:
+        ms = None
+
+    if build_s is None or ms is None or frames <= 0:
+        return build_s, None
+    return build_s, build_s + frames * (ms / 1000.0)
+
+
+def estimate(
+    arch_name: str | None,
+    params: int | None,
+    width: int | None,
+    height: int | None,
+    frames: int | None,
+    *,
+    build_scale: float | Mapping[str, float] = 1.0,
+    runtime_scale: float | Mapping[str, float] = 1.0,
+    measured_build_s: Mapping[str, float] | None = None,
+    measured_ms_per_frame: Mapping[str, float] | None = None,
+    generation: str | None = None,
+):
+    """(fast_total_s, best_total_s) for `frames`, or None when the anchor lacks a side.
+
+    ``build_scale``/``runtime_scale`` multiply the RTX (fast) and standard (best)
+    reference build/runtime anchors; a mapping keys them by ``standard``/``rtx`` and a
+    missing/invalid/non-positive entry means 1.0. Optional measured-history mappings
+    (flavor -> seconds / milliseconds per frame) override the scaled anchor component
+    and can supply a total for an unmeasured anchor when both components are known.
+    """
+    if not frames or int(frames) <= 0:
+        return None
+    n = int(frames)
+    anchor = _anchor(arch_name, params, generation)
+    _fast_wait, fast_total = _flavor_components(
+        arch_name, params, width, height, n, FLAVOR_RTX,
+        build_scale=build_scale, runtime_scale=runtime_scale,
+        measured_build_s=measured_build_s, measured_ms_per_frame=measured_ms_per_frame,
+        generation=generation,
+    )
+    _best_wait, best_total = _flavor_components(
+        arch_name, params, width, height, n, FLAVOR_STANDARD,
+        build_scale=build_scale, runtime_scale=runtime_scale,
+        measured_build_s=measured_build_s, measured_ms_per_frame=measured_ms_per_frame,
+        generation=generation,
+    )
+    if anchor is None and fast_total is None and best_total is None:
+        return None
+    return fast_total, best_total
+
+
+def resolve_preflight(
+    mode: str | None,
+    arch_name: str | None = None,
+    params: int | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    frames: int | None = None,
+    *,
+    available_flavors: Iterable[object] | None = None,
+    cached_flavors: Iterable[object] | None = None,
+    pinned_flavor: object | None = None,
+    build_scale: float | Mapping[str, float] = 1.0,
+    runtime_scale: float | Mapping[str, float] = 1.0,
+    max_build_s: float | None = None,
+    measured_build_s: Mapping[str, float] | None = None,
+    measured_ms_per_frame: Mapping[str, float] | None = None,
+    generation: str | None = None,
+) -> PreflightDecision:
+    """Resolve the requested preflight mode to the concrete "fast" or "best" builder.
+
+    Optional keyword inputs make the decision cache- and stack-aware while keeping the
+    historical positional contract intact:
+
+    * ``pinned_flavor`` (``RVE_TRT_FLAVOR=standard|rtx``) is a hard pin and is never switched;
+    * ``cached_flavors`` names flavors with a compatible cached engine - a cache hit has
+      build_wait 0 and wins before any estimate is computed;
+    * ``available_flavors`` restricts the selectable stacks; a missing requested flavor
+      falls back once with a reason naming the missing and used flavors;
+    * ``build_scale``/``runtime_scale`` calibrate the RTX (fast) and standard (best) build
+      and runtime anchors from another GPU (float or mapping keyed by flavor, default 1.0);
+    * ``measured_build_s``/``measured_ms_per_frame`` mappings override the scaled anchor
+      components (flavor -> seconds / ms per frame) and can give an unmeasured anchor a
+      total when both components are known;
+    * ``max_build_s`` caps auto's selected standard build wait; above it auto falls back
+      to fast with a reason naming the budget. Forced modes, pins and cache hits are not
+      subject to the budget.
+    """
+    requested = normalize_mode(mode)
+    avail = _normalize_flavors(available_flavors)
+    cached = _normalize_flavors(cached_flavors) or ()
+    pin = normalize_flavor(pinned_flavor)
+    measured_build = _normalized_measured(measured_build_s)
+    measured_ms = _normalized_measured(measured_ms_per_frame)
+    budget = _positive_finite(max_build_s)
+    gen = normalize_generation(generation)
+    calibrated = (
+        any(_scale_for(build_scale, f) != 1.0 for f in FLAVORS)
+        or any(_scale_for(runtime_scale, f) != 1.0 for f in FLAVORS)
+        or measured_build is not None
+        or measured_ms is not None
+        or budget is not None
+    )
+
+    def estimate_totals():
+        return estimate(
+            arch_name, params, width, height, frames,
+            build_scale=build_scale,
+            runtime_scale=runtime_scale,
+            measured_build_s=measured_build,
+            measured_ms_per_frame=measured_ms,
+            generation=gen,
+        )
+
+    def build_wait_for(flavor: str) -> float | None:
+        if not calibrated or not frames:
+            return None
+        try:
+            n = int(frames)
+        except (TypeError, ValueError):
+            return None
+        if n <= 0:
+            return None
+        wait, _total = _flavor_components(
+            arch_name, params, width, height, n, flavor,
+            build_scale=build_scale, runtime_scale=runtime_scale,
+            measured_build_s=measured_build, measured_ms_per_frame=measured_ms,
+            generation=gen,
+        )
+        return wait
+
+    def decision_for(resolved: str, reason: str, fast_total=None, best_total=None, *,
+                     cache_hit: bool = False, flavor: str | None = None) -> PreflightDecision:
+        concrete = flavor or pin or MODE_TO_FLAVOR[resolved]
+        if cache_hit:
+            wait = 0.0
+        elif calibrated:
+            wait = build_wait_for(concrete)
+        else:
+            wait = None
+        return PreflightDecision(
+            requested,
+            resolved,
+            reason,
+            arch_name,
+            frames,
+            fast_total,
+            best_total,
+            flavor=concrete,
+            cache_hit=cache_hit,
+            build_wait_s=wait,
+            available_flavors=avail,
+            generation=gen,
+        )
+
+    def choose_cached(preferred: str | None) -> str | None:
+        usable = [f for f in cached if avail is None or f in avail]
+        if not usable:
+            return None
+        if preferred in usable:
+            return preferred
+        if FLAVOR_STANDARD in usable:
+            return FLAVOR_STANDARD
+        return usable[0]
+
+    if pin is not None:
+        mode_for_pin = FLAVOR_TO_MODE[pin]
+        pin_missing = avail is not None and pin not in avail
+        if pin_missing:
+            # The pinned stack is not installed: a leftover engine file for it cannot run, so do
+            # not report a cache hit; the pin is still never switched.
+            fast_total, best_total = estimate_totals() or (None, None)
+            return decision_for(
+                mode_for_pin,
+                f"RVE_TRT_FLAVOR={pin} pinned (pinned flavor is never switched); "
+                f"{pin} TensorRT is not available",
+                fast_total, best_total, flavor=pin,
+            )
+        if pin in cached:
+            return decision_for(
+                mode_for_pin,
+                f"RVE_TRT_FLAVOR={pin} pinned; compatible cached {pin} engine found "
+                f"(cache hit, no build wait)",
+                cache_hit=True, flavor=pin,
+            )
+        fast_total, best_total = estimate_totals() or (None, None)
+        return decision_for(
+            mode_for_pin,
+            f"RVE_TRT_FLAVOR={pin} pinned (pinned flavor is never switched)",
+            fast_total, best_total, flavor=pin,
+        )
+
+    if requested in ("fast", "best"):
+        target = MODE_TO_FLAVOR[requested]
+        hit = choose_cached(target)
+        if hit is not None:
+            resolved = FLAVOR_TO_MODE[hit]
+            reason = f"cached {hit} TensorRT engine found (cache hit, no build wait)"
+            if hit != target:
+                reason = (
+                    f"cached {hit} TensorRT engine found (cache hit, no build wait); "
+                    f"requested {target} has no cached engine"
+                )
+            return decision_for(resolved, reason, cache_hit=True, flavor=hit)
+        fast_total, best_total = estimate_totals() or (None, None)
+        if avail is not None and not avail:
+            return decision_for(
+                requested, "forced; no TensorRT stack is installed", fast_total, best_total,
+            )
+        if avail is not None and target not in avail:
+            used = FLAVOR_STANDARD if FLAVOR_STANDARD in avail else avail[0]
+            resolved = FLAVOR_TO_MODE[used]
+            return decision_for(
+                resolved,
+                f"{requested} requests {target} TensorRT, but {target} is not available; "
+                f"falling back to {used}",
+                fast_total, best_total, flavor=used,
+            )
+        return decision_for(requested, "forced", fast_total, best_total)
+
+    # auto: a compatible cached engine is detected BEFORE any build estimate.
+    arch = arch_name or "unknown"
+    hit = choose_cached(None)
+    if hit is not None:
+        resolved = FLAVOR_TO_MODE[hit]
+        return decision_for(
+            resolved,
+            f"cached {hit} TensorRT engine found (cache hit, no build wait)",
+            cache_hit=True, flavor=hit,
+        )
+
+    fast_total = best_total = None
+    if not frames or int(frames) <= 0:
+        base_resolved = "fast"
+        base_reason = (
+            f"no frame count for {arch}; conservative fallback (avoiding an unknown build wait)"
+        )
+    else:
+        totals = estimate_totals()
+        if totals is None:
+            base_resolved = "fast"
+            base_reason = (
+                f"no measured build anchors for {arch}; conservative fallback "
+                f"(avoiding an unknown build wait)"
+            )
+        else:
+            fast_total, best_total = totals
+            if fast_total is None:
+                base_resolved = "best"
+                base_reason = f"no fast-build anchor for {arch}; using best"
+            elif best_total is None:
+                base_resolved = "fast"
+                base_reason = f"no standard-build anchor for {arch}; using fast"
+            elif best_total < fast_total:
+                base_resolved = "best"
+                base_reason = "standard build pays back over the clip"
+            else:
+                base_resolved = "fast"
+                base_reason = "standard build wait is not paid back over the clip"
+
+        if budget is not None and base_resolved == "best":
+            standard_wait = build_wait_for(FLAVOR_STANDARD)
+            if standard_wait is not None and standard_wait > budget:
+                base_resolved = "fast"
+                base_reason = (
+                    f"standard build wait {standard_wait:.2f}s exceeds max_build_s budget "
+                    f"{budget:g}s; falling back to fast"
+                )
+
+    desired = MODE_TO_FLAVOR[base_resolved]
+    if avail is not None and not avail:
+        return decision_for(
+            base_resolved, f"{base_reason}; no TensorRT stack is installed", fast_total, best_total,
+        )
+    if avail is not None and desired not in avail:
+        used = FLAVOR_STANDARD if FLAVOR_STANDARD in avail else avail[0]
+        resolved = FLAVOR_TO_MODE[used]
+        return decision_for(
+            resolved,
+            f"{base_reason}; {desired} TensorRT is not available, falling back to {used}",
+            fast_total, best_total, flavor=used,
+        )
+    return decision_for(base_resolved, base_reason, fast_total, best_total)
+
+
+def format_decision(decision: PreflightDecision) -> str:
+    """Human log line: the resolved mode and, when known, the rough total-time arithmetic."""
+    parts = [f"preflight: {decision.requested} -> {decision.resolved} ({decision.reason})"]
+    if decision.flavor:
+        parts.append(f"flavor {decision.flavor}")
+    if decision.arch:
+        parts.append(decision.arch)
+    if decision.generation:
+        parts.append(f"generation {decision.generation}")
+    if decision.frames:
+        parts.append(f"{decision.frames} frames")
+    if decision.cache_hit:
+        parts.append("cache hit; build wait 0.0s")
+    else:
+        if decision.fast_total_s is not None:
+            parts.append(f"fast~{decision.fast_total_s:.1f}s")
+        if decision.best_total_s is not None:
+            parts.append(f"best~{decision.best_total_s:.1f}s")
+    return " | ".join(parts)

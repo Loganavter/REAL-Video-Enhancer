@@ -1,3 +1,4 @@
+---
 name: build-prerelease
 
 on:
@@ -11,6 +12,7 @@ env:
   LINUX_CLIENT_PYTHON_VER: 3.12.9
 
 jobs:
+
   validate:
     runs-on: ubuntu-latest
     steps:
@@ -41,208 +43,221 @@ jobs:
   build-Linux:
     needs: [validate]
     runs-on: ubuntu-latest
-    permissions: write-all  
+    permissions: write-all
     steps:
-      - uses: actions/checkout@v3
-      
-      - name: Setup Distrobox
-        run : |
-          sudo apt install distrobox
+      - uses: actions/checkout@v4
+
+      - name: Setup Distrobox (Ubuntu 20.04 glibc baseline)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y distrobox
           distrobox create -i ubuntu:20.04 --yes
 
-      - name: Install Python in distrobox
-        run : |
-          
-          distrobox enter ubuntu-20-04 -- sudo apt-get install python3 python3-pip wget -y && pip install patchelf && wget https://github.com/astral-sh/python-build-standalone/releases/download/20250317/cpython-${{ env.LINUX_CLIENT_PYTHON_VER }}+20250317-x86_64-unknown-linux-gnu-install_only.tar.gz && tar xf cpython-${{ env.LINUX_CLIENT_PYTHON_VER }}+20250317-x86_64-unknown-linux-gnu-install_only.tar.gz
+      - name: Install Python and system libraries in distrobox
+        run: |
+          distrobox enter ubuntu-20-04 -- bash -c '
+            set -e
+            sudo apt-get update
+            sudo apt-get install -y python3 python3-pip wget libx11-xcb-dev libglu1-mesa-dev \
+              libxrender-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev libgtk-3-0 \
+              libpulse0 libwayland-cursor0 libwayland-egl1 libxcb-cursor0 libxcb-icccm4 \
+              libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0
+            wget https://github.com/astral-sh/python-build-standalone/releases/download/20250317/cpython-${{ env.LINUX_CLIENT_PYTHON_VER }}+20250317-x86_64-unknown-linux-gnu-install_only.tar.gz
+            tar xf cpython-${{ env.LINUX_CLIENT_PYTHON_VER }}+20250317-x86_64-unknown-linux-gnu-install_only.tar.gz
+          '
 
-      - name: Install Python Dependencies
+      - name: Install Python dependencies in distrobox
         run: |
-          distrobox enter ubuntu-20-04 -- ./python/bin/python3 -m pip install -r requirements.txt
-      - name: install other requirements
-        run : |
-          distrobox enter ubuntu-20-04 -- sudo apt update &&  sudo apt-get install libx11-xcb-dev libglu1-mesa-dev libxrender-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev libgtk-3-0 libpulse0 libwayland-cursor0 libwayland-egl1  libxcb-cursor0 libxcb-icccm4 libxcb-image0  libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 -y
-          distrobox enter ubuntu-20-04 -- ./python/bin/python3 -m pip install patchelf
-      - name: Build
-        run: distrobox enter ubuntu-20-04 -- ./python/bin/python3 build.py --build cx_freeze --copy_backend
-      
-      - name: compress archive
+          distrobox enter ubuntu-20-04 -- bash -c '
+            set -e
+            ./python/bin/python3 -m pip install patchelf
+            ./python/bin/python3 -m pip install -r requirements-gui.txt
+          '
+
+      - name: Build with PyInstaller
+        run: distrobox enter ubuntu-20-04 -- ./python/bin/python3 build/build_app.py --copy-backend --skip-deps
+
+      - name: Compress portable archive
         run: |
+          set -e
           mv dist/ bin/
           zip -r REAL-Video-Enhancer-${{ env.APP_VERSION }}-Linux-portable_x86_64.zip bin/
 
-      - name: compress backend
-        run: | # remove .github to save space
+      - name: Compress backend
+        run: |
+          set -e
           git submodule update --init --recursive
-          rm -rf backend/src/pytorch/spandrel/.github 
+          rm -rf backend/src/pytorch/spandrel/.github
           tar czf backend-v${{ env.APP_VERSION }}.tar.gz backend/
 
-      - name: Save Archive as artifact
+      - name: Upload portable archive artifact
         uses: actions/upload-artifact@v4
         with:
           name: REAL-Video-Enhancer-${{ env.APP_VERSION }}-Linux-portable_x86_64.zip
           path: REAL-Video-Enhancer-${{ env.APP_VERSION }}-Linux-portable_x86_64.zip
+          if-no-files-found: error
 
-      - name: Save Archive as artifact
+      - name: Upload backend artifact
         uses: actions/upload-artifact@v4
         with:
-          name: backend-v${{ env.APP_VERSION }}.tar.gz 
-          path: backend-v${{ env.APP_VERSION }}.tar.gz 
+          name: backend-v${{ env.APP_VERSION }}.tar.gz
+          path: backend-v${{ env.APP_VERSION }}.tar.gz
+          if-no-files-found: error
 
   build-Linux_arm64:
     needs: [validate]
-    runs-on: ubuntu-24.04-arm
-    permissions: write-all  
+    runs-on: ubuntu-22.04-arm
+    permissions: write-all
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      - name: Install Python in distrobox
-        run : |
-          
-          sudo apt-get install python3 python3-pip wget -y && pip install patchelf && wget https://github.com/astral-sh/python-build-standalone/releases/download/20250317/cpython-${{ env.LINUX_CLIENT_PYTHON_VER }}+20250317-aarch64-unknown-linux-gnu-install_only.tar.gz && tar xf cpython-${{ env.LINUX_CLIENT_PYTHON_VER }}+20250317-aarch64-unknown-linux-gnu-install_only.tar.gz
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "${{ env.LINUX_CLIENT_PYTHON_VER }}"
 
-      - name: Install Python Dependencies
+      - name: Install system libraries
         run: |
-          ./python/bin/python3 --version
-          ./python/bin/python3 -m pip install -r requirements.txt
-      - name: install other requirements
-        run : |
-          sudo apt update &&  sudo apt-get install libx11-xcb-dev libglu1-mesa-dev libxrender-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev libgtk-3-0 libpulse0 libwayland-cursor0 libwayland-egl1  libxcb-cursor0 libxcb-icccm4 libxcb-image0  libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 -y
-          ./python/bin/python3 -m pip install patchelf
-      - name: Build
-        run: ./python/bin/python3 build.py --build cx_freeze --copy_backend
-      
-      - name: compress archive
+          sudo apt-get update
+          sudo apt-get install -y libx11-xcb-dev libglu1-mesa-dev libxrender-dev libxi-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libgtk-3-0 libpulse0 libwayland-cursor0 \
+            libwayland-egl1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-shape0
+
+      - name: Install Python dependencies
         run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install patchelf
+          python3 -m pip install -r requirements-gui.txt
+
+      - name: Build with PyInstaller
+        run: python3 build/build_app.py --copy-backend --skip-deps
+
+      - name: Compress portable archive
+        run: |
+          set -e
           mv dist/ bin/
           zip -r REAL-Video-Enhancer-${{ env.APP_VERSION }}-Linux-portable_arm64.zip bin/
 
-      - name: compress backend
-        run: |
-          tar czf backend-v${{ env.APP_VERSION }}.tar.gz backend/
-
-      - name: Save Archive as artifact
+      - name: Upload portable archive artifact
         uses: actions/upload-artifact@v4
         with:
           name: REAL-Video-Enhancer-${{ env.APP_VERSION }}-Linux-portable_arm64.zip
           path: REAL-Video-Enhancer-${{ env.APP_VERSION }}-Linux-portable_arm64.zip
+          if-no-files-found: error
 
-
-          
   build-Windows:
     needs: [validate]
     runs-on: windows-2022
-    permissions: write-all  
+    permissions: write-all
     steps:
-      - uses: actions/checkout@v3
-      
+      - uses: actions/checkout@v4
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: 3.12.9
-          
-      - name: Install Python Dependencies
-        run: |
-          python3 -m pip install -r requirements.txt
-      
-      - name: Build
-        run: python3 build.py --build pyinstaller --copy_backend
-      
-      - name: compress archive
-        run: |
-            cd dist
-            tar -a -c -f REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows.zip REAL-Video-Enhancer
-            cd ..
-            cp dist/REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows.zip REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-portable_x86_64.zip
 
-      - name: create windows installer
+      - name: Install Python dependencies
         run: |
-            choco install nsis
-            makensis /DARCH=x64 REAL-Video-Enhancer.nsi
-            mv REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-Setup.exe REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-Setup_x86_64.exe
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-gui.txt
 
-      - name: Save Archive as artifact
+      - name: Build with PyInstaller
+        run: python build/build_app.py --copy-backend --skip-deps
+
+      - name: Compress portable archive
+        run: |
+          set -e
+          cd dist
+          tar -a -c -f REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows.zip REAL-Video-Enhancer
+          cd ..
+          cp dist/REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows.zip REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-portable_x86_64.zip
+
+      - name: Create Windows installer
+        run: |
+          choco install nsis -y
+          makensis /DARCH=x64 REAL-Video-Enhancer.nsi
+          mv REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-Setup.exe REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-Setup_x86_64.exe
+
+      - name: Upload portable archive artifact
         uses: actions/upload-artifact@v4
         with:
           name: REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-portable_x86_64.zip
           path: REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-portable_x86_64.zip
-          
-      - name: Save Archive as artifact
+          if-no-files-found: error
+
+      - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-Setup_x86_64.exe
           path: REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-Setup_x86_64.exe
+          if-no-files-found: error
 
   build-MacOS_x86_64:
     needs: [validate]
     runs-on: macos-15-intel
-    permissions: write-all  
+    permissions: write-all
     steps:
-
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: 3.11.9
 
-      - name: Install Python Dependencies
-
+      - name: Install Python dependencies
         run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements-gui.txt
 
-          brew install llvm@15
-          brew install pyside
-          python3 -m pip install -r requirements.txt
+      - name: Build with PyInstaller
+        run: python3 build/build_app.py --copy-backend --skip-deps
 
-      - name: Build
-
-        run: python3 build.py --build pyinstaller --copy_backend
-    
-      - name: compress archive
+      - name: Compress portable archive
         run: |
+          set -e
           zip -r REAL-Video-Enhancer-${{ env.APP_VERSION }}-MacOS_x86_64.zip dist/REAL-Video-Enhancer/
 
-      - name: Save Archive as artifact
+      - name: Upload portable archive artifact
         uses: actions/upload-artifact@v4
         with:
           name: REAL-Video-Enhancer-${{ env.APP_VERSION }}-MacOS_x86_64.zip
           path: REAL-Video-Enhancer-${{ env.APP_VERSION }}-MacOS_x86_64.zip
+          if-no-files-found: error
 
   build-MacOS_arm64:
     needs: [validate]
     runs-on: macos-14
-
-    permissions: write-all  
+    permissions: write-all
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
       - name: Set up Python
-
         uses: actions/setup-python@v5
-
         with:
           python-version: 3.11.9
 
-      - name: Install Python Dependencies
+      - name: Install Python dependencies
         run: |
-          brew install pyside@6
-          python3 -m pip install -r requirements.txt
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements-gui.txt
 
-      - name: Build
+      - name: Build with PyInstaller
+        run: python3 build/build_app.py --copy-backend --skip-deps
+
+      - name: Compress portable archive
         run: |
-          python3 build.py --build pyinstaller --copy_backend
-
-      - name: compress archive
-        run: |
-
-
+          set -e
           zip -r REAL-Video-Enhancer-${{ env.APP_VERSION }}-MacOS_arm64.zip dist/REAL-Video-Enhancer/
 
-      - name: Save Archive as artifact
+      - name: Upload portable archive artifact
         uses: actions/upload-artifact@v4
         with:
           name: REAL-Video-Enhancer-${{ env.APP_VERSION }}-MacOS_arm64.zip
           path: REAL-Video-Enhancer-${{ env.APP_VERSION }}-MacOS_arm64.zip
-          
+          if-no-files-found: error
+
   Release:
     needs: [build-Windows, build-Linux, build-MacOS_arm64, build-Linux_arm64, build-MacOS_x86_64]
     runs-on: ubuntu-latest
@@ -255,39 +270,29 @@ jobs:
       - name: Generate version and tag
         id: version_tag
         run: |
-          git clone https://github.com/tntwise/real-video-enhancer --branch dev
+          git clone https://github.com/tntwise/real-video-enhancer --branch ${{ env.APP_VERSION }}
           cp real-video-enhancer/CHANGELOG.md .
-          version=$(python -c "from datetime import datetime; print(str(datetime.now()).split(' ')[0].replace('-',''))")
-          tag=$(python -c "import random, string; print(''.join(random.choices(string.ascii_letters, k=8)))")
+          version=$(python3 -c "from datetime import datetime; print(str(datetime.now()).split(' ')[0].replace('-',''))")
+          tag=$(python3 -c "import random, string; print(''.join(random.choices(string.ascii_letters, k=8)))")
           python3 real-video-enhancer/scripts/printchangelog.py > RELEASE_BODY.md
           cat real-video-enhancer/EXTRA_NOTES.md >> RELEASE_BODY.md
           echo "Version=$version"
           echo "Tag=$version"
-          echo "Body=$body"
           echo "::set-output name=version::$version"
           echo "::set-output name=tag::$version"
-          
-      #- name: Compute SHA256 checksums
-      #  run: |
-      #    for file in artifacts/*; do
-      #      for file1 in $file/*; do
-      #        sha256sum "$file1" >> RELEASE_BODY.md
-      #      done
-      #    done
 
       - name: Download flatpakref
         run: |
           wget https://dl.flathub.org/repo/appstream/io.github.tntwise.REAL-Video-Enhancer.flatpakref
-          
+
       - name: Create Release and Upload Release Asset
-        uses: softprops/action-gh-release@v1        
+        uses: softprops/action-gh-release@v1
         with:
           name: REAL Video Enhancer ${{ env.APP_VERSION }} Pre-Release
           tag_name: RVE-${{ env.APP_VERSION }}
           body_path: ./RELEASE_BODY.md
           draft: false
           prerelease: true
-          
           files: |
               artifacts/REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-portable_x86_64.zip/REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-portable_x86_64.zip
               artifacts/REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-Setup_x86_64.exe/REAL-Video-Enhancer-${{ env.APP_VERSION }}-Windows-Setup_x86_64.exe

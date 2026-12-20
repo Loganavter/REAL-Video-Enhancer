@@ -1,0 +1,823 @@
+# preview telemetry session 2026-12-12T15:09:34 level=2 pid=3853150
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: video run=idle job=- row=-
+preview: resize w=500 h=832 dpr=1.0
+preview: session file=/media/clip.mov pane_w=500 pane_h=832 dpr=1.0 mode=single
+preview: engine event what=Wanted event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=TabChanged event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=1 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=1 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: frame cleared gen=0
+preview: engine event what=Cleared event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: snapshot kind=queue_file duration=0.000 produced=0.000 played=0.000 playhead=0.000 finished=0 ticket.open=0 epoch=0 phase=idle run=idle job=- row=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=TabChanged event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=1 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: frame cleared gen=0
+preview: engine event what=Cleared event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: stats frames=0 paints=4 up=0 up_ms=- pass_ms=0.01/0.02/0.02 gui_ms=- int_ms=283.95/435.63/435.63 shown=- pair_off=0/0 pair_commits=0 pair_lone=0 pair_sub=0 pair_ahead=0 pair_behind=0 seek_ms=- pan_ms=- loop_ms=- mb=0.0 window_s=2.2
+preview: stats frames=0 paints=1 up=0 up_ms=- pass_ms=0.01/0.01/0.01 gui_ms=- int_ms=- shown=- pair_off=0/0 pair_commits=0 pair_lone=0 pair_sub=0 pair_ahead=0 pair_behind=0 seek_ms=- pan_ms=- loop_ms=- mb=0.0 window_s=1.6
+preview: engine event what=Wanted event_source=- event_serial=- state_source=none state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=TabChanged event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=1 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=1 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: frame cleared gen=0
+preview: engine event what=Cleared event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: snapshot kind=queue_file duration=0.000 produced=0.000 played=0.000 playhead=0.000 finished=0 ticket.open=0 epoch=0 phase=idle run=idle job=- row=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=queue state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: video run=idle job=Preparing row=-
+preview: engine event what=OwnerNamed event_source=feed event_serial=- state_source=feed state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=idle moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=0 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=-
+preview: video run=running job=Preparing row=rendering
+preview: engine event what=JobStarted event_source=- event_serial=- state_source=feed state_serial=0 paused=1 loan=1 loan_seek=- loan_target=- wanted=0 phase=ready moment=-
+preview: engine event what=SerialMinted event_source=- event_serial=1 state_source=feed state_serial=1 paused=1 loan=1 loan_seek=- loan_target=- wanted=0 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=- loan_target=- wanted=0 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=- loan_target=- wanted=0 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=- loan_target=- wanted=0 phase=ready moment=-
+preview: engine event what=LoanAsked event_source=feed event_serial=1 state_source=feed state_serial=1 paused=1 loan=1 loan_seek=- loan_target=0.0 wanted=0 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=- loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=LoanAsked event_source=feed event_serial=1 state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: compare source ask wanted=0.000 named=1 held=- answer=none mode=single generation=1
+preview: source decision why=gap pane_gen=0 cleared=True
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=OwnerNamed event_source=queue event_serial=- state_source=queue state_serial=1 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SerialMinted event_source=- event_serial=2 state_source=queue state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourceOpened event_source=queue event_serial=- state_source=queue state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=OwnerNamed event_source=feed event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: queue decoder what="pump n=1 request=0 playing=0 at=0.000 gui=1 ms=87"
+preview: pane owner source=feed
+preview: sink drop source=queue active=feed why=source total=1
+preview: queue decoder what="rewind target=0.000 landed=0.000 exact=0"
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: compare source ask wanted=0.000 named=1 held=- answer=none mode=single generation=2
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: snapshot kind=display_feed duration=60.000 produced=0.000 played=0.000 playhead=0.000 finished=0 ticket.open=0 epoch=0 phase=ready run=running job=Preparing row=rendering
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.0 held_newest=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: video run=running job="Building engine…" row=rendering
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: sink poster state=request path=w6-long16.mp4
+preview: frame t=0.000 gen=2 gui_ms=-
+preview: sink poster state=painted generation=2
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: draw mode=single half=result up=1 t=0.000 idx=- result_moment=0.000 generation=2 fp=e9c75518bad8 pic=500x281 zoom=1.000 wall=1797077380.854 record=paint
+preview: stats frames=1 paints=2 up=1 up_ms=0.03/0.03/0.03 pass_ms=0.02/0.03/0.03 gui_ms=- int_ms=133.08/133.08/133.08 shown=- pair_off=0/0 pair_commits=0 pair_lone=0 pair_sub=0 pair_ahead=0 pair_behind=0 seek_ms=- pan_ms=- loop_ms=13.85/154.04/154.04 mb=0.6 window_s=1.5
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: snapshot kind=display_feed duration=60.000 produced=0.000 played=0.000 playhead=0.000 finished=0 ticket.open=0 epoch=0 phase=ready run=running job="Building engine…" row=rendering
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.0 held_newest=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: snapshot kind=display_feed duration=60.000 produced=0.000 played=0.000 playhead=0.000 finished=0 ticket.open=0 epoch=0 phase=ready run=running job="Building engine…" row=rendering
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.0 held_newest=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: snapshot kind=display_feed duration=60.000 produced=0.000 played=0.000 playhead=0.000 finished=0 ticket.open=0 epoch=0 phase=ready run=running job="Building engine…" row=rendering
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.0 held_newest=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: video run=running job=Preparing row=rendering
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: video run=running job=Rendering row=rendering
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=LoanAsked event_source=feed event_serial=2 state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=1 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=LoanAsked event_source=feed event_serial=2 state_source=feed state_serial=2 paused=1 loan=1 loan_seek=2 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: payload w=500 h=281
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=1 loan_seek=2 loan_target=0.0 wanted=1 phase=ready moment=-
+preview: engine event what=FrameArrived event_source=feed event_serial=2 state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=1 phase=ready moment=0.033
+preview: frame t=0.033 gen=2 gui_ms=-
+preview: engine event what=FrameShown event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=1 phase=ready moment=0.033
+preview: compare ask target=0.033 span=0 playhead=0.033 held=0
+preview: decode what="request at=0.033 seek=0 span=0 ms=4043"
+preview: compare gap why=empty wanted=0.033 tolerance=0.0167 wanted_generation=2 held=0
+preview: compare source ask wanted=0.033 named=1 held=- answer=none mode=single generation=2
+preview: source decision why=gap moment=0.03333330494505494 pane_gen=2 cleared=False
+preview: engine event what=LoanClosed event_source=feed event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=1 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: decode what="pump n=1 request=1 playing=0 at=0.000 gui=0 ms=4043"
+preview: draw mode=single half=result up=1 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077384.268 record=paint
+preview: stats frames=1 paints=1 up=1 up_ms=0.02/0.02/0.02 pass_ms=0.09/0.09/0.09 gui_ms=- int_ms=- shown=- pair_off=0/0 pair_commits=0 pair_lone=0 pair_sub=0 pair_ahead=0 pair_behind=0 seek_ms=- pan_ms=- loop_ms=5.48/65.79/65.79 mb=0.6 window_s=3.4
+preview: source delivered pts=0.0
+preview: source frame w=500 h=280 fmt=Format_RGB888 px=113,23,226/35,40,126/0,231,255
+preview: compare walk pts=0.0 ask=0.033 delta=-0.033 index=0
+preview: compare put pts=0.0 pool=1
+preview: compare fill blocked aged_ms=9.5 target=0.033 newest=0.0
+preview: source delivered pts=0.033
+preview: source frame w=500 h=280 fmt=Format_RGB888 px=231,19,0/35,40,126/0,231,255
+preview: compare register what="offer pts=0.033 origin=decoder gen=2"
+preview: compare put pts=0.033 pool=2
+preview: source decision why=accepted moment=0.03333330494505494 pane_gen=2 snap=0.033 snap_gen=2 cleared=False
+preview: frame gui_ms=-
+preview: pair hand source=0.033 handed=1 skipped_same=0 shown=result
+preview: decode what="step target=0.033 landed=0.033 walked=2 exact=0 walk_ms=10.9 decode_ms=2.1 pack_ms=8.8 ms=4054"
+preview: draw mode=single half=result up=1 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077384.279 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: scrub apply value=1 thumb=0.0006 fill=0.0006 produced=0.0011 scrubbing=0 finished=0 glued=1
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077384.324 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077384.423 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: snapshot kind=display_feed duration=60.000 produced=0.567 played=0.033 playhead=0.033 finished=0 ticket.open=0 epoch=0 phase=ready run=running job=Rendering row=rendering
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077384.522 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077384.622 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: compare fill asks=1 arrivals=2 held=2 held_decoder=2 playhead=0.033 held_newest=0.033 target=0.033 span=0
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077384.723 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077384.824 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077384.924 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077385.025 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077385.123 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077385.224 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077385.324 record=paint
+preview: stats frames=1 paints=12 up=1 up_ms=0.02/0.02/0.02 pass_ms=0.03/0.06/0.06 gui_ms=- int_ms=99.88/101.26/101.26 shown=- pair_off=0/0 pair_commits=1 pair_lone=0 pair_sub=0 pair_ahead=0 pair_behind=0 seek_ms=- pan_ms=- loop_ms=11.82/24.90/24.90 mb=0.6 window_s=1.1
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077385.425 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: snapshot kind=display_feed duration=60.000 produced=4.767 played=0.033 playhead=0.033 finished=0 ticket.open=0 epoch=0 phase=ready run=running job=Rendering row=rendering
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077385.524 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077385.623 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: compare fill asks=0 arrivals=0 held=2 held_decoder=2 playhead=0.033 held_newest=0.033 target=0.033 span=0
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077385.723 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077385.823 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077385.923 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077386.025 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077386.125 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077386.224 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077386.324 record=paint
+preview: stats frames=0 paints=10 up=0 up_ms=- pass_ms=0.03/0.06/0.06 gui_ms=- int_ms=99.94/101.15/101.15 shown=- pair_off=0/0 pair_commits=0 pair_lone=0 pair_sub=0 pair_ahead=0 pair_behind=0 seek_ms=- pan_ms=- loop_ms=15.58/24.54/24.54 mb=0.0 window_s=1.0
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: video run=running job=Rendering row=cancelled
+preview: draw mode=single half=result up=0 t=0.033 idx=- result_moment=0.033 generation=2 fp=274065bc0cf0 pic=500x281 zoom=1.000 wall=1797077386.423 record=paint
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=feed state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=OwnerNamed event_source=queue event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: snapshot kind=queue_file duration=60.000 produced=0.000 played=0.033 playhead=0.033 finished=0 ticket.open=0 epoch=0 phase=ready run=idle job=Rendering row=cancelled
+preview: video run=idle job=Idle row=cancelled
+preview: engine event what=OwnerNamed event_source=queue event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=OwnerNamed event_source=queue event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Wanted event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=Progressed event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: engine event what=JobFinished event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.033
+preview: queue decoder what="pump n=2 request=0 playing=0 at=0.033 gui=1 ms=6872"
+preview: engine event what=FrameArrived event_source=queue event_serial=2 state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.067
+preview: pair hand source=0.033 handed=1 skipped_same=1 shown=result
+preview: frame t=0.067 gen=2 gui_ms=-
+preview: engine event what=FrameShown event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.067
+preview: engine event what=DisplayAttached event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.067
+preview: engine event what=SourcePreview event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.067
+preview: engine event what=Progressed event_source=- event_serial=- state_source=queue state_serial=2 paused=1 loan=0 loan_seek=- loan_target=- wanted=0 phase=ready moment=0.067
+preview: scrub apply value=1 thumb=0.0011 fill=0.0011 produced=0.0 scrubbing=0 finished=0 glued=1
+preview: queue decoder what="seek-step target=0.033 landed=0.067 walk_ms=4.0 ms=6876"
+preview: draw mode=single half=result up=1 t=0.067 idx=- result_moment=0.067 generation=2 fp=991c130d94ca pic=500x280 zoom=1.000 wall=1797077386.602 record=paint
+preview: compare source ask wanted=0.067 named=1 held=- answer=none mode=single generation=2
+preview: source decision why=gap moment=0.06666666666666667 pane_gen=2 cleared=False
+preview: pair hand source=- handed=1 skipped_same=0 shown=result
+preview: draw mode=single half=result up=1 t=0.067 idx=- result_moment=0.067 generation=2 fp=991c130d94ca pic=500x280 zoom=1.000 wall=1797077386.615 record=paint
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.067 held_newest=- target=0.033 span=0
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.067 held_newest=- target=0.033 span=0
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.067 held_newest=- target=0.033 span=0
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.067 held_newest=- target=0.033 span=0
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.067 held_newest=- target=0.033 span=0
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.067 held_newest=- target=0.033 span=0
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.067 held_newest=- target=0.033 span=0
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.067 held_newest=- target=0.033 span=0
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.067 held_newest=- target=0.033 span=0
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.067 held_newest=- target=0.033 span=0
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.067 held_newest=- target=0.033 span=0
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.067 held_newest=- target=0.033 span=0
+preview: compare fill asks=0 arrivals=0 held=0 held_decoder=0 playhead=0.067 held_newest=- target=0.033 span=0

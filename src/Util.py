@@ -1,21 +1,13 @@
 import os
-import warnings
-import requests
 import stat
-import tarfile
 import subprocess
 import shutil
 import platform
 import psutil
-import cpuinfo
 import distro
-import webbrowser
-import zipfile
 import sys
-import time
-from functools import wraps
 
-from .constants import CWD, HAS_NETWORK_ON_STARTUP, IS_FLATPAK, PLATFORM, HOME_PATH, CPU_ARCH
+from .constants import CWD, PLATFORM, HOME_PATH, CPU_ARCH
 
 
 class FileHandler:
@@ -54,6 +46,8 @@ class FileHandler:
         dir_path = os.path.dirname(os.path.realpath(file))
         os.chdir(dir_path)
         log("Extracting: " + file)
+        import zipfile
+
         with zipfile.ZipFile(file, "r") as f:
             f.extractall(outputDirectory)
         removeFile(file)
@@ -122,20 +116,6 @@ class FileHandler:
             os.mkdir(dir)
 
     @staticmethod
-    def getUnusedFileName(base_file_name: str, outputDirectory: str, extension: str):
-        """
-        Returns an unused file name by adding an iteration number to the file name.
-        """
-        iteration = 0
-        output_file = base_file_name
-        while os.path.isfile(base_file_name):
-            output_file = os.path.join(
-                outputDirectory,
-                f"{base_file_name}_({iteration}).{extension}",
-            )
-            iteration += 1
-        return output_file
-    @staticmethod
     def getDefaultOutputFolder() -> str:
         """
         Returns the default output folder based on the operating system.
@@ -174,19 +154,99 @@ class FileHandler:
 
         return videos_folder
 
-def log(message: str):
-    
+class _FallbackLogPolicy:
+    """The gate the app uses when the backend's policy module is not next to it.
+
+    Kept tiny on purpose: only the level decision matters on the app side, and a missing
+    backend directory must never make logging raise.
+    """
+
+    DEBUG_ENV = "RVE_LOG_DEBUG"
+    LEVEL_DEBUG = "debug"
+    LEVEL_INFO = "info"
+
+    @staticmethod
+    def debug_enabled() -> bool:
+        return os.environ.get("RVE_LOG_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
+
+    @classmethod
+    def level_enabled(cls, level: str) -> bool:
+        return str(level or cls.LEVEL_INFO).strip().lower() != cls.LEVEL_DEBUG or cls.debug_enabled()
+
+
+_LOG_POLICY = None
+
+
+def log_policy():
+    """The shared policy module, loaded from the backend this app launches.
+
+    The app and the backend run as separate processes from one tree, so the policy is one
+    file (``backend/src/utils/LogPolicy.py``) loaded by path rather than a second copy that
+    can drift. A tree without that file falls back to the same ``RVE_LOG_DEBUG`` rule.
+    """
+    global _LOG_POLICY
+    if _LOG_POLICY is not None:
+        return _LOG_POLICY
+    import importlib.util
+
+    path = os.path.join(CWD, "backend", "src", "utils", "LogPolicy.py")
     try:
-        with open(os.path.join(CWD, "log.txt"), "a") as f:
+        spec = importlib.util.spec_from_file_location("rve_log_policy", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _LOG_POLICY = module
+    except Exception:
+        _LOG_POLICY = _FallbackLogPolicy
+    return _LOG_POLICY
+
+
+#: ``RVE_LOG_FILE`` moves the app's OWN log (``log.txt``) to another path. The tests and the harness need it: they run
+#: from the checkout, so their `log()` lines landed in the developer's `log.txt` and in `preview-log.txt` beside it,
+#: and the user's session could not be told apart from a test run (measured 2026-12-03: a seek diagnosis read a test
+#: double's `/out/render.mkv` as the user's output path). The unset default is unchanged: `CWD/log.txt`.
+LOG_FILE_ENV = "RVE_LOG_FILE"
+
+
+def log_file() -> str:
+    """The file `log()` appends to: `RVE_LOG_FILE` when set, else the app's `log.txt` beside the code."""
+    override = os.environ.get(LOG_FILE_ENV, "").strip()
+    return override or _LOG_PATH
+
+
+def log(message: str, level: str = "info"):
+    """Write one app line to ``log.txt`` (or `RVE_LOG_FILE`), gated by the shared log policy.
+
+    ``info`` (the default) is kept; ``level="debug"`` is per-frame / per-call detail and is
+    written only when ``RVE_LOG_DEBUG=1``. The file is the app's own record, so the gate is
+    the only change - a debug line that is enabled is written exactly as before.
+    """
+    if not log_policy().level_enabled(level):
+        return
+    try:
+        # UTF-8 explicitly: on a Russian Windows the locale default is cp1251, and a
+        # single character outside it (a linter arrow, a check mark) made every log
+        # line raise "charmap codec can't encode characters" instead of being written.
+        with open(log_file(), "a", encoding="utf-8", errors="replace") as f:
             f.write(message + "\n")
     except Exception as e:
         print(f"An error occurred while logging: {e}", file=sys.stderr)
 
 
-with open(os.path.join(CWD, "log.txt"), "w") as f:
-    pass
+#: ONE session per file: the previous run's log is erased at import, including the `.prev*` generations an older
+#: policy kept. Measured 2026-12-14: a session's `log.txt` sat beside `.prev`/`.prev2` from other runs, and the reader
+#: had to guess which one the investigation was about. The erasure belongs INSIDE the guard: a read-only tree keeps the
+#: old file rather than failing to start.
+_LOG_PATH = os.path.join(CWD, "log.txt")
+try:
+    from .log_rotation import reset
 
-
+    # The reset follows `RVE_LOG_FILE` too: a test run from the checkout must reset its own file, never the user's.
+    reset(log_file())
+    # Recreate the file even when this session writes no line: readers and the control surface expect it to exist.
+    with open(log_file(), "w"):
+        pass
+except Exception:
+    pass                                    # a read-only tree keeps the old behaviour rather than failing to start
 
 
 def getAvailableDiskSpace() -> float:
@@ -207,6 +267,8 @@ def networkCheck(hostname="https://raw.githubusercontent.com") -> bool:
     checks network availability against a url, default url: raw.githubusercontent.com
     """
     try:
+        import requests
+
         _ = requests.head(hostname, timeout=1)
         return True
     except Exception as e:
@@ -260,20 +322,43 @@ def getCPUInfo() -> str:
     # return platform.processor() + " " + str(psutil.cpu_count(logical=False)) + " cores" + platform.
     try:
         if PLATFORM == "win32":
+            # `wmic` was removed from Windows 11 24H2+, so the old probe raised
+            # FileNotFoundError [WinError 2] on every launch. The registry value is
+            # the name Task Manager shows, needs no child process and works on every
+            # supported Windows build.
             try:
-                # Run the 'wmic' command to get CPU information
-                result = subprocess.run(
-                    ["wmic", "cpu", "get", "name"],
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                )
-                # Split the result by lines and return the second line which contains the CPU name
-                return result.stdout.split("\n")[2].strip()
-            except Exception as e:
-                print(f"An error occurred while getting CPU brand: {e}")
-                return "X86_64 CPU" if CPU_ARCH == "x86_64" else "ARM64 CPU"
+                import winreg
+
+                with winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE,
+                    r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+                ) as key:
+                    name, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+                name = str(name).strip()
+                if name:
+                    return name
+            except OSError:
+                pass
+            name = platform.processor().strip()
+            if name:
+                return name
+            return "X86_64 CPU" if CPU_ARCH == "x86_64" else "ARM64 CPU"
+        elif PLATFORM == "linux":
+            # /proc/cpuinfo's `model name` IS what py-cpuinfo reports, without its probe: measured 2026-11-22, the
+            # library costs 1.1 s on the startup path (it shells out to `lscpu` and parses more than the name).
+            try:
+                with open("/proc/cpuinfo", encoding="utf-8") as handle:
+                    for line in handle:
+                        if line.lower().startswith("model name"):
+                            return line.split(":", 1)[1].strip()
+            except OSError:
+                pass
+            import cpuinfo
+
+            return cpuinfo.get_cpu_info()["brand_raw"]
         else:
+            import cpuinfo
+
             return cpuinfo.get_cpu_info()["brand_raw"]
     except Exception as e:
         log(f"An error occurred while getting CPU information: {e}")
@@ -321,11 +406,6 @@ def makeExecutable(file_path):
     os.chmod(file_path, st.st_mode | stat.S_IEXEC)
 
 
-def warnAndLog(message: str):
-    warnings.warn(message)
-    log("WARN: " + message)
-
-
 def createDirectory(dir: str):
     if not os.path.exists(dir):
         os.mkdir(dir)
@@ -342,17 +422,6 @@ def removeFile(file):
         print("Failed to remove file!")
 
 
-def downloadFile(link, downloadLocation):
-    response = requests.get(
-        link,
-        stream=True,
-    )
-
-    with open(downloadLocation, "wb") as f:
-        for chunk in response.iter_content(chunk_size=1024):
-            f.write(chunk)
-
-
 def extractTarGZ(file):
     """
     Extracts a tar gz in the same directory as the tar file and deleted it after extraction.
@@ -361,6 +430,8 @@ def extractTarGZ(file):
     dir_path = os.path.dirname(os.path.realpath(file))
     os.chdir(dir_path)
     log("Extracting: " + file)
+    import tarfile
+
     with tarfile.open(file, "r:gz") as f:
         f.extractall()
     removeFile(file)
@@ -374,6 +445,8 @@ def openLink(link: str):
     :param link: The link to open.
     :type link: str
     """
+    import webbrowser
+
     webbrowser.open(link)
 
 
@@ -381,78 +454,6 @@ def errorAndLog(message: str):
     log("ERROR: " + message)
     raise os.error("ERROR: " + message)
 
-
-def checkForWritePermissions(dir):
-    """
-    Checks for write permissions in the current directory.
-
-    Also reads the flatpak-info file to see if the directory is in the current allowed r/w dirs.
-    Args:
-        - the directory to check if permissions are in
-    """
-    if not os.path.isdir(dir):
-        return False
-
-    i = 2  # change this to 1 to debug flatpak
-    if IS_FLATPAK or i == 1:
-        with open("/.flatpak-info", "r") as f:
-            result = f.readlines()
-
-        directories_with_permissions = []
-        for i in result:
-            if "filesystems=" in i:
-                i = i.split(";")
-                s = []
-                for e in i:
-                    if len(e) > 0 and i != "\n":
-                        s.append(e)
-                for j in s:
-                    j = j.replace("filesystems=", "")
-                    if j == "xdg-download":
-                        j = f"{HOME_PATH}/Downloads"
-                    j = j.replace("xdg-", f"{HOME_PATH}/")
-                    j = j.replace("~", f"{HOME_PATH}")
-                    directories_with_permissions.append(j)
-        for i in directories_with_permissions:
-            if dir[-1] != "/":
-                dir += "/"
-            log(
-                f"Checking dir: {i.lower()} is in or equal to Selected Dir: {dir.lower()}"
-            )
-
-            if (
-                i.lower() in dir.lower()
-                or "io.github.tntwise.real-video-enhancer" in dir.lower()
-                and ":ro" not in i
-            ):
-                return True
-            else:
-                if "/run/user/1000/doc/" in dir:
-                    dir = dir.replace("/run/user/1000/doc/", "").split("/")
-                    permissions_dir = ""
-                    for index in range(len(dir)):
-                        if index != 0:
-                            permissions_dir += f"{dir[index]}/"
-                    if HOME_PATH not in permissions_dir:
-                        dir = f"{HOME_PATH}/{permissions_dir}"
-                    else:
-                        dir = f"/{permissions_dir}"
-
-                log(
-                    f"Checking dir: {i.lower()} is in or equal to Selected Dir: {dir.lower()}"
-                )
-                if (
-                    i.lower() in dir.lower()
-                    or "io.github.tntwise.real-video-enhancer" in dir.lower()
-                    and ":ro" not in i
-                ):
-                    return True
-
-        return False
-    else:
-        if os.access(dir, os.R_OK) and os.access(dir, os.W_OK):
-            return True
-        return False
 
 def open_folder(folder):
     if PLATFORM == "win32":
@@ -472,43 +473,3 @@ class subprocess_popen_without_terminal(subprocess.Popen):
                 kwargs["startupinfo"] = subprocess.STARTUPINFO()
                 kwargs["startupinfo"].dwFlags |= subprocess.STARTF_USESHOWWINDOW
         super().__init__(*args, **kwargs)
-    
-
-def create_independent_process(target_func, *args, **kwargs):
-    """
-    Creates a completely independent process that won't interfere with PyQt's main application
-    """
-    import os
-    import sys
-    from multiprocessing import Process, set_start_method
-
-    # Force the 'spawn' method on all platforms for complete process isolation
-    try:
-        set_start_method('spawn', force=True)
-    except RuntimeError:
-        # Method already set, ignore
-        pass
-    
-    # Set environment variables to avoid Qt conflicts
-    env = os.environ.copy()
-    env['QT_PLUGIN_PATH'] = ''
-    env['QT_QPA_PLATFORM_PLUGIN_PATH'] = ''
-    
-    # Create process with isolated environment
-    process = Process(target=target_func, args=args, kwargs=kwargs)
-    
-    # Set process to daemon so it terminates with main process
-    process.daemon = True
-    
-    return process
-
-def print_execution_time(func):
-    @wraps(func)
-    def wrapper(*args, **kwargs):
-        start = time.time()
-        result = func(*args, **kwargs)
-        end = time.time()
-        print(f"{func.__name__} : {end - start:.6f} seconds")
-        return result
-    return wrapper
-

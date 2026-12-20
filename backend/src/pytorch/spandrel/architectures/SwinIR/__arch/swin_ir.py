@@ -174,6 +174,9 @@ class WindowAttention(nn.Module):
         attn = attn + relative_position_bias.unsqueeze(0)
 
         if mask is not None:
+            # calculate_mask() builds its mask in the model's default float32: cast it to attn's
+            # own dtype so an fp16 attention does not promote to float32 and fail on `attn @ v`.
+            mask = mask.to(device=attn.device, dtype=attn.dtype)
             nW = mask.shape[0]
             attn = attn.view(B_ // nW, nW, self.num_heads, N, N) + mask.unsqueeze(
                 1
@@ -848,9 +851,9 @@ class SwinIR(nn.Module):
         self.img_range = img_range
         if in_chans == 3:
             rgb_mean = (0.4488, 0.4371, 0.4040)
-            self.mean = torch.Tensor(rgb_mean).view(1, 3, 1, 1)
+            self.register_buffer('mean', torch.Tensor(rgb_mean).view(1, 3, 1, 1), persistent=False)
         else:
-            self.mean = torch.zeros(1, 1, 1, 1)
+            self.register_buffer('mean', torch.zeros(1, 1, 1, 1), persistent=False)
         self.upscale = upscale
         self.upsampler = upsampler
         self.window_size = window_size
@@ -1021,7 +1024,6 @@ class SwinIR(nn.Module):
         H, W = x.shape[2:]
         x = self.check_image_size(x)
 
-        self.mean = self.mean.type_as(x)
         x = (x - self.mean) * self.img_range
 
         if self.start_unshuffle > 1:

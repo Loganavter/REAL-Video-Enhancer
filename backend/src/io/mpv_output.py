@@ -1,12 +1,14 @@
+"""The mpv preview sink (PEP 8 package layout)."""
+
 import os
-import subprocess
 import time
 
 from .ffmpeg_write import FFmpegWrite
 from ..utils.util import subprocess_popen_without_terminal
 
+
 class MPVOutput:
-    def __init__(self, FFMpegWrite: FFmpegWrite, width, height, fps, outputFrameChunkSize):
+    def __init__(self, FFMpegWrite: FFmpegWrite, width, height,fps, outputFrameChunkSize):
         self.proc = None
         self.startTime = time.time()
         self.FFMPegWrite = FFMpegWrite

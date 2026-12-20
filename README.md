@@ -17,7 +17,6 @@
 [![Download on Steam](https://img.shields.io/badge/Steam-000000?style=for-the-badge&logo=steam&logoColor=white)](https://store.steampowered.com/app/4087640/)
 
 
-
 <p align=center>
   <img src="https://github.com/TNTwise/REAL-Video-Enhancer/raw/2.0/icons/logo-v2.svg" width = "25%">
 </p>
@@ -88,6 +87,7 @@
 | 2x-OpenProteus | SiroSky | [OpenProteus](https://github.com/Sirosky/Upscale-Hub/releases/tag/OpenProteus) 
 | 2x-AnimeJaNai V2 and V3 Sharp | The Database | [AnimeJanai](https://github.com/the-database/mpv-upscale-2x_animejanai)
 | 2x-AniSD | SiroSky | [AniSD](https://github.com/Sirosky/Upscale-Hub/releases/tag/AniSD)
+| AnimeSR | Tencent ARC | [AnimeSR](https://github.com/TencentARC/AnimeSR)
 
 ### Decompression Models:
 | Model | Author | Link |
@@ -141,18 +141,13 @@ git clone --recurse-submodules https://github.com/TNTwise/REAL-Video-Enhancer --
 ```
 # Building:
 
-<p>3 supported build methods: </p>
-<p> - pyinstaller (recommended for Win/Mac) <br/>
-    - cx_freeze (recommended for Linux) <br/>
-    - nuitka (experimental)
-</p>
-<p>supported python versions: </p>
-<p> - 3.10 3.11, 3.12 <br/>
-</p>
+The application is packaged with the spec-driven PyInstaller pipeline (`build/rve.spec`, `build/build_app.py`) on Windows, Linux and macOS:
 
 ```
-python3 build.py --build BUILD_OPTION --copy_backend
+python3 build.py --build pyinstaller --copy_backend
 ```
+
+Supported Python versions: 3.10, 3.11, 3.12.
 
 # Colab Notebook
  <a href="https://github.com/tntwise/REAL-Video-Enhancer-Colab">Colab Notebook</a>
@@ -184,8 +179,7 @@ python3 build.py --build BUILD_OPTION --copy_backend
 | SPAN | Upscaling | https://github.com/hongyuanyu/SPAN 
 | Spandrel | CUDA upscaling model architecture support | https://github.com/chaiNNer-org/spandrel 
 | ChaiNNer | Model Scale Detection | https://github.com/chaiNNer-org/chainner
-| cx_Freeze | Tool for creating standalone executables from Python scripts (Linux build) | https://github.com/marcelotduarte/cx_Freeze 
-| PyInstaller | Tool for creating standalone executables from Python scripts (Windows/Mac builds) | https://github.com/pyinstaller/pyinstaller
+| PyInstaller | Tool for creating standalone executables from Python scripts (Windows/Linux/Mac builds) | https://github.com/pyinstaller/pyinstaller
 | Feather Icons | Open source icons library | https://github.com/feathericons/feather 
 | PySceneDetect | Transition detection library for python | https://github.com/Breakthrough/PySceneDetect/
 | Python Standalone Builds | Backend inference using portable python, helps when porting to different platforms. | https://github.com/indygreg/python-build-standalone |

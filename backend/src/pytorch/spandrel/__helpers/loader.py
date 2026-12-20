@@ -11,6 +11,7 @@ from .main_registry import MAIN_REGISTRY
 from .model_descriptor import ModelDescriptor, StateDict
 from .registry import ArchRegistry
 from .unpickler import RestrictedUnpickle
+from ...unicode_paths import load_jit
 
 
 class ModelLoader:
@@ -101,7 +102,7 @@ class ModelLoader:
         )
 
     def _load_torchscript(self, path: str | Path) -> StateDict:
-        return torch.jit.load(  # type: ignore
+        return load_jit(  # type: ignore
             path, map_location=self.device
         ).state_dict()
 
