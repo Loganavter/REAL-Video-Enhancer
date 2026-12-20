@@ -554,10 +554,10 @@ class SettingsTab:
         """
         try:
             from ...models import VideoEncoderCatalog as catalog
-            from ..system.GPUDetect import compute_capability, render_node_vendors
+            from ..system.GPUDetect import compute_capability, host_gpu_vendors
 
             capability = compute_capability()
-            vendors = render_node_vendors()
+            vendors = host_gpu_vendors()
             if capability is not None:
                 vendors = vendors | {"nvidia"}
             page = getattr(
@@ -565,6 +565,8 @@ class SettingsTab:
                 "encoder_options_page", None)
             setter = getattr(page, "set_encoder_applicability", None)
             if callable(setter):
+                log(f"encoder row: hardware probe compute_capability={capability} "
+                    f"vendors={sorted(vendors)} platform={PLATFORM}")
                 setter(lambda name: catalog.encoder_applicable(
                     name, compute_capability=capability, vendors=vendors, platform=PLATFORM))
         except Exception:

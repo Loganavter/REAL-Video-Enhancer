@@ -181,10 +181,11 @@ def encoder_applicable(
 
     Software encoders always apply. NVENC needs an NVIDIA card (a compute capability is
     the evidence; the vendor set is the fallback), AV1 NVENC additionally Ada or newer.
-    VAAPI needs a DRM render node (any vendor - the set is non-empty exactly then, on
-    Linux). QSV needs Intel, AMF needs AMD; off Linux there are no render nodes to read,
-    so Windows falls back to offering both (the common Intel/AMD-on-Windows cases) and
-    macOS offers neither (its hardware path is VideoToolbox, not in this catalog).
+    VAAPI is the Linux Intel/AMD path: an NVIDIA DRM node does not make the VAAPI encoders
+    usable, and Windows/macOS have no VAAPI. QSV needs Intel, AMF needs AMD; both are
+    Windows/Linux stacks and need the vendor in the probe's set, never a blanket platform
+    guess (that offered QSV and AMF on every Windows NVIDIA machine). macOS's hardware path
+    is VideoToolbox, not in this catalog.
     An encoder this build does not know stays offered: filtering must never hide a
     codec a newer catalog added without its rule.
     """
@@ -192,16 +193,17 @@ def encoder_applicable(
     if found is None:
         return True
     ffmpeg_name = found.ffmpeg_name
+    vendor_set = {str(vendor).lower() for vendor in vendors}
     if ffmpeg_name.endswith("_nvenc"):
         if ffmpeg_name == "av1_nvenc":
             return compute_capability is not None and tuple(compute_capability) >= AV1_NVENC_MIN_CAPABILITY
-        return compute_capability is not None or "nvidia" in vendors
+        return compute_capability is not None or "nvidia" in vendor_set
     if ffmpeg_name.endswith("_vaapi"):
-        return bool(vendors)
+        return platform == "linux" and bool(vendor_set - {"nvidia"})
     if ffmpeg_name.endswith("_qsv"):
-        return "intel" in vendors or platform == "win32"
+        return platform in ("linux", "win32") and "intel" in vendor_set
     if ffmpeg_name.endswith("_amf"):
-        return "amd" in vendors or platform == "win32"
+        return platform in ("linux", "win32") and "amd" in vendor_set
     return True
 
 
