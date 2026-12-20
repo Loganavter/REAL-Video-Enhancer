@@ -116,6 +116,11 @@ FFMPEG_PATH = (
     if PLATFORM == "win32"
     else os.path.join(CWD, "bin", "ffmpeg")
 )
+FFPROBE_PATH = (
+    os.path.join(CWD, "bin", "ffprobe.exe")
+    if PLATFORM == "win32"
+    else os.path.join(CWD, "bin", "ffprobe")
+)
 PYTHON_DIRECTORY = os.path.join(CWD, "python")
 
 PYTHON_EXECUTABLE_PATH = (
@@ -136,7 +141,7 @@ LIBS_PATH = os.path.join(
 )
 
 # is installed
-IS_INSTALLED = os.path.isfile(FFMPEG_PATH) and os.path.isfile(PYTHON_EXECUTABLE_PATH)
+IS_INSTALLED = os.path.isfile(FFMPEG_PATH) and os.path.isfile(FFPROBE_PATH) and os.path.isfile(PYTHON_EXECUTABLE_PATH)
 
 PAUSED_STATE_SHARED_MEMORY_ID = "/paused_state" + str(os.getpid())
 if (

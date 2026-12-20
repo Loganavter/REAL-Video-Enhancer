@@ -647,7 +647,7 @@ def parse_probe_document(document, *, probe_version: str = "") -> VideoProbeSnap
         "height": _safe_int(video_stream.get("height")) if video_stream else 0,
         "pixel_format": pixel_format,
         "chroma_subsampling": chroma_subsampling_from_pix_fmt(pixel_format),
-        "bit_depth": source_bit_depth(pixel_format),
+        "bit_depth": source_bit_depth(pixel_format) if pixel_format else None,
         "fps": fps,
         "fps_rational": fps_rational,
         "duration": duration,

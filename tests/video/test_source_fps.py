@@ -180,7 +180,24 @@ def test_the_window_reads_the_ratio_and_computes_its_length_with_it(monkeypatch)
 
 def test_the_properties_dialog_keeps_the_fractional_rate():
     """Display uses the float: matching only the integer prefix turned `23.976` into `23` on this row."""
-    from src.ui.dialogs.queue_properties import parse_backend_info
+    from backend.src.utils.ffprobe import parse_probe_document
+    from src.ui.dialogs.queue_properties import probe_video_file
 
-    fields = parse_backend_info("Total Frames: 495\nFPS: 23.976023976023978\nFPS Rational: 24000/1001\n")
-    assert fields["fps"] == pytest.approx(23.976023976023978)
+    snapshot = parse_probe_document(
+        _document({"r_frame_rate": NTSC_RATE, "avg_frame_rate": NTSC_RATE}),
+        probe_version="ffprobe version 7.0",
+    )
+    assert snapshot is not None
+
+    class _Probe:
+        probe_version = "ffprobe version 7.0"
+        reason = None
+
+        def snapshot(self):
+            return snapshot
+
+        def packet_count(self):
+            return None
+
+    result = probe_video_file("clip.mkv", probe=_Probe())
+    assert result.fields["fps"] == pytest.approx(23.976023976023978)

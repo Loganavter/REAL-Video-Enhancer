@@ -394,6 +394,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_download_deps_trt.py": "contracts",
     "test_download_scale.py": "layout",
     "test_download_tab_trt.py": "contracts",
+    "test_ffprobe_dependency.py": "contracts",
     "test_draw_half_truth.py": "preview",
     "test_trt_stacks.py": "contracts",
     "test_encoder_command_colors.py": "render",

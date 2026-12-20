@@ -9,6 +9,7 @@ from ..constants import (
     PYTHON_EXECUTABLE_PATH,
     PYTHON_VERSION,
     FFMPEG_PATH,
+    FFPROBE_PATH,
     BACKEND_PATH,
     TEMP_DOWNLOAD_PATH,
     CWD,
@@ -31,7 +32,10 @@ from ..ui.dialogs.QTcustom import (
     needs_network_else_exit,
 )
 import os
+import shutil
 import subprocess
+import tarfile
+import zipfile
 
 
 @dataclass
@@ -182,6 +186,111 @@ class FFMpeg(Dependency):
         FileHandler.createDirectory(os.path.dirname(self.installed_path))
         FileHandler.moveFile(self.download_path, self.installed_path)
         FileHandler.makeExecutable(self.installed_path)
+
+
+#: The ffprobe archives per (platform, normalised architecture). Every supported RVE target is pinned here;
+#: an unknown pair is a refusal, never a guessed URL.
+FFPROBE_DOWNLOAD_URLS = {
+    ("linux", "x86_64"): "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz",
+    ("linux", "arm64"): "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linuxarm64-gpl.tar.xz",
+    ("win32", "x86_64"): "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+    ("win32", "arm64"): "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-winarm64-gpl.zip",
+    ("darwin", "x86_64"): "https://evermeet.cx/ffmpeg/ffprobe-7.1.zip",
+    ("darwin", "arm64"): "https://evermeet.cx/ffmpeg/ffprobe-7.1.zip",
+}
+
+_FFPROBE_MEMBER_NAMES = frozenset({"ffprobe", "ffprobe.exe"})
+
+
+def normalize_cpu_arch(arch) -> str:
+    """`x86_64`/`amd64` -> `x86_64`; `arm64`/`aarch64` -> `arm64`; unknown -> `""`."""
+    text = str(arch or "").strip().lower()
+    if text in ("x86_64", "amd64"):
+        return "x86_64"
+    if text in ("arm64", "aarch64"):
+        return "arm64"
+    return ""
+
+
+def ffprobe_download_url(platform_name: str, arch) -> str:
+    """The ffprobe archive URL for one platform/architecture pair; raises ValueError when unsupported."""
+    key = (str(platform_name or "").strip().lower(), normalize_cpu_arch(arch))
+    url = FFPROBE_DOWNLOAD_URLS.get(key)
+    if url is None:
+        raise ValueError(
+            f"no ffprobe download is available for platform {platform_name!r} and architecture {arch!r}"
+        )
+    return url
+
+
+def extract_ffprobe_from_archive(archive_path: str, installed_path: str) -> str:
+    """Extract ONLY the ffprobe member from a zip or tar.xz archive into `installed_path`, then remove the archive.
+
+    The archive is detected by content (`zipfile.is_zipfile`, else `tarfile.open(..., "r:*")`), so the
+    download file needs no suffix. Members are matched by basename exactly `ffprobe`/`ffprobe.exe`
+    (case-insensitive); ffmpeg, ffplay and every other member are ignored. A missing ffprobe member
+    raises ValueError with the archive path.
+    """
+    archive_path = os.fspath(archive_path)
+    installed_path = os.fspath(installed_path)
+    if not os.path.isfile(archive_path):
+        raise FileNotFoundError(f"ffprobe archive not found: {archive_path}")
+    if zipfile.is_zipfile(archive_path):
+        with zipfile.ZipFile(archive_path) as archive:
+            member = next(
+                (
+                    info for info in archive.infolist()
+                    if not info.is_dir()
+                    and os.path.basename(info.filename.replace("\\", "/")).lower() in _FFPROBE_MEMBER_NAMES
+                ),
+                None,
+            )
+            if member is None:
+                raise ValueError(f"no ffprobe binary inside the archive: {archive_path}")
+            with archive.open(member) as source, open(installed_path, "wb") as target:
+                shutil.copyfileobj(source, target)
+    else:
+        with tarfile.open(archive_path, "r:*") as archive:
+            member = next(
+                (
+                    item for item in archive.getmembers()
+                    if item.isfile()
+                    and os.path.basename(item.name.replace("\\", "/")).lower() in _FFPROBE_MEMBER_NAMES
+                ),
+                None,
+            )
+            if member is None:
+                raise ValueError(f"no ffprobe binary inside the archive: {archive_path}")
+            source = archive.extractfile(member)
+            if source is None:
+                raise ValueError(f"no ffprobe binary inside the archive: {archive_path}")
+            with source, open(installed_path, "wb") as target:
+                shutil.copyfileobj(source, target)
+    if os.path.isfile(archive_path):
+        os.remove(archive_path)
+    return installed_path
+
+
+class FFProbe(Dependency):
+    download_path = os.path.join(CWD, "ffprobe_archive")
+    installed_path = FFPROBE_PATH
+
+    def get_download_link(self) -> str:
+        return ffprobe_download_url(PLATFORM, CPU_ARCH)
+
+    def download(self):
+        download_link = self.get_download_link()
+        needs_network_else_exit()
+        FileHandler.createDirectory(os.path.dirname(self.installed_path))
+        DownloadProgressPopup(
+            link=download_link,
+            downloadLocation=self.download_path,
+            title="Downloading FFProbe",
+        )
+        extract_ffprobe_from_archive(self.download_path, self.installed_path)
+        if PLATFORM != "win32":
+            FileHandler.makeExecutable(self.installed_path)
+
 
 class VCRedList(Dependency):
     updatable = False

@@ -2,9 +2,8 @@
 with it.
 
 User, 2026-11-24: *"we could steal the properties window from BlinkTable for a function -- properties in the render
-queue via the context menu (so you can see the video's properties)."* Then, while the first cell was not reading its
-mail: MediaInfo is the preferred probe, the window has **two tabs** (MediaInfo / RVE), and the RVE tab carries the
-queue's own record - position, timestamps, models, coefficients and the run report's numbers.
+queue via the context menu (so you can see the video's properties)."* The window has **two tabs** (Video / RVE), and
+the RVE tab carries the queue's own record - position, timestamps, models, coefficients and the run report's numbers.
 
 Structure taken from BlinkTable's `ImagePropertiesDialog` (``_reference/`` in that checkout): one painted document per
 tab with a heading per group and a real table per group, the file's own name as the title, a **Copy all** action, and -
@@ -13,23 +12,17 @@ Its plugin machinery is deliberately not ported: RVE has no plugin system and on
 
 What is measured, and by which probe
 ------------------------------------
-Three probes, all read-only, all at open time, cheapest first:
+One read-only probe at open time: the shared backend ``VideoProbe`` (``backend/src/utils/ffprobe.py``) runs one
+``ffprobe -show_format -show_streams`` JSON read and answers the container, the video stream (codec, frame size, pixel
+format, chroma layout, bit depth, frame rate, frame count, duration, colour metadata) and the audio and subtitle
+streams. When the container declares no ``nb_frames`` the probe's one-read precedence asks the whole-file packet count
+for the exact frame count and names the reading that answered it (``nb_frames``/``packets``/``duration_x_fps``). The
+window's caption names ffprobe and its version (``probe: ffprobe 7.0``); when no probe answered, the caption reads
+``probe: no probe answered`` and every row is an em dash with the probe's reason.
 
-* **MediaInfo** (``mediainfo --Output=JSON <file>``, one call) is the preferred source: it answers named fields -
-  container/format, video codec, width/height, ``BitDepth``, ``ChromaSubsampling``, frame rate, ``FrameCount``,
-  duration, ``colour_primaries``/``transfer_characteristics``/``matrix_coefficients``/``colour_range`` - plus the audio
-  and subtitle tracks. The window's caption names it and its version (``probe: mediainfo 26.10``).
-* **one ``ffmpeg -i``** (no decoding) is the fallback for builds without MediaInfo: the container, the codec, the frame
-  size, the pixel format, the bit depth the pixel format implies, the frame rate, the duration, whatever colour metadata
-  the file declares, and the audio/subtitle stream lines. The caption reads ``probe: ffmpeg``.
-* **the app's own backend probe** (``python rve-backend.py --print_video_info``, the exact process `VideoLoader` runs)
-  fills what the header cannot say, above all the **frame count** - ffmpeg's input header never carries one. It runs
-  only when the bundled interpreter (``python/python/bin/python3``) and the backend script are installed, which they
-  are not in a source checkout.
-
-Anything none of them answered is a bare em dash, never a plausible default ("assume tv" is not a measurement). Every
-probe has a hard timeout, so a dead network input cannot hang the
-window forever; there is no background thread because the window is a one-shot read of a local file.
+Anything the probe did not answer is a bare em dash, never a plausible default ("assume tv" is not a measurement). The
+probe has a hard timeout, so a dead network input cannot hang the window forever; there is no background thread
+because the window is a one-shot read of a local file.
 
 The RVE tab is not probed: it is the queue item's own record (``RenderOptions`` + ``JobState``) and, when one exists
 in the service reports folder, the run report. The report is the only honest source for "what this run
@@ -59,8 +52,6 @@ import json
 import math
 import os
 import re
-import shutil
-import subprocess
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -70,6 +61,11 @@ from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from .toolkit_dialogs import TOOLKIT_AVAILABLE, ToolkitDialog, _action_row, _tk_button
 from ...sidecar_paths import report_path_for_output
 from ..layout.layout_metrics import scale_layout
+from backend.src.utils.ffprobe import (
+    MEASURED_DURATION_X_FPS,
+    MEASURED_PACKETS,
+    VideoProbe,
+)
 
 if TOOLKIT_AVAILABLE:  # pragma: no branch - the toolkit is what the window is made of
     from sli_ui_toolkit.theme import ThemeManager
@@ -86,14 +82,7 @@ if TOOLKIT_AVAILABLE:  # pragma: no branch - the toolkit is what the window is m
 #: A measurement that did not happen. One character, shared by the model, the document and the tests.
 EM_DASH = "—"
 
-#: `mediainfo --Output=JSON` reads the file and prints one JSON document; a URL that does not answer is cut off.
-MEDIAINFO_TIMEOUT_S = 20.0
-#: `ffmpeg -i` opens the input and prints its header; it never decodes a frame.
-FFMPEG_TIMEOUT_S = 20.0
-#: The backend probe prints one field per line; on an installed app it measured ~0.16 s per file (`video_scan`).
-BACKEND_TIMEOUT_S = 30.0
-
-#: Every field the Video group reports, in display order. A field the probes did not answer is an em dash.
+#: Every field the Video group reports, in display order. A field the probe did not answer is an em dash.
 VIDEO_FIELDS = (
     "codec",
     "width",
@@ -111,8 +100,7 @@ VIDEO_FIELDS = (
 )
 
 #: Why a field is empty when the probe itself has nothing more specific to say. The window paints a bare em dash, so
-#: these strings are the model's record of what was looked at, not what might be assumed. Deliberately source-neutral:
-#: the caption says which probe answered, so a reason must not claim ffmpeg read a file MediaInfo read.
+#: these strings are the model's record of what was looked at, not what might be assumed.
 DEFAULT_REASONS = {
     "container": "the file does not declare a container format",
     "codec": "no probe reported a video codec for this file",
@@ -127,35 +115,6 @@ DEFAULT_REASONS = {
     "color_primaries": "the file does not declare colour primaries",
     "color_transfer": "the file does not declare a transfer characteristic",
     "color_range": "the file does not declare a colour range",
-}
-
-#: What MediaInfo leaves unanswered on purpose: it names the chroma layout and bit depth, never ffmpeg's pixel format.
-MEDIAINFO_PIXEL_FORMAT_REASON = "mediainfo names the chroma layout and bit depth, not ffmpeg's pixel-format name"
-
-#: MediaInfo's own `FrameCount` is not a reading this window uses, so a MediaInfo-answered file whose app probe stayed
-#: silent states why the row is empty instead of borrowing the number.
-MEDIAINFO_FRAME_COUNT_REASON = (
-    "the app's own probe did not answer the frame count, and MediaInfo's FrameCount may be its own duration estimate"
-)
-
-#: ffmpeg prints these inside the pixel format's parentheses when the stream leaves the field unset. They are not
-#: measurements, so they must not become one (`bt2020nc/unknown/unknown` is a colour space with two empty fields).
-_UNSET_COLOUR_VALUES = frozenset({"unknown", "unspecified", "reserved"})
-
-#: Pixel formats whose name carries no bit-depth suffix. Anything else that also carries no suffix is reported as an
-#: em dash rather than assumed to be 8-bit.
-_EIGHT_BIT_PIXEL_FORMATS = frozenset({
-    "yuv420p", "yuv422p", "yuv444p", "yuv410p", "yuv411p", "yuvj420p", "yuvj422p", "yuvj444p",
-    "yuva420p", "yuva422p", "yuva444p", "nv12", "nv21", "nv16", "nv24", "uyvy422", "yuyv422",
-    "rgb24", "bgr24", "rgba", "bgra", "argb", "abgr", "rgb0", "bgr0", "gray", "gbrp", "gbrap",
-})
-
-_BIT_DEPTHS = (9, 10, 12, 14, 16)
-
-#: ffmpeg's sample-format token -> the bit depth it states (an audio stream's declared sample format, not a guess).
-_AUDIO_SAMPLE_FORMATS = {
-    "u8": 8, "u8p": 8, "s16": 16, "s16p": 16, "s32": 32, "s32p": 32,
-    "flt": 32, "fltp": 32, "dbl": 64, "dblp": 64,
 }
 
 
@@ -309,7 +268,7 @@ def format_hz(rate: int) -> str:
 
 
 def format_bit_rate(bits_per_second) -> str:
-    """A stream's bit rate in a unit a human reads. MediaInfo reports bits/s, ffmpeg prints kb/s."""
+    """A stream's bit rate in a unit a human reads (ffprobe reports bits/s)."""
     try:
         rate = float(bits_per_second)
     except (TypeError, ValueError):
@@ -356,556 +315,8 @@ def format_wall_clock(timestamp) -> str:
         return ""
 
 
-def bit_depth_from_pixel_format(name: str) -> int | None:
-    """The bit depth a pixel format name states, or ``None`` when the name does not state one.
-
-    ``yuv420p10le`` -> 10, ``p010le`` -> 10, ``yuv420p`` -> 8, ``rgb48le`` -> ``None`` (48 is three channels, not a
-    depth). A name this function does not know is not guessed as 8-bit.
-    """
-    if not name:
-        return None
-    bare = re.sub(r"(?:le|be)$", "", str(name))
-    match = re.search(r"(\d{2})$", bare)
-    if match and int(match.group(1)) in _BIT_DEPTHS:
-        return int(match.group(1))
-    if bare in _EIGHT_BIT_PIXEL_FORMATS:
-        return 8
-    return None
-
-
 # --------------------------------------------------------------------------------------------------------------------
-# Probe 1 (preferred): MediaInfo's JSON - named fields and every stream in one call
-# --------------------------------------------------------------------------------------------------------------------
-def resolve_mediainfo(explicit: str | None = None) -> str | None:
-    """The MediaInfo binary to probe with: the caller's, else the one on ``PATH``.
-
-    MediaInfo ships no bundled copy in RVE's release runtime (unlike ffmpeg), so ``PATH`` is the only other place.
-    """
-    if explicit:
-        return explicit if os.path.isfile(explicit) and os.access(explicit, os.X_OK) else None
-    return shutil.which("mediainfo")
-
-
-def mediainfo_version(document, binary: str | None = None, *, timeout: float = 5.0) -> str:
-    """The MediaInfoLib version, from the JSON's ``creatingLibrary`` or, failing that, ``mediainfo --Version``."""
-    if isinstance(document, dict):
-        holders = [document, (document.get("media") or {}) if isinstance(document.get("media"), dict) else {}]
-        for holder in holders:
-            library = holder.get("creatingLibrary") if isinstance(holder, dict) else None
-            if isinstance(library, dict) and library.get("version"):
-                return str(library["version"])
-    if not binary:
-        return ""
-    try:
-        done = subprocess.run(
-            [binary, "--Version"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            errors="replace",
-            timeout=timeout,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    match = re.search(r"v?(\d+(?:\.\d+)+)", done.stdout or "")
-    return match.group(1) if match else ""
-
-
-def read_mediainfo(
-    path: str, mediainfo_path: str | None = None, *, timeout: float = MEDIAINFO_TIMEOUT_S
-) -> tuple:
-    """``(document, version, reason)`` from one ``mediainfo --Output=JSON``.
-
-    ``(None, "", why)`` when no binary ran or the file did not answer with a media record; the caller then falls back
-    to ffmpeg. JSON, not the default text report, because named fields are what the rows are.
-    """
-    binary = resolve_mediainfo(mediainfo_path)
-    if binary is None:
-        asked = mediainfo_path or "mediainfo on PATH"
-        return None, "", f"no mediainfo binary to probe with ({asked})"
-    try:
-        done = subprocess.run(
-            [binary, "--Output=JSON", str(path)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            errors="replace",
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired:
-        return None, "", f"mediainfo did not finish reading this file within {timeout:.0f} s"
-    except (OSError, subprocess.SubprocessError) as error:
-        return None, "", f"mediainfo could not be started: {error}"
-    text = done.stdout or ""
-    try:
-        document = json.loads(text)
-    except ValueError:
-        detail = next((line.strip() for line in (done.stderr or "").splitlines() if line.strip()), "")
-        return None, "", f"mediainfo printed no JSON for this file ({detail or 'no reason printed'})"
-    if not isinstance(document, dict) or not document.get("media"):
-        return None, "", "mediainfo printed no media record for this file"
-    return document, mediainfo_version(document, binary), ""
-
-
-def _mediainfo_tracks(document) -> list:
-    tracks = ((document or {}).get("media") or {}).get("track") or ()
-    if isinstance(tracks, dict):  # a one-track file: MediaInfo prints an object, not a list
-        tracks = (tracks,)
-    return [track for track in tracks if isinstance(track, dict)]
-
-
-def _number(value) -> float | None:
-    """A MediaInfo number, or ``None`` when the field is absent, empty or not a number."""
-    if value in (None, ""):
-        return None
-    try:
-        number = float(str(value).strip())
-    except ValueError:
-        return None
-    return number if number > 0 else None
-
-
-def _whole(value) -> int | None:
-    number = _number(value)
-    return int(number) if number is not None else None
-
-
-def _declared(value) -> str:
-    """A declared text field, or ``""`` when the file left it unset (MediaInfo's own "unknown" spellings)."""
-    text = str(value or "").strip()
-    if not text or text.lower() in _UNSET_COLOUR_VALUES or text.lower() == "none":
-        return ""
-    return text
-
-
-def _mediainfo_video_fields(track: dict) -> dict:
-    fields: dict = {}
-    # MediaInfo names the chroma layout and bit depth, never ffmpeg's pixel-format name: `pixel_format` is filled by
-    # the ffmpeg path only, and the window states that reason when MediaInfo answered.
-    for key, source in (
-        ("codec", "Format"),
-        ("chroma_subsampling", "ChromaSubsampling"),
-        ("color_space", "matrix_coefficients"),
-        ("color_primaries", "colour_primaries"),
-        ("color_transfer", "transfer_characteristics"),
-        ("color_range", "colour_range"),
-    ):
-        value = _declared(track.get(source))
-        if value:
-            fields[key] = value
-    width, height = _whole(track.get("Width")), _whole(track.get("Height"))
-    if width and height:
-        fields["width"], fields["height"] = width, height
-    depth = _whole(track.get("BitDepth"))
-    if depth is not None:
-        fields["bit_depth"] = depth
-    # `FrameCount` is deliberately NOT read here. MediaInfo reports the container's declaration when it has one and
-    # computes `Duration x FrameRate` when it does not, so taking it would put a THIRD reading of the frame count
-    # beside the demux count - the 493/495 class in the dialog. The count comes from the app's own probe, which is
-    # the one read, and names the reading that answered it.
-    fps = _number(track.get("FrameRate"))
-    if fps is not None:
-        fields["fps"] = fps
-    duration = _number(track.get("Duration"))
-    if duration is not None:
-        fields["duration"] = duration
-    return fields
-
-
-def _mediainfo_audio(track: dict) -> dict:
-    stream: dict = {}
-    codec = _declared(track.get("Format"))
-    if codec:
-        stream["codec"] = codec
-    for key, source in (("channels", "Channels"), ("sample_rate", "SamplingRate"), ("bit_depth", "BitDepth")):
-        number = _whole(track.get(source))
-        if number is not None:
-            stream[key] = number
-    for key, source in (("language", "Language"), ("bit_rate", "BitRate")):
-        value = _declared(track.get(source))
-        if value:
-            stream[key] = value
-    duration = _number(track.get("Duration"))
-    if duration is not None:
-        stream["duration"] = duration
-    return stream
-
-
-def _mediainfo_text(track: dict) -> dict:
-    stream: dict = {}
-    codec = _declared(track.get("Format"))
-    if codec:
-        stream["codec"] = codec
-    language = _declared(track.get("Language"))
-    if language:
-        stream["language"] = language
-    duration = _number(track.get("Duration"))
-    if duration is not None:
-        stream["duration"] = duration
-    bit_rate = _declared(track.get("BitRate"))
-    if bit_rate:
-        stream["bit_rate"] = bit_rate
-    return stream
-
-
-def parse_mediainfo_json(document) -> tuple:
-    """``(video_fields, audio_streams, text_streams)`` from one MediaInfo JSON document.
-
-    Only what the document declares is returned: no key means MediaInfo printed nothing for it, and the window
-    renders that as an em dash. ``ColorSpace`` ("YUV") is the colour MODEL, not the matrix, so the
-    colour-space row is filled from ``matrix_coefficients`` only.
-    """
-    fields: dict = {}
-    tracks = _mediainfo_tracks(document)
-    if not tracks:
-        return fields, (), ()
-
-    general = next((track for track in tracks if track.get("@type") == "General"), None)
-    if general:
-        container = _declared(general.get("Format"))
-        if container:
-            fields["container"] = container
-        duration = _number(general.get("Duration"))
-        if duration is not None:
-            fields["duration"] = duration
-
-    video = next(
-        (
-            track for track in tracks
-            if track.get("@type") == "Video" and _whole(track.get("Width")) and _whole(track.get("Height"))
-        ),
-        None,
-    ) or next((track for track in tracks if track.get("@type") == "Video"), None)
-    if video:
-        video_fields = _mediainfo_video_fields(video)
-        # The container's duration is the file's; the video stream's is the fallback when General has none.
-        for key, value in video_fields.items():
-            fields.setdefault(key, value)
-        if "duration" not in fields and "duration" in video_fields:
-            fields["duration"] = video_fields["duration"]
-
-    audio = tuple(_mediainfo_audio(track) for track in tracks if track.get("@type") == "Audio")
-    text = tuple(_mediainfo_text(track) for track in tracks if track.get("@type") == "Text")
-    return fields, audio, text
-
-
-# --------------------------------------------------------------------------------------------------------------------
-# Probe 2 (fallback): ffmpeg's input header (one `-i`, no decode)
-# --------------------------------------------------------------------------------------------------------------------
-_INPUT_RE = re.compile(r"^Input #0,\s*(.+?),\s*from\s", re.MULTILINE)
-_DURATION_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
-_VIDEO_STREAM_RE = re.compile(r"Stream #\d+:\d+.*?: Video: (.*)$", re.MULTILINE)
-_AUDIO_STREAM_LINE_RE = re.compile(r"(Stream #\d+:\d+[^\n]*?): Audio: (.*)$", re.MULTILINE)
-_TEXT_STREAM_LINE_RE = re.compile(r"(Stream #\d+:\d+[^\n]*?): Subtitle: (.*)$", re.MULTILINE)
-_CODEC_RE = re.compile(r"^([^\s,(]+)")
-_FRAME_SIZE_RE = re.compile(r"(\d{2,5})x(\d{2,5})")
-_FPS_RE = re.compile(r"([\d.]+)\s*fps")
-_SAMPLE_RATE_RE = re.compile(r"(\d+)\s*Hz")
-_BIT_RATE_RE = re.compile(r"(\d+)\s*kb/s")
-_CHANNELS_RE = re.compile(r"\b(mono|stereo|quad|5\.1|6\.1|7\.1)\b|\b(\d+)\s*channels?\b")
-_SAMPLE_FORMAT_RE = re.compile(r"\b(fltp|flt|dblp|dbl|s16p|s16|s32p|s32|u8p|u8)\b")
-_LANGUAGE_RE = re.compile(r"\(([a-z]{2,3})\)")
-#: The pixel format is the first `name(...)` field after the codec's own parentheses: `h264 (High) (avc1 / 0x…),
-#: yuv420p(tv, bt709, progressive), 320x240 …`.
-_PIXEL_FORMAT_RE = re.compile(r",\s*([a-z][a-z0-9_]*)\s*(?:\(([^)]*)\))?\s*,")
-
-
-def parse_input_header(text: str) -> dict:
-    """The fields one ``ffmpeg -i`` header states, keyed by :data:`VIDEO_FIELDS`, or ``{}`` when it states none.
-
-    Only what is printed is returned: no key means ffmpeg printed nothing for it, and the window renders that as an
-    em dash. ``unknown`` inside the colour triple is the same "nothing" (`bt2020nc/unknown/unknown` is
-    a colour space with no declared primaries or transfer, not the primaries named "unknown").
-    """
-    fields: dict = {}
-    if not text:
-        return fields
-
-    container = _INPUT_RE.search(text)
-    if container:
-        fields["container"] = container.group(1).strip()
-
-    duration = _DURATION_RE.search(text)
-    if duration:
-        hours, minutes, seconds = duration.groups()
-        seconds_total = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
-        if seconds_total > 0:
-            fields["duration"] = seconds_total
-
-    for stream in _VIDEO_STREAM_RE.findall(text):
-        parsed = _parse_video_stream(stream)
-        # The first video stream that states a frame size is the picture: cover art and thumbnails come later and are
-        # usually the smaller stream, and a stream without a size cannot answer the resolution row anyway.
-        if parsed.get("width") and parsed.get("height"):
-            fields.update(parsed)
-            break
-    return fields
-
-
-def _parse_video_stream(line: str) -> dict:
-    fields: dict = {}
-    codec = _CODEC_RE.match(line.strip())
-    if codec:
-        fields["codec"] = codec.group(1)
-    size = _FRAME_SIZE_RE.search(line)
-    if size:
-        fields["width"] = int(size.group(1))
-        fields["height"] = int(size.group(2))
-    pixel = _PIXEL_FORMAT_RE.search(line)
-    if pixel:
-        fields["pixel_format"] = pixel.group(1)
-        depth = bit_depth_from_pixel_format(pixel.group(1))
-        if depth is not None:
-            fields["bit_depth"] = depth
-        fields.update(_parse_pixel_details(pixel.group(2)))
-    fps = _FPS_RE.search(line)
-    if fps:
-        fields["fps"] = float(fps.group(1))
-    return fields
-
-
-def _parse_pixel_details(details: str | None) -> dict:
-    """Range and colour triple from the pixel format's parentheses.
-
-    ffmpeg prints ``(tv, bt709/bt709/bt709, progressive)`` or ``(progressive)``; the first comma-separated part is the
-    range when it is ``tv``/``pc``, and the part carrying slashes is space/primaries/transfer. Everything else
-    (``progressive``, ``top first``, ``default``) is scan order, which this window does not claim to measure.
-    """
-    fields: dict = {}
-    if not details:
-        return fields
-    parts = [part.strip() for part in details.split(",")]
-    if parts and parts[0] in ("tv", "pc"):
-        fields["color_range"] = parts[0]
-        parts = parts[1:]
-    colours = next((part for part in parts if "/" in part), None)
-    if colours:
-        space, primaries, transfer = (colours.split("/") + ["", "", ""])[:3]
-        for key, value in (
-            ("color_space", space),
-            ("color_primaries", primaries),
-            ("color_transfer", transfer),
-        ):
-            if value and value.lower() not in _UNSET_COLOUR_VALUES:
-                fields[key] = value
-    return fields
-
-
-def parse_input_streams(text: str) -> tuple:
-    """``(audio_streams, text_streams)`` from the ``Audio:``/``Subtitle:`` lines of one ffmpeg header."""
-    if not text:
-        return (), ()
-    audio = tuple(_parse_audio_stream(line, body) for line, body in _AUDIO_STREAM_LINE_RE.findall(text))
-    text_streams = tuple(_parse_text_stream(line, body) for line, body in _TEXT_STREAM_LINE_RE.findall(text))
-    return audio, text_streams
-
-
-def _parse_audio_stream(line: str, body: str) -> dict:
-    stream: dict = {}
-    codec = _CODEC_RE.match(body.strip())
-    if codec:
-        stream["codec"] = codec.group(1)
-    channels = _CHANNELS_RE.search(body)
-    if channels:
-        named = channels.group(1)
-        stream["channels"] = named if named else int(channels.group(2))
-    rate = _SAMPLE_RATE_RE.search(body)
-    if rate:
-        stream["sample_rate"] = int(rate.group(1))
-    bit_rate = _BIT_RATE_RE.search(body)
-    if bit_rate:
-        stream["bit_rate"] = f"{int(bit_rate.group(1))} kb/s"
-    sample_format = _SAMPLE_FORMAT_RE.search(body)
-    if sample_format:
-        depth = _AUDIO_SAMPLE_FORMATS.get(sample_format.group(1))
-        if depth is not None:
-            stream["bit_depth"] = depth
-    language = _LANGUAGE_RE.search(line)
-    if language:
-        stream["language"] = language.group(1)
-    return stream
-
-
-def _parse_text_stream(line: str, body: str) -> dict:
-    stream: dict = {}
-    codec = _CODEC_RE.match(body.strip())
-    if codec:
-        stream["codec"] = codec.group(1)
-    bit_rate = _BIT_RATE_RE.search(body)
-    if bit_rate:
-        stream["bit_rate"] = f"{int(bit_rate.group(1))} kb/s"
-    language = _LANGUAGE_RE.search(line)
-    if language:
-        stream["language"] = language.group(1)
-    return stream
-
-
-def resolve_ffmpeg(explicit: str | None = None) -> str | None:
-    """The ffmpeg binary to probe with: the caller's, else the app's bundled one, else the one on ``PATH``.
-
-    The last fallback exists because a source checkout has no ``bin/ffmpeg`` (the bundled runtime is a release
-    artifact) while the development machine has ffmpeg installed. The window reports the binary it used in the log
-    line; a binary that is not executable is the same as no binary.
-    """
-    if explicit:
-        return explicit if os.path.isfile(explicit) and os.access(explicit, os.X_OK) else None
-    try:
-        from ...constants import FFMPEG_PATH
-
-        if FFMPEG_PATH and os.path.isfile(FFMPEG_PATH) and os.access(FFMPEG_PATH, os.X_OK):
-            return FFMPEG_PATH
-    except ImportError:
-        # No app constants on this path (the toolkit module is importable without the app); PATH decides.
-        pass
-    return shutil.which("ffmpeg")
-
-
-def read_input_header(path: str, ffmpeg_path: str | None = None, *, timeout: float = FFMPEG_TIMEOUT_S):
-    """``(header_text, reason)`` from one ``ffmpeg -i``. ``(None, why)`` when no binary ran or the file did not open."""
-    binary = resolve_ffmpeg(ffmpeg_path)
-    if binary is None:
-        asked = ffmpeg_path or "the app's bin/ffmpeg or PATH"
-        return None, f"no ffmpeg binary to probe with ({asked})"
-    try:
-        done = subprocess.run(
-            [binary, "-hide_banner", "-nostdin", "-i", str(path)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            errors="replace",
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired:
-        return None, f"ffmpeg did not finish reading the header within {timeout:.0f} s"
-    except (OSError, subprocess.SubprocessError) as error:
-        return None, f"ffmpeg could not be started: {error}"
-    text = done.stdout or ""
-    # ffmpeg exits 1 for every `-i` read ("at least one output file must be specified"), so the exit code says
-    # nothing; a file it could not open is the one case where the header never existed.
-    if "Error opening input file" in text:
-        detail = next((line.strip() for line in text.splitlines() if "Error opening input" in line), "")
-        return None, f"ffmpeg could not open this file ({detail or 'no reason printed'})"
-    return text, ""
-
-
-# --------------------------------------------------------------------------------------------------------------------
-# Probe 3: the app's own backend probe (the exact process `VideoLoader` runs), for what the header cannot answer
-# --------------------------------------------------------------------------------------------------------------------
-_BACKEND_KEYS = {
-    "Video Codec": "codec",
-    "Total Frames": "frames",
-    "FPS": "fps",
-    "Pixel Format": "pixel_format",
-    "Bit Depth": "bit_depth",
-    "Color Space": "color_space",
-    "Color Primaries": "color_primaries",
-    "Color Transfer": "color_transfer",
-}
-
-
-def parse_backend_info(text: str) -> dict:
-    """The fields a ``--print_video_info`` run printed, keyed by :data:`VIDEO_FIELDS`.
-
-    The backend prints one ``Label: value`` line per field and its getters answer ``""``/``0``/``None`` when they could
-    not measure; all three read as "not measured" here. ``Resolution`` arrives as ``1920x1080`` and
-    ``Duration`` as ``12.5 seconds``.
-
-    ``Frame Count Measured`` and ``Duration Measured`` name the reading that answered (``nb_frames``, ``packets``,
-    ``duration_x_fps``, ``container``): the dialog shows it beside the number because a header count and an estimate
-    are different claims about one file, and the pane and this dialog must not have to guess which one they hold.
-    """
-    fields: dict = {}
-    if not text:
-        return fields
-    for line in text.splitlines():
-        label, separator, raw = line.partition(":")
-        if not separator:
-            continue
-        label = label.strip()
-        value = raw.strip()
-        if label == "Resolution":
-            match = re.fullmatch(r"(\d{2,5})\s*x\s*(\d{2,5})", value)
-            if match:
-                fields["width"] = int(match.group(1))
-                fields["height"] = int(match.group(2))
-            continue
-        if label == "Duration":
-            number = re.match(r"[\d.]+", value)
-            if number and float(number.group(0)) > 0:
-                fields["duration"] = float(number.group(0))
-            continue
-        if label in ("Frame Count Measured", "Duration Measured"):
-            key = "frame_count_measured" if label.startswith("Frame") else "duration_measured"
-            if value:
-                fields[key] = value.lower()
-            continue
-        key = _BACKEND_KEYS.get(label)
-        if key is None:
-            continue
-        if key == "fps":
-            # The pane shows the FLOAT the probe printed (`23.976`), not its integer prefix: matching only `\d+`
-            # turned every fractional rate into `23` here while the pane showed `23.976` (measured 2026-12-09).
-            number = re.match(r"\d+(?:\.\d+)?", value)
-            if not number or float(number.group(0)) <= 0.0:
-                continue
-            fields[key] = float(number.group(0))
-            continue
-        if key in ("frames", "bit_depth"):
-            number = re.match(r"\d+", value)
-            if not number or int(number.group(0)) <= 0:
-                continue
-            fields[key] = int(number.group(0))
-            continue
-        if value and value.lower() not in _UNSET_COLOUR_VALUES and value.lower() != "none":
-            fields[key] = value
-    return fields
-
-
-def read_backend_info(path: str, *, timeout: float = BACKEND_TIMEOUT_S) -> dict:
-    """The app's own probe for one file, or ``{}`` when its bundled runtime is not installed or the probe failed.
-
-    This is ``VideoLoader.loadVideo``'s process with the same options; it is what knows the frame count. It is started
-    only when ``python/python/bin/python3`` and the backend script exist (a release install), so a source checkout pays
-    nothing and the window says the frame count is not available instead of copying it from a container header.
-    """
-    try:
-        from ...constants import BACKEND_PATH, FFMPEG_PATH, PYTHON_EXECUTABLE_PATH
-    except ImportError:
-        # No app constants to resolve the bundled runtime with: the window reports the frame count as unmeasured.
-        return {}
-    script = os.path.join(BACKEND_PATH, "rve-backend.py")
-    if not (os.path.isfile(PYTHON_EXECUTABLE_PATH) and os.path.isfile(script)):
-        return {}
-    command = [
-        PYTHON_EXECUTABLE_PATH,
-        "-W",
-        "ignore",
-        script,
-        "--print_video_info",
-        str(path),
-        "--ffmpeg_path",
-        f"{FFMPEG_PATH}",
-    ]
-    try:
-        done = subprocess.run(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            errors="replace",
-            timeout=timeout,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return {}
-    return parse_backend_info(done.stdout or done.stderr or "")
-
-
-# --------------------------------------------------------------------------------------------------------------------
-# The probe order: MediaInfo, then ffmpeg + the backend; the caption names the winner
+# The probe: one shared ffprobe snapshot, the caption names ffprobe and its version
 # --------------------------------------------------------------------------------------------------------------------
 def _probe_result(fields: dict, reasons: dict, error: str, source: str, audio=(), text=()) -> ProbeResult:
     """Normalize a probe's answer: empty values are not measurements, and every gap carries a reason."""
@@ -926,71 +337,83 @@ def _probe_result(fields: dict, reasons: dict, error: str, source: str, audio=()
     )
 
 
+def _ffprobe_version_label(raw: str) -> str:
+    """``ffprobe version 7.0 Copyright ...`` -> ``7.0``; an empty/unreadable first line -> ``""``."""
+    lines = str(raw or "").strip().splitlines()
+    line = lines[0].strip() if lines else ""
+    if not line:
+        return ""
+    match = re.search(r"\bffprobe\s+version\s+(\S+)", line, re.IGNORECASE)
+    if match:
+        return match.group(1)
+    if line.lower().startswith("ffprobe"):
+        parts = line.split()
+        return parts[2] if len(parts) >= 3 else ""
+    return line.split()[0]
+
+
+def _resolve_probe_paths(ffprobe_path: str | None, ffmpeg_path: str | None) -> tuple:
+    """Fill unset probe paths from the app's bundled runtime constants; explicit arguments win.
+
+    A source checkout has no ``bin/ffprobe``/``bin/ffmpeg``; the shared ``VideoProbe`` resolver then falls
+    through to the sibling of ``ffmpeg_path`` and finally to ``PATH``, so the dev path keeps working.
+    """
+    if ffprobe_path is None or ffmpeg_path is None:
+        try:
+            from ...constants import FFMPEG_PATH, FFPROBE_PATH
+        except ImportError:
+            FFPROBE_PATH = FFMPEG_PATH = None
+        if ffprobe_path is None:
+            ffprobe_path = FFPROBE_PATH
+        if ffmpeg_path is None:
+            ffmpeg_path = FFMPEG_PATH
+    return ffprobe_path, ffmpeg_path
+
+
 def probe_video_file(
     path: str,
     *,
-    mediainfo_path: str | None = None,
+    ffprobe_path: str | None = None,
     ffmpeg_path: str | None = None,
-    mediainfo_reader=None,
-    header_reader=None,
-    backend_probe=None,
+    probe=None,
 ) -> ProbeResult:
-    """Everything that can be measured about ``path`` right now, plus the reason for every field that cannot.
+    """Everything the shared ffprobe probe can measure about ``path`` right now, plus the reason for every gap.
 
-    MediaInfo is asked first and wins when it answers; ffmpeg's header and the app's backend probe are the fallback
-    for builds without it. ``mediainfo_reader``/``header_reader``/``backend_probe`` are the test seams: the window
-    calls this function with no arguments and the harness passes fakes, so the order and the composition are pinned
-    without a media binary or a backend runtime.
+    The window calls this with no arguments and the harness injects ``probe`` (an object with ``snapshot()``,
+    ``packet_count()`` and ``probe_version``), so the composition is pinned without a media binary. Unset paths
+    resolve from the app's bundled runtime constants; a missing ffprobe or an unreadable file is fail-open:
+    every row is an em dash with the probe's reason and the caption reads ``no probe answered``.
     """
-    mi_reader = mediainfo_reader or read_mediainfo
-    document, version, _mi_reason = mi_reader(str(path), mediainfo_path)
-    if document:
-        fields, audio, text = parse_mediainfo_json(document)
-        reasons = {}
-        if "pixel_format" not in fields:
-            reasons["pixel_format"] = MEDIAINFO_PIXEL_FORMAT_REASON
-        # The frame count has ONE source even here: the app's own probe. MediaInfo wins every other field, but its
-        # `FrameCount` is the container's declaration when the file carries one and MediaInfo's own duration x rate
-        # estimate when it does not - a reading this dialog may not choose, because the pane's number is the probe's.
-        backend = dict((backend_probe or read_backend_info)(str(path)) or {})
-        if backend.get("frames") not in (None, "", 0, 0.0):
-            fields["frames"] = backend["frames"]
-            if backend.get("frame_count_measured"):
-                fields["frame_count_measured"] = backend["frame_count_measured"]
-        else:
-            reasons["frames"] = MEDIAINFO_FRAME_COUNT_REASON
-        return _probe_result(fields, reasons, "", f"mediainfo {version}".strip(), audio, text)
-
-    reader = header_reader or read_input_header
-    text, header_reason = reader(str(path), ffmpeg_path)
-    fields = parse_input_header(text) if text else {}
-    audio, text_streams = parse_input_streams(text) if text else ((), ())
-    backend = dict((backend_probe or read_backend_info)(str(path)) or {})
-
-    # The header wins where both answered (it read the file's own declaration); the backend fills the gaps, and its
-    # frame count - with the reading that answered it - is the only answer to the frames row.
-    for key, value in backend.items():
-        if key in fields or value in (None, "", 0, 0.0):
-            continue
-        if key not in VIDEO_FIELDS and key != "frame_count_measured":
-            continue
-        fields[key] = value
-
-    reasons: dict = {}
-    video_reason = header_reason
-    if text and not fields and _VIDEO_STREAM_RE.search(text) is None:
-        video_reason = "ffmpeg printed no video stream for this file"
-    for key in VIDEO_FIELDS + ("container",):
-        if fields.get(key) in (None, "", 0, 0.0) and video_reason:
-            reasons[key] = video_reason
-    if text:
-        source = "ffmpeg"
-    elif backend:
-        source = "backend probe"
+    if probe is None:
+        ffprobe_path, ffmpeg_path = _resolve_probe_paths(ffprobe_path, ffmpeg_path)
+        video_probe = VideoProbe(str(path), ffprobe_path=ffprobe_path, ffmpeg_path=ffmpeg_path)
     else:
-        source = "no probe answered"
-    return _probe_result(fields, reasons, header_reason if not text and not backend else "", source,
-                         audio, text_streams)
+        video_probe = probe
+    snapshot = video_probe.snapshot()
+    if snapshot is None:
+        reason = getattr(video_probe, "reason", "") or "ffprobe is not available"
+        return _probe_result({}, {}, str(reason), "")
+
+    fields = dict(snapshot.fields or {})
+    if not getattr(snapshot, "video_stream", None) or not fields.get("pixel_format"):
+        fields.pop("bit_depth", None)
+
+    # One-read precedence: a declared `nb_frames` answers the frame count; only a `duration x fps` estimate asks
+    # the whole-file packet count, and a usable count replaces the estimate while naming the reading that answered.
+    if fields.get("frame_count_measured") == MEASURED_DURATION_X_FPS:
+        packets = video_probe.packet_count()
+        try:
+            packet_total = int(packets) if packets is not None else 0
+        except (TypeError, ValueError):
+            packet_total = 0
+        if packet_total > 1:
+            fields["frames"] = packet_total
+            fields["frame_count_measured"] = MEASURED_PACKETS
+
+    raw_version = getattr(snapshot, "probe_version", "") or getattr(video_probe, "probe_version", "") or ""
+    version = _ffprobe_version_label(raw_version)
+    source = f"ffprobe {version}".strip()
+    return _probe_result(fields, {}, "", source, snapshot.audio, snapshot.text)
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -1195,8 +618,8 @@ def _text_sections(probe: ProbeResult) -> tuple:
     )
 
 
-def _media_sections(probe: ProbeResult) -> tuple:
-    """The MediaInfo tab: the probe's output, grouped by file, video and every audio/subtitle stream."""
+def _probe_sections(probe: ProbeResult) -> tuple:
+    """The Video tab: the probe's output, grouped by file, video and every audio/subtitle stream."""
     return (_container_section(probe), _video_section(probe)) + _audio_sections(probe) + _text_sections(probe)
 
 
@@ -1548,7 +971,7 @@ def build_queue_properties(
         subtitle=subtitle,
         probe_caption=f"probe: {result.source or 'no probe answered'}",
         tabs=(
-            PropertiesTab("MediaInfo", _media_sections(result)),
+            PropertiesTab("Video", _probe_sections(result)),
             PropertiesTab("RVE", _rve_sections(job, row, row_count, report, report_path, report_reason),
                           fps_series=series),
         ),
