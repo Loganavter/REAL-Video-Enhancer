@@ -8,7 +8,7 @@ offset below is computed, and each tree carries its own copy of this file (the p
 ``src/preview/transport/display_layout.py``).
 
 **This file is the one authoring site.** It lives beside the writer because the backend is the side that packs
-the header and therefore the side that owns its field order (``docs/dev/recon/previewer-decision-2026-12-11/
+the header and therefore the side that owns its field order (``projects/rve/docs/dev/recon/previewer-decision-2026-12-11/
 boundary.md`` §E.4). The pane's copy is produced by ``scripts/sync_display_layout.py`` and must stay
 byte-identical: ``tests/video/test_display_layout_contract.py`` compares the two copies field by field, packs
 values with one and unpacks them with the other, and fails the moment either copy's field order or width

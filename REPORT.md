@@ -195,7 +195,7 @@ scope). When that file is gated, the filter should also read `RVE_LOG_DEBUG` and
 
 ## W2 — the producer identity: the interpolation answer and the open edges
 
-This section is wave W2's record (`docs/dev/recon/previewer-decision-2026-12-11/`), not part of the Logs audit above.
+This section is wave W2's record (`projects/rve/docs/dev/recon/previewer-decision-2026-12-11/`), not part of the Logs audit above.
 
 ### Does an interpolated frame's display publication carry the same index as its `.srcpts` line?
 
