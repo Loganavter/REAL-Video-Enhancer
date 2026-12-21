@@ -533,6 +533,15 @@ class TailReader(QObject):
 
         stream = video[0]
         stream.codec_context.thread_count = self._codec_threads
+        # FRAME threading, as the finished-file decoder (`VideoDecoder`) sets it: without it the codec runs slice
+        # threads only. Measured 2026-12-21 on a 2880x2160 10-bit HEVC output at 2 threads: 25.6 ms/frame slice vs
+        # 13.6 ms frame, and under the GUI thread's GIL 52.4 vs 25.9 ms - over the 41.7 ms a 24 fps preview needs,
+        # which is why the live tail delivered ~20 fps (playback at ~0.84x) while the render stood still. A codec that
+        # refuses the type keeps its default rather than losing the picture.
+        try:
+            stream.codec_context.thread_type = "FRAME"
+        except Exception:
+            pass
         if not self._color_explicit:
             # The file's own tags, read once per reader: the writer emits bt709/tv for a 10-bit output,
             # but the SHADER's matrix must come from the file rather than from a constant (an HDR or a
