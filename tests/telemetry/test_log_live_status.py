@@ -51,23 +51,100 @@ GPU = "NVIDIA GeForce RTX 4060 Ti"
 
 def test_the_status_line_is_the_owners_shape_from_the_ticks_numbers():
     assert status_text(fps=0.53, eta="0:12:10", frame=120, total=493) == (
-        "1.9 s/frame · 0.53 fps · ETA 0:12:10 · frame 120/493")
+        "frame 120/493 · 1.9 s/frame · 0.53 fps · ETA 0:12:10")
 
 
 def test_a_fast_render_states_fps_and_not_its_noise_inverse():
     """29 fps is `29.3 fps`; `0.03 s/frame` beside it would be a number a person has to divide out."""
-    assert status_text(fps=29.34, eta="0:01:00", frame=120, total=493) == "29.3 fps · ETA 0:01:00 · frame 120/493"
+    assert status_text(fps=29.34, eta="0:01:00", frame=120, total=493) == "frame 120/493 · 29.3 fps · ETA 0:01:00"
 
 
 def test_nothing_has_rendered_yet_means_no_status_line():
     assert status_text(fps=0.0, eta="", frame=0, total=493) == ""
 
 
+def test_the_new_shape_leads_with_progress_then_a_reuse_hit_rate():
+    """Progress first, reuse as a hit rate (never a second fraction), then the unchanged rate and ETA."""
+    assert status_text(fps=0.53, eta="0:12:10", frame=345, total=9650,
+                       reused=200, processed=345) == (
+        "frame 345/9,650 · reused 200 (58% hit rate) · 1.9 s/frame · 0.53 fps · ETA 0:12:10")
+
+
+def test_a_slow_render_keeps_both_rate_forms_after_the_reuse_segment():
+    """Below 10 fps the inverse still leads the speed half; only its position in the line moved."""
+    parts = status_text(fps=0.53, eta="0:12:10", frame=345, total=9650,
+                        reused=200, processed=345).split(" · ")
+    assert parts == ["frame 345/9,650", "reused 200 (58% hit rate)",
+                     "1.9 s/frame", "0.53 fps", "ETA 0:12:10"]
+
+
+def test_the_reuse_segment_sits_after_frame_and_before_rate_and_eta():
+    parts = status_text(fps=29.34, eta="0:01:00", frame=345, total=9650,
+                        reused=200, processed=345).split(" · ")
+    assert parts[0] == "frame 345/9,650"
+    assert parts[1] == "reused 200 (58% hit rate)"
+    assert parts[2:] == ["29.3 fps", "ETA 0:01:00"]
+
+
+def test_zero_processed_omits_the_reuse_segment():
+    """Gate off, or no decision yet: no hit rate is invented from 0/0."""
+    assert status_text(fps=0.53, eta="0:12:10", frame=120, total=493,
+                       reused=0, processed=0) == (
+        "frame 120/493 · 1.9 s/frame · 0.53 fps · ETA 0:12:10")
+
+
+def test_processed_beyond_the_shown_frame_is_clamped_to_it():
+    """The gate counts input frames and can run ahead of rendered output; its total can never print again."""
+    line = status_text(fps=0.53, eta="0:12:10", frame=345, total=9650,
+                       reused=200, processed=4000)
+    assert "frame 345/9,650" in line
+    assert "reused 200 (58% hit rate)" in line
+    assert "4000" not in line and "4,000" not in line
+
+
+def test_reused_beyond_processed_is_clamped_to_processed():
+    line = status_text(fps=0.53, eta="0:12:10", frame=345, total=9650,
+                       reused=500, processed=345)
+    assert "reused 345 (100% hit rate)" in line
+    assert "500" not in line
+
+
+def test_a_zero_hit_rate_is_stated_not_hidden():
+    line = status_text(fps=0.53, eta="0:12:10", frame=345, total=9650,
+                       reused=0, processed=345)
+    assert "reused 0 (0% hit rate)" in line
+
+
+def test_the_hit_rate_rounds_to_an_integer_percent():
+    assert "reused 200 (58% hit rate)" in status_text(
+        fps=29.34, eta="0:01:00", frame=345, total=345, reused=200, processed=345)
+    assert "reused 137 (28% hit rate)" in status_text(
+        fps=29.34, eta="0:01:00", frame=493, total=493, reused=137, processed=493)
+
+
+def test_large_reused_counts_are_grouped_like_the_frame_count():
+    line = status_text(fps=29.34, eta="0:00:10", frame=2000, total=9650,
+                       reused=1200, processed=2000)
+    assert "frame 2,000/9,650" in line
+    assert "reused 1,200 (60% hit rate)" in line
+
+
+def test_without_a_total_the_frame_is_bare_and_reuse_still_scopes_to_it():
+    assert status_text(fps=0.53, eta="0:12:10", frame=345, processed=345, reused=200) == (
+        "frame 345 · reused 200 (58% hit rate) · 1.9 s/frame · 0.53 fps · ETA 0:12:10")
+
+
+def test_a_shown_frame_of_zero_shows_no_reuse_even_with_counters():
+    line = status_text(fps=0.53, eta="0:12:10", frame=0, total=493,
+                       reused=50, processed=100)
+    assert line == "frame 0/493 · 1.9 s/frame · 0.53 fps · ETA 0:12:10"
+
+
 def test_the_cadence_is_at_most_one_line_per_second_with_the_clock_passed_in():
     live = LiveStatus(interval=1.0)
     first = live.maybe_line(0.0, fps=0.53, eta="0:12:10", frame=120, total=493)
     assert first is not None and first.level == LEVEL_STATUS
-    assert first.text == "1.9 s/frame · 0.53 fps · ETA 0:12:10 · frame 120/493"
+    assert first.text == "frame 120/493 · 1.9 s/frame · 0.53 fps · ETA 0:12:10"
     assert live.maybe_line(0.5, fps=0.53, eta="0:12:09", frame=121, total=493) is None, "two per second"
     second = live.maybe_line(1.0, fps=0.53, eta="0:12:08", frame=122, total=493)
     assert second is not None and "frame 122/493" in second.text and "ETA 0:12:08" in second.text
@@ -118,17 +195,20 @@ def stub_tab():
 def test_the_status_row_says_how_many_frames_were_reused(stub_tab):
     """The periodic `reuse:` line is filtered as telemetry; the curated running line is where a person reads it.
 
-    Red on the base tree: `_append_status_line` never passed the counters, so the row stopped at `frame 120/493`.
+    `_append_status_line` passes the gate's counters through, and the line states them as a hit rate scoped to the
+    frames already shown - not a second `x/y` fraction with its own denominator. The fixture pair is physical:
+    `reused <= processed <= frame`.
     """
-    stub_tab.reused_frames = 137
-    stub_tab.processed_frames = 493
+    stub_tab.currentFrame = 345
+    stub_tab.reused_frames = 200
+    stub_tab.processed_frames = 345
 
     stub_tab._append_status_line()
 
     rows = [entry for entry in stub_tab.renderLogLines if entry.level == LEVEL_STATUS]
     assert len(rows) == 1
-    assert rows[0].text.endswith("reuse 137/493"), rows[0].text
-    assert "frame 120/493" in rows[0].text
+    assert "reused 200 (58% hit rate)" in rows[0].text, rows[0].text
+    assert "frame 345/493" in rows[0].text
 
 
 def test_the_tick_carries_the_gates_counters_off_the_status_record():
