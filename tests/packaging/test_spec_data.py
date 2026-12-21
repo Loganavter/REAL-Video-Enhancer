@@ -104,12 +104,19 @@ def test_collect_toolkit_data_from_synthetic_install(scratch):
     (shaders / "fill.vert.qsb").write_bytes(b"shader")
     (shaders / "source.frag").write_text("not qsb", encoding="utf-8")
 
+    vendor = toolkit_root / "sli_ui_toolkit" / "_vendor" / "markdown_it"
+    vendor.mkdir(parents=True)
+    (vendor / "__init__.py").write_text("class MarkdownIt:\n    pass\n", encoding="utf-8")
+    (vendor / "__pycache__").mkdir()
+    (vendor / "__pycache__" / "stale.pyc").write_bytes(b"junk")
+
     entries = spec_data.collect_toolkit_data(toolkit_root)
     pairs = {(Path(source).name, dest) for source, dest in entries}
     assert pairs == {
         ("home.svg", "sli_ui_toolkit/resources/assets/icons"),
         ("copy.svg", "sli_ui_toolkit/resources/assets/icons/dark"),
         ("fill.vert.qsb", "sli_ui_toolkit/ui/widgets/composite/gpu_fill/shaders"),
+        ("__init__.py", "sli_ui_toolkit/_vendor/markdown_it"),
     }
 
     required = spec_data.required_toolkit_data(toolkit_root)
