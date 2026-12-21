@@ -27,8 +27,8 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 
-from PySide6.QtCore import QEvent, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QRegion, QShortcut
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPainter, QPen, QRegion, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from sli_ui_toolkit.managers import scaled_px
@@ -417,6 +417,19 @@ class UnprocessedScreen(QWidget):
             painter.end()
 
 
+#: Input events that can change a toolkit control's painted state (hover, focus, press, ripple, drag). When the bars
+#: are composited inside the pane's RHI pass, ``updatesEnabled`` is off so the widgets never dirty the window's raster
+#: backing store; these events schedule an offscreen re-render instead.
+_OVERLAY_INPUT_EVENTS = frozenset({
+    QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease, QEvent.Type.MouseButtonDblClick,
+    QEvent.Type.MouseMove, QEvent.Type.Enter, QEvent.Type.Leave, QEvent.Type.Wheel,
+    QEvent.Type.KeyPress, QEvent.Type.KeyRelease, QEvent.Type.FocusIn, QEvent.Type.FocusOut,
+    QEvent.Type.ContextMenu, QEvent.Type.HoverEnter, QEvent.Type.HoverMove, QEvent.Type.HoverLeave,
+    QEvent.Type.TabletPress, QEvent.Type.TabletMove, QEvent.Type.TabletRelease,
+    QEvent.Type.TouchBegin, QEvent.Type.TouchUpdate, QEvent.Type.TouchEnd,
+})
+
+
 class PreviewControls(QWidget):
     """Both bars, built from the catalog and driven by `set_state`."""
 
@@ -460,6 +473,23 @@ class PreviewControls(QWidget):
         #: pointer on every pass is a window-system change in the middle of the gesture - the one thing a drag must
         #: not see. `_place` is still the only writer; it just says nothing when the answer is the same one.
         self._mask = QRegion()
+        #: RHI overlay compositing (see `enable_surface_compositing`). A QRhiWidget repaints every raster widget
+        #: intersecting it whenever any of them updates, so the bars are rendered offscreen and composited by the
+        #: pane's RHI pass instead of painting into the window backing store.
+        self._overlay_setter = None
+        self._overlay_layer_of: dict[int, str] = {}
+        self._overlay_specs: dict[str, tuple[QImage, QRectF, int]] = {}
+        self._overlay_dirty: set[str] = set()
+        self._overlay_generation = 0
+        self._overlay_compose_timer: QTimer | None = None
+        self._overlay_compose_in_progress = False
+        #: Cached static part of the bottom bar (plate + play button); the clock-only frames repaint just the time
+        #: readout and the timeline over a copy of it.
+        self._overlay_bottom_base: QImage | None = None
+        self._overlay_anim_timer: QTimer | None = None
+        self._overlay_anim_until = 0.0
+        self._overlay_anim_layers: set[str] = set()
+        self._overlay_anim_base = False
 
         # THE DARK SCREEN and the caption are ONE state (see `UnprocessedScreen` and `_apply_unprocessed`). Created
         # before the bars so the bars and the caption always paint above it.
@@ -496,6 +526,255 @@ class PreviewControls(QWidget):
         self.show()
         self.raise_()
         self._place()
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        super().showEvent(event)
+        if self._overlay_setter is not None:
+            self._overlay_bottom_base = None
+            self._mark_overlay_dirty("top", "bottom", "full")
+            self._schedule_overlay_compose()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        super().resizeEvent(event)
+        if self._overlay_setter is not None:
+            self._overlay_bottom_base = None
+            self._mark_overlay_dirty("top", "bottom", "full")
+            self._schedule_overlay_compose()
+
+    # -- RHI overlay compositing -------------------------------------------------------------------
+
+    def enable_surface_compositing(self) -> bool:
+        """Paint the bars through the pane's RHI pass instead of as raster children of a QRhiWidget.
+
+        A raster widget update that intersects a QRhiWidget makes Qt repaint every widget inside the pane's rect -
+        the page ancestors and the whole control tree - on every video frame (measured 2026-12-21: 25 fps against
+        60 fps with no control updates). With updates disabled on this overlay the widgets still own geometry,
+        focus, mouse and keyboard, and are rendered offscreen to small RGBA layers that the pane composites after
+        the picture. Returns False when the pane has no `set_overlay_layers` (a plain QWidget host and the tests).
+        """
+        setter = getattr(self._pane, "set_overlay_layers", None)
+        if not callable(setter):
+            return False
+        if self._overlay_setter is not None:
+            return True
+        self._overlay_setter = setter
+        # Stop the whole overlay from scheduling raster paints (any raster update over a QRhiWidget repaints the
+        # pane's rect). Qt's `render(..., DrawChildren)` skips children whose updates are disabled, so
+        # `_paint_overlay_tree` paints each widget individually into the offscreen layer instead.
+        self.setUpdatesEnabled(False)
+        already_filtered = {id(button) for button in self._nav_buttons}
+        overflow = getattr(self, "overflow_button", None)
+        if overflow is not None:
+            already_filtered.add(id(overflow))
+        for bar, layer in ((self.top_bar, "top"), (self.bottom_bar, "bottom")):
+            for widget in [bar, *bar.findChildren(QWidget)]:
+                self._overlay_layer_of[id(widget)] = layer
+                if id(widget) not in already_filtered:
+                    widget.installEventFilter(self)
+        try:
+            from sli_ui_toolkit.theme import ThemeManager
+
+            ThemeManager.get_instance().theme_changed.connect(self._on_overlay_theme_changed)
+        except Exception:
+            pass
+        self._overlay_compose_timer = QTimer(self)
+        self._overlay_compose_timer.setSingleShot(True)
+        self._overlay_compose_timer.setInterval(0)
+        self._overlay_compose_timer.timeout.connect(self._flush_overlay_compose)
+        self._overlay_dirty.update(("top", "bottom", "full"))
+        self._flush_overlay_compose()
+        return True
+
+    def _on_overlay_theme_changed(self, *_args) -> None:
+        if self._overlay_setter is not None:
+            self._overlay_bottom_base = None
+            self._mark_overlay_dirty("top", "bottom", "full")
+            self._schedule_overlay_compose()
+
+    def _animate_overlay(self, layer: str, *, base: bool = False) -> None:
+        """Follow a pressed/released button's ripple for one feedback window.
+
+        The controls' raster updates are disabled while the overlay is composited, so the toolkit ripple's own
+        ``update()`` calls schedule nothing. A short 30 ms timer re-renders the pressed layer until the process-wide
+        ripple duration has elapsed, then stops - the idle playback path pays nothing for it.
+        """
+        try:
+            from sli_ui_toolkit.ui.widgets.buttons.feedback import get_ripple_duration_ms
+
+            duration = max(1.0, float(get_ripple_duration_ms())) / 1000.0
+        except Exception:
+            duration = 0.35
+        self._overlay_anim_until = max(self._overlay_anim_until, time.monotonic() + duration + 0.05)
+        self._overlay_anim_layers.add(layer)
+        self._overlay_anim_base = self._overlay_anim_base or bool(base)
+        timer = self._overlay_anim_timer
+        if timer is None:
+            timer = QTimer(self)
+            timer.setInterval(30)
+            timer.timeout.connect(self._tick_overlay_animation)
+            self._overlay_anim_timer = timer
+        if not timer.isActive():
+            timer.start()
+
+    def _tick_overlay_animation(self) -> None:
+        if self._overlay_setter is None:
+            self._overlay_anim_timer.stop()
+            return
+        if time.monotonic() >= self._overlay_anim_until:
+            self._overlay_anim_timer.stop()
+            self._overlay_anim_layers.clear()
+            self._overlay_anim_base = False
+            return
+        if self._overlay_anim_base:
+            self._overlay_bottom_base = None
+        self._mark_overlay_dirty(*self._overlay_anim_layers)
+        self._flush_overlay_compose()
+
+    def _mark_overlay_dirty(self, *layers: str) -> None:
+        if self._overlay_setter is not None:
+            self._overlay_dirty.update(layers)
+
+    def _schedule_overlay_compose(self) -> None:
+        timer = self._overlay_compose_timer
+        if timer is not None and self._overlay_setter is not None and self._overlay_dirty:
+            timer.start()
+
+    def _refresh_overlay_now(self, *layers: str) -> None:
+        if self._overlay_setter is None:
+            return
+        self._overlay_dirty.update(layers)
+        self._flush_overlay_compose()
+
+    def _flush_overlay_compose(self) -> None:
+        if self._overlay_setter is None or not self._overlay_dirty:
+            return
+        layers = set(self._overlay_dirty)
+        self._overlay_dirty.clear()
+        if self._overlay_compose_in_progress:
+            self._overlay_dirty.update(layers)
+            return
+        self._overlay_compose_in_progress = True
+        try:
+            self._compose_overlay_layers(layers)
+        finally:
+            self._overlay_compose_in_progress = False
+            if self._overlay_dirty:
+                self._schedule_overlay_compose()
+
+    def _settle_overlay_widget(self, widget: QWidget) -> None:
+        """Polish and activate pending layouts before an offscreen render (updates are disabled on the overlay)."""
+        widget.ensurePolished()
+        layout = widget.layout()
+        if layout is not None:
+            layout.activate()
+        for child in widget.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            self._settle_overlay_widget(child)
+
+    def _new_overlay_image(self, widget: QWidget) -> QImage:
+        width = max(1, int(widget.width()))
+        height = max(1, int(widget.height()))
+        dpr = float(widget.devicePixelRatioF() or 1.0)
+        image = QImage(int(round(width * dpr)), int(round(height * dpr)), QImage.Format.Format_ARGB32_Premultiplied)
+        image.setDevicePixelRatio(dpr)
+        image.fill(Qt.GlobalColor.transparent)
+        return image
+
+    def _paint_overlay_tree(self, widget: QWidget, root: QWidget, painter: QPainter,
+                            skip_ids: frozenset[int] = frozenset()) -> None:
+        """Render one widget's own surface, then its direct children in z/creation order.
+
+        Qt's ``QWidget::render(..., DrawChildren)`` skips children when updates are disabled (the state that keeps
+        the bars out of the raster backing store), so the tree is walked here instead. Each widget paints through
+        the same paint events an on-screen paint would run.
+        """
+        if widget.isHidden() or id(widget) in skip_ids:
+            return
+        painter.save()
+        try:
+            offset = widget.mapTo(root, QPoint(0, 0))
+            widget.render(painter, offset, widget.rect(),
+                          QWidget.RenderFlag(0) | QWidget.RenderFlag.IgnoreMask)
+        finally:
+            painter.restore()
+        for child in widget.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            self._paint_overlay_tree(child, root, painter, skip_ids)
+
+    def _bottom_overlay_base(self) -> QImage:
+        base = self._overlay_bottom_base
+        if base is None:
+            widget = self.bottom_bar
+            self._settle_overlay_widget(widget)
+            base = self._new_overlay_image(widget)
+            painter = QPainter(base)
+            try:
+                self._paint_overlay_tree(widget, widget, painter,
+                                         skip_ids=frozenset({id(self.time_text), id(self.timeline)}))
+            finally:
+                painter.end()
+            self._overlay_bottom_base = base
+        return base
+
+    def _render_bottom_overlay(self) -> QImage:
+        """Clock-only bottom bar: static plate/play button cached, only text + timeline repainted per frame."""
+        base = self._bottom_overlay_base()
+        image = base.copy()
+        image.setDevicePixelRatio(float(self.bottom_bar.devicePixelRatioF() or 1.0))
+        painter = QPainter(image)
+        try:
+            for dynamic in (self.time_text, self.timeline):
+                self._paint_overlay_tree(dynamic, self.bottom_bar, painter)
+        finally:
+            painter.end()
+        return image.convertToFormat(QImage.Format.Format_RGBA8888)
+
+    def _render_overlay_image(self, widget: QWidget) -> QImage:
+        if widget is self.bottom_bar:
+            return self._render_bottom_overlay()
+        self._settle_overlay_widget(widget)
+        image = self._new_overlay_image(widget)
+        painter = QPainter(image)
+        try:
+            self._paint_overlay_tree(widget, widget, painter)
+        finally:
+            painter.end()
+        return image.convertToFormat(QImage.Format.Format_RGBA8888)
+
+    def _store_overlay(self, key: str, image: QImage, rect: QRectF) -> None:
+        self._overlay_generation += 1
+        self._overlay_specs[key] = (image, rect, self._overlay_generation)
+
+    def _compose_overlay_layers(self, dirty: set[str]) -> None:
+        setter = self._overlay_setter
+        if setter is None:
+            return
+        unprocessed = bool(getattr(self, "_unprocessed_shown", False))
+        if unprocessed:
+            if (dirty & {"top", "bottom", "full"}) or "full" not in self._overlay_specs:
+                image = self._render_overlay_image(self)
+                self._store_overlay("full", image, QRectF(0, 0, self.width(), self.height()))
+            for stale in ("top", "bottom"):
+                self._overlay_specs.pop(stale, None)
+            keys = ["full"]
+        else:
+            self._overlay_specs.pop("full", None)
+            keys = []
+            for name, bar in (("top", self.top_bar), ("bottom", self.bottom_bar)):
+                if bar.isHidden() or bar.width() <= 0 or bar.height() <= 0:
+                    self._overlay_specs.pop(name, None)
+                    continue
+                if name in dirty or name not in self._overlay_specs:
+                    image = self._render_overlay_image(bar)
+                    origin = bar.mapTo(self._pane, QPoint(0, 0))
+                    rect = QRectF(origin.x(), origin.y(), bar.width(), bar.height())
+                    self._store_overlay(name, image, rect)
+                keys.append(name)
+        specs = []
+        for key in keys:
+            entry = self._overlay_specs.get(key)
+            if entry is not None:
+                image, rect, generation = entry
+                specs.append((key, image, rect, generation))
+        setter(specs)
 
     # -- construction -----------------------------------------------------------------------------
 
@@ -806,6 +1085,15 @@ class PreviewControls(QWidget):
         return [button for button in self._nav_buttons if button.isVisible() and button.isEnabled()]
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt spelling
+        layer = self._overlay_layer_of.get(id(watched))
+        if layer is not None and event.type() in _OVERLAY_INPUT_EVENTS:
+            if layer == "bottom" and watched is not self.time_text and watched is not self.timeline:
+                self._overlay_bottom_base = None
+            if event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
+                self._animate_overlay(layer, base=layer == "bottom"
+                                      and watched is not self.time_text and watched is not self.timeline)
+            self._mark_overlay_dirty(layer)
+            self._schedule_overlay_compose()
         if event.type() == QEvent.Type.KeyPress and watched in self._nav_buttons:
             if self._bar_key(watched, event):
                 return True
@@ -828,6 +1116,9 @@ class PreviewControls(QWidget):
         if watched is self._pane and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
             self.setGeometry(QRect(0, 0, self._pane.width(), self._pane.height()))
             self._place()
+            if self._overlay_setter is not None:
+                self._mark_overlay_dirty("top", "bottom", "full")
+                self._schedule_overlay_compose()
         return super().eventFilter(watched, event)
 
     # -- the bars own their presses -----------------------------------------------------------------
@@ -990,10 +1281,13 @@ class PreviewControls(QWidget):
         # Only what actually changed is written (see `_mask`): the state pass runs ten times a second and once per
         # seek, and an unchanged layout written again is a pure churn - the bars' geometry and the overlay's mask are
         # window-system facts, not paint state.
+        geometry_changed = False
         if top_rect != self.top_bar.geometry():
             self.top_bar.setGeometry(top_rect)
+            geometry_changed = True
         if bottom_rect != self.bottom_bar.geometry():
             self.bottom_bar.setGeometry(bottom_rect)
+            geometry_changed = True
         screen = getattr(self, "dark_screen", None)
         if screen is not None:
             # The dark screen is the whole pane: it is the matte the "not processed" sentence describes, so it must
@@ -1024,10 +1318,13 @@ class PreviewControls(QWidget):
             mask = QRegion(QRect(0, 0, width, height))
         elif self.top_bar.isVisible():
             mask = mask | QRegion(top_rect)
-        if mask == self._mask:
-            return
-        self._mask = mask
-        self.setMask(mask)
+        if mask != self._mask:
+            self._mask = mask
+            self.setMask(mask)
+        if geometry_changed and self._overlay_setter is not None:
+            self._overlay_bottom_base = None
+            self._mark_overlay_dirty("top", "bottom", "full")
+            self._schedule_overlay_compose()
 
     def _top_specs(self) -> list[ActionSpec]:
         return list(actions_for("top"))
@@ -1157,6 +1454,7 @@ class PreviewControls(QWidget):
         if self.time_text.text() != text:
             self.time_text.setText(text)
         self.timeline.apply_clock(state)
+        self._refresh_overlay_now("bottom")
 
     def _apply_full_state(self, state: PreviewState) -> None:
         """The structural pass: every widget, every catalog action, the plate and the layout."""
@@ -1215,6 +1513,8 @@ class PreviewControls(QWidget):
         self._show_unprocessed(not_ready(state) if reported is None else bool(reported))
         # Visibility changes above can widen the row; re-run the collapse so the bars keep their place in the pane.
         self._place()
+        self._overlay_bottom_base = None
+        self._refresh_overlay_now("top", "bottom", "full")
 
     # -- transport ---------------------------------------------------------------------------------
 

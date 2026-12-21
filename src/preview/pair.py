@@ -304,8 +304,8 @@ class PairWriter:
                                    generation=int(pending.generation), lone_half="result")
             if self._hold_started is None:
                 self._hold_started = self._clock()
-                telemetry.event("pair hold", half="result", why="no-source",
-                                half_moment=_moment(pending.moment), generation=int(pending.generation))
+                telemetry.changed("pair hold", ("result", "no-source"), half="result", why="no-source",
+                                  half_moment=_moment(pending.moment), generation=int(pending.generation))
             return False
         source = self._pending_source
         if source is not None:
@@ -466,7 +466,7 @@ class PairWriter:
         # The flash's own instrument: a hold that paints nothing is indistinguishable from one that never ran, and the
         # draw line says `half=original` either way (it reports the RENDERER's flag, not the upload). This names whether
         # the source half was handed over, whether it was skipped as "the same picture", and which half the flag showed.
-        if telemetry.level() >= 1 and (source is not None or (previous is not None and previous.source is not None)):
+        if telemetry.level() >= 2 and (source is not None or (previous is not None and previous.source is not None)):
             # `pair_source_moment` is a TIME (the source half's stamp), not a producer name (`source`).
             telemetry.event("pair hand", pair_source_moment="-" if source is None else _moment(source.moment),
                             handed=int(handed), skipped_same=int(source_same), shown=shown or "-")

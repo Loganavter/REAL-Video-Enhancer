@@ -84,6 +84,8 @@ _writer: Callable[[str, str], None] | None = None
 _clock: Callable[[], float] = time.monotonic
 _open_file = None
 _opened_path: str | None = None
+#: Bytes in `_open_file` (header + writes this run), so the rotation check does not call `os.path.getsize` per line.
+_open_bytes = 0
 #: Paths this PROCESS has already started a session file for. The first open erases the previous session's file (and
 #: the `.1` a size rotation left); later writes append within this run.
 _session_paths: set[str] = set()
@@ -123,17 +125,18 @@ def log_path() -> str:
     return explicit or os.path.join(os.getcwd(), FILE_NAME)
 
 
-def _rotate_if_oversized(path: str) -> bool:
+def _rotate_if_oversized(path: str, size: int | None = None) -> bool:
     """Rename ``path`` to ``path.1`` once when it is past :data:`ROTATE_BYTES`; True when it rotated.
 
     The open handle is closed first: a writer still holding the old inode must not append to the renamed file after
     the rotation. A path that cannot be measured or renamed is left alone - logging never breaks on a read-only tree.
     """
-    global _open_file, _opened_path
+    global _open_file, _opened_path, _open_bytes
     import os
 
     try:
-        if os.path.getsize(path) <= ROTATE_BYTES:
+        measured = os.path.getsize(path) if size is None else int(size)
+        if measured <= ROTATE_BYTES:
             return False
     except OSError:
         return False
@@ -144,6 +147,7 @@ def _rotate_if_oversized(path: str) -> bool:
             pass
         _open_file = None
         _opened_path = None
+        _open_bytes = 0
     try:
         os.replace(path, path + ".1")
     except OSError:
@@ -159,7 +163,7 @@ def _handle():
     (before the already-open early return): a long session that keeps the handle open still rotates once at
     `ROTATE_BYTES`, and that `.1` belongs to THIS session.
     """
-    global _open_file, _opened_path
+    global _open_file, _opened_path, _open_bytes
 
     path = log_path()
     if _open_file is not None and _opened_path != path:
@@ -170,6 +174,7 @@ def _handle():
             pass
         _open_file = None
         _opened_path = None
+        _open_bytes = 0
     first = _open_file is None and path not in _session_paths
     if first:
         _session_paths.add(path)
@@ -180,7 +185,8 @@ def _handle():
         except Exception:
             pass                    # a read-only tree still gets a fresh attempt from the open below
     elif _open_file is not None:
-        _rotate_if_oversized(path)  # every write of an open handle: the long-session guard
+        if _open_bytes >= ROTATE_BYTES:
+            _rotate_if_oversized(path, _open_bytes)  # the long-session guard, without a stat per line
     if _open_file is not None:
         return _open_file
     try:
@@ -188,13 +194,23 @@ def _handle():
         _opened_path = path
         import datetime
 
-        _open_file.write(
+        header = (
             f"# preview telemetry session {datetime.datetime.now().isoformat(timespec='seconds')} "
             f"level={level()} pid={__import__('os').getpid()}\n")
+        _open_file.write(header)
         _open_file.flush()
+        if first:
+            _open_bytes = len(header)
+        else:
+            try:
+                import os as _os
+                _open_bytes = _os.path.getsize(path)
+            except OSError:
+                _open_bytes = len(header)
     except OSError as exc:  # a read-only tree still gets the numbers, on the console
         print(f"preview: log file unavailable ({exc}); writing to stdout", flush=True)
         _open_file = None
+        _open_bytes = 0
     return _open_file
 
 
@@ -207,7 +223,10 @@ def _write(line: str, which: str) -> None:
     if handle is None:
         print(line, flush=True)
         return
-    handle.write(line + "\n")
+    global _open_bytes
+    payload = line + "\n"
+    handle.write(payload)
+    _open_bytes += len(payload)
     handle.flush()
 
 
