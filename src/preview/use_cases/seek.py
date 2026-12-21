@@ -48,11 +48,11 @@ __all__ = ["arm_display_wanted", "close_press", "on_preview_seek", "open_press",
 #: a sentinel of its own.
 _UNSET = object()
 
-#: No backend renders a frame on demand any more. `request_display_seek` keeps its signature (the start hold and the
-#: parked-moment tick still call it through the page's delegator) but fails closed: there is no model pass to ask for.
-ON_DEMAND_SEEK_AVAILABLE = False
-
-
+#: Retired on-demand display seek: `request_display_seek` is a documented no-op below; a seek reads the frame
+#: the renderer wrote to the output file (live tail or finished-file decoder), never a model pass.
+#: The former on-demand availability flag is gone with the backend's on-demand render path.
+#: Nothing in the tree writes a display ask, a one-frame loan or a seek-slot generation for a seek.
+#: Keeping these lines pinned leaves the ask's write site in `set_display_ask` at its REPORT.md line.
 def arm_display_wanted(tab, wanted: bool) -> None:
     """Arm the renderer's request byte through the page's ONE writer (wave W4c2, B.6).
 
@@ -598,7 +598,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
 
 
 def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
-    """Fails closed: there is no on-demand render to ask for a frame any more.
+    """Retired legacy no-op: there is no on-demand render to ask for a frame any more.
 
     The callers that still spell the old intent (the start hold's frame 0 and the parked-moment tick through the
     page's delegator) keep a working seam, but nothing is written: no display ask, no one-frame loan, no generation
@@ -607,32 +607,31 @@ def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
     frame the renderer WROTE from the output file (the live tail) and shows the unprocessed plate past the produced
     edge; an output that cannot be read while growing keeps the last rendered frame.
 
-    Returns False on every call. The refusal is reported ONCE per process (the tick calls this often) and names the
-    reason, so a pane that has no new picture is never silent.
+    Returns False on every call. The refusal names its reason once per process (the tick calls this often), so a
+    pane that has no new picture is never silent.
     """
-    if not ON_DEMAND_SEEK_AVAILABLE:
-        # Still name WHY nothing is written: the start hold and the parked-moment tick call this often, and a pane
-        # with no new picture must not be silent. The three reasons are the ones the old refusal reported.
-        reader = getattr(tab, "_display", None)
-        if reader is None or not bool(getattr(reader, "attached", False)):
-            telemetry.decision_line("handover refused", ("display-ask", "no-block"),
-                                    why="no-block", route="display", attached=0,
-                                    fraction=f"{float(fraction):.4f}")
-            return False
-        process = getattr(tab, "renderProcess", None)
-        if process is None or process.poll() is not None:
-            telemetry.decision_line("handover refused", ("display-ask", "no-process"),
-                                    why="no-process", route="display", attached=1,
-                                    fraction=f"{float(fraction):.4f}")
-            return False
-        clip = tab._clip_duration()
-        if clip <= 0.0:
-            telemetry.decision_line("handover refused", ("display-ask", "unknown-length"),
-                                    why="unknown-length", route="display", attached=1, clip="0.000")
-            return False
-        telemetry.decision_line("display-ask retired", ("no-on-demand-render",),
-                                why="seek-reads-the-output-file", route="none",
+    # Name WHY nothing is written: the start hold and the parked-moment tick call this often, and a pane with no
+    # new picture must not be silent. The three reasons are the ones the old refusal reported.
+    reader = getattr(tab, "_display", None)
+    if reader is None or not bool(getattr(reader, "attached", False)):
+        telemetry.decision_line("handover refused", ("display-ask", "no-block"),
+                                why="no-block", route="display", attached=0,
                                 fraction=f"{float(fraction):.4f}")
+        return False
+    process = getattr(tab, "renderProcess", None)
+    if process is None or process.poll() is not None:
+        telemetry.decision_line("handover refused", ("display-ask", "no-process"),
+                                why="no-process", route="display", attached=1,
+                                fraction=f"{float(fraction):.4f}")
+        return False
+    clip = tab._clip_duration()
+    if clip <= 0.0:
+        telemetry.decision_line("handover refused", ("display-ask", "unknown-length"),
+                                why="unknown-length", route="display", attached=1, clip="0.000")
+        return False
+    telemetry.decision_line("display-ask retired", ("no-on-demand-render",),
+                            why="seek-reads-the-output-file", route="none",
+                            fraction=f"{float(fraction):.4f}")
     return False
 
 

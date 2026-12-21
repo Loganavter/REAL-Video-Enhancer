@@ -476,6 +476,9 @@ class DisplayBoxState:
 class SeekState:
     """The reader of the GUI's newest-wins seek request (16 bytes, `SEEK_STRUCT` at offset 0, seqlock at 12).
 
+    Retired on-demand seek slot: no production renderer reads this block any more (a seek reads the output file in
+    the pane). Kept as the wire-compatible legacy reader that the channel and wiring tests pin.
+
     The GUI writes `(seconds, generation + 1)` into one slot; the backend renders that frame once the
     generation it sees differs from the last one it acted on. One slot and no queue on purpose: a newer
     request overwrites an older one, and a render loop that never looks pays for one 12-byte read at the
@@ -630,6 +633,7 @@ class StatusChannel:
 def write_seek(segment, seconds: float, generation: int) -> int:
     """Write one seek request into `segment` (a `SharedMemory` or a `SeekState`'s block); returns the generation.
 
+    Retired production path: kept only as the legacy test-side writer paired with ``SeekState`` above.
     The GUI writes these same bytes itself, through the identical `display_layout.publish_seek`: the record is
     the payload plus the 4-byte seqlock word in the block's tail, so a writer that stopped in the middle leaves
     an odd sequence and every reader refuses the pair instead of mixing two presses.

@@ -12,9 +12,6 @@ from threading import Thread, current_thread
 # entry point imports, so its mark is the closest honest "the process exists" a phase line can use (telemetry audit
 # 2026-11-27, 5.10). A line that says "since process start" now means the same thing everywhere.
 
-#: Legacy hold after a forced publish. No seek can set it now (the pane reads the frame the renderer wrote), but the
-#: streaming guard that reads it is kept untouched - playback must not change when the seek path was removed.
-DISPLAY_SEEK_HOLD_S = 0.25
 import torch
 
 import os
@@ -198,8 +195,9 @@ class Render:
         # misc
         pause_shared_memory_id=None,
         # The pane's composited-frame block (a GUI-owned segment, see utils/DisplayChannel.py).
-        # None = no viewer, nothing is paid. `seek_state_id` is accepted for the CLI's sake but
-        # unused: seeks read the output file in the pane, so nothing writes or reads that block.
+        # None = no viewer, nothing is paid. `seek_state_id` is a retired legacy CLI parameter kept
+        # for wire/CLI compatibility only: seeks read the output file in the pane, so nothing writes or
+        # reads that block.
         display_state_id: str | None = None,
         display_size: tuple[int, int] | None = None,
         seek_state_id: str | None = None,
@@ -1588,11 +1586,6 @@ class Render:
             # never happened (measured 2026-12-10: `wanted` 0, request taken, no picture, `watch-timeout`).
             return False
         if not force:
-            # A seek's picture must reach the pane: the pane polls at ~10 Hz while the renderer keeps publishing, so
-            # the NEXT streaming frame overwrote the seek's stamped picture before the poll - measured 2026-11-24
-            # (four backend "displayed the frame" lines, not one landed time in the pane's log).
-            if getattr(self, "_displayHoldUntil", 0.0) > _time.monotonic():
-                return False
             self._displayCounter += 1
             if self._displayCounter % self.displayEvery:
                 return False
@@ -1792,7 +1785,7 @@ class Render:
                         else:
                             interpolated_frame = ensure_pipe_output_frame(
                                 interpolated_frame,
-                                self.high_bitdepth,
+                                getattr(self, "high_bitdepth", bool(getattr(self, "hdr_mode", False))),
                                 getattr(self, "pipePixelFormat", None),
                                 getattr(self, "yuv10Matrix", "bt709"),
                             )
@@ -1934,7 +1927,7 @@ class Render:
                 if not self.upscaleModel:
                     frame = ensure_pipe_output_frame(
                         frame,
-                        self.high_bitdepth,
+                        getattr(self, "high_bitdepth", bool(getattr(self, "hdr_mode", False))),
                         getattr(self, "pipePixelFormat", None),
                         getattr(self, "yuv10Matrix", "bt709"),
                     )

@@ -82,7 +82,8 @@ class DisplayBridge(QObject):
             self._display_seek_pending = False
             # The generation the pane is waiting for (None before the first press).
             self._seek_generation = None
-            # The ONE-FRAME LOAN a held pane asked for: the fraction it named and when it was last written.
+            # The ONE-FRAME LOAN a held pane asked for: legacy fields kept because ProcessTab's delegating
+            # properties and frozen tests read them; request_display_seek is a no-op, so production never writes.
             self._display_loan_fraction = None
             self._display_loan_at = 0.0
             self._display_loan_retried = False
@@ -447,22 +448,13 @@ class DisplayBridge(QObject):
     # -- the one-frame loan -------------------------------------------------------------------------
 
     def ask(self, fraction: float, *, hold: bool = True) -> bool:
-        """The legacy frame-0 ask; fails closed because no renderer decodes a frame on demand any more.
+        """Retired legacy frame-0 ask: always False, no state written.
 
         A seek now reads the frame the renderer WROTE from the output file (the live tail) and past the produced edge
-        shows the unprocessed plate. The ask/loan fields stay on this object for pictures already in flight and for
-        hand-built pages, but nothing new is written: a loan nobody can pay would leave the pane refusing its own
-        stream. `_renew_start_loan` keeps calling the same seam through the page's delegator; it is answered False.
+        shows the unprocessed plate. No renderer decodes a frame on demand, so there is nothing to ask for; the
+        signature stays for the page's delegator and hand-built harness hosts.
         """
-        if not seek_use_case.ON_DEMAND_SEEK_AVAILABLE:
-            return False
-        sent = seek_use_case.request_display_seek(self._host, float(fraction), hold=bool(hold))
-        if sent:
-            self._set("_display_loan_fraction", float(fraction))
-            self._set("_display_loan_at", self._clock())
-            # The ask is announced by the ONE writer of the seek generation (`request_display_seek`), not here: two
-            # announcements made a second event with a second generation (3f step 3).
-        return sent
+        return False
 
     def _shadow_loan_asked(self, fraction: float) -> None:
         """Announce the ask to the page's shadow; the page keeps the engine, the bridge keeps the fact."""
@@ -494,6 +486,10 @@ class DisplayBridge(QObject):
 
     def _renew_start_loan(self) -> None:
         """Ask again for the one frame a HELD pane stands on, while no picture answers the ask.
+
+        Legacy compatibility surface: no backend renders on demand, so production's `request_display_seek` answers
+        False and the renewal never writes a seek request. The loop stays because the page tick, harness doubles and
+        frozen bridge tests pin its contract.
 
         The defect this closes, measured in the user's own session (2026-12-02): the start holds the pane at 0 s and
         asks for frame 0, but the ask is written right after `Popen` - seconds before the backend exists as a process,
