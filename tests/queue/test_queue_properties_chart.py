@@ -17,10 +17,13 @@ Pinned here, offscreen, on the REAL ``FpsChart`` and the REAL dialog:
 (e) the widget carries NO tooltip, and the per-phase averages it used to hide there are document content (the first
     RVE section, directly under the chart, also present in Copy all);
 (f) a sample ABOVE that axis top ((2026-12-02) the
-    curve ran into the top edge and was cut flat there) is painted on a marked ceiling band under the border: no
-    vertex leaves the box and none paints over the top border, the clamped spans are dashed, and the crosshair over
-    a clamped peak still reports the sample's own rate. A series with nothing above its top paints on the same
-    linear map as before - the fix adds a band, it does not rescale a normal curve.
+    curve ran into the top edge and was cut flat there) is held on a marked ceiling band under the border: no
+    vertex leaves the box and none paints over the top border, the above-top samples are still dotted, and the
+    crosshair over a clamped peak still reports the sample's own rate. The curve is now ONE continuous solid
+    stroke with real joins: per-segment paths and dashes on every span touching an above-top sample tore a
+    multi-jump series (many rapid peaks/valleys with off-scale samples) into dozens of disconnected fragments.
+    A series with nothing above its top paints on the same linear map as before - the fix adds a band, it does
+    not rescale a normal curve.
 
 Each test drives the widget's own mouse handler and reads the ``ChartCursor`` the next paint would use; the curve's
 vertices come from ``curve_points()``, the same mapping ``paintEvent`` draws with. Nothing here needs a window or a GPU.
@@ -149,6 +152,36 @@ def _calm_series() -> properties_module.FpsSeries:
         seconds=seconds,
         fps=tuple(fps),
     )
+
+
+#: The broken-line fixture: a rapid multi-jump run (240 windows). High peaks every ninth sample climb past
+#: the 95th-percentile top, deep valleys every fifth sample fall to 8-11 fps, and the rest zigzags between.
+MULTI_JUMP_COUNT = 240
+
+
+def _multi_jump_series() -> properties_module.FpsSeries:
+    """Many rapid peaks and valleys, several above the robust axis top - the shape the user saw break up."""
+    seconds = tuple(round(index * 0.05, 3) for index in range(MULTI_JUMP_COUNT))
+    fps = [0.0]
+    for index in range(1, MULTI_JUMP_COUNT):
+        if index % 9 == 0:
+            rate = 40.0 + (index % 7) * 5.0
+        elif index % 5 == 0:
+            rate = 8.0 + (index % 4)
+        else:
+            rate = 18.0 + ((index * 7) % 11)
+        fps.append(rate)
+    return properties_module.FpsSeries(
+        frames=tuple(range(MULTI_JUMP_COUNT)),
+        seconds=seconds,
+        fps=tuple(fps),
+    )
+
+
+def _multi_jump_chart() -> properties_module.FpsChart:
+    chart = properties_module.FpsChart(_multi_jump_series())
+    chart.resize(900, chart.height())
+    return chart
 
 
 def _chart(series: properties_module.FpsSeries | None = None) -> properties_module.FpsChart:
@@ -341,6 +374,96 @@ def _near(pixel, target, tolerance: int = 40) -> bool:
         abs(pixel.red() - target.red()) <= tolerance
         and abs(pixel.green() - target.green()) <= tolerance
         and abs(pixel.blue() - target.blue()) <= tolerance
+    )
+
+
+def _accent_pixels_in_plot(chart) -> tuple[set[tuple[int, int]], float, float]:
+    """The grabbed accent pixels inside the plot box, plus image-to-widget x/y scale factors."""
+    image = chart.grab().toImage()
+    assert not image.isNull(), "an offscreen grab still renders the chart"
+    accent = properties_module._chart_token("line")
+    box = chart.plot_box()
+    scale_x = image.width() / float(chart.width())
+    scale_y = image.height() / float(chart.height())
+    x0 = max(0, int(math.floor(box.left() * scale_x)))
+    x1 = min(image.width() - 1, int(math.ceil(box.right() * scale_x)))
+    y0 = max(0, int(math.floor(box.top() * scale_y)))
+    y1 = min(image.height() - 1, int(math.ceil(box.bottom() * scale_y)))
+    painted = {
+        (x, y)
+        for y in range(y0, y1 + 1)
+        for x in range(x0, x1 + 1)
+        if _near(image.pixelColor(x, y), accent)
+    }
+    return painted, scale_x, scale_y
+
+
+def _component_count(pixels: set[tuple[int, int]]) -> int:
+    """Number of 8-connected groups of painted pixels."""
+    unseen = set(pixels)
+    components = 0
+    while unseen:
+        components += 1
+        stack = [unseen.pop()]
+        while stack:
+            x, y = stack.pop()
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    if dx == 0 and dy == 0:
+                        continue
+                    neighbour = (x + dx, y + dy)
+                    if neighbour in unseen:
+                        unseen.remove(neighbour)
+                        stack.append(neighbour)
+    return components
+
+
+def test_a_multi_jump_series_paints_as_one_connected_curve():
+    """Painted pixels, not just vertices: many rapid jumps with off-scale peaks must read as one line.
+
+    The per-segment/dashed painter split the curve into dozens of disconnected accent fragments whenever a
+    steep span touched an above-top sample. A multi-jump series must paint as ONE 8-connected stroke across the
+    plot while still clamping and marking its off-scale peaks.
+    """
+    chart = _multi_jump_chart()
+    assert chart.off_scale_indices(), "the fixture must include samples above the robust axis top"
+    pixels, scale_x, _scale_y = _accent_pixels_in_plot(chart)
+    assert pixels, "the multi-jump curve must paint accent pixels"
+    components = _component_count(pixels)
+    assert components == 1, (
+        f"the painted curve broke into {components} disconnected pieces; "
+        "a multi-jump series must read as one continuous line"
+    )
+    box = chart.plot_box()
+    columns = [x for x, _y in pixels]
+    assert min(columns) <= box.left() * scale_x + 2, "the curve must reach the plot's left edge"
+    assert max(columns) >= box.right() * scale_x - 2, "the curve must reach the plot's right edge"
+
+
+def test_every_span_of_a_multi_jump_curve_is_painted_without_dash_gaps():
+    """Walk the painted centerline across every span, steep jumps included: no dash gaps remain."""
+    chart = _multi_jump_chart()
+    pixels, scale_x, scale_y = _accent_pixels_in_plot(chart)
+    points = chart.curve_points()
+    assert len(points) > 2
+    missing: list[tuple[int, float, int, int]] = []
+    for position in range(1, len(points)):
+        start, end = points[position - 1], points[position]
+        length = math.hypot((end.x() - start.x()) * scale_x, (end.y() - start.y()) * scale_y)
+        steps = max(2, int(math.ceil(length * 2.0)))
+        for step in range(steps + 1):
+            t = step / steps
+            px = int(round((start.x() + (end.x() - start.x()) * t) * scale_x))
+            py = int(round((start.y() + (end.y() - start.y()) * t) * scale_y))
+            if not any(
+                (px + dx, py + dy) in pixels
+                for dx in (-1, 0, 1)
+                for dy in (-1, 0, 1)
+            ):
+                missing.append((position, t, px, py))
+    assert not missing, (
+        f"{len(missing)} centerline pixels are unpainted (first {missing[:5]}): "
+        "steep and multi-jump spans must be solid and continuous, not dashed or gapped"
     )
 
 
