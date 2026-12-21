@@ -289,6 +289,16 @@ def rgb24_buffer(frame, color_space: str | None = None,
     layout = _PLANAR_LAYOUTS.get(name)
     if layout is not None:
         try:
+            # The same conversion in a free-threaded Python 3.15 helper process when one is present (see
+            # `rgb_helper`): the GUI thread holds the GIL in its Qt calls, which inflated this conversion from
+            # 17 ms to ~40 ms in-app. None (no helper / helper failed) keeps the in-process path below.
+            from .rgb_helper import converted as _helper_converted
+            shared = _helper_converted(frame, name, layout, color_space, color_range)
+            if shared is not None:
+                return shared
+        except Exception:
+            pass
+        try:
             return _planar_rgb24(frame, name, layout, color_space, color_range)
         except Exception as exc:        # noqa: BLE001 - dark beats blank, and the note names it
             _note_scaler_fallback(name, exc)
@@ -298,7 +308,15 @@ def rgb24_buffer(frame, color_space: str | None = None,
 
 
 def _planar_rgb24(frame, format_name: str, layout, color_space, color_range) -> bytes:
-    """Range-expand one planar YUV picture and apply its matrix, in one pass per channel."""
+    """Range-expand one planar YUV picture and apply its matrix, in one pass per channel.
+
+    Load-sensitive work: this runs once per decoded frame on the compare decoder's thread (24 fps at 1440x1080 =
+    ~17 ms a frame idle), and every numpy call hands the GIL to the GUI thread and asks for it back. Measured
+    2026-12-21: while the GUI thread held the GIL in its Qt calls (PySide holds it for a whole QImage.scaled), the
+    same conversion took 41 ms a frame - above the 41.7 ms a 24 fps compare playback needs, so the source half fell
+    behind the result and the pair never closed. Fewer and larger array calls, constants folded once and zero
+    coefficients skipped keep the GIL round trips down; the arithmetic is the same H.273 order as before.
+    """
     numpy = _numpy()
     hsub, vsub, depth, shift = layout
     width, height = int(frame.width), int(frame.height)
@@ -306,15 +324,28 @@ def _planar_rgb24(frame, format_name: str, layout, color_space, color_range) -> 
     y, cb, cr = _planar_samples(frame, format_name,
                                 ((width, height), (chroma_w, chroma_h)), depth, shift)
     (luma_offset, luma_span), (chroma_offset, chroma_span) = _RANGE_CODES[int(depth)][_range_name(color_range)]
-    luma = (y.astype(numpy.float32) - luma_offset) / luma_span
-    cb = _upsampled(numpy, (cb.astype(numpy.float32) - chroma_offset) / chroma_span, hsub, vsub)
-    cr = _upsampled(numpy, (cr.astype(numpy.float32) - chroma_offset) / chroma_span, hsub, vsub)
+    luma = y.astype(numpy.float32)
+    luma -= luma_offset
+    luma *= 1.0 / luma_span
+    chroma = numpy.empty((2, chroma_h, chroma_w), numpy.float32)
+    chroma[0] = cb
+    chroma[1] = cr
+    chroma -= chroma_offset
+    chroma *= 1.0 / chroma_span
+    cb = _upsampled(numpy, chroma[0], hsub, vsub)
+    cr = _upsampled(numpy, chroma[1], hsub, vsub)
     # The upsampler returns whole chroma samples, so an odd picture size is cropped back here.
     cb, cr = cb[:height, :width], cr[:height, :width]
     matrix = _RGB_MATRICES.get(str(color_space or _DEFAULT_COLOR_SPACE), _RGB_MATRICES[_DEFAULT_COLOR_SPACE])
     channels = []
     for row in matrix:
-        channel = row[0] * luma + row[1] * cb + row[2] * cr
+        # Every matrix row carries 1.0 in its luma column (`_RGB_MATRICES`, pinned against the shader): the luma
+        # term is shared, and a zero chroma coefficient costs nothing to add.
+        channel = luma.copy() if row[0] == 1.0 else luma * row[0]
+        if row[1]:
+            channel += row[1] * cb
+        if row[2]:
+            channel += row[2] * cr
         numpy.clip(channel, 0.0, 1.0, out=channel)
         channel *= 255.0
         channel += 0.5                    # round half up, which is how H.273's 127.5 becomes 128
