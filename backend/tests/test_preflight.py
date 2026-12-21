@@ -640,3 +640,53 @@ def test_estimate_uses_generation_anchor_components(monkeypatch):
     )
     assert fast == approx(3.0 + 1000 * 0.004, rel=1e-6)
     assert best == approx(1.0 + 1000 * 0.002, rel=1e-6)
+
+
+# --- same-session 2026-12-21 table additions ----------------------------------------------------
+
+
+def test_dncnn_rtmosr_spanplus_anchors_are_baked_and_used_by_estimate():
+    # table-2026-12-21.jsonl paired standard/RTX rows (0.000% >8, peak 1, A/A identical).
+    assert _preflight._PROFILES["DnCNN"] == [(671107, 5.585, 35.498, 0.789, 36.223)]
+    assert _preflight._PROFILES["Real Time MoSR"] == [(2820738, 35.262, 17.300, 1.312, 6.957)]
+    assert _preflight._PROFILES["SPANPlus"] == [(2219195, 8.873, 41.149, 1.618, 21.281)]
+    fast, best = _preflight.estimate("DnCNN", 671107, W, H, 1000)
+    assert fast == approx(0.789 + 1000 * 0.036223, rel=1e-6)
+    assert best == approx(5.585 + 1000 * 0.035498, rel=1e-6)
+    fast, best = _preflight.estimate("Real Time MoSR", 2820738, W, H, 1000)
+    assert fast == approx(1.312 + 1000 * 0.006957, rel=1e-6)
+    assert best == approx(35.262 + 1000 * 0.017300, rel=1e-6)
+    fast, best = _preflight.estimate("SPANPlus", 2219195, W, H, 1000)
+    assert fast == approx(1.618 + 1000 * 0.021281, rel=1e-6)
+    assert best == approx(8.873 + 1000 * 0.041149, rel=1e-6)
+
+
+def test_benchmarking_snapshot_matches_profiles_and_excludes_nafnet():
+    # The BENCHMARKING.md baked-map table must stay mechanically equal to the
+    # flattened _PROFILES rows (same order, params and all four timings).
+    doc = (Path(__file__).resolve().parents[2] / "docs/BENCHMARKING.md").read_text(encoding="utf-8")
+    table_rows = []
+    in_table = False
+    for raw in doc.splitlines():
+        line = raw.strip()
+        if not line.startswith("|"):
+            in_table = False
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if cells[0] == "Architecture":
+            in_table = True
+            continue
+        if in_table and not set(cells[0]) <= {"-", ":"}:
+            table_rows.append(cells)
+
+    def cell_number(cell):
+        return None if cell in {"—", "-", ""} else float(cell.replace(",", ""))
+
+    flattened = [anchor for anchors in _preflight._PROFILES.values() for anchor in anchors]
+    assert len(table_rows) == len(flattened) == 13
+    for cells, (params, best_build, best_ms, fast_build, fast_ms) in zip(table_rows, flattened):
+        assert int(cells[1].replace(",", "")) == params, cells[0]
+        actual = tuple(cell_number(c) for c in cells[2:6])
+        assert actual == (best_build, best_ms, fast_build, fast_ms), cells[0]
+    assert all("nafnet" not in cells[0].lower() for cells in table_rows)
+    assert "NAFNet" not in _preflight._PROFILES
