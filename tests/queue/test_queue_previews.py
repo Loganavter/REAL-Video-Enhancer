@@ -366,7 +366,6 @@ def test_the_preview_key_is_resolved_off_the_gui_thread(qapp, monkeypatch):
     tab was revealed on start. The key lookup runs on the preview pool and reports back through `key_resolved`; the
     first paint carries the provider's frame unchanged.
     """
-    from types import SimpleNamespace
     from src.ui.queue.queue_previews import PREVIEW_PRIORITY_VISIBLE
 
     gui_thread = threading.current_thread()
@@ -380,13 +379,18 @@ def test_the_preview_key_is_resolved_off_the_gui_thread(qapp, monkeypatch):
             return image
         return None
 
-    def stat_on_pool(path, *args, **kwargs):
+    original_preview_key = queue_previews.preview_key
+
+    def preview_key_on_pool(path, *, width, height):
+        # Record the thread that computes the key (and therefore runs the two os.stat calls) without replacing
+        # process-wide os.stat: pytest/PySide/linecache call it on the GUI thread too and would trip the assertion
+        # during reporting instead of testing queue_previews.
         seen.append(threading.current_thread())
         if threading.current_thread() is gui_thread:
-            raise AssertionError("preview_key stat ran on the GUI thread")
-        return SimpleNamespace(st_mtime_ns=11, st_size=22)
+            raise AssertionError("preview_key ran on the GUI thread")
+        return original_preview_key(path, width=width, height=height)
 
-    monkeypatch.setattr(queue_previews.os, "stat", stat_on_pool)
+    monkeypatch.setattr(queue_previews, "preview_key", preview_key_on_pool)
     table = _table(qapp)
     table.set_thumb_provider(provider)
     table.set_rows(["/videos/slow_key.mkv"])
