@@ -14,9 +14,9 @@ Three more rules make the pane read like a status report rather than a profiler 
 
 * :func:`phase_header` turns a phase line into a rule with the phase in it - one bold accent row a reader's eye lands
   on without a second line of whitespace;
-* :class:`LiveStatus` is the curated once-a-second line the page's tick appends (``1.9 s/frame · 0.53 fps · ETA
-  0:12:10 · frame 120/493``), built from the numbers the tick already carries. The backend's own ``FPS: ... ETA:``
-  line stays filtered, so the log never states the same numbers twice;
+* :class:`LiveStatus` is the curated once-a-second line the page's tick appends (``frame 345/9,650 · reused 200
+  (58% hit rate) · 1.9 s/frame · 0.53 fps · ETA 0:12:10``), built from the numbers the tick already carries. The
+  backend's own ``FPS: ... ETA:`` line stays filtered, so the log never states the same numbers twice;
 * :class:`BuildHistory` and :func:`annotate_build_line` answer "how long until the engine is built" honestly: the
   duration is unknown before it happens, so the start line names the median of the builds this machine actually
   timed in that GPU/precision/model slot, and says so plainly when there is no history.
@@ -224,14 +224,18 @@ def status_text(*, fps: float = 0.0, eta: str = "", frame: int = 0, total: int =
                 reused: int = 0, processed: int = 0, task=None) -> str:
     """The one line a person needs while a render runs, or "" when the tick has nothing to say yet.
 
-    Shape: ``1.9 s/frame · 0.53 fps · ETA 0:12:10 · frame 120/493 · reuse 137/493``. Every number comes from the
-    tick's own state (`fps`, `eta`, `currentFrame`/`max_value`, and the reuse gate's counters the render-status
-    record carries); nothing here re-reads the backend or parses its prose. The ``·`` separator keeps the fields
-    scannable without the punctuation noise of ``|`` or brackets.
+    Shape: ``frame 345/9,650 · reused 200 (58% hit rate) · 1.9 s/frame · 0.53 fps · ETA 0:12:10``.
+    Progress leads; the reuse gate is stated as a HIT RATE over the frames already inside that progress, never as
+    a second ``x/y`` fraction with its own denominator. Every number comes from the tick's own state (`fps`,
+    `eta`, `currentFrame`/`max_value`, and the reuse gate's counters the render-status record carries); nothing
+    here re-reads the backend or parses its prose. The ``·`` separator keeps the fields scannable without the
+    punctuation noise of ``|`` or brackets.
 
-    `reused`/`processed` are the GATE's counters and therefore counted in INPUT frames - the denominator is not
-    `total`, which counts output frames. The segment appears only once the gate has judged a frame, so a run with
-    no gate (or before its first decision) says nothing about reuse instead of "0 of 0".
+    `reused`/`processed` are the GATE's counters and therefore counted in INPUT frames, not output frames like
+    `total`. They are scoped to the frames already SHOWN: `processed` is clamped to the shown frame count and
+    `reused` to that clamped `processed`, so a counter ahead of the rendered frames can never print as a second
+    progress bar (the hit rate stays physical). The segment appears only once the gate has judged a frame within
+    the shown progress: no shown frames, or no gate decision yet, says nothing about reuse instead of "0 of 0".
 
     `task` makes the log ONE of the four readers of the queue's single task state (defect 3, 2026-12-08): the rate
     then comes from `task_rate(task)` - the value the processing core published - instead of the caller's own copy, so
@@ -247,16 +251,26 @@ def status_text(*, fps: float = 0.0, eta: str = "", frame: int = 0, total: int =
     processed = max(0, int(processed or 0))
     if frame <= 0 and fps <= 0:
         return ""                                   # nothing has rendered yet: an empty status is noise
-    parts = _rate_text(fps)
+    parts: list[str] = []
+    if total:
+        shown = min(frame, total)
+        parts.append(f"frame {shown:,}/{total:,}")
+    elif frame:
+        shown = frame
+        parts.append(f"frame {shown:,}")
+    else:
+        shown = 0
+    if shown > 0 and processed > 0:
+        # The gate counts INPUT frames and can run ahead of rendered output; scope both counters to the shown
+        # progress before dividing, so the hit rate is a rate over what a person can see, not a second fraction.
+        shown_processed = min(processed, shown)
+        shown_reused = min(reused, shown_processed)
+        hit = int(round(100.0 * shown_reused / shown_processed))
+        parts.append(f"reused {shown_reused:,} ({hit}% hit rate)")
+    parts.extend(_rate_text(fps))
     eta = str(eta or "").strip()
     if eta:
         parts.append(f"ETA {eta}")
-    if total:
-        parts.append(f"frame {min(frame, total)}/{total}")
-    elif frame:
-        parts.append(f"frame {frame}")
-    if processed:
-        parts.append(f"reuse {min(reused, processed)}/{processed}")
     return " · ".join(parts)
 
 
