@@ -602,6 +602,36 @@ class VideoPreviewSurface(QRhiWidget):
         self._original_ask_target = float(seconds)
 
     @staticmethod
+    def _picture_is_null(picture) -> bool:
+        """Whether a pane picture is empty: a null `QImage`, or a missing/empty `PreviewFrame`."""
+        if picture is None:
+            return True
+        is_null = getattr(picture, "isNull", None)
+        if callable(is_null):
+            try:
+                return bool(is_null())
+            except Exception:
+                return True
+        return not (getattr(picture, "width", 0) and getattr(picture, "height", 0))
+
+    @staticmethod
+    def _picture_dimensions(picture) -> tuple[int, int] | None:
+        """`(width, height)` of a QImage or a `PreviewFrame`, without caring which spelling it is."""
+        if picture is None:
+            return None
+        width = getattr(picture, "width", None)
+        height = getattr(picture, "height", None)
+        try:
+            width = width() if callable(width) else width
+            height = height() if callable(height) else height
+            width, height = int(width), int(height)
+        except (TypeError, ValueError):
+            return None
+        if width <= 0 or height <= 0:
+            return None
+        return width, height
+
+    @staticmethod
     def _fingerprint(image: QImage) -> str:
         """A small content hash of a picture, for the LAST step of the compare.
 
@@ -667,7 +697,7 @@ class VideoPreviewSurface(QRhiWidget):
         exactly the frames a colour regression appears in.
         """
         if present is None:
-            present = picture is not None and not picture.isNull()
+            present = not self._picture_is_null(picture)
         if not present:
             return
         mode = self._view_mode
@@ -679,13 +709,17 @@ class VideoPreviewSurface(QRhiWidget):
         # result NAMED, and which render/file/seek it belonged to.
         fields["result_moment"] = "-" if self._shown_time is None else f"{self._shown_time:.3f}"
         fields["generation"] = int(self._painted_generation)
-        fields["fp"] = "-" if picture is None or picture.isNull() else self._log_fingerprint(picture)
+        is_image = isinstance(picture, QImage)
+        fields["fp"] = "-" if not is_image or self._picture_is_null(picture) else self._log_fingerprint(picture)
         # WHAT WAS DRAWN, by the picture the pass itself received - not by a getter. `_image_size()` answers the
         # geometry the pane computes from its registers, and a report of "1:1 looks like the fit" needs the pixels that
         # actually went to the texture: a feed frame composed at the pane's box and a 4K frame drawn 1:1 look the same
         # in every number except this one (measured 2026-12-10: `pic=1570x1178` from the register against a 4K render
         # on screen).
-        fields["pic"] = "-" if picture is None or picture.isNull() else f"{picture.width()}x{picture.height()}"
+        dimensions = self._picture_dimensions(picture)
+        fields["pic"] = "-" if dimensions is None else f"{dimensions[0]}x{dimensions[1]}"
+        if not is_image and picture is not None and getattr(picture, "format", None) is not None:
+            fields["pic_fmt"] = str(getattr(picture, "format"))
         fields["zoom"] = f"{self.zoom():.3f}"
         if half == "original" and mode == "single":
             other = self._identity_fields(original=False)
@@ -706,17 +740,19 @@ class VideoPreviewSurface(QRhiWidget):
     def _log_draw_two(self, result: QImage | None, original: QImage | None, *,
                       present: bool | None = None, source_moment: float | None = None,
                       source_name: tuple[str, int] | None = None, pair_held: bool = False,
-                      original_present: bool | None = None, up: bool = False) -> None:
+                      original_present: bool | None = None, up: bool = False,
+                      source_frame=None) -> None:
         """The compare modes paint both halves in ONE pass: name both pictures in one line.
 
         `source_moment`/`source_name` are the identity of the picture the RENDERER holds. They are passed in because
         `_original` is the newest ACCEPTED snapshot, which during a hold is the one the pane refused: a draw line that
-        named it would print a picture nobody can see.
+        named it would print a picture nobody can see. `source_frame` is a planar `PreviewFrame` source when the
+        renderer holds one (it has no QImage to fingerprint; its geometry is still named).
         """
         if present is None:
-            present = result is not None and not result.isNull()
+            present = not self._picture_is_null(result)
         original_shown = bool(original_present) if original_present is not None else (
-            original is not None and not original.isNull())
+            not self._picture_is_null(original))
         if not present and not original_shown:
             return   # nothing was drawn: no line (the caller already knows about planes, see `_on_rhi_draw`)
         # `half` is a CLAIM and it is derived, not assumed: the line used to say "pair" for every compare paint, and in
@@ -728,7 +764,7 @@ class VideoPreviewSurface(QRhiWidget):
         # `lone:source`/`lone:result` for draws whose every moment had `painted pair` behind it).
         has_result = bool(present)
         has_original = (bool(original_present) if original_present is not None
-                        else (original is not None and not original.isNull()))
+                        else not self._picture_is_null(original))
         fields: dict[str, object] = {
             "mode": self._view_mode,
             # A RETAINED pair (one picture, no committed second half) is `half=pair_held`, not the register's `held`.
@@ -741,7 +777,7 @@ class VideoPreviewSurface(QRhiWidget):
         fields.update({f"result_{k}": v for k, v in self._identity_fields(original=False).items()})
         fields["result_moment"] = "-" if self._shown_time is None else f"{self._shown_time:.3f}"
         fields["generation"] = int(self._painted_generation)
-        fields["result_fp"] = "-" if result is None or result.isNull() else self._log_fingerprint(result)
+        fields["result_fp"] = "-" if self._picture_is_null(result) else self._log_fingerprint(result)
         # GEOMETRY, because "one half is smaller during the render and full after it" is a number, not an impression
         # (measured 2026-11-26). The pane fits
         # `_image_size()` into the view rect, so the drawn size depends on the PICTURE's pixel size: a live tail frame
@@ -751,13 +787,27 @@ class VideoPreviewSurface(QRhiWidget):
         fields["px"] = f"{self._image_size()[0]}x{self._image_size()[1]}"
         fields["rect"] = f"{box.left():.0f},{box.top():.0f},{box.width():.0f},{box.height():.0f}"
         fields["scale"] = f"{self._result_scale():.4f}"
-        if original is not None and not original.isNull():
-            fields["original_px"] = f"{original.width()}x{original.height()}"
-        if original is not None and not original.isNull():
+        if not self._picture_is_null(original):
+            dimensions = self._picture_dimensions(original)
+            if dimensions is not None:
+                fields["original_px"] = f"{dimensions[0]}x{dimensions[1]}"
+        elif source_frame is not None:
+            dimensions = self._picture_dimensions(source_frame)
+            if dimensions is not None:
+                fields["original_px"] = f"{dimensions[0]}x{dimensions[1]}"
+                fields["original_fmt"] = str(getattr(source_frame, "format", "-"))
+        if not self._picture_is_null(original):
             fields.update({f"original_{k}": v for k, v in self._identity_fields(original=True).items()})
             fields["original_fp"] = self._log_fingerprint(original)
             # The PAINTED picture's own name wins over the newest snapshot's (`_identity_fields` read `_original_*`):
             # during a hold the newest snapshot is the one the pane refused and nobody can see.
+            if source_moment is not None:
+                fields["original_t"] = f"{float(source_moment):.3f}"
+            if source_name is not None:
+                fields["original_idx"] = int(source_name[1])
+        elif source_frame is not None:
+            fields.update({f"original_{k}": v for k, v in self._identity_fields(original=True).items()})
+            fields["original_fp"] = "-"
             if source_moment is not None:
                 fields["original_t"] = f"{float(source_moment):.3f}"
             if source_name is not None:
@@ -889,6 +939,24 @@ class VideoPreviewSurface(QRhiWidget):
         self._original_changed = True
         for _fact in ("_original", "_original_shown", "_original_time", "_original_changed"):
             self.write_registry.record(_fact, "_apply_source_picture")
+        # A PLANAR FRAME SNAPSHOT goes to the renderer as planes: no QImage conversion, no CPU upscale to the
+        # result's size (the shader samples the native planes into the same screen rect), and the pair writer's
+        # existing `Half(frame=...)` path carries it. `_original` holds the PreviewFrame for this spelling; the
+        # QImage path below stays byte-for-byte the compat/raster path existing tests pin.
+        if snapshot.frame is not None:
+            frame = snapshot.frame
+            self._original = frame
+            self._update_original_badge(moment)
+            self._pair.offer_source(Half(
+                frame=frame,
+                moment=moment,
+                generation=int(snapshot.generation),
+                image=None,
+                name=None if index is None else ("frame", int(index)),
+            ))
+            self._resettle_view()
+            self._request_frame_paint()
+            return
         image = snapshot.picture
         picture = _rgba8888(image)
         # The target is the RESULT's picture size: its QImage, or the planes descriptor when the playback path
@@ -1819,8 +1887,10 @@ class VideoPreviewSurface(QRhiWidget):
             if image is not None and not image.isNull():
                 return (image.width(), image.height())
         newest = self._original
-        if newest is not None and not newest.isNull():
-            return (newest.width(), newest.height())
+        if newest is not None:
+            size = self._picture_dimensions(newest)
+            if size is not None:
+                return size
         return None
 
     def _fit_scale(self) -> float:
@@ -1870,7 +1940,7 @@ class VideoPreviewSurface(QRhiWidget):
         picture, not half of a pair (measured in the user's own log: `draw mode=sbs half=pair_held ... rect=950,289,950,713`
         - the result alone in its half, the other half empty).
         """
-        if self._has_picture() and self._original is not None and not self._original.isNull():
+        if self._has_picture() and not self._picture_is_null(self._original):
             return True
         # ... or the writer's committed pair, whose textures are what the renderer draws when the incoming snapshot is
         # late (the early seconds of a render: the pair stands, the presenter reports a gap, `_original` is None).
@@ -2171,7 +2241,9 @@ class VideoPreviewSurface(QRhiWidget):
                                # A picture on screen with no committed pair is RETAINED: entering a compare mode keeps
                                # what the pane had while it waits (`preview/pair.py`), and calling that "lone:result"
                                # would report a defect the user cannot see. `half=pair_held` says exactly what it is.
-                               pair_held=self._pair.painted() is None)
+                               pair_held=self._pair.painted() is None,
+                               source_frame=(None if source is None or source.image is not None
+                                             else source.frame))
             self._original_changed = False
             self._logged_geometry = geometry
         elif geometry_changed or telemetry.level() >= 2:

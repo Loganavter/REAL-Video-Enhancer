@@ -175,6 +175,12 @@ def _retained_source(pane, moment, tolerance, generation: int):
         held_generation = int(painted)
     except (TypeError, ValueError):
         return None
+    if (hasattr(original, "strides") and hasattr(original, "format")
+            and not hasattr(original, "isNull")):
+        # A frame snapshot's `_original` is the PreviewFrame itself; retain it as the same spelling so the renderer's
+        # source half keeps its format/planes across the hand-over instead of being coerced to a QImage.
+        return SourcePicture(moment=float(moment), picture=None, origin="retained",
+                             generation=int(held_generation), frame=original)
     return SourcePicture(moment=float(moment), picture=original, origin="retained",
                          generation=int(held_generation))
 

@@ -61,6 +61,73 @@ SAMPLE_BYTES = {"yuv420p": 1, "yuv420p10le": 2}
 #: The planar formats, as a tuple, for callers that branch on "is this a planes frame".
 PLANAR_FORMATS = ("yuv420p", "yuv420p10le")
 
+#: The 4:2:0 stream formats the planar GPU path can request, mapped to the decoder format whose layout
+#: matches the stream's depth. Everything else (4:2:2, 4:4:4, RGB, unknown) stays on `rgb24`: silently
+#: subsampling chroma to 4:2:0 would be a lossy conversion the user never asked for.
+_PLANAR_420_FORMATS = {
+    "yuv420p": "yuv420p",
+    "yuvj420p": "yuv420p",          # JPEG / full-range 8-bit 4:2:0: same layout, the range travels in the tags
+    "yuv420p10le": "yuv420p10le",
+    "p010le": "yuv420p10le",        # 10-bit 4:2:0 with high-bit codes; the reformat is a bit-shift, not a matrix
+}
+
+
+def choose_pixel_format(stream_format: str | None, *, prefer_planar: bool) -> str:
+    """Pick the decoder's `pixel_format` for a stream: planar 4:2:0 on a GPU pane, `rgb24` everywhere else.
+
+    * GPU (`prefer_planar=True`) and a 4:2:0 YUV stream: `yuv420p` at 8 bits, `yuv420p10le` at 10 bits. A call site
+      that can only upload 10-bit planes may map both to `yuv420p10le`; this selector keeps the native depth because
+      the pane's `PreviewFrame` carries both (the renderer's `YUV_FORMATS`).
+    * Raster pane (`prefer_planar=False`): always `rgb24` - the worker-side H.273 conversion already exists.
+    * 4:2:2 / 4:4:4 / packed RGB / unknown / absent stream tags: `rgb24`, never a silent lossy chroma subsample.
+    """
+    if not prefer_planar:
+        return "rgb24"
+    name = str(stream_format or "").strip().lower()
+    return _PLANAR_420_FORMATS.get(name, "rgb24")
+
+
+def probe_stream_format(path: str) -> str | None:
+    """The first video stream's pixel-format name, read from the container header only.
+
+    Used once when the compare decoder opens to choose `choose_pixel_format`; returns `None` when PyAV is absent
+    (the test interpreter), the path is empty/unreadable, or the stream names no format - callers then stay on the
+    `rgb24` default, exactly as before the planar source path existed. The container is closed immediately; no frame
+    is decoded here. PyAV stays a lazy import so this module remains importable without it.
+    """
+    if not path:
+        return None
+    try:
+        import av
+    except Exception:
+        return None
+    container = None
+    try:
+        container = av.open(str(path), mode="r")
+        streams = getattr(container, "streams", None)
+        video = getattr(streams, "video", None) if streams is not None else None
+        if not video:
+            return None
+        stream = video[0]
+        context = getattr(stream, "codec_context", None) or stream
+        fmt = getattr(context, "format", None)
+        name = getattr(fmt, "name", None)
+        if not name and isinstance(fmt, str):
+            name = fmt
+        if not name:
+            pix_fmt = getattr(context, "pix_fmt", None)
+            if isinstance(pix_fmt, str):
+                name = pix_fmt
+        return str(name) if name else None
+    except Exception:
+        return None
+    finally:
+        if container is not None:
+            try:
+                container.close()
+            except Exception:
+                pass
+
 #: The H.273 matrices, rows `(Y, Cb, Cr) -> R|G|B`, on luma already expanded to 0..1 and chroma
 #: centred on 0 - the range is an affine on the codes, the matrix itself is range-free (ITU-T H.273),
 #: which is exactly how the shader path splits it (`preview_renderer.yuv_uniform_floats`). These are

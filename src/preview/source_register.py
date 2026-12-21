@@ -16,8 +16,12 @@ nothing.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from PySide6.QtGui import QImage
+
+if TYPE_CHECKING:
+    from .widgets.preview_renderer import PreviewFrame
 
 __all__ = ["ResultPicture", "SourcePicture", "SourceRegister"]
 
@@ -28,12 +32,22 @@ class SourcePicture:
 
     `generation` names the render/file/seek that produced it. A picture from a previous generation is not an answer for
     the pane's current result, even if its moment happens to be close - the same guard the result half carries.
+
+    A snapshot carries EXACTLY ONE picture spelling: `picture` (a QImage - the raster/compat path) or `frame` (a
+    `PreviewFrame`, including the planar YUV formats the GPU renderer uploads without a CPU conversion). The two are
+    mutually exclusive; an empty or doubly-filled snapshot is refused here rather than silently painting a gap later.
     """
 
     moment: float
-    picture: QImage
-    origin: str
+    picture: QImage | None = None
+    origin: str = "decoder"
     generation: int = 0
+    frame: PreviewFrame | None = None
+
+    def __post_init__(self) -> None:
+        if (self.picture is None) == (self.frame is None):
+            state = "neither picture nor frame" if self.picture is None else "both picture and frame"
+            raise ValueError(f"SourcePicture requires exactly one of picture or frame, got {state}")
 
 
 @dataclass(frozen=True)
@@ -82,10 +96,11 @@ class SourceRegister:
 
     # -- writing ---------------------------------------------------------
 
-    def offer(self, moment: float, picture: QImage, origin: str,
-              generation: int = 0) -> SourcePicture | None:
-        """Hold `picture` as the picture of `moment`, offered by `origin` (a producer label; the shipped one is `decoder`
-        - the `block` producer retired with the compare's second segment in phase 4b2).
+    def offer(self, moment: float, picture: QImage | None = None, origin: str = "decoder",
+              generation: int = 0, *, frame=None) -> SourcePicture | None:
+        """Hold `picture` - or a `PreviewFrame` passed as `frame=` - as the picture of `moment`, offered by `origin`
+        (a producer label; the shipped one is `decoder` - the `block` producer retired with the compare's second
+        segment in phase 4b2).
 
         A picture without a moment or without pixels cannot be matched to anything, so it is refused rather than
         stored under a lie. Re-offering the same moment replaces the picture (the last answer wins) and bumps the
@@ -99,12 +114,12 @@ class SourceRegister:
         was evicted by the next walk - the half went blank, then reappeared, then blanked again (measured 2026-11-27). A cache must never drop the answer it is
         being asked for.
         """
-        if moment is None or picture is None:
+        if moment is None or (picture is None and frame is None):
             return None
         key = self._key(moment)
         if key is None:
             return None
-        held = SourcePicture(float(moment), picture, str(origin), int(generation))
+        held = SourcePicture(float(moment), picture, str(origin), int(generation), frame=frame)
         self._held[key] = held
         if self._trace:
             self._trace_events.append(f"offer pts={held.moment:.3f} origin={held.origin} gen={held.generation}")
