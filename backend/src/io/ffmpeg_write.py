@@ -7,6 +7,7 @@ The output-side helpers (container flags, pixel-format choice, colour tags) live
 
 import os
 import queue
+import re
 import subprocess
 import time
 
@@ -52,6 +53,84 @@ def declares_gop(custom_encoder: str | None) -> bool:
         return False
     return any(token == "-g" or token.startswith(("-g=", "-g:"))
                for token in str(custom_encoder).split())
+
+
+#: Environment variable the render controller sets (`backend_environment()`) with the CPU video encoder's
+#: thread budget. `0` (or unset/invalid) means no cap and leaves the command unchanged.
+ENCODER_THREADS_ENV = "RVE_ENCODER_THREADS"
+
+#: Hardware encoders manage their own queues (and some reject or ignore `-threads`): the budget only narrows
+#: software video encoders.
+_HARDWARE_ENCODER_MARKERS = (
+    "nvenc", "vaapi", "qsv", "amf", "vulkan", "videotoolbox", "v4l2m2m",
+    "cuvid", "omx", "mediacodec", "d3d12va", "d3d11va", "dxva2", "vdpau",
+)
+
+#: `threads=` inside a codec-params option (`-x264-params ...`, `-x265-params ...`, `-svtav1-params ...`).
+_THREADS_PARAM_RE = re.compile(r"(?:^|[:,\s])threads\s*=", re.IGNORECASE)
+
+
+def encoder_thread_budget(env=None) -> int | None:
+    """The positive `RVE_ENCODER_THREADS` value, or None when unset/empty/0/invalid (no cap)."""
+    environment = os.environ if env is None else env
+    raw = str(environment.get(ENCODER_THREADS_ENV, "") or "").strip()
+    if not raw:
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def is_hardware_encoder(encoder_name: str | None) -> bool:
+    """Whether *encoder_name* names a hardware video encoder (never receives `-threads`)."""
+    text = str(encoder_name or "").strip().lower()
+    if not text:
+        return False
+    if text.endswith("_mf"):  # Media Foundation (h264_mf / hevc_mf / av1_mf)
+        return True
+    return any(marker in text for marker in _HARDWARE_ENCODER_MARKERS)
+
+
+def _output_section(tokens: list[str]) -> list[str]:
+    """The output-side options: everything after the last `-i <value>` pair (or all tokens when none)."""
+    last_input = None
+    for index, token in enumerate(tokens):
+        if token == "-i":
+            last_input = index
+    if last_input is None:
+        return list(tokens)
+    return list(tokens[last_input + 2:])
+
+
+def video_encoder_in_command(tokens: list[str]) -> str | None:
+    """The output video encoder named by `-c:v`/`-vcodec` (or their `=` spellings), if any.
+
+    The last occurrence wins, as it does for ffmpeg. Input options are skipped: the raw pipe's input
+    `-vcodec rawvideo` is not the output encoder.
+    """
+    output = _output_section(tokens)
+    encoder = None
+    for index, token in enumerate(output):
+        if token in ("-c:v", "-vcodec") and index + 1 < len(output):
+            encoder = output[index + 1]
+        elif token.startswith("-c:v="):
+            encoder = token.split("=", 1)[1]
+        elif token.startswith("-vcodec="):
+            encoder = token.split("=", 1)[1]
+    return encoder
+
+
+def declares_encoder_threads(tokens: list[str]) -> bool:
+    """Whether the command/encoder line already names a threads setting (`-threads` or `threads=` params)."""
+    for token in tokens:
+        low = str(token).lower()
+        if low == "-threads" or low.startswith(("-threads=", "-threads:")):
+            return True
+        if _THREADS_PARAM_RE.search(low):
+            return True
+    return False
 
 
 def resolve_pipe_pixel_format(high_bitdepth: bool, *, backend: str, torch_stage: bool,
@@ -728,6 +807,22 @@ class FFmpegWrite(WriteBuffer):
             # A user's own `-c:v` line that already names `-g` wins: never add a second one behind its back.
             if not declares_gop(getattr(self, "custom_encoder", None)):
                 command += ["-g", str(max(1, int(round(float(self.outputFPS or 30)))))]
+
+            # CPU-encoder thread budget: `RVE_ENCODER_THREADS` (propagated by the render controller's
+            # `backend_environment()`) caps software video encoders. Hardware encoders manage their own queues
+            # and get nothing; an unset/0/invalid value leaves the command byte-identical, and a user's own
+            # `-threads`/`threads=` setting is respected (never duplicated).
+            encoder = video_encoder_in_command(command)
+            if encoder is None and self.custom_encoder is None:
+                try:
+                    encoder = self.video_encoder.getPresetTag()
+                except Exception:
+                    encoder = None
+            budget = encoder_thread_budget()
+            if (budget is not None and encoder and str(encoder).lower() != "copy"
+                    and not is_hardware_encoder(encoder)
+                    and not declares_encoder_threads(command)):
+                command += ["-threads", str(budget)]
 
             if str(self.outputFile) == "null":
                 # Fixed-cost measurement path: rawvideo encoding is a memcpy and the null muxer
