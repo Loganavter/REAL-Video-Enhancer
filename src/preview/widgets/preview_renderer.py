@@ -313,6 +313,9 @@ class PreviewRenderer:
         self._hud_bindings = None
         self._hud_pipeline = None
         self._hud_capacity = 0
+        #: Bounded cache of the level-2 `original upload` pixel sample, keyed by picture identity (cache key + size +
+        #: format): a mode switch re-uploads the same QImage and reuses its sample instead of probing again.
+        self._probe_cache: dict[tuple[int, int, int, str], str] = {}
 
     # -- ingestion -------------------------------------------------------
 
@@ -702,13 +705,13 @@ class PreviewRenderer:
                 # reading is a value, not a screenshot (measured 2026-11-26).
                 if original.image is not None:
                     probe = original.image
-                    samples = []
-                    for fx, fy in ((1, 1), (probe.width() // 2, probe.height() // 2),
-                                   (max(0, probe.width() - 2), max(0, probe.height() - 2))):
-                        colour = probe.pixelColor(int(fx), int(fy))
-                        samples.append(f"{colour.red()},{colour.green()},{colour.blue()}")
-                    telemetry.event("original upload", w=probe.width(), h=probe.height(),
-                                    fmt=probe.format().name, px="/".join(samples))
+                    fields: dict[str, object] = {"w": probe.width(), "h": probe.height(),
+                                                 "fmt": probe.format().name}
+                    # The three pixelColor reads are level-2 per-frame evidence (the same rule as the source arrival's
+                    # `source frame` line): level 1 keeps the decision line with size/format, never pays for samples.
+                    if telemetry.level() >= 2:
+                        fields["px"] = self._original_sample(probe)
+                    telemetry.event("original upload", **fields)
                 upload_started = time.perf_counter()
                 if original.format in YUV_FORMATS:
                     self._upload_planes(updates, original, self._original_plane_textures)
@@ -775,6 +778,29 @@ class PreviewRenderer:
         self._note_draw(PreviewDrawn(mode=self._mode, half="pair", drew_original=draw_original,
                                      uploaded=uploaded, pass_ms=pass_ms))
         telemetry.maybe_stats()
+
+    def _original_sample(self, image) -> str:
+        """The three-pixel sample of an original upload, cached by picture content (`cacheKey`)."""
+        try:
+            key = (int(image.cacheKey()), int(image.width()), int(image.height()), str(image.format().name))
+        except Exception:
+            key = None
+        cache = getattr(self, "_probe_cache", None)
+        if cache is None:
+            cache = self._probe_cache = {}
+        if key is not None and key in cache:
+            return cache[key]
+        samples = []
+        for fx, fy in ((1, 1), (image.width() // 2, image.height() // 2),
+                       (max(0, image.width() - 2), max(0, image.height() - 2))):
+            colour = image.pixelColor(int(fx), int(fy))
+            samples.append(f"{colour.red()},{colour.green()},{colour.blue()}")
+        value = "/".join(samples)
+        if key is not None:
+            if len(cache) >= 8:
+                cache.pop(next(iter(cache)))
+            cache[key] = value
+        return value
 
     def _note_draw(self, drawn: PreviewDrawn) -> None:
         if self._on_draw is not None:

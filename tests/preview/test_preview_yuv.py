@@ -667,3 +667,77 @@ def test_the_chroma_sampler_is_never_nearest_even_when_the_luma_one_is():
 
     assert plane_samplers(nearest=True) == (True, False), "luma nearest, chroma filtered"
     assert plane_samplers(nearest=False) == (False, False), "the fit view filters both"
+
+
+def test_original_upload_probes_only_at_level_two_and_caches_the_sample(monkeypatch):
+    """D2: the three `pixelColor` probes are level-2 evidence; level 1 still writes the line without `px`."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import QRectF, QSize
+    from PySide6.QtGui import QColor, QImage
+
+    from src.preview.transport import telemetry
+    from src.preview.widgets.preview_renderer import PreviewFrame, PreviewRenderer, PreviewScene
+
+    class ProbeImage(QImage):
+        probes = 0
+
+        def pixelColor(self, *args):  # noqa: N802 - Qt spelling
+            ProbeImage.probes += 1
+            return QImage.pixelColor(self, *args)
+
+    def halfway(level: int):
+        renderer = PreviewRenderer()
+        sentinel = _Handle()
+        renderer._rhi = _FakeRhi()
+        renderer._deferred = False
+        renderer._mode = "sbs"
+        renderer._yuv_uniforms = _Handle()
+        renderer._original_yuv_uniforms = _Handle()
+        renderer._uniforms = _Handle()
+        renderer._original_uniforms = _Handle()
+        renderer._texture = _FakeTexture(None, QSize(16, 12))
+        renderer._original_texture = _FakeTexture(None, QSize(16, 12))
+        renderer._yuv_bindings = renderer._yuv_bindings_nearest = sentinel
+        renderer._bindings = renderer._bindings_nearest = sentinel
+        renderer._original_bindings = renderer._original_bindings_nearest = _Handle()
+        renderer._yuv_pipeline = sentinel
+        renderer._pipeline = sentinel
+        renderer._vertices = _Handle()
+        renderer._hud_pipeline = None
+        result_image = QImage(16, 12, QImage.Format.Format_RGBA8888)
+        result_image.fill(QColor(1, 2, 3))
+        original_image = ProbeImage(16, 12, QImage.Format.Format_RGBA8888)
+        original_image.fill(QColor(1, 2, 3))
+        result = PreviewFrame(format="rgba8", width=16, height=12, image=result_image)
+        original = PreviewFrame(format="rgba8", width=16, height=12, image=original_image)
+        renderer.set_frame(result)
+        renderer.set_original(original)
+        renderer.set_scene(PreviewScene(
+            target=_FakeTarget(320, 180), rhi=renderer._rhi, mode="sbs",
+            result_mvp=(1.0,) * 16, original_mvp=(1.0,) * 16, tint=(1.0, 1.0, 1.0, 1.0), nearest=False,
+            result_rect=QRectF(160, 0, 160, 180), result_clip=QRectF(160, 0, 160, 180),
+            original_clip=QRectF(0, 0, 160, 180), show_original=False, hud_vertices=(),
+            viewport=(320.0, 180.0), dpr=1.0, clear=QColor(0, 0, 0)))
+        events: list[tuple[str, dict]] = []
+        monkeypatch.setattr(telemetry, "level", lambda: level)
+        monkeypatch.setattr(telemetry, "event", lambda kind, **fields: events.append((kind, fields)))
+        ProbeImage.probes = 0
+        return renderer, original, events
+
+    renderer, _original, events = halfway(1)
+    renderer.render(_FakeCommandBuffer())
+    uploads = [fields for kind, fields in events if kind == "original upload"]
+    assert len(uploads) == 1, "the level-1 upload line must not be suppressed"
+    assert uploads[0]["w"] == 16 and uploads[0]["h"] == 12
+    assert "px" not in uploads[0], "level 1 must not pay for the three pixel probes"
+    assert ProbeImage.probes == 0, f"level 1 ran {ProbeImage.probes} pixelColor probes"
+
+    renderer2, original2, events2 = halfway(2)
+    renderer2.render(_FakeCommandBuffer())
+    renderer2.set_original(original2)              # re-upload of the same picture: cache hit
+    renderer2.render(_FakeCommandBuffer())
+    uploads2 = [fields for kind, fields in events2 if kind == "original upload"]
+    assert len(uploads2) == 2
+    assert uploads2[0]["px"] == "1,2,3/1,2,3/1,2,3", "the level-2 sample keeps its old format"
+    assert uploads2[1]["px"] == uploads2[0]["px"]
+    assert ProbeImage.probes == 3, f"three probes per picture, cached on repeat, saw {ProbeImage.probes}"

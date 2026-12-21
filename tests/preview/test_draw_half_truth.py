@@ -82,3 +82,56 @@ def test_a_picture_with_no_committed_pair_is_named_held(pane, draws):
     pane._log_draw_two(_image(), _image(Qt.GlobalColor.blue), present=True, pair_held=True)
 
     assert draws and draws[-1]["half"] == "pair_held"
+
+
+def test_fingerprints_are_cached_by_picture_identity_and_recompute_after_a_change(pane, draws, monkeypatch):
+    """D2: logging the same picture twice reuses its fingerprint; mutating the QImage invalidates the cache."""
+    from src.preview.widgets.video_preview import VideoPreviewSurface
+
+    calls: list[int] = []
+    pure = VideoPreviewSurface._fingerprint
+
+    def counting(image):
+        calls.append(image.cacheKey())
+        return pure(image)
+
+    monkeypatch.setattr(VideoPreviewSurface, "_fingerprint", staticmethod(counting))
+
+    picture = _image(Qt.GlobalColor.red)
+    expected = pure(picture)
+    pane._log_draw(half="result", picture=picture)
+    pane._log_draw(half="result", picture=picture)
+
+    assert len(calls) == 1, f"the same picture was fingerprinted {len(calls)} times"
+    assert draws[-1]["fp"] == expected, "caching must not change the emitted field"
+    assert draws[0]["fp"] == draws[1]["fp"] == expected
+
+    picture.fill(Qt.GlobalColor.blue)
+    changed = pure(picture)
+    pane._log_draw(half="result", picture=picture)
+    assert len(calls) == 2, "a changed picture is a new identity and must be fingerprinted again"
+    assert changed != expected
+    assert draws[-1]["fp"] == changed
+
+
+def test_the_two_half_draw_line_reuses_fingerprints_for_both_halves(pane, draws, monkeypatch):
+    from src.preview.widgets.video_preview import VideoPreviewSurface
+
+    calls: list[int] = []
+    pure = VideoPreviewSurface._fingerprint
+
+    def counting(image):
+        calls.append(image.cacheKey())
+        return pure(image)
+
+    monkeypatch.setattr(VideoPreviewSurface, "_fingerprint", staticmethod(counting))
+
+    pane.set_view_mode("sbs")
+    result = _image(Qt.GlobalColor.red)
+    original = _image(Qt.GlobalColor.blue)
+    pane._log_draw_two(result, original, present=True)
+    pane._log_draw_two(result, original, present=True)
+
+    assert len(calls) == 2, f"two pictures logged twice were fingerprinted {len(calls)} times"
+    assert draws[-1]["result_fp"] == pure(result)
+    assert draws[-1]["original_fp"] == pure(original)

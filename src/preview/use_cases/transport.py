@@ -188,8 +188,13 @@ def on_original_frame(tab, frame) -> None:
     # (`parse_borders_line`) stays on the page, where the render log is read.
     from ..crop import crop_region
 
-    image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
-                   QImage.Format.Format_RGB888).copy()
+    # Keep the decoder's buffer alive while the QImage views it; the one owned copy below (whole or crop) is the
+    # picture that leaves this function. An immutable bytes buffer is viewed directly (no `bytes()` copy).
+    raw = frame.buffer
+    if not isinstance(raw, bytes):
+        raw = bytes(raw)
+    image = QImage(raw, frame.width, frame.height, frame.stride,
+                   QImage.Format.Format_RGB888)
     # The box the TAB says is valid for the picture on the pane (it tags each parsed `BORDERS` box with the output
     # whose render reported it). A raw `_source_crop` read would apply a stranger's rectangle after a queue
     # selection change; the accessor answers `None` for any other file, and this then shows the uncropped source.
@@ -223,11 +228,11 @@ def on_original_frame(tab, frame) -> None:
         else:
             tab._log_source_crop_unknown(
                 f"the render reported {box} but the source frame is {image.width()}x{image.height()}")
-    else:
-        image = image.copy(*region)
-    if region is None:
-        # No crop: the QImage still points into `raw`, which dies with this function - own the pixels.
+        # No crop: the QImage still points into `raw`, which dies with this function - own the pixels with ONE copy.
         image = image.copy()
+    else:
+        # The crop copy is the ONE owned copy of the whole arrival (no full-frame copy before it).
+        image = image.copy(*region)
     # What the decoder actually produced, before the crop and the scale: a compare half that ends up black is
     # either an empty decode or a viewer-side problem, and only this line can tell them apart.
     if telemetry.level() >= 2:

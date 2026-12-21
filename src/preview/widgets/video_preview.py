@@ -157,6 +157,17 @@ SPLIT_MIN_FRACTION = 0.05
 SPLIT_MAX_FRACTION = 0.95
 
 
+def _rgba8888(image: QImage) -> QImage:
+    """The picture as RGBA8888, skipping Qt's conversion when it already is that format.
+
+    `QImage.convertToFormat` to the image's own format still wraps/copies the image header; the result/source paths
+    accept RGBA8888 straight from the decoder and pass it through unchanged. Any other format keeps the compat path.
+    """
+    if image.format() == QImage.Format.Format_RGBA8888:
+        return image
+    return image.convertToFormat(QImage.Format.Format_RGBA8888)
+
+
 @dataclass(frozen=True)
 class Frame:
     """One picture to show: RGBA8888 pixels, already packed, plus its identity."""
@@ -253,6 +264,9 @@ class VideoPreviewSurface(QRhiWidget):
         #: True when a result was refused: the half is a GAP. The last picture stays on screen, but nothing may pair
         #: across the refusal.
         self._result_gap = False
+        #: Bounded cache for the draw log's content fingerprints (`_log_fingerprint`), keyed by the picture's own
+        #: cache key/size/format; the same picture logged on many draws (geometry changes, level-2 paints) reuses it.
+        self._fingerprint_cache: dict[tuple[int, int, int, str], str] = {}
         #: The fade needs repaints, and a paused pane has no other clock. 30 ms is smooth at this size and stops as soon
         #: as the rule reaches its rest alpha.
         self._divider_timer = None
@@ -430,7 +444,7 @@ class VideoPreviewSurface(QRhiWidget):
             self._planes_size = (int(planes_frame.width), int(planes_frame.height))
             self._pending_frame_obj = planes_frame
         else:
-            self._frame = image.convertToFormat(QImage.Format.Format_RGBA8888)
+            self._frame = _rgba8888(image)
             # An image frame replaces any standing planes picture: the geometry reads `_planes_size` when there is no
             # image, and the two shapes must never both claim the same frame.
             self._planes_size = None
@@ -608,6 +622,25 @@ class VideoPreviewSurface(QRhiWidget):
         except Exception:
             return "-"
 
+    def _log_fingerprint(self, image: QImage) -> str:
+        """`_fingerprint` through the pane's bounded per-picture cache (same content -> same hash, once)."""
+        try:
+            key = (int(image.cacheKey()), int(image.width()), int(image.height()), str(image.format().name))
+        except Exception:
+            return self._fingerprint(image)
+        cache = getattr(self, "_fingerprint_cache", None)
+        if cache is None:
+            cache = {}
+            self._fingerprint_cache = cache
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+        value = self._fingerprint(image)
+        if len(cache) >= 16:
+            cache.pop(next(iter(cache)))
+        cache[key] = value
+        return value
+
     def _identity_fields(self, *, original: bool) -> dict[str, object]:
         """The names of one half, as the log prints them (a bare `-` where the producer gave no name)."""
         if original:
@@ -646,7 +679,7 @@ class VideoPreviewSurface(QRhiWidget):
         # result NAMED, and which render/file/seek it belonged to.
         fields["result_moment"] = "-" if self._shown_time is None else f"{self._shown_time:.3f}"
         fields["generation"] = int(self._painted_generation)
-        fields["fp"] = "-" if picture is None or picture.isNull() else self._fingerprint(picture)
+        fields["fp"] = "-" if picture is None or picture.isNull() else self._log_fingerprint(picture)
         # WHAT WAS DRAWN, by the picture the pass itself received - not by a getter. `_image_size()` answers the
         # geometry the pane computes from its registers, and a report of "1:1 looks like the fit" needs the pixels that
         # actually went to the texture: a feed frame composed at the pane's box and a 4K frame drawn 1:1 look the same
@@ -708,7 +741,7 @@ class VideoPreviewSurface(QRhiWidget):
         fields.update({f"result_{k}": v for k, v in self._identity_fields(original=False).items()})
         fields["result_moment"] = "-" if self._shown_time is None else f"{self._shown_time:.3f}"
         fields["generation"] = int(self._painted_generation)
-        fields["result_fp"] = "-" if result is None or result.isNull() else self._fingerprint(result)
+        fields["result_fp"] = "-" if result is None or result.isNull() else self._log_fingerprint(result)
         # GEOMETRY, because "one half is smaller during the render and full after it" is a number, not an impression
         # (measured 2026-11-26). The pane fits
         # `_image_size()` into the view rect, so the drawn size depends on the PICTURE's pixel size: a live tail frame
@@ -722,7 +755,7 @@ class VideoPreviewSurface(QRhiWidget):
             fields["original_px"] = f"{original.width()}x{original.height()}"
         if original is not None and not original.isNull():
             fields.update({f"original_{k}": v for k, v in self._identity_fields(original=True).items()})
-            fields["original_fp"] = self._fingerprint(original)
+            fields["original_fp"] = self._log_fingerprint(original)
             # The PAINTED picture's own name wins over the newest snapshot's (`_identity_fields` read `_original_*`):
             # during a hold the newest snapshot is the one the pane refused and nobody can see.
             if source_moment is not None:
@@ -857,7 +890,7 @@ class VideoPreviewSurface(QRhiWidget):
         for _fact in ("_original", "_original_shown", "_original_time", "_original_changed"):
             self.write_registry.record(_fact, "_apply_source_picture")
         image = snapshot.picture
-        picture = image.convertToFormat(QImage.Format.Format_RGBA8888)
+        picture = _rgba8888(image)
         # The target is the RESULT's picture size: its QImage, or the planes descriptor when the playback path
         # carries YUV. A planes result has no `_frame`; without this the source half kept its native 1440x1080 and
         # the two halves were at different scales (measured live 2026-11-25: single held fine, sbs's source did
