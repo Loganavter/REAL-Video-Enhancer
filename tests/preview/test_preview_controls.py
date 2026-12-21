@@ -809,10 +809,14 @@ def test_the_mode_capsule_rests_softer_than_it_answers(controls):
     the answer they are, so the soft variant defers every interactive state to the hard resolver.
 
     SOFTER IS LESS CONTRAST, NOT "LIGHTER" (measured 2026-12-09). This test installs no theme, so it ran on the
-    toolkit's default light palette alone (soft ink 107 against a hard 30) and on the app's dark look after any
-    earlier file had installed it (soft 182 against a hard 255) - the old `soft > hard` assertion was only true in
-    the light look, which made a theme assumption look like an order-dependent flake. Distance to the plate holds in
-    both looks, and that is what the design means.
+    toolkit's default light palette alone and on the app's dark look after any earlier file had installed it - the
+    old `soft > hard` assertion was only true in the light look, which made a theme assumption look like an
+    order-dependent flake. Distance to the plate holds in both looks, and that is what the design means.
+
+    The SOFTENING is the REST PLATE alone; the glyph ink stays the full plate ink (contract change 2026-12-22). The
+    35 % plate-ward pull painted the mode glyphs #b2/#666 while the zoom glyphs stayed #fff/#1b1d21 and read as
+    half-blurry against their crisp neighbours (owner screenshot `preview-left-controls-blur.png`); the painted
+    regression is pinned by `test_the_mode_capsule_glyphs_paint_at_full_ink_like_the_zoom_capsule`.
     """
     from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.widgets import ButtonState
@@ -831,16 +835,93 @@ def test_the_mode_capsule_rests_softer_than_it_answers(controls):
         assert _soft_bar_member_plate(frozenset({state}), tm) == _bar_member_plate(frozenset({state}), tm), (
             f"{state} lost its contrast: an interaction is not a rest state")
 
-    # The capsule actually wears it, and its glyph is softened with it.
+    # The capsule actually wears the soft plate at rest, but its glyph keeps the full plate ink so its strokes read
+    # as crisp as the zoom capsule's (2026-12-22: softening the ink made the left capsule read half-blurry).
     for spec_id in ("mode_single", "mode_sbs", "mode_split"):
         assert controls.button(spec_id).property("variant") == SOFT_BAR_MEMBER_VARIANT
     panel = controls._group_panels["view_mode"]                 # noqa: SLF001
-    from src.preview.controls import _plate_behind, glyph_ink
+    from src.preview.controls import glyph_ink
 
-    plate = _plate_behind(panel)
     soft_ink = glyph_ink("mode_single", panel, variant=SOFT_BAR_MEMBER_VARIANT)
     hard_ink = glyph_ink("mode_single", panel, variant=BAR_MEMBER_VARIANT)
-    assert _distance(soft_ink, plate) < _distance(hard_ink, plate), "the glyph is as hard as it was"
+    assert soft_ink == hard_ink, "the soft capsule's glyph ink is pulled off the full plate ink"
+
+
+def test_the_mode_capsule_glyphs_paint_at_full_ink_like_the_zoom_capsule(controls):
+    """(2026-12-22) the left view-mode capsule's icons must not read half-blurry next to the crisp zoom capsule.
+
+    Owner screenshot `.agent/reference/preview-left-controls-blur.png`: the three mode glyphs (square / columns /
+    divide-square) rendered as pale grey soft strokes while the right capsule's zoom-in/zoom-out glyphs and Fit/1:1
+    text were crisp white. The working-sibling diff is the member VARIANT: the mode capsule paints
+    `SOFT_BAR_MEMBER_VARIANT` (its rest PLATE is mixed toward the capsule) while the zoom capsule's members are bare,
+    and `glyph_ink` also pulled the soft variant's glyph ink 35 % toward the plate (#b2b2b2 in dark, #666769 in light,
+    vs #ffffff / #1b1d21 on the zoom glyphs). Both capsules resolve their glyphs through the same cached vector
+    `tinted` engine and both keep a >= 1 physical px optical stroke at 1x/2x, so the blur was the softened INK, not a
+    second raster or DPR path.
+
+    Painted proof over the real disk SVGs: the mode and zoom glyphs must resolve the SAME full ink decision and the
+    painted pixels must reach it (bright peak in dark, dark trough in light) on every member, including the checked
+    mode. Red before: the mode glyphs peaked at #b2 (mode max ~178) while the zoom glyphs reached #fff (255).
+    """
+    from dataclasses import replace
+    from pathlib import Path
+
+    from PySide6.QtGui import QImage
+
+    from src.preview.actions import BAR_MEMBER_VARIANT, SOFT_BAR_MEMBER_VARIANT
+    from src.preview.controls import bar_glyph, glyph_ink
+    from src.ui.theme.icons import themed_icon
+
+    controls.set_state(PreviewState(phase=PreviewPhase.READY, duration=20.0, produced=10.0, playhead=4.0,
+                                    has_pair=True, picture=True, mode="single"))
+    theme = ThemeManager.get_instance()
+    app = _app()
+    previous = theme.get_current_theme()
+    icons = Path(__file__).resolve().parents[2] / "icons"
+    files = {
+        "mode_single": "square.svg",
+        "mode_sbs": "columns.svg",
+        "mode_split": "divide-square.svg",
+        "zoom_out": "zoom-out.svg",
+        "zoom_in": "zoom-in.svg",
+    }
+    try:
+        for name in ("dark", "light"):
+            theme.set_theme(name, app, await_ripples=False)
+            for spec_id, filename in files.items():
+                button = controls.button(spec_id)
+                # The button's own resolved presentation (soft for the modes, bare for zoom) is what `_prepare_button`
+                # hands `bar_glyph`; `_specs` still holds the catalog's unpresented ghost spec.
+                spec = replace(controls._specs[spec_id], variant=button.property("variant"))
+                source = themed_icon(str(icons / filename), QColor("#ffffff"))
+                button.setIcon(bar_glyph(spec, button.parentWidget(), source=source))
+            _app().processEvents()
+
+            mode_panel = controls._group_panels["view_mode"]              # noqa: SLF001
+            zoom_panel = controls._group_panels["zoom"]                   # noqa: SLF001
+            mode_ink = glyph_ink("mode_single", mode_panel, variant=SOFT_BAR_MEMBER_VARIANT)
+            hard_ink = glyph_ink("mode_single", mode_panel, variant=BAR_MEMBER_VARIANT)
+            zoom_ink = glyph_ink("zoom_out", zoom_panel, variant="bare")
+            assert mode_ink == hard_ink == zoom_ink, (
+                f"{name}: mode ink {mode_ink.name()} must be the full plate ink {hard_ink.name()} / {zoom_ink.name()}")
+
+            image = controls.top_bar.grab().toImage().convertToFormat(QImage.Format.Format_RGBA8888)
+            for spec_id in files:
+                button = controls.button(spec_id)
+                origin = button.mapTo(controls.top_bar, QPoint(0, 0))
+                samples = []
+                for y in range(origin.y(), origin.y() + button.height()):
+                    for x in range(origin.x(), origin.x() + button.width()):
+                        colour = image.pixelColor(x, y)
+                        samples.append(max(colour.red(), colour.green(), colour.blue()))
+                if name == "dark":
+                    assert max(samples) >= 230, (
+                        f"dark: {spec_id} glyph peaked at {max(samples)}/255 - softened ink, not the flat ink")
+                else:
+                    assert min(samples) <= 60, (
+                        f"light: {spec_id} glyph floored at {min(samples)}/255 - softened ink, not the flat ink")
+    finally:
+        theme.set_theme(previous, app, await_ripples=False)
 
 
 def test_the_group_buttons_nest_their_corners_into_the_plate(controls):
