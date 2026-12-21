@@ -98,9 +98,7 @@ class Conv3XC(nn.Module):
         relu=False,
     ):
         super().__init__()
-        self.weight_concat = None
-        self.bias_concat = None
-        self.update_params_flag = False
+        self._eval_params_ready = False
         self.stride = s
         self.has_relu = relu
         gain = gain1
@@ -153,45 +151,71 @@ class Conv3XC(nn.Module):
             self.update_params()
 
     def update_params(self):
-        w1 = self.conv[0].weight.data.clone().detach()
-        b1 = self.conv[0].bias.data.clone().detach()
-        w2 = self.conv[1].weight.data.clone().detach()
-        b2 = self.conv[1].bias.data.clone().detach()
-        w3 = self.conv[2].weight.data.clone().detach()
-        b3 = self.conv[2].bias.data.clone().detach()
+        """Fold ``conv`` and ``sk`` into ``eval_conv`` once, without plain tensor attributes.
 
-        w = (
-            F.conv2d(w1.flip(2, 3).permute(1, 0, 2, 3), w2, padding=2, stride=1)
-            .flip(2, 3)
-            .permute(1, 0, 2, 3)
-        )
-        b = (w2 * b1.reshape(1, -1, 1, 1)).sum((1, 2, 3)) + b2
+        Kept out of inference_mode so the folded weights are ordinary tensors. The folded
+        values live directly in ``eval_conv.weight``/``eval_conv.bias``: storing them on
+        ``self`` (the old ``weight_concat``/``bias_concat``) made torch.export lift them as
+        constants and failed with ``lifted_tensor_0``.
+        """
+        with torch.inference_mode(False), torch.no_grad():
+            w1 = self.conv[0].weight.detach().clone()
+            b1 = self.conv[0].bias.detach().clone()  # type: ignore
+            w2 = self.conv[1].weight.detach().clone()
+            b2 = self.conv[1].bias.detach().clone()  # type: ignore
+            w3 = self.conv[2].weight.detach().clone()
+            b3 = self.conv[2].bias.detach().clone()  # type: ignore
 
-        self.weight_concat = (
-            F.conv2d(w.flip(2, 3).permute(1, 0, 2, 3), w3, padding=0, stride=1)
-            .flip(2, 3)
-            .permute(1, 0, 2, 3)
-        )
-        self.bias_concat = (w3 * b.reshape(1, -1, 1, 1)).sum((1, 2, 3)) + b3
+            w = (
+                F.conv2d(w1.flip(2, 3).permute(1, 0, 2, 3), w2, padding=2, stride=1)
+                .flip(2, 3)
+                .permute(1, 0, 2, 3)
+            )
+            b = (w2 * b1.reshape(1, -1, 1, 1)).sum((1, 2, 3)) + b2
 
-        sk_w = self.sk.weight.data.clone().detach()
-        sk_b = self.sk.bias.data.clone().detach()  # type: ignore
-        target_kernel_size = 3
+            weight_concat = (
+                F.conv2d(w.flip(2, 3).permute(1, 0, 2, 3), w3, padding=0, stride=1)
+                .flip(2, 3)
+                .permute(1, 0, 2, 3)
+            )
+            bias_concat = (w3 * b.reshape(1, -1, 1, 1)).sum((1, 2, 3)) + b3
 
-        H_pixels_to_pad = (target_kernel_size - 1) // 2
-        W_pixels_to_pad = (target_kernel_size - 1) // 2
-        sk_w = F.pad(
-            sk_w, [H_pixels_to_pad, H_pixels_to_pad, W_pixels_to_pad, W_pixels_to_pad]
-        )
+            sk_w = self.sk.weight.detach().clone()
+            sk_b = self.sk.bias.detach().clone()  # type: ignore
+            target_kernel_size = 3
 
-        self.weight_concat = self.weight_concat + sk_w
-        self.bias_concat = self.bias_concat + sk_b
+            H_pixels_to_pad = (target_kernel_size - 1) // 2
+            W_pixels_to_pad = (target_kernel_size - 1) // 2
+            sk_w = F.pad(
+                sk_w, [H_pixels_to_pad, H_pixels_to_pad, W_pixels_to_pad, W_pixels_to_pad]
+            )
 
-        self.eval_conv.weight.data = self.weight_concat.contiguous()
-        self.eval_conv.bias.data = self.bias_concat.contiguous()  # type: ignore
+            weight_concat = weight_concat + sk_w
+            bias_concat = bias_concat + sk_b
+
+            self.eval_conv.weight.copy_(weight_concat.contiguous())
+            self.eval_conv.bias.copy_(bias_concat.contiguous())  # type: ignore
+        self._eval_params_ready = True
+
+    def _load_from_state_dict(self, state_dict, prefix, local_metadata, strict,
+                              missing_keys, unexpected_keys, error_msgs):
+        super()._load_from_state_dict(state_dict, prefix, local_metadata, strict,
+                                      missing_keys, unexpected_keys, error_msgs)
+        loaded_eval = (prefix + "eval_conv.weight") in state_dict
+        if self.eval_conv.bias is not None:
+            loaded_eval = loaded_eval and (prefix + "eval_conv.bias") in state_dict
+        # A checkpoint that carries folded eval_conv weights keeps them as loaded; a
+        # checkpoint without them gets them folded at the next eval transition/forward.
+        self._eval_params_ready = bool(loaded_eval)
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if not mode and not self._eval_params_ready:
+            self.update_params()
+        return self
 
     def forward(self, x):
-        if self.weight_concat is None:
+        if not self._eval_params_ready:
             self.update_params()
 
         out = self.eval_conv(x)
@@ -260,8 +284,10 @@ class SPAN(nn.Module):
         #self.mean_half = torch.Tensor(rgb_mean).view(1, 3, 1, 1).to(device=device).half()
         #self.mean_float = torch.Tensor(rgb_mean).view(1, 3, 1, 1).to(device=device).float()
         mean_tensor = torch.tensor(rgb_mean, dtype=torch.float32).view(1, 3, 1, 1)
-        #self.register_buffer('mean', mean_tensor)
-        self.mean_tensor = mean_tensor
+        # A non-persistent buffer (not a plain tensor attribute) so torch.export does not
+        # lift it as a constant and .to(device, dtype) keeps it with the model; persistent
+        # False leaves the checkpoint state_dict keys unchanged.
+        self.register_buffer("mean_tensor", mean_tensor, persistent=False)
         
         self.no_norm: torch.Tensor | None
         if not norm:
@@ -293,7 +319,7 @@ class SPAN(nn.Module):
     def forward(self, x):
         x = x.clamp(0., 1.)
         if self.is_norm:
-            x = (x - self.mean_tensor.type_as(x)) * self.img_range
+            x = (x - self.mean_tensor) * self.img_range
 
         out_feature = self.conv_1(x)
 
