@@ -497,15 +497,17 @@ def test_the_menu_region_asks_the_tab_for_its_menu(qapp, language):
     _settle(qapp)
 
     assert seen, "the row's '...' did not ask the tab's list for its context menu"
-    assert queue.selectedRows() == [0], "the menu must open for the row the card picked"
+    # Contract change (2026-12-22): the "..." opens the row's menu without changing the model's selection.
+    assert queue.selectedRows() == [], "the '...' must not select the row it opened the menu for"
+    assert tab_list._last_queue_menu_row == 0, "the menu is addressed to the row that asked"
 
 
 def test_a_menu_press_does_not_move_the_current_row(qapp, language):
-    """Reported 2026-12-13: a "..." click opened the row's video in the preview on its way to the menu.
+    """Reported 2026-12-13 and tightened 2026-12-22: a "..." click must change NEITHER selection nor current row.
 
-    `open_menu` selected through `select()`, which also moves the model's current row - and the preview
-    follows currentRowChanged. The menu's subject becomes the selection without moving the cursor (the
-    right-click path's own shape): selectedRows names the row, currentRow (and the preview) stays put.
+    `open_menu` used to select the row through `select()`/`set_selected`, which also moved the model's current row
+    or selection - the preview follows currentRowChanged and a previously selected row was visibly replaced. The
+    menu's subject is now the explicit row it was opened for (`_last_queue_menu_row`), leaving the model untouched.
     """
     from PySide6.QtTest import QTest
 
@@ -525,9 +527,11 @@ def test_a_menu_press_does_not_move_the_current_row(qapp, language):
     _settle(qapp)
 
     assert seen, "the '...' did not ask for its context menu"
-    assert queue.selectedRows() == [2], "the menu's subject must be the row that was picked"
+    # Contract change (2026-12-22): no selection change either; the menu actions address row 2 explicitly.
+    assert queue.selectedRows() == [0], "the '...' click changed the model's selection"
     assert tab_list.currentRow() == 0, "the '...' click moved the current row - the preview would follow it"
-    assert page.infoQueueRows.row_widget(2).row_text().selected, "the card row did not restate after the menu sync"
+    assert not page.infoQueueRows.row_widget(2).row_text().selected, "row 2 must not paint selected"
+    assert tab_list._last_queue_menu_row == 2, "the menu's subject must be the row that was picked"
 
 
 # --- 8. the card's row plate: ONE rect, and the card clears the MODEL's selection ----------------

@@ -848,8 +848,16 @@ class LiveTailThread(QThread):
         # A pause ends the run the clock was measuring; the resume starts a fresh one (see `_present`).
         self._present_anchor = None
 
-    def stop_and_wait(self, timeout_ms: int = 3000) -> None:
+    def request_stop(self) -> None:
+        """Ask the loop to end WITHOUT joining the thread (the GUI thread calls this from render start).
+
+        The loop reads `_stop_requested` at every tick; teardown waits for it on its own path, so a render start never
+        parks the GUI behind a pacing sleep or a slow poll.
+        """
         self._stop_requested = True
+
+    def stop_and_wait(self, timeout_ms: int = 3000) -> None:
+        self.request_stop()
         self.wait(timeout_ms)
 
     # -- pacing --------------------------------------------------------------------------------------

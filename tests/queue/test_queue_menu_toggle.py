@@ -306,3 +306,63 @@ def test_the_menu_still_states_the_same_actions(qapp, menu_tab):
     assert shown == wanted, f"the menu must show the queue's rows unchanged, got {shown}"
     for action_id in wanted:
         assert opened.row_for_action(action_id) is not None, f"{action_id} has no row to press"
+
+
+def test_clicking_the_kebab_on_an_unselected_row_leaves_selection_and_current_alone(qapp):
+    """Reported 2026-12-22: LMB on "..." selected that slot instead of only opening its menu.
+
+    With row 0 selected and current, pressing row 2's "..." must open row 2's menu while selection/current stay [0]/0,
+    and an action from that menu must act on row 2 (here: remove removes row 2, not the selected row 0).
+    """
+    from PySide6.QtWidgets import QWidget
+    from src.ui.render.RenderQueue import RenderQueue
+    from src.ui.queue.queue_rows import RenderQueueTable, QueueRowMetrics
+    from src.ui.tabs.ProcessTab import ProcessTab
+
+    tab_list = RenderQueueTable(metrics=QueueRowMetrics.resolve(), selection_mode="extended")
+    card = RenderQueueTable(metrics=QueueRowMetrics.resolve(), visible_rows=4)
+    tab_list.resize(420, 240)
+    tab_list.show()
+    card.show()
+    queue = RenderQueue(tab_list)
+    page = SimpleNamespace(infoQueueList=card, infoQueuePin=_Pin(),
+                           refresh_queue_preview_rows=lambda: None,
+                           set_queue_preview_names=lambda names: None)
+    tab = SimpleNamespace(
+        parent=SimpleNamespace(renderQueue=queue,
+                               shell=SimpleNamespace(procPage_page=SimpleNamespace(generalSettingsPage=page))),
+        page_handles=SimpleNamespace(queue=SimpleNamespace(renderQueueListWidget=tab_list)),
+        _general_settings_page=lambda: page,
+        _sync_queue_preview=lambda: None,
+        _show_render_queue_tab=lambda: None,
+        _refresh_pane_after_queue_change=lambda: None,
+        refreshQueueRows=lambda: None,
+    )
+    ProcessTab.installQueueRows(tab)
+    jobs = [SimpleNamespace(inputFile=f"/videos/m{i}.mkv", outputPath=f"/out/m{i}.mkv",
+                            videoFrameCount=120, videoFps=24, videoWidth=1920, videoHeight=1080,
+                            state=None) for i in range(3)]
+    for job in jobs:
+        queue.add(job)
+    ProcessTab.installQueueMenu(tab)
+    _settle(qapp)
+    tab_list.select(0)
+    _settle(qapp)
+    assert queue.selectedRows() == [0] and tab_list.currentRow() == 0
+
+    row = tab_list.row_widget(2)
+    assert row is not None
+    _click(qapp, row, row.region_rect(QUEUE_REGION_MENU).center().toPoint())
+    opened = getattr(tab, "_queue_menu", None)
+    assert opened is not None and opened.isVisible(), "the kebab did not open its menu"
+    assert queue.selectedRows() == [0], f"the '...' changed the selection: {queue.selectedRows()}"
+    assert tab_list.currentRow() == 0, "the '...' moved the current row"
+    assert tab_list._last_queue_menu_row == 2
+
+    remove = opened.row_for_action("queue.remove")
+    assert remove is not None
+    remove.click()
+    _settle(qapp)
+    remaining = [job.inputFile for job in queue.getQueue()]
+    assert remaining == ["/videos/m0.mkv", "/videos/m1.mkv"], (
+        f"the menu action addressed the wrong row: {remaining}")

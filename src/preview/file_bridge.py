@@ -20,6 +20,7 @@ carry the page's FIELDS but not always its methods - keep working, exactly as ``
 
 from __future__ import annotations
 
+import threading
 import time
 import weakref
 
@@ -428,6 +429,30 @@ class _FileFollower(QObject):
             return method(*args, **kwargs)
         return default
 
+    def _run_background(self, work) -> None:
+        """Run one long teardown off the GUI thread, keeping a reference until it finishes."""
+        def runner() -> None:
+            try:
+                work()
+            except Exception:
+                pass
+        try:
+            thread = threading.Thread(target=runner, name="rve-preview-stop", daemon=True)
+            thread.start()
+        except Exception:  # pragma: no cover - an interpreter refusing a thread must still settle the state
+            pass
+
+    def _retire(self, obj) -> None:
+        """Keep a stopped worker/tail alive while its own thread unwinds (a collected QThread aborts Qt)."""
+        if obj is None:
+            return
+        retired = getattr(self, "_retired_workers", None)
+        if retired is None:
+            retired = self._retired_workers = []
+        retired.append(obj)
+        while len(retired) > 8:
+            retired.pop(0)
+
     @staticmethod
     def _stamp(frame, producer) -> None:
         """Put the emitting instance's id on the picture itself, before the page converts it to a `FrameRef`.
@@ -676,6 +701,32 @@ class TailBridge(_FileFollower):
             self._call("_shadow_observe", TailChanged(available=False), MismatchView())
             log(f"preview tail failed: {exc}")
 
+    def request_stop(self) -> None:
+        """Release the tail WITHOUT waiting on its thread: the render start's non-blocking path.
+
+        Drops the page's ownership and the shadow's tail at once, asks a real `LiveTailThread` to stop at its next
+        tick, and lets any object that only offers `stop_and_wait` join on a background daemon thread. The GUI thread
+        returns immediately; a tail still unwinding is kept referenced until it ends.
+        """
+        self._set("_live_tail_wanted", False)
+        self._host_set("_playback_tail", False)
+        self._set("_tail_origin_logged", False)
+        tail = self._field("_live_tail")
+        if tail is not None:
+            self._set("_live_tail", None)
+            self._retire(tail)
+            request = getattr(tail, "request_stop", None)
+            if callable(request):
+                try:
+                    request()
+                except Exception:
+                    pass
+            else:
+                self._run_background(lambda t=tail: t.stop_and_wait())
+            if bool(self._call("_on_gui_thread", default=True)):
+                self._call("_shadow_observe", TailChanged(available=False), MismatchView())
+        self._call("_sync_preview_transport")
+
     def stop(self) -> None:
         self._set("_live_tail_wanted", False)
         self._host_set("_playback_tail", False)
@@ -872,6 +923,42 @@ class FileBridge(_FileFollower):
             handle.play()
         else:
             decoder.play()
+
+    def request_stop(self) -> None:
+        """Close the finished-file playback WITHOUT waiting on its thread: the render start's non-blocking path.
+
+        Clears the page's ownership and detaches the decoder's signal path on the GUI thread, then hands the blocking
+        close/quit/join to a background daemon. The compare's source decoder is disconnected the same way. Whatever is
+        still unwinding is kept referenced, so Qt never destroys a running QThread.
+        """
+        not_offered = object()
+        offered = self._call("request_stop_source_decoder", default=not_offered)
+        if offered is not_offered:
+            self._run_background(lambda: self._call("_stop_source_decoder"))
+        decoder = self._field("_preview_decoder")
+        # The file is forgotten with the decoder that played it: a path whose decoder is gone is a picture nobody
+        # paints.
+        self._set("_preview_playback_path", None)
+        handle = getattr(self, "_decoder_handle", None)
+        finalizer = getattr(self, "_decoder_finalizer", None)
+        if decoder is not None:
+            self._set("_preview_decoder", None)
+        if handle is not None:
+            self._retire(handle)
+            if decoder is not None:
+                self._run_background(lambda h=handle: h.shutdown())
+            else:
+                self._run_background(lambda h=handle: h.shutdown(close=False))
+        elif decoder is not None:
+            self._retire(decoder)
+            self._run_background(lambda d=decoder: d.close())
+        if finalizer is not None:
+            try:
+                finalizer.detach()
+            except Exception:
+                pass
+        self._decoder_handle = None
+        self._decoder_finalizer = None
 
     def stop(self) -> None:
         self._call("_stop_source_decoder")

@@ -440,7 +440,11 @@ def test_the_context_menu_signal_survives_the_widget_change(qapp):
 
     assert {kind for kind, _point in seen} == {"qt", "api"}, (
         "the row's '...' must emit both the old list's signal and the table API's")
-    assert queue.selectedRows() == [0], "the menu must open for the row it was asked from"
+    # Contract change (2026-12-22): opening the "..." menu does NOT select the row; the menu is addressed to the row
+    # that asked through `_last_queue_menu_row` while the model's selection and current row stay untouched.
+    assert queue.selectedRows() == [], "the '...' must not select the row it opened the menu for"
+    assert table.currentRow() == -1
+    assert table._last_queue_menu_row == 0, "the host still knows which row's menu this is"
 
 
 def test_set_rows_keeps_the_rows_when_the_names_do_not_move(qapp):
