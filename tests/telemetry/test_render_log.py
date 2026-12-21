@@ -175,3 +175,105 @@ def test_a_phase_renders_as_one_rule_row_with_the_phase_in_it():
     assert long_header.startswith("── ") and long_header.endswith("──")
     assert long_text in long_header, "a long phase is not truncated"
     assert long_header.count("─") == 4, "no filler rule when the text already fills the row"
+
+
+# -- display-pane resize chatter: geometry, not render events -------------------------------------------------------
+
+
+def test_backend_fitting_it_resize_line_is_dropped_and_counted():
+    """The common backend acknowledgement is geometry chatter, hidden from the pane with its own reason."""
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all([
+        "BACKEND: display: pane announced 2880x2160; fitting it (generation 2)",
+    ])
+    assert kept == []
+    assert log_filter.dropped == {"display-resize": 1}
+
+
+def test_backend_mismatch_resize_line_is_dropped():
+    """The `but the block holds` mismatch spelling (with the slot size) is the same chatter, also dropped."""
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all([
+        "BACKEND: display: pane announced 2880x2160 but the block holds 1920x1080; fitting that "
+        "(generation 3, slot 8294400 bytes)",
+    ])
+    assert kept == []
+    assert log_filter.dropped == {"display-resize": 1}
+
+
+def test_ui_pane_box_announced_line_is_dropped():
+    """The UI bridge's unprefixed phrasing is dropped too; the prefix is optional for all three shapes."""
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all([
+        "display: pane box 2880x2160 announced (generation 2)",
+    ])
+    assert kept == []
+    assert log_filter.dropped == {"display-resize": 1}
+
+
+def test_resize_lines_are_dropped_prefixed_or_unprefixed():
+    """Both producers' optional-`BACKEND:` forms are hidden; one reason accumulates all of them."""
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all([
+        "BACKEND: display: pane announced 2880x2160; fitting it (generation 1)",
+        "display: pane announced 1920x1080; fitting it (generation 2)",
+        "BACKEND: display: pane box 1280x720 announced (generation 3)",
+        "display: pane box 3840x2160 announced (generation 4)",
+    ])
+    assert kept == []
+    assert log_filter.dropped == {"display-resize": 4}
+
+
+def test_resize_line_that_names_a_cause_is_kept():
+    """The cause-preserving guard outranks the chatter rule: a `failed` resize is a reason, not a number."""
+    kept = _kept([
+        "BACKEND: display: pane announced 2880x2160; fitting it (generation 2) failed to allocate the block",
+        "display: pane box 2880x2160 announced (generation 2) WARN: channel unavailable",
+    ])
+    assert len(kept) == 2, kept
+    assert "failed to allocate the block" in kept[0]
+    assert "WARN" in kept[1]
+
+
+def test_resize_chatter_does_not_swallow_surrounding_events():
+    """Events around the resize acknowledgements still pass through in order; only the chatter disappears."""
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all([
+        "BACKEND: Rendering",
+        "display: pane announced 2880x2160; fitting it (generation 2)",
+        "BACKEND: engine built in 12.34 seconds.",
+        "display: pane box 1920x1080 announced (generation 3)",
+    ])
+    assert [entry.text for entry in kept] == [
+        phase_header("BACKEND: Rendering"),
+        phase_header("BACKEND: engine built in 12.34 seconds."),
+    ]
+    assert log_filter.dropped == {"display-resize": 2}
+
+
+def test_hidden_summary_names_the_display_resize_reason():
+    """The counted closing line reports `display-resize` separately from the other reasons."""
+    log_filter = RenderLogFilter()
+    log_filter.feed_all([
+        "display: pane announced 2880x2160; fitting it (generation 2)",
+        "display: pane box 1920x1080 announced (generation 3)",
+    ])
+    summary = log_filter.hidden_summary()
+    assert summary is not None
+    assert "2 display-resize" in summary.text
+    assert "2 telemetry lines hidden" in summary.text
+
+
+def test_non_resize_display_lines_are_untouched():
+    """Other `display:` lines (per-frame drawn-frame telemetry included) are not swept up by the resize rule."""
+    kept = _kept([
+        "display: pane announced 2880x2160; fitting it (generation 2)",
+        "display: output size changed to 1920x1080",
+        "BACKEND: display: drew source frame 391 named 13.055s (pts 13.055s)",
+        "display: pane resized by the operator",
+    ])
+    assert any(text == "display: output size changed to 1920x1080" for text in kept), kept
+    assert any("pane resized by the operator" in text for text in kept), kept
+    assert not any("fitting it" in text for text in kept), "the resize line itself is dropped"
+    # `drew source frame` is per-frame telemetry, dropped under its own reason - never `display-resize`.
+    assert not any("drew source frame" in text for text in kept)

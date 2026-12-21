@@ -9,6 +9,10 @@ The backend prints three kinds of lines, and only one of them is a log:
   of the 106 lines the old pane showed were 40 events and 66 telemetry rows (measured 2026-11-22). The numbers are still recorded in the run report and in `log.txt`.
 * **the live progress line** - ``FPS: 29 Current Frame: 120 ETA: 0:03:19``, reprinted twice a second. The process page
   already shows FPS, ETA and the progress bar from the same line, so the log copy is pure duplication.
+* **display-pane resize acknowledgements** - ``display: pane announced 2880x2160; fitting it (generation 2)`` and its
+  mismatch spelling (``... but the block holds ...``) from the backend, plus ``display: pane box 2880x2160 announced
+  (generation 2)`` from the UI bridge. Geometry chatter emitted on every pane resize, not render events: kept in
+  `log.txt`/the terminal log, hidden from the curated pane with a counted reason.
 
 Three more rules make the pane read like a status report rather than a profiler dump (measured 2026-11-28):
 
@@ -71,6 +75,16 @@ _PER_FRAME = (
 )
 #: Periodic telemetry: a reuse counter printed every 250 frames.
 _PERIODIC = (re.compile(r"^BACKEND: reuse: .* of \d+ frames"),)
+#: Display-pane resize acknowledgements: geometry chatter emitted on every pane resize, not render events. The
+#: backend prints ``display: pane announced WxH; fitting it (generation N)`` and the mismatch form ``... but the
+#: block holds WxH; fitting that (generation N, slot ... bytes)``; the UI bridge prints ``display: pane box WxH
+#: announced (generation N)``. The optional ``BACKEND: `` prefix covers both producers. These stay in `log.txt` and
+#: the terminal log; only the curated pane drops them (reason ``display-resize``). Other ``display:`` lines, e.g.
+#: ``display: drew source frame ...``, are NOT matched here.
+_DISPLAY_RESIZE = (
+    re.compile(r"^(?:BACKEND:\s+)?display:\s+pane announced\s+\d+x\d+"),
+    re.compile(r"^(?:BACKEND:\s+)?display:\s+pane box\s+\d+x\d+\s+announced\s+\(generation\s+\d+\)"),
+)
 #: Multi-line dumps that are one long command each.
 _DUMPS = (
     re.compile(r"^BACKEND: FFMPEG (READ|WRITE) COMMAND:"),
@@ -98,7 +112,13 @@ _PHASE = re.compile(
 
 @dataclass
 class RenderLogFilter:
-    """Accumulate the backend's stdout into the user-facing log."""
+    """Accumulate the backend's stdout into the user-facing log.
+
+    Events pass through; numbers/chatter (per-frame telemetry, periodic counters, the live progress line and
+    display-pane resize acknowledgements) are dropped with a counted reason. A line that names a cause
+    (``failed``/``WARN``/...) is always kept, even when it wears a chatter shape, because the filter hides numbers,
+    never reasons.
+    """
 
     #: Set while a multi-line dump's continuation lines must be swallowed (the CLI argument list).
     _skip_next: bool = False
@@ -132,6 +152,8 @@ class RenderLogFilter:
                 return self._drop("per-frame")
             if any(pattern.search(text) for pattern in _PERIODIC):
                 return self._drop("periodic")
+            if any(pattern.search(text) for pattern in _DISPLAY_RESIZE):
+                return self._drop("display-resize")
         if _DEBUG.search(text):
             return self._drop("debug")
         for pattern in _DUMPS:
