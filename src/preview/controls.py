@@ -24,6 +24,7 @@ blocked (a state write must never look like a click), updates the time readout a
 
 from __future__ import annotations
 
+import sys
 import time
 from dataclasses import replace
 
@@ -48,7 +49,7 @@ from .actions import (
 )
 from .state import PreviewCommand, PreviewState
 from .timeline import (FrameStepGuard, PreviewTimeline, _clock_only_change, format_content_time,
-                       frame_step_for_event, not_ready, output_missing)
+                       frame_step_for_event, not_ready, output_missing, output_unfinished)
 from .verbs import can_run
 from ..ui.layout.layout_metrics import scale_layout
 from .actions import (BAR_MEMBER_VARIANT, BAR_PLATE_BORDER_TOKEN, BAR_PLATE_TOKEN,
@@ -479,13 +480,26 @@ class PreviewControls(QWidget):
         self._overlay_setter = None
         self._overlay_layer_of: dict[int, str] = {}
         self._overlay_specs: dict[str, tuple[QImage, QRectF, int]] = {}
+        #: Metadata of the last layer list handed to the pane setter (no image refs, so the buffer pool can reuse
+        #: images once the pane drops them): an identical list need not be published again.
+        self._overlay_published: list[tuple[str, int, QRectF, int]] | None = None
         self._overlay_dirty: set[str] = set()
         self._overlay_generation = 0
         self._overlay_compose_timer: QTimer | None = None
         self._overlay_compose_in_progress = False
         #: Cached static part of the bottom bar (plate + play button); the clock-only frames repaint just the time
-        #: readout and the timeline over a copy of it.
+        #: readout and the timeline over a persistent copy of it.
         self._overlay_bottom_base: QImage | None = None
+        #: Epoch of the cached static base, bumped whenever it is rebuilt; a pooled buffer whose marker differs is
+        #: restored from the whole base instead of only the dynamic cells.
+        self._overlay_bottom_base_epoch = 0
+        #: Persistent per-layer render buffers (two per layer, ping-pong). A clock tick paints into a pooled
+        #: ARGB32_Premultiplied image and converts it in place to RGBA8888 instead of allocating a fresh full-bar
+        #: QImage + copy + conversion per frame. Buffers still referenced by the published specs or an external
+        #: holder are never overwritten; a fresh one is allocated for that rare case.
+        self._overlay_buffers: dict[str, list[QImage]] = {}
+        self._overlay_buffer_cursor: dict[str, int] = {}
+        self._overlay_buffer_base_epoch: dict[int, int] = {}
         self._overlay_anim_timer: QTimer | None = None
         self._overlay_anim_until = 0.0
         self._overlay_anim_layers: set[str] = set()
@@ -712,34 +726,151 @@ class PreviewControls(QWidget):
             finally:
                 painter.end()
             self._overlay_bottom_base = base
+            self._overlay_bottom_base_epoch += 1
         return base
+
+    @staticmethod
+    def _overlay_buffer_matches(image: QImage, width: int, height: int, dpr: float) -> bool:
+        return (image.width() == width and image.height() == height
+                and abs(float(image.devicePixelRatioF() or 1.0) - dpr) < 1e-6)
+
+    def _next_overlay_buffer(self, key: str, widget: QWidget) -> QImage:
+        """A persistent ARGB32_Premultiplied render buffer for `key`, sized to `widget` at its DPR.
+
+        Two buffers per layer ping-pong so the image just published is never overwritten while a consumer can still
+        see it. A buffer held outside this pool (the published spec or a test/consumer reference) is skipped and a
+        fresh buffer is allocated only when no pooled one is free; the steady-state clock path allocates nothing.
+        """
+        width = max(1, int(widget.width()))
+        height = max(1, int(widget.height()))
+        dpr = float(widget.devicePixelRatioF() or 1.0)
+        pixel_width = int(round(width * dpr))
+        pixel_height = int(round(height * dpr))
+        pool = self._overlay_buffers.setdefault(key, [])
+        if pool and not self._overlay_buffer_matches(pool[0], pixel_width, pixel_height, dpr):
+            for old in pool:
+                self._overlay_buffer_base_epoch.pop(id(old), None)
+            pool.clear()
+            self._overlay_buffer_cursor[key] = 0
+        published = {id(entry[0]) for entry in self._overlay_specs.values()}
+        start = self._overlay_buffer_cursor.get(key, 0)
+        for offset in range(len(pool)):
+            index = (start + offset) % len(pool)
+            candidate = pool[index]
+            if id(candidate) in published:
+                continue
+            if sys.getrefcount(candidate) <= 3:
+                self._overlay_buffer_cursor[key] = (index + 1) % len(pool)
+                self._prepare_overlay_buffer(candidate, dpr)
+                return candidate
+        image = self._new_overlay_image(widget)
+        if len(pool) < 2:
+            pool.append(image)
+            index = len(pool) - 1
+        else:
+            index = start % len(pool)
+            old = pool[index]
+            self._overlay_buffer_base_epoch.pop(id(old), None)
+            pool[index] = image
+        self._overlay_buffer_cursor[key] = (index + 1) % len(pool)
+        self._prepare_overlay_buffer(image, dpr)
+        return image
+
+    @staticmethod
+    def _prepare_overlay_buffer(image: QImage, dpr: float) -> None:
+        if image.format() != QImage.Format.Format_ARGB32_Premultiplied:
+            image.convertToFormat_inplace(QImage.Format.Format_ARGB32_Premultiplied,
+                                          Qt.ImageConversionFlag.AutoColor)
+        image.setDevicePixelRatio(dpr)
+
+    @staticmethod
+    def _copy_overlay_pixels(target: QImage, source: QImage, rect: QRect | None = None) -> None:
+        """Copy `source` pixels into `target`, whole image or one logical rect (Dpr-aware), byte-exact."""
+        if (target.isNull() or source.isNull() or target.size() != source.size()
+                or target.format() != source.format()):
+            return
+        width = target.width()
+        height = target.height()
+        if rect is None:
+            x0, y0, x1, y1 = 0, 0, width, height
+        else:
+            if rect.isEmpty():
+                return
+            dpr = float(target.devicePixelRatioF() or 1.0)
+            # A small margin absorbs fractional-DPR edge rounding; restoring extra static pixels is harmless.
+            x0 = max(0, int(rect.x() * dpr) - 2)
+            y0 = max(0, int(rect.y() * dpr) - 2)
+            x1 = min(width, int((rect.x() + rect.width()) * dpr) + 3)
+            y1 = min(height, int((rect.y() + rect.height()) * dpr) + 3)
+            if x1 <= x0 or y1 <= y0:
+                return
+        target_bits = target.bits()
+        source_bits = source.constBits()
+        target_stride = target.bytesPerLine()
+        source_stride = source.bytesPerLine()
+        row_bytes = (x1 - x0) * 4
+        for y in range(y0, y1):
+            target_start = y * target_stride + x0 * 4
+            source_start = y * source_stride + x0 * 4
+            target_bits[target_start:target_start + row_bytes] = \
+                source_bits[source_start:source_start + row_bytes]
 
     def _render_bottom_overlay(self) -> QImage:
         """Clock-only bottom bar: static plate/play button cached, only text + timeline repainted per frame."""
         base = self._bottom_overlay_base()
-        image = base.copy()
-        image.setDevicePixelRatio(float(self.bottom_bar.devicePixelRatioF() or 1.0))
+        image = self._next_overlay_buffer("bottom", self.bottom_bar)
+        dpr = float(self.bottom_bar.devicePixelRatioF() or 1.0)
+        epoch = self._overlay_bottom_base_epoch
+        if self._overlay_buffer_base_epoch.get(id(image)) != epoch:
+            # First use of this buffer against this base: seed the whole bar once.
+            self._copy_overlay_pixels(image, base)
+            self._overlay_buffer_base_epoch[id(image)] = epoch
+        else:
+            # Only the dynamic cells changed: restore those rects from the base and repaint them.
+            for dynamic in (self.time_text, self.timeline):
+                rect = QRect(dynamic.mapTo(self.bottom_bar, QPoint(0, 0)), dynamic.size())
+                self._copy_overlay_pixels(image, base, rect)
         painter = QPainter(image)
         try:
             for dynamic in (self.time_text, self.timeline):
                 self._paint_overlay_tree(dynamic, self.bottom_bar, painter)
         finally:
             painter.end()
-        return image.convertToFormat(QImage.Format.Format_RGBA8888)
+        image.convertToFormat_inplace(QImage.Format.Format_RGBA8888, Qt.ImageConversionFlag.AutoColor)
+        image.setDevicePixelRatio(dpr)
+        return image
 
     def _render_overlay_image(self, widget: QWidget) -> QImage:
         if widget is self.bottom_bar:
             return self._render_bottom_overlay()
         self._settle_overlay_widget(widget)
-        image = self._new_overlay_image(widget)
+        key = "top" if widget is self.top_bar else "full"
+        image = self._next_overlay_buffer(key, widget)
+        image.fill(Qt.GlobalColor.transparent)
         painter = QPainter(image)
         try:
             self._paint_overlay_tree(widget, widget, painter)
         finally:
             painter.end()
-        return image.convertToFormat(QImage.Format.Format_RGBA8888)
+        image.convertToFormat_inplace(QImage.Format.Format_RGBA8888, Qt.ImageConversionFlag.AutoColor)
+        image.setDevicePixelRatio(float(widget.devicePixelRatioF() or 1.0))
+        return image
 
     def _store_overlay(self, key: str, image: QImage, rect: QRectF) -> None:
+        previous = self._overlay_specs.get(key)
+        if previous is not None:
+            old_image, old_rect, old_generation = previous
+            same_pixels = (old_image.width() == image.width()
+                           and old_image.height() == image.height()
+                           and old_image.format() == image.format()
+                           and abs(float(old_image.devicePixelRatioF() or 1.0)
+                                   - float(image.devicePixelRatioF() or 1.0)) < 1e-6
+                           and old_image == image)
+            if same_pixels:
+                if old_rect != rect:
+                    # Same pixels moved/resized: keep the generation (no re-upload) but publish the new rect.
+                    self._overlay_specs[key] = (image, rect, old_generation)
+                return
         self._overlay_generation += 1
         self._overlay_specs[key] = (image, rect, self._overlay_generation)
 
@@ -774,7 +905,10 @@ class PreviewControls(QWidget):
             if entry is not None:
                 image, rect, generation = entry
                 specs.append((key, image, rect, generation))
-        setter(specs)
+        published = [(key, id(image), rect, generation) for key, image, rect, generation in specs]
+        if published != self._overlay_published:
+            self._overlay_published = published
+            setter(specs)
 
     # -- construction -----------------------------------------------------------------------------
 
@@ -1440,20 +1574,43 @@ class PreviewControls(QWidget):
         reported = getattr(state, "not_ready", None)
         return not_ready(state) if reported is None else bool(reported)
 
+    def _bottom_overlay_signature(self) -> tuple:
+        """Everything the bottom bar's dynamic cells paint from; equal signatures mean identical pixels."""
+        timeline = self.timeline
+        state = timeline._preview_state()
+        return (
+            self.time_text.text(),
+            int(timeline.value()),
+            float(getattr(timeline, "_produced_fraction", 0.0)),
+            bool(getattr(timeline, "_state_finished", False)),
+            bool(output_unfinished(state)),
+            bool(timeline.isEnabled()),
+            int(timeline.width()), int(timeline.height()),
+            float(timeline.devicePixelRatioF() or 1.0),
+            int(self.time_text.width()), int(self.time_text.height()),
+            float(self.time_text.devicePixelRatioF() or 1.0),
+        )
+
     def apply_clock(self, state: PreviewState) -> None:
         """Clock-only fast path: time readout + timeline numbers, without the action loop or glyph rebuild.
 
         Safe before the first structural `set_state` (and if handed a structural change): it takes the full pass
-        instead, never emitting a command and never leaving a widget stale.
+        instead, never emitting a command and never leaving a widget stale. A clock state that renders the same
+        text and timeline pixels as the current one does not re-render or republish the overlay layer.
         """
+        if self._has_state and state == self._state:
+            return
         if not self._has_state or not self._controls_clock_only(self._state, state):
             self._apply_full_state(state)
             return
+        before_signature = self._bottom_overlay_signature()
         self._state = state
         text = f"{format_content_time(state.playhead)} / {format_content_time(state.duration)}"
         if self.time_text.text() != text:
             self.time_text.setText(text)
         self.timeline.apply_clock(state)
+        if self._bottom_overlay_signature() == before_signature:
+            return
         self._refresh_overlay_now("bottom")
 
     def _apply_full_state(self, state: PreviewState) -> None:
