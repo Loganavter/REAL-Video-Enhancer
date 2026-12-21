@@ -206,6 +206,13 @@ class VideoDecoder(QObject):
 
     def open(self, path: str) -> bool:
         """Open the container and report the stream's shape through `opened`."""
+        # A caller on another thread (the GUI) must not touch the container beside a running pump: queue the
+        # call onto the decoder's own event loop and wait for its answer, which is what this method returns.
+        if self._invoke_control("_rve_open_sync", (str, str(path))):
+            error = getattr(self, "_rve_open_error", None)
+            if error is not None:
+                raise error
+            return bool(getattr(self, "_rve_open_result", False))
         try:
             import av
         except ImportError:
@@ -282,6 +289,13 @@ class VideoDecoder(QObject):
 
     def close(self) -> None:
         """Stop, release the container and forget every pending action."""
+        # Queued onto the decoder's thread when it is running: a GUI close must not pull the container out from
+        # under a pump. A thread that has already stopped has no pump left to race, so the direct body is safe.
+        if self._invoke_control("_rve_close_sync"):
+            error = getattr(self, "_rve_close_error", None)
+            if error is not None:
+                raise error
+            return
         self._playing = False
         self._pump_pending = False
         self._held = None
@@ -306,6 +320,8 @@ class VideoDecoder(QObject):
 
     def play(self) -> None:
         """Start (or resume) playback; after the end of the file, restart from the beginning."""
+        if self._dispatch_control("_rve_play"):
+            return
         if self._container is None:
             self.error.emit("play() called before open()")
             return
@@ -322,6 +338,8 @@ class VideoDecoder(QObject):
 
     def pause(self) -> None:
         """Stop presenting; the position is frozen and the next `play` resumes from it."""
+        if self._dispatch_control("_rve_pause"):
+            return
         if not self._playing:
             return
         self._clock.pause(time.monotonic())
@@ -340,6 +358,8 @@ class VideoDecoder(QObject):
         decoder then stands on the frame the picture on screen came from, not on the neighbour before it. The flag
         names a rounding, not a new seek route - playback and ordinary presses keep the floor.
         """
+        if self._dispatch_control("_rve_seek", (float, float(seconds)), (bool, bool(exact))):
+            return
         if self._container is None:
             self.error.emit("seek() called before open()")
             return
@@ -361,6 +381,8 @@ class VideoDecoder(QObject):
 
     def set_trace(self, on: bool) -> None:
         """Enable the `trace` signal (level 2). The receiver must live in the GUI thread - the emit crosses threads."""
+        if self._dispatch_control("_rve_set_trace", (bool, bool(on))):
+            return
         self._trace_on = bool(on)
 
     def request_frame(self, seconds: float, *, exact: bool = False, seek: bool = True,
@@ -374,6 +396,13 @@ class VideoDecoder(QObject):
         step. At the old price the pair ran at a quarter of real time and arrived in two halves (measured 2026-11-26). A target BEHIND the read
         position still rewinds, so a press/scrub is unchanged.
         """
+        if self._dispatch_control("_rve_request_frame",
+                                  (float, float(seconds)), (bool, bool(exact)), (bool, bool(seek)),
+                                  (bool, bool(span)), (float, max(0.0, float(tail_s)))):
+            if self._trace_on:
+                self.trace.emit(f"request at={float(seconds):.3f} seek={int(bool(seek))} span={int(bool(span))} "
+                                f"ms={self._since_open()}")
+            return
         if self._container is None:
             self.error.emit("request_frame() called before open()")
             return
@@ -913,3 +942,78 @@ class VideoDecoder(QObject):
             return
         self._pump_pending = True
         QTimer.singleShot(int(delay_ms), self, self._pump)
+
+    # -- cross-thread control dispatch -------------------------------------------------------------
+
+    def _dispatch_control(self, slot: str, *specs) -> bool:
+        """Queue one control slot on the decoder's own thread when a caller stands on another one.
+
+        Every public control (play/pause/seek/request_frame/set_trace) is called from the GUI by the page and
+        the use cases while the pump runs on the decoder's QThread. Mutating `_playing`, `_pending_seek` or
+        `_request` here and calling `_kick` across the boundary races the pump; one queued slot per call keeps
+        every mutation on the thread that owns it. False means "you are already on the owner thread (or it is
+        not running) - run the body here".
+        """
+        try:
+            owner = self.thread()
+        except Exception:
+            owner = None
+        if owner is None or QThread.currentThread() is owner or not owner.isRunning():
+            return False
+        from PySide6.QtCore import Q_ARG
+
+        args = [Q_ARG(kind, value) for kind, value in specs]
+        QMetaObject.invokeMethod(self, slot, Qt.ConnectionType.QueuedConnection, *args)
+        return True
+
+    def _invoke_control(self, slot: str, *specs) -> bool:
+        """Blocking form for open/close: run the slot on the decoder's thread and wait for its answer."""
+        try:
+            owner = self.thread()
+        except Exception:
+            owner = None
+        if owner is None or QThread.currentThread() is owner or not owner.isRunning():
+            return False
+        from PySide6.QtCore import Q_ARG
+
+        args = [Q_ARG(kind, value) for kind, value in specs]
+        QMetaObject.invokeMethod(self, slot, Qt.ConnectionType.BlockingQueuedConnection, *args)
+        return True
+
+    @Slot(str)
+    def _rve_open_sync(self, path: str) -> None:
+        self._rve_open_error = None
+        try:
+            self._rve_open_result = bool(self.open(str(path)))
+        except BaseException as exc:  # noqa: BLE001 - handed back to the caller's try/except, never swallowed
+            self._rve_open_error = exc
+            self._rve_open_result = False
+
+    @Slot()
+    def _rve_close_sync(self) -> None:
+        self._rve_close_error = None
+        try:
+            self.close()
+        except BaseException as exc:  # noqa: BLE001 - handed back to the caller
+            self._rve_close_error = exc
+
+    @Slot()
+    def _rve_play(self) -> None:
+        self.play()
+
+    @Slot()
+    def _rve_pause(self) -> None:
+        self.pause()
+
+    @Slot(float, bool)
+    def _rve_seek(self, seconds: float, exact: bool) -> None:
+        self.seek(float(seconds), exact=bool(exact))
+
+    @Slot(bool)
+    def _rve_set_trace(self, on: bool) -> None:
+        self.set_trace(bool(on))
+
+    @Slot(float, bool, bool, bool, float)
+    def _rve_request_frame(self, seconds: float, exact: bool, seek: bool, span: bool, tail_s: float) -> None:
+        self.request_frame(float(seconds), exact=bool(exact), seek=bool(seek),
+                           span=bool(span), tail_s=float(tail_s))
