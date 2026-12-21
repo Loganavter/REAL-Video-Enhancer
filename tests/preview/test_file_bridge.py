@@ -310,3 +310,92 @@ def test_file_start_opens_held_at_the_page_position_and_stop_closes(monkeypatch)
     commits = list(host.commits)
     decoder.frame_ready.emit(_Frame(4.0))
     assert host.commits == commits
+
+
+# -- raster fallback: planar YUV must reach the pixmap label as RGB, never as stacked YUV read as RGB ----------
+
+
+class _RasterPane:
+    """The raster `ImageLabel` shape: pixmap only, no `set_frame`/`set_result`."""
+
+    def __init__(self) -> None:
+        self.pixmaps: list = []
+        self.progress: list[dict] = []
+
+    def setPixmap(self, pixmap) -> None:  # noqa: N802 - Qt spelling
+        self.pixmaps.append(pixmap)
+
+    def set_progress(self, **values) -> None:
+        self.progress.append(values)
+
+
+def _planar_frame(fmt: str):
+    from src.preview.transport.frames import FrameRef
+
+    width = height = 4
+    depth = 2 if fmt == "yuv420p10le" else 1
+    luma_code = 940 if depth == 2 else 235
+    chroma_code = 512 if depth == 2 else 128
+    def sample(code):
+        return bytes([code]) if depth == 1 else int(code).to_bytes(2, "little")
+
+    luma = sample(luma_code) * (width * height)
+    chroma = sample(chroma_code) * ((width // 2) * (height // 2))
+    stride = width * depth
+    chroma_stride = (width // 2) * depth
+    return FrameRef(buffer=luma + chroma + chroma, width=width, height=height, format=fmt,
+                    stride=stride, pts=0.5, index=1, planes=(luma, chroma, chroma),
+                    strides=(stride, chroma_stride, chroma_stride), color_space="bt709", color_range="tv")
+
+
+@pytest.mark.parametrize("fmt", ["yuv420p", "yuv420p10le"])
+def test_the_raster_fallback_renders_planar_yuv_as_rgb(qapp, fmt):
+    """Old branch wrapped `frame.buffer` (stacked YUV) as RGB888: the raster preview painted garbage."""
+    from types import SimpleNamespace
+
+    pane = _RasterPane()
+    host = SimpleNamespace(pane=lambda: pane, _preview_playhead=0.0,
+                           _push_preview_state=lambda: None)
+    frame = _planar_frame(fmt)
+
+    FileBridge(host)._on_frame(frame, FILE, epoch=None)
+
+    assert len(pane.pixmaps) == 1, "the raster branch paints the planar frame once"
+    image = pane.pixmaps[0].toImage()
+    assert (image.width(), image.height()) == (4, 4)
+    colour = image.pixelColor(1, 1)
+    assert min(colour.red(), colour.green(), colour.blue()) >= 245, (
+        f"limited-range white ({fmt}) must decode to white RGB, got "
+        f"{(colour.red(), colour.green(), colour.blue())}")
+
+
+def test_a_raster_pane_asks_the_finished_file_decoder_for_rgb_while_the_gpu_pane_stays_planar(monkeypatch):
+    _Decoder.made = []
+    monkeypatch.setattr(decode_module, "VideoDecoder", _Decoder)
+    host, _, file = _host_with_followers()
+
+    file.start("/out/gpu.mkv")
+    assert _Decoder.made[-1].kwargs["pixel_format"] == "yuv420p10le", (
+        "the GPU surface converts planes in the shader; it must stay planar")
+    file.stop()
+
+    host.pane_obj = _RasterPane()
+    file.start("/out/raster.mkv")
+    assert _Decoder.made[-1].kwargs["pixel_format"] == "rgb24", (
+        "the raster label cannot use planes: the worker must convert to RGB24")
+
+
+def test_the_live_tail_also_asks_a_raster_pane_for_rgb(monkeypatch):
+    monkeypatch.setattr(tail_module, "LiveTailThread", _Tail)
+    host, tail, _ = _host_with_followers()
+
+    tail.start("/out/gpu.mkv")
+    tail.ensure()
+    assert tail._field("_live_tail").pixel_format == "yuv420p10le"
+    tail.stop()
+
+    host.pane_obj = _RasterPane()
+    tail.start("/out/raster.mkv")
+    tail.ensure()
+    assert tail._field("_live_tail").pixel_format == "rgb24"
+    tail.stop()

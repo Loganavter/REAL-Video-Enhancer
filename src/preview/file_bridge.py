@@ -21,9 +21,10 @@ carry the page's FIELDS but not always its methods - keep working, exactly as ``
 from __future__ import annotations
 
 import time
+import weakref
 
 from PySide6 import QtGui
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QMetaObject, QObject, QThread, Qt, Signal, Slot
 from PySide6.QtGui import QImage
 
 from .diagnostics import log
@@ -37,6 +38,246 @@ from .sink import FILE, TAIL
 from .transport import telemetry
 
 __all__ = ["TailBridge", "FileBridge"]
+
+
+class _DecoderCommands(QObject):
+    """The one object that calls a moved decoder's controls, living on the decoder's own QThread.
+
+    Every control the bridge issues is queued to this slot set (blocking for open/close, where the caller needs
+    the answer or the teardown; all run on the decoder's thread so they cannot race `_pump`). `opened` is
+    captured while an `open` is in flight so the bridge can run `on_opened` at the same point it always did;
+    an `opened` emitted later is forwarded to the GUI slot instead.
+    """
+
+    opened_forward = Signal(float, float, float)
+
+    def __init__(self, decoder) -> None:
+        super().__init__()
+        self._decoder = decoder
+        self._capturing = False
+        self.captured_opened: tuple[float, float, float] | None = None
+        self.last_ok = False
+        self.last_error: BaseException | None = None
+
+    def take_error(self):
+        error, self.last_error = self.last_error, None
+        return error
+
+    @Slot(float, float, float)
+    def _on_opened(self, duration: float, fps: float, frames_total: float) -> None:
+        info = (float(duration), float(fps), float(frames_total))
+        if self._capturing:
+            self.captured_opened = info
+        else:
+            self.opened_forward.emit(*info)
+
+    @Slot(str)
+    def open(self, path: str) -> None:
+        self.last_ok = False
+        self.last_error = None
+        self.captured_opened = None
+        self._capturing = True
+        try:
+            self.last_ok = bool(self._decoder.open(str(path)))
+        except BaseException as exc:  # noqa: BLE001 - re-raised on the GUI by the caller
+            self.last_error = exc
+        finally:
+            self._capturing = False
+
+    @Slot(float, bool)
+    def seek(self, seconds: float, exact: bool) -> None:
+        self.last_error = None
+        try:
+            try:
+                self._decoder.seek(float(seconds), exact=bool(exact))
+            except TypeError:      # a double with the older one-argument seek
+                self._decoder.seek(float(seconds))
+        except BaseException as exc:  # noqa: BLE001 - re-raised on the GUI by the caller
+            self.last_error = exc
+
+    @Slot()
+    def play(self) -> None:
+        self.last_error = None
+        try:
+            self._decoder.play()
+        except BaseException as exc:  # noqa: BLE001
+            self.last_error = exc
+
+    @Slot()
+    def close(self) -> None:
+        self.last_error = None
+        try:
+            self._decoder.close()
+        except BaseException as exc:  # noqa: BLE001
+            self.last_error = exc
+
+
+class _DecoderLink(QObject):
+    """The GUI-thread receiver for the moved decoder: late `opened`, errors and the FrameRelay callback."""
+
+    def __init__(self, bridge_ref, decoder) -> None:
+        super().__init__()
+        self._bridge_ref = bridge_ref
+        self.decoder = decoder
+        self.relay = None
+        self.active = True
+
+    @Slot(float, float, float)
+    def opened_later(self, duration: float, fps: float, frames_total: float) -> None:
+        if not self.active:
+            return
+        bridge = self._bridge_ref()
+        if bridge is not None:
+            bridge.on_opened(float(duration), float(fps), float(frames_total))
+
+    @Slot(str)
+    def error(self, message: str) -> None:
+        if not self.active:
+            return
+        log(f"preview decoder: {message}")
+
+    def deliver_frame(self, frame) -> None:
+        if not self.active:
+            return
+        bridge = self._bridge_ref()
+        if bridge is not None:
+            bridge._deliver_file_frame(self.decoder, frame)
+
+
+class _ThreadedDecoderHandle:
+    """A finished-file decoder moved to its own QThread: relay, queued controls and clean teardown."""
+
+    def __init__(self, decoder, bridge_ref) -> None:
+        from .transport.relay import FrameRelay
+
+        self.decoder = decoder
+        self.link = _DecoderLink(bridge_ref, decoder)
+        self.thread = QThread()
+        self.commands = _DecoderCommands(decoder)
+        self.relay = FrameRelay(self.link.deliver_frame, report_event="file decoder")
+        self.link.relay = self.relay
+        self.commands.moveToThread(self.thread)
+        decoder.moveToThread(self.thread)
+        decoder.opened.connect(self.commands._on_opened)
+        self.commands.opened_forward.connect(self.link.opened_later)
+        decoder.error.connect(self.link.error)
+        decoder.frame_ready.connect(self.relay.deliver)
+        self.thread.start()
+        self._shut = False
+
+    def _blocking(self, name: str, *specs) -> None:
+        if not self.thread.isRunning():
+            return
+        from PySide6.QtCore import Q_ARG
+
+        args = [Q_ARG(kind, value) for kind, value in specs]
+        QMetaObject.invokeMethod(self.commands, name, Qt.ConnectionType.BlockingQueuedConnection, *args)
+
+    def _raise_error(self) -> None:
+        error = self.commands.take_error()
+        if error is not None:
+            raise error
+
+    def open_path(self, path: str) -> bool:
+        self._blocking("open", (str, str(path)))
+        self._raise_error()
+        return bool(self.commands.last_ok)
+
+    def captured_opened(self):
+        return self.commands.captured_opened
+
+    def seek(self, seconds: float, *, exact: bool = False) -> None:
+        self._blocking("seek", (float, float(seconds)), (bool, bool(exact)))
+        self._raise_error()
+
+    def play(self) -> None:
+        self._blocking("play")
+        self._raise_error()
+
+    def _disconnect(self) -> None:
+        for name in ("frame_ready", "opened", "error"):
+            signal = getattr(self.decoder, name, None)
+            if signal is not None:
+                try:
+                    signal.disconnect()
+                except Exception:
+                    pass
+        try:
+            self.commands.opened_forward.disconnect()
+        except Exception:
+            pass
+
+    def shutdown(self, *, close: bool = True) -> None:
+        """Stop the decoder on its own thread, quit and join the thread; idempotent and safe at teardown."""
+        if self._shut:
+            return
+        self._shut = True
+        try:
+            self.link.active = False
+            self._disconnect()
+            if close:
+                if self.thread.isRunning():
+                    try:
+                        QMetaObject.invokeMethod(self.commands, "close",
+                                                 Qt.ConnectionType.BlockingQueuedConnection)
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        self.decoder.close()
+                    except Exception:
+                        pass
+            try:
+                if self.thread.isRunning():
+                    self.thread.quit()
+                self.thread.wait(3000)
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+
+class _StridedPlane(bytes):
+    """A plane bytes view carrying the row length `frames._plane_samples` drops row padding with."""
+
+    def __new__(cls, data, line_size: int):
+        self = super().__new__(cls, data)
+        self.line_size = int(line_size)
+        return self
+
+
+def _planar_frame_view(frame):
+    """The FrameRef's planar picture in the shape `frames.rgb24_buffer` reads (PyAV's frame contract)."""
+    from types import SimpleNamespace
+
+    name = str(frame.format)
+    width, height = int(frame.width), int(frame.height)
+    depth = 2 if name == "yuv420p10le" else 1
+    row_bytes = width * depth
+    chroma_w, chroma_h = (width + 1) // 2, (height + 1) // 2
+    chroma_row = chroma_w * depth
+    planes = getattr(frame, "planes", None)
+    strides = getattr(frame, "strides", None)
+    chosen = None
+    if planes is not None and len(planes) >= 3:
+        try:
+            rows = (row_bytes, chroma_row, chroma_row)
+            chosen = tuple(_StridedPlane(bytes(plane), int(strides[i]) if strides and i < len(strides) else rows[i])
+                           for i, plane in enumerate(list(planes)[:3]))
+        except Exception:
+            chosen = None
+    if chosen is None:
+        luma_stride = int(getattr(frame, "stride", row_bytes) or row_bytes)
+        data = bytes(frame.buffer)
+        luma = _StridedPlane(data[:luma_stride * height], luma_stride)
+        offset = luma_stride * height
+        cb = _StridedPlane(data[offset:offset + chroma_row * chroma_h], chroma_row)
+        cr = _StridedPlane(data[offset + chroma_row * chroma_h:offset + 2 * chroma_row * chroma_h], chroma_row)
+        chosen = (luma, cb, cr)
+    return SimpleNamespace(
+        width=width, height=height, format=SimpleNamespace(name=name),
+        planes=chosen,
+    )
 
 
 class _FileFollower(QObject):
@@ -149,6 +390,20 @@ class _FileFollower(QObject):
         if callable(legacy):
             legacy(image, gui_ms=gui_ms, index=getattr(frame, "index", None),
                    media_time=getattr(frame, "pts", None), generation=generation)
+
+    # -- pane capability: planar planes for the shader, RGB for the raster pixmap label -----------------
+
+    def _pane_surface_format(self) -> str:
+        """`yuv420p10le` for the GPU surface (the shader converts planes), `rgb24` for the raster label.
+
+        The raster fallback (`ImageLabel`) has only `setPixmap`; a planar FrameRef painted there as RGB888
+        was garbage. Handing it an RGB24 frame makes the worker thread do the colour conversion (pack_frame ->
+        rgb24_buffer), so the GUI only wraps bytes in a QImage and the GPU path stays planar.
+        """
+        pane = self.pane()
+        if pane is not None and not (hasattr(pane, "set_frame") or hasattr(pane, "set_result")):
+            return "rgb24"
+        return "yuv420p10le"
 
     # -- the bridge's own fields, with the harness seam ------------------------------------------------
 
@@ -274,8 +529,20 @@ class _FileFollower(QObject):
                 pane.set_progress(rendered=duration, total=duration,
                                   playhead=getattr(frame, "pts", None), duration=duration)
         else:
-            image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
-                           QImage.Format.Format_RGB888)
+            if planes_frame:
+                # The raster pane (a pixmap-only ImageLabel) gets RGB24 from the producer's own worker
+                # (`_pane_surface_format` asks for rgb24 there); this is the fallback for a planar frame that
+                # still reaches a raster pane, converted with the same H.273 arithmetic the shader uses.
+                from .transport.frames import rgb24_buffer
+
+                rgb = rgb24_buffer(_planar_frame_view(frame),
+                                   color_space=getattr(frame, "color_space", None),
+                                   color_range=getattr(frame, "color_range", None))
+                image = QImage(bytes(rgb), int(frame.width), int(frame.height),
+                               int(frame.width) * 3, QImage.Format.Format_RGB888).copy()
+            else:
+                image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
+                               QImage.Format.Format_RGB888)
             pixmap = QtGui.QPixmap.fromImage(image)
             pane.setPixmap(self._call("getRoundedPixmap", pixmap, corner_radius=10, default=pixmap))
         # The frame names the playhead; the readout and the scrubber follow the picture, not a timer.
@@ -331,7 +598,7 @@ class TailBridge(_FileFollower):
             # smear even when the target/pan are exact (live finding 2026-12-14). The shader downsamples at fit and
             # samples the native picture at 1:1/5x; the sibling app's canvas uploads 1:1 for the same reason.
             tail = LiveTailThread(path, paused=self.paused(), target_size=None,
-                                  pixel_format="yuv420p10le")
+                                  pixel_format=self._pane_surface_format())
             # The live tail is a RESULT: it follows the render's own output. Its INSTANCE id is issued here, where
             # the tail is born, and never changes. A frame a replaced tail emitted before the successor existed is
             # refused by the instance gate in `on_frame`, never by a generation that mints per press.
@@ -486,8 +753,11 @@ class FileBridge(_FileFollower):
         Replaces the old ``QMediaPlayer`` stub, which handed a plain QWidget to ``setVideoOutput`` (no surface at all)
         and wired the scrollbar with two different time units - it could not have shown a frame.
         """
+        from PySide6.QtCore import QCoreApplication
+
         from .transport.decode import VideoDecoder
 
+        handle = None
         try:
             self.stop()
             origin = self._open_origin(str(path))
@@ -504,24 +774,45 @@ class FileBridge(_FileFollower):
             # exact (live finding 2026-12-14). The fit view downsamples in the shader; 1:1/5x samples the native
             # picture. The 2880x2160 cost measured on 2026-11-25 (24.9 MB pack + 33 MB upload, ~9 fps) is the price
             # of the 1:1 contract; the decode tier is recorded in the device-pixel target plan.
-            # One frame per tick: this decoder runs on the GUI thread, so a burst of due frames lands as several
-            # `set_frame` calls before Qt paints ONCE - the pane then shows only the last of the burst and skips the
-            # rest (measured: 96 frames delivered, 66 painted, every second picture lost). One per tick leaves the
-            # event loop a paint between frames.
-            decoder = VideoDecoder(pixel_format="yuv420p10le", content_time=True,
+            # One frame per tick: the decoder runs on its own QThread now, and one per tick still leaves the
+            # pane a paint between frames rather than painting only the last of a burst.
+            decoder = VideoDecoder(pixel_format=self._pane_surface_format(), content_time=True,
                                    max_size=None, max_frames_per_tick=1)
-            decoder.frame_ready.connect(
-                lambda frame, decoder=decoder: (self._stamp(frame, decoder),
-                                                self._call("_on_preview_frame", frame, source=FILE,
-                                                           epoch=self.epoch_now())))
-            decoder.opened.connect(self.on_opened)
-            decoder.error.connect(lambda message: log(f"preview decoder: {message}"))
-            if not decoder.open(str(path)):
+            if (QCoreApplication.instance() is not None and callable(getattr(decoder, "moveToThread", None))
+                    and callable(getattr(decoder, "thread", None))):
+                # The decoder owns its own thread: control calls run there through `_DecoderCommands` (never a
+                # direct GUI call racing `_pump`) and frames cross back through FrameRelay to the GUI thread.
+                handle = _ThreadedDecoderHandle(decoder, weakref.ref(self))
+                self._decoder_handle = handle
+                self._decoder_finalizer = weakref.finalize(self, handle.shutdown)
+            else:
+                decoder.frame_ready.connect(
+                    lambda frame, decoder=decoder: (self._stamp(frame, decoder),
+                                                    self._call("_on_preview_frame", frame, source=FILE,
+                                                               epoch=self.epoch_now())))
+                decoder.opened.connect(self.on_opened)
+                decoder.error.connect(lambda message: log(f"preview decoder: {message}"))
+            ok = handle.open_path(str(path)) if handle is not None else decoder.open(str(path))
+            if handle is not None:
+                opened = handle.captured_opened()
+                if ok and opened is not None:
+                    self.on_opened(*opened)
+            if not ok:
                 # The hand-over had a path but no decoder could open it: name both, once per path. This is the
                 # same `handover refused` vocabulary the other "nothing was handed over and why" guards use.
                 telemetry.decision_line("handover refused", ("cannot-open", str(path)),
                                         why="cannot-open-file", source=FILE, path=str(path))
                 log(f"preview decoder: cannot open {path}")
+                if handle is not None:
+                    handle.shutdown(close=False)
+                    finalizer = getattr(self, "_decoder_finalizer", None)
+                    if finalizer is not None:
+                        try:
+                            finalizer.detach()
+                        except Exception:
+                            pass
+                    self._decoder_handle = None
+                    self._decoder_finalizer = None
                 return
             self._set("_preview_decoder", decoder)
             # The instance id is issued HERE, where the decoder is born, and never changes. It - not the result
@@ -540,12 +831,47 @@ class FileBridge(_FileFollower):
                 position = PreviewHostPort(self._host).open_position()
                 if position is None:
                     position = self.position()
-                decoder.seek(max(0.0, float(position or 0.0)))
+                self._seek_decoder(handle, decoder, max(0.0, float(position or 0.0)))
             else:
-                decoder.play()
+                self._play_decoder(handle, decoder)
             self._call("_sync_preview_transport")
         except Exception as exc:  # a preview that cannot play must not take the render down
+            if handle is not None and self._field("_preview_decoder") is None:
+                try:
+                    handle.shutdown()
+                except Exception:
+                    pass
+                finalizer = getattr(self, "_decoder_finalizer", None)
+                if finalizer is not None:
+                    try:
+                        finalizer.detach()
+                    except Exception:
+                        pass
+                self._decoder_handle = None
+                self._decoder_finalizer = None
             log(f"preview playback failed: {exc}")
+
+    def _deliver_file_frame(self, decoder, frame) -> None:
+        """One frame that crossed from the decoder's thread: stamp its producer and enter the page's funnel."""
+        self._stamp(frame, decoder)
+        self._call("_on_preview_frame", frame, source=FILE, epoch=self.epoch_now())
+
+    def _seek_decoder(self, handle, decoder, seconds: float, *, exact: bool = False) -> None:
+        if handle is not None:
+            handle.seek(float(seconds), exact=bool(exact))
+        elif exact:
+            try:
+                decoder.seek(float(seconds), exact=True)
+            except TypeError:
+                decoder.seek(float(seconds))
+        else:
+            decoder.seek(float(seconds))
+
+    def _play_decoder(self, handle, decoder) -> None:
+        if handle is not None:
+            handle.play()
+        else:
+            decoder.play()
 
     def stop(self) -> None:
         self._call("_stop_source_decoder")
@@ -553,12 +879,34 @@ class FileBridge(_FileFollower):
         # The file is forgotten with the decoder that played it: a path whose decoder is gone is a picture nobody
         # paints.
         self._set("_preview_playback_path", None)
+        handle = getattr(self, "_decoder_handle", None)
+        finalizer = getattr(self, "_decoder_finalizer", None)
         if decoder is not None:
+            if handle is not None:
+                # Close on the decoder's own thread, then quit and join that thread: no late callback can paint
+                # after the stop returns, and no QThread is left running.
+                try:
+                    handle.shutdown()
+                except Exception:
+                    pass
+            else:
+                try:
+                    decoder.close()
+                except Exception:
+                    pass
+            self._set("_preview_decoder", None)
+        elif handle is not None:
             try:
-                decoder.close()
+                handle.shutdown(close=False)
             except Exception:
                 pass
-            self._set("_preview_decoder", None)
+        if finalizer is not None:
+            try:
+                finalizer.detach()
+            except Exception:
+                pass
+        self._decoder_handle = None
+        self._decoder_finalizer = None
 
     def on_opened(self, duration: float, fps: float, frames_total: float) -> None:
         # A new file opened: the pane's previous pictures (and the compare's register) belong to the previous one.
