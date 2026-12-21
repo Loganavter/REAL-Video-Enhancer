@@ -4097,7 +4097,16 @@ class ProcessTab:
         if decoder is None:
             return
         try:
-            decoder.seek(float(moment))
+            # EXACT: stand on the same frame the one-shot painted. The decoder's default playback floor picks the
+            # frame BEFORE it, and the pane then adopts that neighbour one frame after the seek (2026-12-21:
+            # `seek turnaround ... landed_time=139.512` followed by `source delivered pts=139.473`).
+            decoder.seek(float(moment), exact=True)
+        except TypeError:
+            # A harness double with the old one-argument seek: the closest it can answer, and the test owns that.
+            try:
+                decoder.seek(float(moment))
+            except Exception as exc:
+                log(f"preview: reposition after the still failed ({exc})")
         except Exception as exc:
             log(f"preview: reposition after the still failed ({exc})")
         telemetry.event("seek decoder repositioned", route=source, seconds=f"{moment:.3f}")

@@ -497,6 +497,35 @@ def test_the_finished_file_handover_keeps_the_source_paired_at_the_shown_moment(
     assert pane.shown_time() == pytest.approx(moment), "the retained half must not move the result"
 
 
+def test_the_reposition_after_a_one_shot_uses_the_stills_rounding():
+    """The decoder must stand on the SAME frame the still painted, not its one-frame neighbour.
+
+    Owner capture 2026-12-21: the one-shot painted 139.512 (`delta_s=+0.000`), then the decoder's reposition
+    `rewind target=139.512 landed=139.473 exact=0` published the frame BEFORE it and the pane adopted that frame.
+    ffmpeg's `-ss` is a ceil (first frame at/after); a decoder seek's playback rounding is a floor (last frame at
+    or before). The reposition follows the still, so it must ask for the ceil too.
+    """
+    seeks: list[tuple] = []
+    tab = _tab()
+    tab._preview_decoder = SimpleNamespace(seek=lambda seconds, **kw: seeks.append((float(seconds), kw)))
+
+    tab._reposition_after_still("file", 139.512)
+
+    assert seeks == [(139.512, {"exact": True})], (
+        f"the decoder repositioned with the playback floor instead of the still's ceil: {seeks}")
+
+
+def test_a_seek_neighbour_is_not_the_frame_the_one_shot_painted():
+    """The arithmetic of the 2026-12-21 capture, as a pure rule (`decode.frame_at_or_after`)."""
+    from src.preview.transport.decode import frame_at_or_after, frame_belongs_to
+
+    target = 139.512
+    neighbour, painted = 139.473, 139.514       # 24 fps: one frame apart
+    assert frame_belongs_to(neighbour, target) is True, "playback's floor picks the neighbour"
+    assert frame_at_or_after(neighbour, target) is False
+    assert frame_at_or_after(painted, target) is True, "the still's ceil picks the frame the one-shot painted"
+
+
 def test_the_queue_panes_flash_rides_the_same_call_and_the_moment_guard_refuses_a_neighbour(qapp):
     """The queue pane's flash uses the same hand-over; a picture two frames off is refused (the live 0.083/0.000 gap).
 

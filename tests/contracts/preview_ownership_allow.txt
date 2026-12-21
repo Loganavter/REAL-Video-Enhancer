@@ -9,7 +9,7 @@ _preview_playback_token | src.preview.port:152 | the port consumes the one-shot 
 _seek_pressed_at | src.preview.compare:113 | CompareController's __init__ constructs the field the page descriptor delegates to, not a decision-time write
 _seek_pressed_at | src.ui.tabs.ProcessTab:1757 | the page's _compare_field descriptor, a read/write surface delegating to the controller, not a press decision
 _opened_at | src.preview.session:128 | PreviewSession's __init__ constructs the press clock; _begin is its one decision-time writer
-_opened_at | src.preview.transport.decode:190 | a decoder's own open clock on a different receiver, not the press clock; not consolidated: renaming it is a separate decoder follow-up
+_opened_at | src.preview.transport.decode:195 | a decoder's own open clock on a different receiver, not the press clock; not consolidated: renaming it is a separate decoder follow-up
 _seek_generation | src.preview.display_bridge:84 | DisplayBridge's __init__ constructs the unbound generation field; seek.set_display_ask is the one decision-time writer
 _seek_generation | src.ui.tabs.ProcessTab:1255 | the page's _bridge_field descriptor, a read/write surface delegating to the bridge, not a generation decision
 _preview_paused | src.preview.host:76 | harness page before a host exists; delegates to the same property on a shipped page

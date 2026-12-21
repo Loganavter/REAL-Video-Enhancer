@@ -172,6 +172,11 @@ class VideoDecoder(QObject):
         #: A CLOSE-FORWARD jump: answered by decoding the frames between the read position and the target instead of
         #: rewinding to a keyframe (see `seek`).
         self._pending_step: float | None = None
+        #: Which rounding a pending seek/step uses. Playback keeps the FLOOR (the frame the position lands in); a
+        #: reposition after a one-shot still keeps the CEIL, so the decoder stands on the SAME frame the still painted
+        #: instead of its one-frame neighbour (2026-12-21: `landed=139.473` against a painted `139.512`).
+        self._pending_exact = False
+        self._pending_step_exact = False
         #: A one-off decode request ("the original at this PTS"), independent of the play position.
         self._request: float | None = None
         self._pumps = 0
@@ -281,6 +286,9 @@ class VideoDecoder(QObject):
         self._pump_pending = False
         self._held = None
         self._pending_seek = None
+        self._pending_step = None
+        self._pending_exact = False
+        self._pending_step_exact = False
         self._request = None
         self._origin = 0.0
         self._media_origin = None
@@ -319,13 +327,18 @@ class VideoDecoder(QObject):
         self._clock.pause(time.monotonic())
         self._playing = False
 
-    def seek(self, seconds: float) -> None:
+    def seek(self, seconds: float, *, exact: bool = False) -> None:
         """Jump to `seconds`: forward from the read position when it is CLOSE AHEAD, else a keyframe rewind.
 
         A strip DRAG sends a press per movement, and every press used to rewind to its keyframe and walk back - the
         expensive half of a 4K seek (measured 2026-12-03: 59 frames, 1.3 s with slice threading). When the target is
         ahead of the read position and inside the cheap window, `_step_and_publish` decodes only the frames between
         the two moments, which is the same picture for a fraction of the work.
+
+        ``exact=True`` picks the FIRST frame at or after `seconds` (the one-shot/`-ss` ceil) instead of the LAST one
+        at or before it (playback's floor). Only a caller that just painted a one-shot still should ask for it: the
+        decoder then stands on the frame the picture on screen came from, not on the neighbour before it. The flag
+        names a rounding, not a new seek route - playback and ordinary presses keep the floor.
         """
         if self._container is None:
             self.error.emit("seek() called before open()")
@@ -333,8 +346,10 @@ class VideoDecoder(QObject):
         target = self._clamp(seconds)
         self._held = None
         self._at_eof = False
+        self._pending_exact = bool(exact)
         position = self._decode_pts - self._origin
-        if self._packed and not self._playing and forward_walk_is_cheap(position, target, self._interval):
+        if self._packed and not self._playing and not exact \
+                and forward_walk_is_cheap(position, target, self._interval):
             self._kick_step(target)
             return
         self._pending_seek = target
@@ -439,11 +454,13 @@ class VideoDecoder(QObject):
             if self._pending_step is not None:
                 target, self._pending_step = self._pending_step, None
                 # `announce=True`: a seek keeps the playback rounding - the last frame at or before the target.
-                self._step_and_publish(target, announce=True)
+                self._step_and_publish(target, announce=True, exact=self._pending_step_exact)
+                self._pending_step_exact = False
                 continue
             if self._pending_seek is not None:
                 target, self._pending_seek = self._pending_seek, None
-                self._seek_and_publish(target)
+                self._seek_and_publish(target, announce=True, exact=self._pending_exact)
+                self._pending_exact = False
                 continue
             break
 
@@ -619,6 +636,15 @@ class VideoDecoder(QObject):
                 break
             self._rewind_walk.append(item)
             if announce:
+                if exact:
+                    # A reposition after a one-shot still: the FIRST frame at or after the target, the same rule
+                    # ffmpeg's `-ss` used for the picture already on screen. The playback floor would land one
+                    # frame BEFORE it and the pane would later adopt that neighbour (2026-12-21).
+                    if frame_at_or_after(item[1], target, tolerance=0.0):
+                        published = item
+                        break
+                    fallback = item
+                    continue
                 if not frame_belongs_to(item[1], target):
                     # First frame after the name: it belongs to the next playback tick, not to this seek's result.
                     self._held = self._pack_item(item)
@@ -868,9 +894,10 @@ class VideoDecoder(QObject):
             target = min(target, self._duration)
         return target
 
-    def _kick_step(self, target: float) -> None:
+    def _kick_step(self, target: float, *, exact: bool = False) -> None:
         """Ask for a CLOSE-FORWARD seek: the pump decodes to `target` from where it is, no keyframe rewind."""
         self._pending_step = float(target)
+        self._pending_step_exact = bool(exact)
         self._kick()
 
     def _kick(self) -> None:
