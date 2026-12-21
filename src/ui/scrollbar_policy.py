@@ -9,8 +9,22 @@ per-bar overrides through `MinimalistScrollBar.set_policy(policy)`.
 
 from __future__ import annotations
 
-from sli_ui_toolkit.widgets import ScrollbarPolicy
+from sli_ui_toolkit.widgets import FADE_DEFAULT, ScrollbarPolicy, ScrollbarTrigger
 
-#: Browser-like default: scroll shows + idle fade; hovering the widget/bar holds
-#: the bar; dragging holds it. Replace or `dataclasses.replace()` to customize.
-RVE_SCROLLBAR_POLICY = ScrollbarPolicy.browser()
+#: Browser-like policy for RVE: scroll activity and hovering/dragging the bar
+#: strip show the bar; hovering the widget content itself does NOT reveal or
+#: hold it, so a bar shown on scroll fades after the idle timeout while the
+#: pointer stays over the content. Hovering the bar strip reveals and holds it
+#: while the pointer remains there.
+RVE_SCROLLBAR_POLICY = ScrollbarPolicy(
+    triggers=frozenset({
+        ScrollbarTrigger.SCROLL,
+        ScrollbarTrigger.HOVER_BAR,
+        ScrollbarTrigger.DRAG,
+    }),
+    holds=frozenset({
+        ScrollbarTrigger.HOVER_BAR,
+        ScrollbarTrigger.DRAG,
+    }),
+    fade_seconds=FADE_DEFAULT,
+)

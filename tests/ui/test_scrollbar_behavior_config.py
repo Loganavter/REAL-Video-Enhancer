@@ -7,7 +7,7 @@ import types
 from dataclasses import replace
 from pathlib import Path
 
-from sli_ui_toolkit.widgets import ScrollbarPolicy, ScrollbarTrigger
+from sli_ui_toolkit.widgets import FADE_DEFAULT, ScrollbarPolicy, ScrollbarTrigger
 
 # The app and the backend both own a `src` namespace package; the suite's conftest puts the backend first. The app
 # root goes first for this module so `src.ui.scrollbar_policy` resolves to the app's module.
@@ -20,8 +20,23 @@ sys.modules.pop("src.constants", None)
 from src.ui.scrollbar_policy import RVE_SCROLLBAR_POLICY  # noqa: E402
 
 
-def test_the_rve_scrollbar_policy_is_composable():
+def test_the_rve_scrollbar_policy_shows_on_scroll_or_bar_hover_and_not_content_hover():
     assert isinstance(RVE_SCROLLBAR_POLICY, ScrollbarPolicy)
+    assert RVE_SCROLLBAR_POLICY.triggers == frozenset({
+        ScrollbarTrigger.SCROLL,
+        ScrollbarTrigger.HOVER_BAR,
+        ScrollbarTrigger.DRAG,
+    })
+    assert RVE_SCROLLBAR_POLICY.holds == frozenset({
+        ScrollbarTrigger.HOVER_BAR,
+        ScrollbarTrigger.DRAG,
+    })
+    assert ScrollbarTrigger.HOVER_WIDGET not in RVE_SCROLLBAR_POLICY.triggers
+    assert ScrollbarTrigger.HOVER_WIDGET not in RVE_SCROLLBAR_POLICY.holds
+    assert RVE_SCROLLBAR_POLICY.fade_seconds is FADE_DEFAULT
+
+
+def test_the_rve_scrollbar_policy_is_composable():
     custom = replace(
         RVE_SCROLLBAR_POLICY,
         triggers=frozenset({ScrollbarTrigger.SCROLL, ScrollbarTrigger.ALWAYS}),
