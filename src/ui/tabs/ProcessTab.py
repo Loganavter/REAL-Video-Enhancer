@@ -6428,7 +6428,7 @@ class ProcessTab:
     LOG_LINES_KEPT = 10_000
 
     def _append_status_line(self) -> None:
-        """The curated once-a-second line: `frame 345/9,650 · reused 200 (58% hit rate) · 1.9 s/frame · 0.53 fps · ETA 0:12:10`.
+        """The curated once-a-second line: `frame 345/9650 · reused 200 (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10`.
 
         Every number is one this tick already carries (`_sync_render_status` wrote them - including the reuse gate's
         two counters, which arrive through the status record); the backend's own `FPS: ... ETA:` and periodic
@@ -6444,7 +6444,8 @@ class ProcessTab:
         appends when the model is a prefix of what it already sent, and dropping the oldest row HERE rewrites the
         middle of that prefix, so every second past the window is one full `set_lines` rebuild (~2.5 ms for 3000 rows,
         measured; the freeze of 2026-11-22 came from that rebuild ten times a second, not once). The row itself is
-        italic (`LEVEL_STATUS`), so it still ranks below the events and phases.
+        plain default ink (`LEVEL_STATUS`): no colour, no bold, no italic - it still ranks below the accented, bold
+        phases without a third colour token.
 
         It stops with the job, because the tick reads `_render_started_mono` - the same flag that returns the run card
         to idle. A paused pane writes nothing new: the same text is already the newest row.
@@ -6586,9 +6587,9 @@ class ProcessTab:
             elif level == "phase":
                 lines.append(ConsoleLine(text, QColor(accent), True))
             elif level == "status":
-                # Ambient, not an event: the curated progress row is italic in the pane's default colour, so the
-                # events (plain) and the phases (accent, bold) keep their ranks without a third colour token.
-                lines.append(ConsoleLine(text, None, False, True))
+                # Ambient, not an event: the curated progress row is plain default ink (no colour, no bold, no
+                # italic), so the phases (accent, bold) keep their rank without a third colour token or emphasis.
+                lines.append(ConsoleLine(text))
             else:
                 lines.append(ConsoleLine(text))
         return lines
