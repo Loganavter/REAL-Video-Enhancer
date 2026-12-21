@@ -266,8 +266,10 @@ def test_wrapper_loads_probes_and_exports_without_inference_mode(
     if kind == "compact":
         from src.pytorch.spandrel.architectures.Compact.__arch.srvgg import SRVGGNetCompact
         torch.manual_seed(4)
+        # PReLU (the family's default): spandrel's Compact detector keys on `body.1.weight`,
+        # which a ReLU activation does not have, so a relu-only fixture is not a loadable checkpoint.
         model = SRVGGNetCompact(num_in_ch=3, num_out_ch=3, num_feat=8, num_conv=2,
-                                upscale=2, act_type="relu").eval()
+                                upscale=2, act_type="prelu").eval()
         filename = "tiny_compact.pth"
     else:
         model = _build_model(torch, kind).eval()
