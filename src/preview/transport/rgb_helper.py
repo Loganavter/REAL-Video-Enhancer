@@ -302,6 +302,6 @@ def converted(frame, format_name: str, layout, color_space, color_range) -> byte
             return None
         _STATE["calls"] += 1
         _STATE["total_ms"] += float(meta.get("ms") or 0.0)
-        if _STATE["calls"] % 100 == 0:
+        if _STATE["calls"] % 1000 == 0:
             _log(f"rgb helper: {_STATE['calls']} frames, worker ms avg {_STATE['total_ms'] / _STATE['calls']:.1f}")
         return payload
