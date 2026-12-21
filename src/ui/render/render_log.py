@@ -1,6 +1,6 @@
 """What the Logs tab shows: the backend's output, minus the telemetry.
 
-The backend prints three kinds of lines, and only one of them is a log:
+The backend prints several kinds of lines, and only one of them is a log:
 
 * **events** - a phase started, a model loaded, a render finished, plus warnings and errors. This is what a person
   reads, and it is what this filter keeps.
@@ -12,7 +12,10 @@ The backend prints three kinds of lines, and only one of them is a log:
 * **display-pane resize acknowledgements** - ``display: pane announced 2880x2160; fitting it (generation 2)`` and its
   mismatch spelling (``... but the block holds ...``) from the backend, plus ``display: pane box 2880x2160 announced
   (generation 2)`` from the UI bridge. Geometry chatter emitted on every pane resize, not render events: kept in
-  `log.txt`/the terminal log, hidden from the curated pane with a counted reason.
+  `log.txt`/the terminal log, hidden from the curated pane with a counted reason. The same counted-only treatment
+  covers one-shot setup/banner/version lines, the media-info metadata dump, ``BACKEND: phase:`` timing rows, int8
+  setup diagnostics and auto-gate verbose diagnostics: the pane keeps events, warnings/errors, phase headers and
+  milestones, while `log.txt` and the terminal log keep every line. A cause (``failed``/``WARN``/...) always wins.
 
 Three more rules make the pane read like a status report rather than a profiler dump (measured 2026-11-28):
 
@@ -85,9 +88,35 @@ _DISPLAY_RESIZE = (
     re.compile(r"^(?:BACKEND:\s+)?display:\s+pane announced\s+\d+x\d+"),
     re.compile(r"^(?:BACKEND:\s+)?display:\s+pane box\s+\d+x\d+\s+announced\s+\(generation\s+\d+\)"),
 )
-#: Multi-line dumps that are one long command each.
+#: One-shot media metadata dump (source probe output), not events. Prefix optional: both producers print these.
+_MEDIA_INFO = re.compile(
+    r"^(?:BACKEND:\s+)?(?:Duration:|Duration Measured:|Total Frames:|Frame Count Measured:|"
+    r"Resolution:|FPS:|FPS Rational:|Color Space:|Color Transfer:|Color Primaries:|"
+    r"Pixel Format:|Video Codec:|Video Bitrate:|Is HDR:|Bit Depth:)"
+)
+#: Banner/version/setup chatter printed once per process. The single ``Reference-frame reuse enabled (...)`` line is
+#: deliberately NOT matched (only ``reuse: the correction`` is), so the one useful reuse statement survives.
+_SETUP_CHATTER = re.compile(
+    r"^(?:BACKEND:\s+)?(?:"
+    r"=+\s*$|RVE Backend Version:|Working Directory:|TensorRT flavor:|status: publishing to|"
+    r"BORDERS w=|Using backend:|Setting up Upscale|vram:|head convolution|model scale:|"
+    r"TensorRT optimization level|preflight:|Override upscale scale|Upscale Times:|Interpolate Factor:|"
+    r"Total Output Frames:|Model Scale:|HDR Mode:|TensorRT engine already loaded in this process|"
+    r"Reference-frame reuse: the correction|pack ring:|upload overlap:|pacing:|display: publishing to)"
+)
+#: Phase timing rows: ``BACKEND: phase: video probe ...`` etc. The named milestones (``Rendering``,
+#: ``startup: first frame``, ``render loop``, engine built/loaded) do NOT start with ``phase:`` and still pass.
+_PHASE_TIMING = re.compile(r"^(?:BACKEND:\s+)?phase:\s")
+#: int8 setup/diagnostic chatter. The per-frame ``int8 host:``/``int8 engine GPU:`` rows are matched by ``_PER_FRAME``
+#: first and keep their own reason; this rule only catches the setup/diagnostic rows that reach it.
+_INT8_SETUP = re.compile(r"^(?:BACKEND:\s+)?(?:int8(?::|\s)|Initialized Frame PyTorch utils)")
+#: Auto-gate verbose diagnostics; a warning/error on such a line still passes through the cause guard.
+_AUTO_GATE = re.compile(r"^(?:BACKEND:\s+)?auto gate:\s")
+#: Multi-line dumps that are one long command each. The FFMPEG header is matched with an optional ``BACKEND:``
+#: prefix: the backend's own logger emits it bare (``FFMPEG WRITE COMMAND: [...]``), so a prefixed-only pattern let
+#: the real command row leak into the pane.
 _DUMPS = (
-    re.compile(r"^BACKEND: FFMPEG (READ|WRITE) COMMAND:"),
+    re.compile(r"^(?:BACKEND:\s+)?FFMPEG (READ|WRITE) COMMAND:"),
     # The backend prints its own argument list with `show_backend=False` -> the header arrives WITHOUT the
     # `BACKEND: ` prefix (backend/rve-backend.py:99), so the prefixed-only pattern let the argv row through into the
     # pane: the one dump continuation the filter failed to swallow (measured 2026-12-08).
@@ -114,10 +143,12 @@ _PHASE = re.compile(
 class RenderLogFilter:
     """Accumulate the backend's stdout into the user-facing log.
 
-    Events pass through; numbers/chatter (per-frame telemetry, periodic counters, the live progress line and
-    display-pane resize acknowledgements) are dropped with a counted reason. A line that names a cause
-    (``failed``/``WARN``/...) is always kept, even when it wears a chatter shape, because the filter hides numbers,
-    never reasons.
+    Events, warnings/errors, phase headers and milestones pass through; everything else (per-frame telemetry,
+    periodic counters, the live progress line, display-pane resize acknowledgements, media-info metadata,
+    setup/banner chatter, ``phase:`` timing rows, int8 setup diagnostics and auto-gate diagnostics) is dropped with
+    a counted reason. A line that names a cause (``failed``/``WARN``/...) is always kept, even when it wears a
+    chatter shape, because the filter hides numbers, never reasons. The raw terminal log keeps every line; only
+    the curated pane is narrowed.
     """
 
     #: Set while a multi-line dump's continuation lines must be swallowed (the CLI argument list).
@@ -154,6 +185,16 @@ class RenderLogFilter:
                 return self._drop("periodic")
             if any(pattern.search(text) for pattern in _DISPLAY_RESIZE):
                 return self._drop("display-resize")
+            if _MEDIA_INFO.search(text):
+                return self._drop("media-info")
+            if _SETUP_CHATTER.search(text):
+                return self._drop("setup")
+            if _PHASE_TIMING.search(text):
+                return self._drop("phase-timing")
+            if _INT8_SETUP.search(text):
+                return self._drop("int8")
+            if _AUTO_GATE.search(text):
+                return self._drop("auto-gate")
         if _DEBUG.search(text):
             return self._drop("debug")
         for pattern in _DUMPS:
