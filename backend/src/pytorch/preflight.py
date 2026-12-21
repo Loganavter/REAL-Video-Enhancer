@@ -3,8 +3,8 @@
 Measured same-session rerun (2026-12-21, RTX 4060 Ti, 854x480, torch_tensorrt
 2.15.0, standard TensorRT 11.4.0.106 vs TensorRT-RTX 1.7.1.116, tiling-full;
 opt-5 for RealESRGAN Compact, opt-3 for the other rows; fp16 for
-Compact/ESRGAN/SCUNet/OmniSR, fp32 for DRUNet/SwinIR/DAT; standard intentionally
-skipped for OmniSR/SwinIR/DAT):
+Compact/ESRGAN/SCUNet/OmniSR/SPAN, fp32 for DRUNet/SwinIR/DAT/PLKSR; standard
+intentionally skipped for OmniSR/SwinIR/DAT):
 
     model                 standard TRT build   RTX build   standard ms   RTX ms
     RealESRGAN Compact    30.295 s              1.125 s      9.125        10.426
@@ -12,14 +12,16 @@ skipped for OmniSR/SwinIR/DAT):
     OmniSR 64nf5nr        skipped               9.070 s      -            328.932
     SCUNet                489.049 s             15.764 s    135.215      132.622
     DRUNet                25.762 s              1.477 s     105.573      106.250
+    SPAN 2x_AniSD 215K    40.859 s              1.216 s      12.931       13.470
+    PLKSR DeH264 real     38.585 s              3.907 s      595.623      650.228
     SwinIR-M              skipped               20.148 s    -            2865.339
     SwinIR-S              skipped               13.199 s    -            631.486
     DAT                   skipped               39.820 s    -            5723.798
 
 "fast" is the RTX builder (seconds to build, much faster to build on every
 measured row); the per-frame winner differs per paired row (standard is
-slightly faster for Compact, ESRGAN and DRUNet; RTX is ahead for SCUNet), and
-"auto" picks by the rough total (build wait + frames x ms/frame).
+slightly faster for Compact, ESRGAN, DRUNet, SPAN and PLKSR; RTX is ahead for
+SCUNet), and "auto" picks by the rough total (build wait + frames x ms/frame).
 "best" is the full TensorRT builder (minutes to hours to build, cheaper per
 frame on the rows where standard wins per frame).
 "auto" is a rough total-time estimate for the clip: build wait + frames x per-frame time.
@@ -72,6 +74,23 @@ _PROFILES: dict[str, list[tuple[int, float | None, float | None, float | None, f
     ],
     "DRUNet": [
         (32640960, 25.762, 105.573, 1.477, 106.250),
+    ],
+    "SPAN": [
+        # 2x_AniSD_G6i1_SPAN_215K (48nf), fp16, opt-3, tiling-full, 854x480;
+        # same-session 2026-12-21 trt-rtx-arch-ab.jsonl records R001/R003
+        # (builds), R005/R006 (ms), R008/R009 (parity 0.000% >8, peak 2),
+        # R010 (A/A identical). Other SPAN variants (Modern2, DeH264 52nf,
+        # Nomos8k) were measured separately and differ; they are documented in
+        # investigation §1b / BENCHMARKING.md and are not separate rows here to
+        # avoid same-parameter anchor collisions.
+        (2221140, 40.859, 12.931, 1.216, 13.470),
+    ],
+    "PLKSR": [
+        # 1xDeH264_realplksr, fp32, opt-3, tiling-full, 854x480; same-session
+        # 2026-12-21 trt-rtx-arch-ab.jsonl records R011/R013 (builds),
+        # R015/R016 (ms), R018/R019 (parity 0.000% >8, peak 2), R020 (A/A
+        # identical).
+        (7366595, 38.585, 595.623, 3.907, 650.228),
     ],
     "SwinIR": [
         # Standard builds intentionally skipped; auto falls back to fast.
