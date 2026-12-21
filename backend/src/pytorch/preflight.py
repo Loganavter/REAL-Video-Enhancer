@@ -17,8 +17,8 @@ skipped for OmniSR/SwinIR/DAT):
     DAT                   skipped               39.820 s    -            5723.798
 
 "fast" is the RTX builder (seconds to build, much faster to build on every
-measured row); the per-frame winner differs per paired row (RTX is faster for
-Compact and SCUNet, standard is slightly faster for ESRGAN and DRUNet), and
+measured row); the per-frame winner differs per paired row (standard is
+slightly faster for Compact, ESRGAN and DRUNet; RTX is ahead for SCUNet), and
 "auto" picks by the rough total (build wait + frames x ms/frame).
 "best" is the full TensorRT builder (minutes to hours to build, cheaper per
 frame on the rows where standard wins per frame).
