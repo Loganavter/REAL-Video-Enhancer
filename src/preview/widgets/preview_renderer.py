@@ -1240,13 +1240,14 @@ class PreviewRenderer:
         upload possible at all (`uploadTexture(texture, QImage)` would have to invent a QImage format for a 16-bit
         single-channel picture). Three entries, one `uploadTexture` call each, all in the ONE batch the pass consumes.
 
-        `bytes(plane)` is the batch's own copy - QRhi stores the data until the pass runs - and it is the ONLY copy in
-        this path: no numpy array, no QImage, no `convertToFormat`, no scaler pass.
+        An owned immutable `bytes` plane (directly, or through a full read-only `memoryview` over it) is handed to the
+        description WITHOUT a second copy - QRhi holds the immutable object until the pass runs. Any other buffer
+        (PyAV plane objects, bytearray, sliced/partial/writable views) keeps the existing single `bytes()` copy.
         """
         if textures is None:
             return
         for texture, plane, stride in zip(textures, frame.planes, frame.strides):
-            description = QRhiTextureSubresourceUploadDescription(bytes(plane))
+            description = QRhiTextureSubresourceUploadDescription(_plane_upload_bytes(plane))
             description.setDataStride(int(stride))
             updates.uploadTexture(
                 texture, QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, description)))
@@ -1440,6 +1441,28 @@ class PreviewRenderer:
         bottom = min(float(pixels.height()), rect.bottom() * dpr)
         command_buffer.setScissor(QRhiScissor(int(left), int(top),
                                              max(0, int(right - left)), max(0, int(bottom - top))))
+
+
+def _plane_upload_bytes(plane):
+    """The buffer to hand QRhi for one plane: the owned `bytes` object itself when it already is one.
+
+    A `bytes` plane is immutable and owned by the caller, so no copy is needed. A `memoryview` is unwrapped to its
+    backing `bytes` only when it is a full, contiguous, read-only 1-D byte view of the ENTIRE backing object; PyAV
+    plane buffers, bytearray, writable views, casts/multi-dimensional views and sliced/partial views keep the single
+    `bytes()` copy the upload batch expects.
+    """
+    if isinstance(plane, bytes):
+        return plane
+    if isinstance(plane, memoryview):
+        backing = plane.obj
+        if (isinstance(backing, bytes)
+                and plane.readonly
+                and plane.ndim == 1
+                and plane.format == "B"
+                and plane.c_contiguous
+                and plane.nbytes == len(backing)):
+            return backing
+    return bytes(plane)
 
 
 def _null_picture(frame: PreviewFrame) -> bool:
