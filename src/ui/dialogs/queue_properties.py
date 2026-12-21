@@ -37,9 +37,10 @@ The report's speed is a CURVE, not an average (measured 2026-11-28). The tab pai
 curve carries a crosshair - a vertical rule at the nearest sample, a dot on the line and a time/fps readout that
 follows the pointer - instead of a tooltip, and the per-phase averages that used to be a row are the document's first
 section, directly under the chart. The y top is the windows' 95th percentile (one 135-fps window must not flatten a
-16-fps run), so a sample can sit ABOVE the axis: it is drawn on a thin marked ceiling band under the top border and
-its spans are dashed - the curve visibly leaves the scale instead of running into the edge and being cut flat there,
-and the crosshair still reports that sample's own rate. A report written before that series existed shows one
+16-fps run), so a sample can sit ABOVE the axis: it is held on a thin marked ceiling band under the top border and
+marked with a dot, while the curve itself is painted as ONE continuous solid polyline with real joins - the curve
+visibly leaves the scale instead of running into the edge and being cut flat there, and the crosshair still reports
+that sample's own rate. A report written before that series existed shows one
 "Processing speed" row, exactly like every other unmeasured fact here.
 """
 
@@ -1327,8 +1328,10 @@ class FpsChart(QWidget):
                          int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop), end_label)
 
         # The polyline is built from `curve_points()` - the same mapping a test reads - so no vertex can sit outside
-        # the box or on its top border: samples above the axis top are held on the ceiling band and marked, and the
-        # spans that reach them are dashed, so the curve reads as "off scale" instead of "cut flat at the top".
+        # the box or on its top border: samples above the axis top are held on the ceiling band and marked. It is
+        # drawn as ONE continuous subpath with real joins: building per-segment subpaths prevented joins, restarted
+        # caps/dash phases, and dashing every span that touched an above-top sample tore steep/multi-jump curves
+        # into disconnected dashes instead of one readable line.
         points = self.curve_points()
         off_scale = set(self.off_scale_indices())
         plot_rect = QRectF(left, top, right - left, bottom - top)
@@ -1336,22 +1339,8 @@ class FpsChart(QWidget):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         line_pen = QPen(_chart_token("line"), max(1.0, float(scaled_px(FPS_CHART_LINE_PX))),
                         Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-        solid = QPainterPath()
-        beyond = QPainterPath()
-        for position in range(1, len(points)):
-            # `points[position]` is sample `position`; `points[0]` is the left-edge entry at sample 1's rate.
-            segment = _chart_segment(points[position - 1], points[position])
-            if position in off_scale or max(1, position - 1) in off_scale:
-                beyond.addPath(segment)
-            else:
-                solid.addPath(segment)
         painter.setPen(line_pen)
-        painter.drawPath(solid)
-
-        dashed_pen = QPen(line_pen)
-        dashed_pen.setStyle(Qt.PenStyle.DashLine)
-        painter.setPen(dashed_pen)
-        painter.drawPath(beyond)
+        painter.drawPath(_curve_path(points))
 
         radius = float(scaled_px(FPS_CHART_CLIPPED_MARKER_PX))
         painter.setPen(Qt.PenStyle.NoPen)
@@ -1365,10 +1354,11 @@ class FpsChart(QWidget):
             _paint_crosshair(painter, cursor, plot_rect)
 
 
-def _chart_segment(start: QPointF, end: QPointF) -> QPainterPath:
-    """One straight span of the curve, so the in-scale body and the off-scale overflow can take different pens."""
-    path = QPainterPath(start)
-    path.lineTo(end)
+def _curve_path(points) -> QPainterPath:
+    """The whole curve as ONE continuous subpath, so every vertex gets a real join and no span restarts a cap."""
+    path = QPainterPath(points[0])
+    for point in points[1:]:
+        path.lineTo(point)
     return path
 
 
