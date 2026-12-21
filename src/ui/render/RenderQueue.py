@@ -1,5 +1,6 @@
-import os
 import threading
+
+from ...preview.paths import resolved
 from dataclasses import dataclass
 
 
@@ -553,12 +554,8 @@ class RenderQueue:
 
     @staticmethod
     def _resolve_path(path) -> str:
-        """`os.path.realpath` that cannot raise: the raw path is its own fallback."""
-        text = str(path or "")
-        try:
-            return os.path.realpath(text)
-        except Exception:
-            return text
+        """The memoised path identity (`preview.paths.resolved`), so a row lookup does not re-walk the filesystem."""
+        return resolved(path)
 
     @staticmethod
     def _row_identity(renderable: RenderOptions) -> str:

@@ -476,7 +476,7 @@ def test_the_three_generation_spellings_are_discovered_as_distinct_receivers():
     assert at("src.jobs.render_job", 128).receiver == "class:RenderJobController"
     # The widget's own cache was renamed `_painted_generation` (W5b), so the fourth spelling is gone from this fact:
     # what remains is the page's write, the canonical storage and the delegating descriptor.
-    assert at("src.ui.tabs.ProcessTab", 1722).receiver == "descriptor:ProcessTab"
+    assert at("src.ui.tabs.ProcessTab", 1711).receiver == "descriptor:ProcessTab"
     page_writers = {write.module for write in sites
                     if write.receiver == "page" and not write.construction and not write.descriptor}
     assert page_writers == {"src.preview.use_cases.job"}, page_writers

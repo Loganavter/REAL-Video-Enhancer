@@ -20,7 +20,6 @@ carry the page's FIELDS but not always its methods - keep working, exactly as ``
 
 from __future__ import annotations
 
-import os
 import time
 
 from PySide6 import QtGui
@@ -30,6 +29,7 @@ from PySide6.QtGui import QImage
 from .diagnostics import log
 from .engine import Source, SourceOpened, TailChanged
 from .frame_key import next_instance_id
+from .paths import same_file
 from .port import PreviewHostPort
 from .session import Painted
 from .shadow import MismatchView
@@ -474,7 +474,7 @@ class FileBridge(_FileFollower):
         options = port.render_options()
         output = str(getattr(options, "outputPath", "") or "")
         try:
-            if output and os.path.realpath(output) == os.path.realpath(str(path)):
+            if output and same_file(output, path):
                 return "RESULT"
         except OSError:
             pass

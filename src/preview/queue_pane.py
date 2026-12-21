@@ -29,6 +29,7 @@ import time
 from PySide6.QtCore import QObject
 
 from .diagnostics import log
+from .paths import same_file
 from .engine import OwnerNamed, Source
 from .frame_key import next_instance_id
 from .sink import QUEUE as QUEUE_SOURCE
@@ -47,7 +48,7 @@ def _declared_origin(path: str | None, output: str | None) -> str:
     """
     shown = str(path or "")
     produced = str(output or "")
-    if shown and produced and os.path.realpath(shown) == os.path.realpath(produced):
+    if same_file(shown, produced):
         return "RESULT"
     return "INPUT"
 
@@ -758,7 +759,7 @@ class QueuePaneController(QObject):
                 produced = str(getattr(self, "_queue_pane_output", None) or "")
                 # ONE path identity: `owner_of` compares `realpath`s, and a raw string compare here answered
                 # "not the result" for the same file reached through another spelling (2026-12-03 review).
-                return bool(shown) and os.path.realpath(shown) == os.path.realpath(produced)
+                return same_file(shown, produced)
             if source in ("feed", "tail", "file", "poster"):
                 return True
             return bool(facts.rendering)

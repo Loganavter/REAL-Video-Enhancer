@@ -65,6 +65,7 @@ from ...preview import decision
 from ...preview.queue_pane import QueuePaneController
 from ...jobs.render_job import RenderJobController
 from ...preview.owner import owner_of
+from ...preview.paths import resolved as _resolved_path, same_file as _same_file
 from ...preview.port import PreviewHostPort
 from ...preview.session import SEEK_WATCH_TIMEOUT_S as SESSION_SEEK_WATCH_TIMEOUT_S
 from ...preview.source_register import ResultPicture
@@ -430,10 +431,7 @@ def _frame_path_key(page, source: str) -> str | None:
                or getattr(getattr(page, "currentRenderOptions", None), "outputPath", None))
     if not raw:
         return None
-    try:
-        return os.path.realpath(str(raw))
-    except Exception:
-        return None
+    return _resolved_path(raw) or None
 
 
 def _pane_is_panning(page) -> bool:
@@ -1142,10 +1140,7 @@ def _pass_failed_here(page) -> bool:
     shown = str(getattr(page, "_queue_pane_input", "") or "")
     if not failed_input or not shown:
         return False
-    try:
-        same = os.path.realpath(shown) == os.path.realpath(failed_input)
-    except Exception:
-        same = shown == failed_input
+    same = _same_file(shown, failed_input) or shown == failed_input
     if not same:
         return False
     # THE ROW OVERRIDES THE RECORD: "Put back to work" moves a failed row to `pending`, and the person has said it
@@ -1182,10 +1177,7 @@ def _row_status(page) -> str:
             return "-"
         word = str(getattr(getattr(row, "state", None), "status", "") or "")
         return word or "-"
-    try:
-        target = os.path.realpath(source)
-    except Exception:
-        target = source
+    target = _resolved_path(source) or source
     try:
         rows = model.getQueue()
     except Exception:
@@ -1194,10 +1186,7 @@ def _row_status(page) -> str:
         path = str(getattr(row, "inputFile", "") or "")
         if not path:
             continue
-        try:
-            same = os.path.realpath(path) == target
-        except Exception:
-            same = path == source
+        same = (_resolved_path(path) == target) or path == source
         if same:
             word = str(getattr(getattr(row, "state", None), "status", "") or "")
             return word or "-"
@@ -5090,10 +5079,7 @@ class ProcessTab:
             except Exception:
                 return False
             return row is not None and str(getattr(getattr(row, "state", None), "status", "") or "") == "failed"
-        try:
-            target = os.path.realpath(wanted)
-        except Exception:
-            target = wanted
+        target = _resolved_path(wanted) or wanted
         try:
             rows = model.getQueue()
         except Exception:
@@ -5102,10 +5088,7 @@ class ProcessTab:
             path = str(getattr(row, "inputFile", "") or "")
             if not path:
                 continue
-            try:
-                same = os.path.realpath(path) == target
-            except Exception:
-                same = path == wanted
+            same = (_resolved_path(path) == target) or path == wanted
             if same:
                 return str(getattr(getattr(row, "state", None), "status", "") or "") == "failed"
         return False
@@ -5146,11 +5129,8 @@ class ProcessTab:
             return False
         # The pane shows the job's OUTPUT once it exists (`_show_queue_item` resolves input -> output), so the
         # identity is the job's INPUT, which the show path records beside it.
-        try:
-            wanted = os.path.realpath(source)
-            return any(os.path.realpath(path) == wanted for path in shown if path)
-        except Exception:
-            return source in shown
+        wanted = _resolved_path(source)
+        return any(_resolved_path(path) == wanted for path in shown if path) or source in shown
 
     def _push_preview_state(self) -> None:
         """Feed the controller the facts it cannot see: the pane's numbers, its owners, the probe's frame counts.
@@ -5452,12 +5432,8 @@ class ProcessTab:
             shown = str(getattr(self, "_queue_pane_path", None) or "")
             output = str(getattr(options, "outputPath", "") or "")
             if shown and output:
-                try:
-                    if os.path.realpath(shown) == os.path.realpath(output):
-                        return render_input
-                except Exception:
-                    if shown == output:
-                        return render_input
+                if _same_file(shown, output) or shown == output:
+                    return render_input
             return render_input if not shown else ""
         options = getattr(self, "currentRenderOptions", None)
         return str(getattr(options, "inputFile", "") or "")
@@ -5515,7 +5491,7 @@ class ProcessTab:
                 produced = str(getattr(self, "_queue_pane_output", None) or "")
                 # ONE path identity: `owner_of` compares `realpath`s, and a raw string compare here answered
                 # "not the result" for the same file reached through another spelling (2026-12-03 review).
-                return bool(shown) and os.path.realpath(shown) == os.path.realpath(produced)
+                return _same_file(shown, produced)
             if source in (FEED, TAIL, FILE, "poster"):
                 return True
             process = getattr(self, "renderProcess", None)
