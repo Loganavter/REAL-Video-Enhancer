@@ -463,6 +463,40 @@ def test_the_single_mode_flash_paints_through_the_panes_source_half(qapp):
     assert pane.has_frame() and pane.shown_time() == moment, "a gap never clears the RESULT picture"
 
 
+def test_the_finished_file_handover_keeps_the_source_paired_at_the_shown_moment(qapp):
+    """A mint moves the tab's generation while the picture on the pane does not: no one-frame blank.
+
+    The 2026-12-21 capture: at job finish `owner decide winner=queue_file` minted generation 12 and emptied the
+    register, `source decision why=gap pane_moment=30.989292 pane_gen=9` took the source half off for one frame,
+    then `source delivered pts=30.989` brought it back. The pane's own source, paired at the moment it still shows,
+    is the only picture that cannot be a neighbour, so it bridges the mint. A plain register clear at the SAME
+    generation is still a gap (the test above) - that is the discriminator, not a new `may_*` flag.
+    """
+    pane = VideoPreviewSurface()
+    pane.resize(128, 96)
+    pane.set_view_mode("single")
+    moment = 0.125
+    pane.set_result(ResultPicture(moment=moment, picture=_picture("#204060"), generation=9))
+    tab = _flash_tab(pane, generation=9)
+    tab._source_register.offer(moment, _picture("#402060", (4, 4)), "decoder", generation=9)
+    present.sync_compare_source(tab)
+    assert pane._original is not None
+
+    # The hand-over: the file decoder opens, minting a generation and clearing the register.
+    tab._result_generation = 12
+    tab._source_register.clear()
+    source = _SourceHalf(pane)
+
+    retained = pane._original
+    present.sync_compare_source(tab)
+
+    # The pair needs no new paint: the same source half stays beside the same result. What MUST NOT happen is a
+    # `set_original(None)` - that is the one-frame blank the owner saw before the new-generation frame arrived.
+    assert all(call is not None for call in source.calls), f"the hand-over blanked the source half: {source.calls}"
+    assert pane._original is retained and pane._original is not None
+    assert pane.shown_time() == pytest.approx(moment), "the retained half must not move the result"
+
+
 def test_the_queue_panes_flash_rides_the_same_call_and_the_moment_guard_refuses_a_neighbour(qapp):
     """The queue pane's flash uses the same hand-over; a picture two frames off is refused (the live 0.083/0.000 gap).
 
