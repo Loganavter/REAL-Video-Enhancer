@@ -490,15 +490,18 @@ class PreviewControls(QWidget):
         #: Cached static part of the bottom bar (plate + play button); the clock-only frames repaint just the time
         #: readout and the timeline over a persistent copy of it.
         self._overlay_bottom_base: QImage | None = None
-        #: Epoch of the cached static base, bumped whenever it is rebuilt; a pooled buffer whose marker differs is
+        #: Epoch of the cached static base, bumped whenever it is rebuilt; a working canvas whose marker differs is
         #: restored from the whole base instead of only the dynamic cells.
         self._overlay_bottom_base_epoch = 0
-        #: Persistent per-layer render buffers (two per layer, ping-pong). A clock tick paints into a pooled
-        #: ARGB32_Premultiplied image and converts it in place to RGBA8888 instead of allocating a fresh full-bar
-        #: QImage + copy + conversion per frame. Buffers still referenced by the published specs or an external
-        #: holder are never overwritten; a fresh one is allocated for that rare case.
+        #: Persistent per-layer ARGB32_Premultiplied working canvases (one per layer, keyed by layer name). They stay
+        #: ARGB32_Premultiplied for their whole life: painting happens here, and a reused canvas never converts back
+        #: from the published buffer's RGBA8888 format.
+        self._overlay_work_buffers: dict[str, QImage] = {}
+        #: Persistent published RGBA8888 buffers (two per layer, ping-pong). A buffer still referenced by the
+        #: published specs (or an external holder) is never overwritten; steady-state clock ticks allocate nothing.
         self._overlay_buffers: dict[str, list[QImage]] = {}
         self._overlay_buffer_cursor: dict[str, int] = {}
+        #: Base epoch each working canvas was last seeded against; a mismatch copies the whole static base once.
         self._overlay_buffer_base_epoch: dict[int, int] = {}
         self._overlay_anim_timer: QTimer | None = None
         self._overlay_anim_until = 0.0
@@ -734,23 +737,42 @@ class PreviewControls(QWidget):
         return (image.width() == width and image.height() == height
                 and abs(float(image.devicePixelRatioF() or 1.0) - dpr) < 1e-6)
 
-    def _next_overlay_buffer(self, key: str, widget: QWidget) -> QImage:
-        """A persistent ARGB32_Premultiplied render buffer for `key`, sized to `widget` at its DPR.
+    def _overlay_work_buffer(self, key: str, widget: QWidget) -> QImage:
+        """The persistent ARGB32_Premultiplied work canvas for `key`, sized to `widget` at its DPR.
 
-        Two buffers per layer ping-pong so the image just published is never overwritten while a consumer can still
-        see it. A buffer held outside this pool (the published spec or a test/consumer reference) is skipped and a
-        fresh buffer is allocated only when no pooled one is free; the steady-state clock path allocates nothing.
+        A work canvas is never format-converted: it is allocated ARGB32_Premultiplied, painted into (and for the
+        bottom bar restored from the cached static base), and left in that format for its whole life. Publishing
+        goes through a separate RGBA8888 buffer pool below.
         """
         width = max(1, int(widget.width()))
         height = max(1, int(widget.height()))
         dpr = float(widget.devicePixelRatioF() or 1.0)
         pixel_width = int(round(width * dpr))
         pixel_height = int(round(height * dpr))
-        pool = self._overlay_buffers.setdefault(key, [])
-        if pool and not self._overlay_buffer_matches(pool[0], pixel_width, pixel_height, dpr):
-            for old in pool:
-                self._overlay_buffer_base_epoch.pop(id(old), None)
-            pool.clear()
+        image = self._overlay_work_buffers.get(key)
+        if image is None or not self._overlay_buffer_matches(image, pixel_width, pixel_height, dpr):
+            if image is not None:
+                self._overlay_buffer_base_epoch.pop(id(image), None)
+            image = self._new_overlay_image(widget)
+            self._overlay_work_buffers[key] = image
+        return image
+
+    def _next_overlay_published_buffer(self, key: str, widget: QWidget) -> QImage:
+        """A free publication buffer for `key`, sized to `widget` at its DPR.
+
+        Two buffers are preallocated per layer so steady-state ticks allocate nothing. A buffer referenced by the
+        published specs or an external holder is skipped and a fresh one is allocated only for that rare case; the
+        published image stays intact for whoever still holds it.
+        """
+        width = max(1, int(widget.width()))
+        height = max(1, int(widget.height()))
+        dpr = float(widget.devicePixelRatioF() or 1.0)
+        pixel_width = int(round(width * dpr))
+        pixel_height = int(round(height * dpr))
+        pool = self._overlay_buffers.get(key)
+        if not pool or not self._overlay_buffer_matches(pool[0], pixel_width, pixel_height, dpr):
+            pool = [self._new_overlay_image(widget), self._new_overlay_image(widget)]
+            self._overlay_buffers[key] = pool
             self._overlay_buffer_cursor[key] = 0
         published = {id(entry[0]) for entry in self._overlay_specs.values()}
         start = self._overlay_buffer_cursor.get(key, 0)
@@ -761,27 +783,43 @@ class PreviewControls(QWidget):
                 continue
             if sys.getrefcount(candidate) <= 3:
                 self._overlay_buffer_cursor[key] = (index + 1) % len(pool)
-                self._prepare_overlay_buffer(candidate, dpr)
                 return candidate
         image = self._new_overlay_image(widget)
-        if len(pool) < 2:
-            pool.append(image)
-            index = len(pool) - 1
-        else:
-            index = start % len(pool)
-            old = pool[index]
-            self._overlay_buffer_base_epoch.pop(id(old), None)
-            pool[index] = image
+        index = start % len(pool)
+        pool[index] = image
         self._overlay_buffer_cursor[key] = (index + 1) % len(pool)
-        self._prepare_overlay_buffer(image, dpr)
         return image
 
     @staticmethod
-    def _prepare_overlay_buffer(image: QImage, dpr: float) -> None:
-        if image.format() != QImage.Format.Format_ARGB32_Premultiplied:
-            image.convertToFormat_inplace(QImage.Format.Format_ARGB32_Premultiplied,
-                                          Qt.ImageConversionFlag.AutoColor)
-        image.setDevicePixelRatio(dpr)
+    def _copy_overlay_image(target: QImage, source: QImage) -> None:
+        """Copy every pixel of `source` into same-size/same-format `target` in one contiguous byte copy."""
+        if (target.isNull() or source.isNull() or target.size() != source.size()
+                or target.format() != source.format()):
+            return
+        length = source.bytesPerLine() * source.height()
+        target.bits()[:length] = source.constBits()[:length]
+
+    @staticmethod
+    def _convert_overlay_rgba_inplace(image: QImage) -> None:
+        """The one format conversion per published tick: ARGB32_Premultiplied -> RGBA8888."""
+        image.convertToFormat_inplace(QImage.Format.Format_RGBA8888, Qt.ImageConversionFlag.AutoColor)
+
+    def _publish_overlay_image(self, key: str, widget: QWidget, work: QImage) -> QImage:
+        """Copy the ARGB work canvas into a pooled buffer and convert it once to RGBA8888.
+
+        A reused publication buffer may carry its RGBA8888 tag from the tick it was last published. Reinterpreting
+        it as ARGB32_Premultiplied before overwriting every byte with the work canvas avoids an RGBA -> ARGB
+        conversion; the bytes are replaced wholesale and then converted once ARGB -> RGBA for the pane.
+        """
+        target = self._next_overlay_published_buffer(key, widget)
+        if target.format() != QImage.Format.Format_ARGB32_Premultiplied:
+            if not target.reinterpretAsFormat(QImage.Format.Format_ARGB32_Premultiplied):
+                target.convertToFormat_inplace(QImage.Format.Format_ARGB32_Premultiplied,
+                                               Qt.ImageConversionFlag.AutoColor)
+        self._copy_overlay_image(target, work)
+        self._convert_overlay_rgba_inplace(target)
+        target.setDevicePixelRatio(float(widget.devicePixelRatioF() or 1.0))
+        return target
 
     @staticmethod
     def _copy_overlay_pixels(target: QImage, source: QImage, rect: QRect | None = None) -> None:
@@ -818,43 +856,38 @@ class PreviewControls(QWidget):
     def _render_bottom_overlay(self) -> QImage:
         """Clock-only bottom bar: static plate/play button cached, only text + timeline repainted per frame."""
         base = self._bottom_overlay_base()
-        image = self._next_overlay_buffer("bottom", self.bottom_bar)
-        dpr = float(self.bottom_bar.devicePixelRatioF() or 1.0)
+        work = self._overlay_work_buffer("bottom", self.bottom_bar)
         epoch = self._overlay_bottom_base_epoch
-        if self._overlay_buffer_base_epoch.get(id(image)) != epoch:
-            # First use of this buffer against this base: seed the whole bar once.
-            self._copy_overlay_pixels(image, base)
-            self._overlay_buffer_base_epoch[id(image)] = epoch
+        if self._overlay_buffer_base_epoch.get(id(work)) != epoch:
+            # First use of this canvas against this base: seed the whole bar once.
+            self._copy_overlay_image(work, base)
+            self._overlay_buffer_base_epoch[id(work)] = epoch
         else:
             # Only the dynamic cells changed: restore those rects from the base and repaint them.
             for dynamic in (self.time_text, self.timeline):
                 rect = QRect(dynamic.mapTo(self.bottom_bar, QPoint(0, 0)), dynamic.size())
-                self._copy_overlay_pixels(image, base, rect)
-        painter = QPainter(image)
+                self._copy_overlay_pixels(work, base, rect)
+        painter = QPainter(work)
         try:
             for dynamic in (self.time_text, self.timeline):
                 self._paint_overlay_tree(dynamic, self.bottom_bar, painter)
         finally:
             painter.end()
-        image.convertToFormat_inplace(QImage.Format.Format_RGBA8888, Qt.ImageConversionFlag.AutoColor)
-        image.setDevicePixelRatio(dpr)
-        return image
+        return self._publish_overlay_image("bottom", self.bottom_bar, work)
 
     def _render_overlay_image(self, widget: QWidget) -> QImage:
         if widget is self.bottom_bar:
             return self._render_bottom_overlay()
         self._settle_overlay_widget(widget)
         key = "top" if widget is self.top_bar else "full"
-        image = self._next_overlay_buffer(key, widget)
-        image.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(image)
+        work = self._overlay_work_buffer(key, widget)
+        work.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(work)
         try:
             self._paint_overlay_tree(widget, widget, painter)
         finally:
             painter.end()
-        image.convertToFormat_inplace(QImage.Format.Format_RGBA8888, Qt.ImageConversionFlag.AutoColor)
-        image.setDevicePixelRatio(float(widget.devicePixelRatioF() or 1.0))
-        return image
+        return self._publish_overlay_image(key, widget, work)
 
     def _store_overlay(self, key: str, image: QImage, rect: QRectF) -> None:
         previous = self._overlay_specs.get(key)
