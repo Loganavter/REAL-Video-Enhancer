@@ -608,6 +608,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_tile_probe.py": "inference",
     "test_tiled_upscale.py": "inference",
     "test_toast_placement.py": "ui",
+    "test_scrollbar_behavior_config.py": "ui",
     "test_toolkit_boot.py": "ui",
     "test_toolkit_dialogs.py": "ui",
     "test_toolkit_native.py": "contracts",

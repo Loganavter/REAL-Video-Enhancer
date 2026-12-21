@@ -32,6 +32,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 
 from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import Button, SurfacePanel
+from ...constants import SCROLLBAR_BEHAVIOR
 
 from ..theme import toolkit_theme
 from ..text import i18n
@@ -381,8 +382,10 @@ class MainWindowShell:
         # until now it did not - it ran plain Fusion with native bars (measured 2026-12-09). Idempotent and never
         # fatal: a bar is a preference, not a precondition.
         try:
-            from sli_ui_toolkit.widgets import install_scrollbar_policy
+            from sli_ui_toolkit.widgets import install_scrollbar_policy, set_scrollbar_behavior
 
+            # Local code-level policy: `src/constants.py` names the toolkit ScrollbarBehavior mode.
+            set_scrollbar_behavior(SCROLLBAR_BEHAVIOR)
             install_scrollbar_policy()
         except Exception as _policy_exc:
             print(f"[window] scrollbar policy failed: {type(_policy_exc).__name__}: {_policy_exc}", flush=True)
