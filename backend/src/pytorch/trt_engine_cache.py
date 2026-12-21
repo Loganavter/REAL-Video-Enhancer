@@ -26,7 +26,21 @@ KIND_RAW = "raw"
 KINDS = (KIND_TORCHSCRIPT, KIND_RAW)
 LEGACY_FLAVOR = FLAVOR_STANDARD
 
+#: Graph tag for the RTX-only PReLU rewrite (see prelu_rewrite.py).
+PRELU_REWRITE_TAG = "min-relu"
+PRELU_REWRITE_ENV = "RVE_NO_PRELU_REWRITE"
+
 MANIFEST_FILENAME = "trt_engine_manifest.json"
+
+
+def prelu_rewrite_tag(flavor: str, env: Mapping[str, str] | None = None) -> str:
+    """Engine-name tag for the RTX PReLU rewrite, or "" when the rewrite is off."""
+    if str(flavor or "").strip().lower() != FLAVOR_RTX:
+        return ""
+    environ = os.environ if env is None else env
+    if environ.get(PRELU_REWRITE_ENV, "0") == "1":
+        return ""
+    return PRELU_REWRITE_TAG
 
 
 def _validate_flavor(flavor: str) -> str:
@@ -74,6 +88,7 @@ class EngineIdentity:
     opt_level: int | str = ""
     tiling: str = ""
     headpad: int = 0
+    prelu: str = ""
     workspace: int = 0
     kind: str = KIND_TORCHSCRIPT
     scale: float | int | str | None = None
@@ -111,6 +126,8 @@ class EngineIdentity:
             parts.append(f"tiling-{self.tiling}")
         if self.headpad:
             parts.append(f"headpad{int(self.headpad)}")
+        if self.prelu:
+            parts.append(f"prelu-{self.prelu}")
         if self.workspace and int(self.workspace) > 0:
             parts.append(f"workspace-{int(self.workspace)}")
         if self.scale not in (None, ""):

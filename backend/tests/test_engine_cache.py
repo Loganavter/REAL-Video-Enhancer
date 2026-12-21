@@ -65,6 +65,7 @@ def test_identity_key_changes_for_every_cache_relevant_field():
         _identity(opt_level=3),
         _identity(tiling="moderate"),
         _identity(headpad=0),
+        _identity(prelu=cache.PRELU_REWRITE_TAG),
         _identity(workspace=1024),
         _identity(kind=cache.KIND_RAW),
         _identity(scale=2),
@@ -88,6 +89,11 @@ def test_engine_filename_carries_flavor_kind_versions_and_rve_appendix():
     assert "_opt-5" in name
     assert "_tiling-full" in name
     assert "_headpad8" in name
+    assert cache.prelu_rewrite_tag("rtx") == cache.PRELU_REWRITE_TAG
+    assert cache.prelu_rewrite_tag("standard") == ""
+    assert cache.prelu_rewrite_tag("rtx", env={cache.PRELU_REWRITE_ENV: "1"}) == ""
+    tagged = _identity(flavor="rtx", prelu=cache.PRELU_REWRITE_TAG).filename()
+    assert f"_prelu-{cache.PRELU_REWRITE_TAG}" in tagged
     assert "_flavor-rtx" in name
     assert "_kind-raw" in name
     assert "_1920x1080" in name
@@ -384,6 +390,38 @@ def test_build_engine_records_measured_build_seconds_for_the_profile(runtime, tm
         flavor_decision=_decision(runtime, "standard"),
     )
     assert fresh.last_build_s is None and fresh.build_seconds == {}
+
+
+def test_build_engine_applies_prelu_rewrite_only_for_rtx(runtime, tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    seen = []
+
+    @contextmanager
+    def fake_context(model, enabled=True):
+        seen.append(enabled)
+        yield 0
+
+    monkeypatch.setitem(
+        sys.modules, "backend.src.pytorch.prelu_rewrite",
+        SimpleNamespace(prelu_rewrite_context=fake_context),
+    )
+    monkeypatch.setattr(runtime.handler, "nnmodule_to_dynamo", lambda *a, **k: SimpleNamespace())
+    monkeypatch.setattr(runtime.handler, "build_compile_kwargs", lambda *a, **k: {})
+    monkeypatch.setattr(runtime.handler, "log", lambda *a, **k: None)
+    for flavor in ("standard", "rtx"):
+        handler = runtime.handler.TorchTensorRTHandler(
+            str(tmp_path), trt_optimization_level=5,
+            flavor_decision=_decision(runtime, flavor),
+        )
+        monkeypatch.setattr(handler, "grid_sample_decomp", lambda program: program)
+        handler.build_engine(
+            model=object(), dtype=runtime.torch.float16, device=object(),
+            example_inputs=[], trt_engine_name=f"prelu-{flavor}", dynamic_shapes=None,
+            tiling_optimization_level="none", kind=cache.KIND_TORCHSCRIPT,
+        )
+    assert seen == [False, True]
+    assert cache.prelu_rewrite_tag("standard") == ""
+    assert cache.prelu_rewrite_tag("rtx") == cache.PRELU_REWRITE_TAG
 
 
 def test_corrupt_engine_load_is_quarantined_and_rebuilt_once(runtime, tmp_path):
