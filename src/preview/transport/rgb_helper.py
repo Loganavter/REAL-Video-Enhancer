@@ -94,12 +94,38 @@ def _read_exact(stream, count: int) -> bytes:
 
 
 def _read_message(proc, timeout: float):
-    """One framed header from the helper, or None when nothing arrived within `timeout`."""
+    """One framed header from the helper, or None when nothing arrived within `timeout`.
+
+    POSIX uses `poll`, not `select`: a grown process (the full test suite) has descriptors above
+    FD_SETSIZE, and `select` fails with "filedescriptor out of range" for a pipe on such a descriptor.
+    On platforms without `poll` (Windows) a reader thread provides the timeout around a blocking read.
+    """
     stream = proc.stdout
-    if not select.select([stream], [], [], timeout)[0]:
+    if hasattr(select, "poll"):
+        poller = select.poll()
+        poller.register(stream.fileno(), select.POLLIN)
+        if not poller.poll(max(0, int(timeout * 1000))):
+            return None
+        (length,) = struct.unpack("<I", _read_exact(stream, 4))
+        return json.loads(_read_exact(stream, length).decode("utf-8"))
+    result = []
+    failure = []
+
+    def _reader() -> None:
+        try:
+            (length,) = struct.unpack("<I", _read_exact(stream, 4))
+            result.append(json.loads(_read_exact(stream, length).decode("utf-8")))
+        except BaseException as exc:  # noqa: BLE001 - re-raised on the caller thread
+            failure.append(exc)
+
+    reader = threading.Thread(target=_reader, daemon=True)
+    reader.start()
+    reader.join(timeout)
+    if reader.is_alive():
         return None
-    (length,) = struct.unpack("<I", _read_exact(stream, 4))
-    return json.loads(_read_exact(stream, length).decode("utf-8"))
+    if failure:
+        raise failure[0]
+    return result[0] if result else None
 
 
 def _release_blocks() -> None:
