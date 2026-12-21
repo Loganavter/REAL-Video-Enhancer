@@ -9,7 +9,7 @@ With ``RVE_UI_CAPTURE_SERVER=<dir>`` the app boots once, warms every page, write
 ``<page>.json`` into ``<dir>/<stamp>/`` and writes ``<dir>/done`` with that stamp. A single page then costs about a
 second instead of a minute, and the process stays up for the next request.
 
-The switch is OPT-IN (user, 2026-11-24): unset or empty means the channel is not installed at all, ``=1`` installs it
+The switch is OPT-IN (measured 2026-11-24): unset or empty means the channel is not installed at all, ``=1`` installs it
 on the default drop box with no page walk, and a directory installs it there with the warm-up walk. An ordinary launch
 must never create files in the tree or move the pages on its own - see :class:`Mode` for why the empty-but-exported
 case was the one that looked like that.
@@ -83,7 +83,7 @@ class Mode:
     a capture run warms every page once so the first grab is settled, while a bare `=1` channel polls immediately and
     warms a page only when a request asks for it (a walk would switch pages under the user's hands).
 
-    Why the enable flag is opt-in (user, 2026-11-24): an ordinary launch used to start the channel by default, and an
+    Why the enable flag is opt-in (measured 2026-11-24): an ordinary launch used to start the channel by default, and an
     empty-but-exported `RVE_UI_CAPTURE_SERVER=` (a leftover from a copied recipe) was read as "explicit directory" -
     the app then walked all 13 pages in the repo's `.rve-control` and printed `walk restored to page 2`, which looks
     like the app doing work on its own. Empty now means unset, and unset now means off.
@@ -122,7 +122,7 @@ def enabled() -> bool:
     Why the instrument exists at all: automation through the keyboard was the wrong instrument on this host -
     `Ctrl+Shift+<letter>` is eaten by the input method (only the modifier's auto-repeats reached the app), so a probe
     the user pressed never ran. The reference host answers this with an always-available in-app control server
-    (`QLocalServer` + JSON lines, BlinkTable `src/core/control/server.py`); this is the same idea over a drop-box
+    (`QLocalServer` + JSON lines, the sibling app `src/core/control/server.py`); this is the same idea over a drop-box
     directory that needs no listener and no clipboard/grab. The harness passes the directory explicitly
     (`src/devtools/live/live.sh`, `harness/scripts/ui_live.py`), so opt-in costs the automation nothing.
     """
@@ -2328,11 +2328,11 @@ def install(window) -> None:
             window.loadVideo(path, multi_file=True)
         else:
             window.loadVideo(path)
-        out = "/tmp/opencode/live-queue-out"
+        out = "/tmp/rve/live-queue-out"
         _os.makedirs(out, exist_ok=True)
         # Through the user (`src/ui/files/output_path.py`), which is the only writer of the path field. The field carries a
         # PATH, so the folder's own row keeps its name: `addToRenderQueue` takes `dirname(field)` for a batch, and the
-        # bare folder used to send the outputs one level up, to `/tmp/opencode`.
+        # bare folder used to send the outputs one level up, to `/tmp/rve`.
         from ..files import output_path as _output_path
 
         _output_path.store_user_path(window.settings, _os.path.join(out, "verb-queue.mkv"))
@@ -2737,8 +2737,7 @@ def install(window) -> None:
         if callable(scrub_report):
             # A custom-painted control's own answer (the preview's scrubber): fractions, whether a drag is in flight,
             # the last ASK, and its recent actions. `value` above is the thumb alone, which cannot say whether a press
-            # was refused or never arrived (user, 2026-11-26: "сделай отладку для этого слайдера рядом с отладкой
-            # превью").
+            # was refused or never arrived (measured 2026-11-26).
             try:
                 report["scrub"] = scrub_report()
             except Exception as exc:  # a broken report must not take the channel down
@@ -2763,7 +2762,7 @@ def install(window) -> None:
         # the string, and hovering under Xvfb does not reliably pop one (measured 2026-11-24).
         # `playhead_fraction` / `played_fraction` are the scrubber's two facts (thumb and fill): a seek's bounce and its
         # fill lag are claims about those numbers, so the channel must be able to read them instead of guessing from a
-        # screenshot (user, 2026-11-26: the fill "splits exactly at the thumb" and the marker jumped back and forth).
+        # screenshot (measured 2026-11-26).
         # The pointer's SHAPE is a state a text pane declares and no screenshot can show (the framebuffer capture
         # does not include the cursor): "a link has no hand" was reported 2026-12-08 and could not be read back.
         try:

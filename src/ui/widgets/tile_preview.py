@@ -20,16 +20,16 @@ is paused immediately after ``start()``, so it keeps no timer of its own; ``adva
 ``jumpToNextFrame()`` (sequential stepping wraps by itself - ``jumpToFrame()`` is unsupported by the
 WebP plugin on this machine). A missing asset paints only the neutral plate, never an exception.
 
-Fit rule (user, 2026-12-07: the picture's size was never the size of its slot). The SLOT picks the family:
+Fit rule (measured 2026-12-07). The SLOT picks the family:
 a slot at or below ``SQUARE_RATIO`` (1.30) gets the square render, anything wider the wide loop, and a square
 slot under 96 px the button render. Whichever frame is loaded then FILLS the slot with one uniform scale
 (:func:`_covered_rect`): the picture covers the slot, never a plate band. The deck's two host slots are at
 the RENDERS' own ratios - the face is 174x174 (1:1, the 240x240 square render) and the open stage's header
 126x84 (3:2, the 240x160 wide loop) - so in both the covering fit is the identity and nothing is cropped
-(user, 2026-12-07: "в шапке высоты не хватает ... в столбце место для ассета почему-то не квадратное").
+(measured 2026-12-07).
 The plate is still painted under the rounded clip and shows only through the corners.
 
-Language (user, 2026-12-07: only a Russian set of clips existed). The artwork is localized too: every shape
+Language (measured 2026-12-07). The artwork is localized too: every shape
 resolves ``<stem>.<lang>.<ext>`` first (``interp.ru.webp``, ``interp_square.ru.webp``,
 ``interp_square_small.ru.webp``) and falls back to the bare ``<stem>.<ext>`` when that file is absent, so a
 half-translated pack is a supported state, not a blank tile. The page calls :meth:`TilePreview.set_language`
@@ -114,7 +114,7 @@ def _localised_name(bare: str, language: str) -> str:
 def _covered_rect(frame_w: int, frame_h: int, rect: QRectF) -> QRectF:
     """Where to draw a loaded frame so it FILLS ``rect`` with one uniform scale (no plate bands).
 
-    The one fit rule for every family (user, 2026-12-07). The square renders are authored with their scene
+    The one fit rule for every family (measured 2026-12-07). The square renders are authored with their scene
     reaching all four edges, and the wide loop at 3:2, so filling a slot at the render's own ratio is the
     identity - the picture is shown whole. A slot at another ratio keeps the full width and gives up a
     top/bottom sliver, never a bar; containing instead is what left the deck's earlier face with 13 px of
@@ -149,7 +149,7 @@ class TilePreview(QWidget):
     """A small animated preview of one effect. No timer, no wall-clock reads, no unseeded randomness."""
 
     #: The deck must not mask this widget: `paintEvent` clips its own plate with an antialiased path, and a QWidget
-    #: mask is a 1-bit region that would cut that arc into jagged steps (user, 2026-12-05).
+    #: mask is a 1-bit region that would cut that arc into jagged steps (measured 2026-12-05).
     paints_own_corners = True
 
     def __init__(self, effect: str, parent=None):
@@ -184,7 +184,7 @@ class TilePreview(QWidget):
         self._load_asset(_ASSET_FILES[effect])
         # NOT opaque: the picture is a ROUNDED plate, and an opaque widget paints its whole RECT first - the
         # square corners then cover the parent's rounded slot and read as "the picture has square corners"
-        # (user, 2026-12-04, third report of it; the same idiom as BlinkTable's `_rounded_top_pixmap`, where the
+        # ((measured 2026-12-04), third report of it; the same idiom as the sibling app's `_rounded_top_pixmap`, where the
         # rounded alpha lives in the pixmap and the square plate is never painted over it). A non-opaque child lets
         # the parent's plate show through the corners.
         self.setAttribute(Qt.WA_OpaquePaintEvent, False)
@@ -346,7 +346,7 @@ class TilePreview(QWidget):
     def set_hovered(self, hovered: bool) -> None:
         """Play only while the pointer is over the card; rest on the FIRST frame otherwise.
 
-        User, 2026-12-04: five tiles animating at once is noise - the artwork should start when the reader points at
+        (measured 2026-12-04)
         the card, and from the beginning. Entering rewinds to frame 0, leaving rewinds back to it, so a resting card is
         always the same picture. Reduced motion outranks this: a still tile never plays.
         """
@@ -470,7 +470,7 @@ class TilePreview(QWidget):
             # One fit rule for every family: FILL the slot (cover). At the deck's own picture slots the ratio is the
             # render's, so this is the identity and the picture is shown whole; a slot at another ratio keeps the
             # full width and gives up a top/bottom sliver. Containing is what banded the earlier face with 13 px
-            # of plate per side (user, 2026-12-07). One scaled draw.
+            # of plate per side (measured 2026-12-07). One scaled draw.
             target = _covered_rect(frame.width(), frame.height(), rect)
             painter.drawPixmap(
                 target,

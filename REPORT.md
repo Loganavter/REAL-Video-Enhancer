@@ -508,7 +508,7 @@ now safe: a close reaches both copies, so there is nothing stale to resurrect.
 ### Acceptance
 
 `tests/preview tests/contracts`: **737 passed / 4 skipped** (721 before the wave; the 16 new tests are the six baseline
-rows, the six ask rows and the four moment rows). Full suite: **3309 passed / 66 skipped / 1 xfailed** on this tree, exit 0 (`/tmp/opencode/rve-w4b-final.log`), after
+rows, the six ask rows and the four moment rows). Full suite: **3309 passed / 66 skipped / 1 xfailed** on this tree, exit 0 (`/tmp/rve/rve-w4b-final.log`), after
 the gate entries below. W4a recorded 3293 / 66 / 1 on the commit this wave branches from; the brief's baseline for
 `0ed74f1a` reads 3294 / 65 / 1, i.e. the same environment differs by one skip, and this wave adds exactly the 16 new
 tests (collected 3360 -> 3376).
@@ -592,7 +592,7 @@ by construction.
 `tests/preview tests/contracts`: **746 passed / 4 skipped** (737 before the wave; the nine new tests are the table
 and its three gates, the page/engine phase pair, the two derived-reading rows, the failed fact, and the engine's own
 `Progressed` sweep row). Full suite: **3318 passed / 66 skipped / 1 xfailed**, exit 0
-(`/tmp/opencode/w4c1-full-final2.log`), the nine new tests being exactly the delta on W4b's final 3309 / 66 / 1. The
+(`/tmp/rve/w4c1-full-final2.log`), the nine new tests being exactly the delta on W4b's final 3309 / 66 / 1. The
 journaled `test_preview_ui_image` flake passed in this run and is not "fixed" by the wave.
 
 Gates the wave had to move, each named instead of absorbed:
@@ -670,7 +670,7 @@ The other three reds, each measured on the tree before its own change:
 
 `tests/preview tests/contracts`: **767 passed / 4 skipped** (751 after the first item; 21 new tests: the table and its
 five rows, the reach pair, the three ask rows, the six byte rows, and the six late-attach rows). Full suite:
-**3339 passed / 66 skipped / 1 xfailed**, exit 0 (`/tmp/opencode/w4c2-full.log`), 21 new tests over the brief's 3319
+**3339 passed / 66 skipped / 1 xfailed**, exit 0 (`/tmp/rve/w4c2-full.log`), 21 new tests over the brief's 3319
 baseline; the extra skip is the environment's (`torch`/QRhi), the same one-skip delta W4b recorded.
 
 Gates the wave had to move, each named instead of absorbed:

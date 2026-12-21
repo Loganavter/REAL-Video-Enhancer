@@ -303,7 +303,7 @@ def test_the_grab_verb_always_answers_even_when_the_widget_is_gone():
         def findChild(self, *args):                    # no such widget
             return None
 
-    report = grab_answer(_Window(), "/tmp/opencode/x.png@nope", "/tmp/opencode")
+    report = grab_answer(_Window(), "/tmp/rve/x.png@nope", "/tmp/rve")
     assert report["error"] and "no widget named" in report["error"]
     assert report["saved"] is False
 
@@ -311,7 +311,7 @@ def test_the_grab_verb_always_answers_even_when_the_widget_is_gone():
         def findChild(self, *args):
             raise RuntimeError("Internal C++ object already deleted.")
 
-    report = grab_answer(_Boom(), "/tmp/opencode/x.png@previewLabel", "/tmp/opencode")
+    report = grab_answer(_Boom(), "/tmp/rve/x.png@previewLabel", "/tmp/rve")
     assert report["error"] and "RuntimeError" in report["error"], "an exception must come back as an answer"
 
     class _Pixmap:
@@ -331,6 +331,6 @@ def test_the_grab_verb_always_answers_even_when_the_widget_is_gone():
         def grab(self):
             return _Pixmap()
 
-    window_form = grab_answer(_Grabbable(), "/tmp/opencode/x.png", "/tmp/opencode")
+    window_form = grab_answer(_Grabbable(), "/tmp/rve/x.png", "/tmp/rve")
     assert window_form["error"] is None and window_form["saved"] is True, "the window form still grabs"
     del SimpleNamespace

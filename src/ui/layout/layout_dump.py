@@ -2,7 +2,7 @@
 
 Why this exists on top of `page_capture.py`: a picture says "3.1% of pixels differ"; it cannot say *which* of 300
 widgets moved, and it cannot say "this button lost its text while painting the same shape". Rebuilding pages in code
-(the BlinkTable-level goal) needs a stronger invariant than "the screenshot looks close": the tree must be the same -
+(the the sibling app-level goal) needs a stronger invariant than "the screenshot looks close": the tree must be the same -
 same classes where nothing was migrated, same object names, same parent-child order, same geometry, same text, same
 visibility, same current index. That is what this dump records, and `harness/scripts/ui_layout_diff.py` compares two of
 them.

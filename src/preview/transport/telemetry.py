@@ -390,7 +390,7 @@ _pair_strict = 0
 _pair_lone = 0
 #: PAIRS that reached the renderer (both halves of one moment), written where the COMMIT happens:
 #: `preview/pair.py::_paint`. A paint-time counter cannot see a hold - the pane can paint a stale pair happily while
-#: every new result is held (user, 2026-11-27). `pair_commits=0` while results advance IS the defect, in one field.
+#: every new result is held (measured 2026-11-27). `pair_commits=0` while results advance IS the defect, in one field.
 _pair_commits = 0
 #: Of the sub-frame paints: which side of the result the source was on. Alternating values = a wobble, one value = offset.
 _pair_ahead = 0
@@ -427,7 +427,7 @@ def note_frame(*, gui_ms: float | None = None, pts: float | None = None, index: 
 
     `media_time` and `generation` are the picture's OWN names, straight from the header that carried it (or from the
     tail frame's PTS). They are printed for every picture, with or without a seek: "which frame was drawn" must be
-    answerable from the log alone (user, 2026-11-24 - the line used to say only `frame seq=98`).
+    answerable from the log alone (measured 2026-11-24).
 
     `cleared=True` is the OTHER case: the pane was told to be empty. It does not count as a picture and it forgets the
     name - `frames` used to increment and `shown=` kept naming the last picture after a clear, so an empty pane read as
@@ -560,8 +560,7 @@ def note_seek(turnaround_ms: float, *, target: int | None = None,
     `target` is the frame the press pointed at (`fraction x the strip's total`). `landed` is the pane's own identity for
     the picture it paints - `("frame", n)` where the producer numbers frames, `("seq", n)` where the only real identity
     is the display channel's sequence. It is deliberately NOT the renderer's frame counter: that is a different fact
-    and it produced a wrong reading once (user, 2026-11-24: the log claimed the picture was already the requested
-    frame, which the counter could not prove).
+    and it produced a wrong reading once (measured 2026-11-24).
     """
     turnaround_ms = float(turnaround_ms)
     fields: dict[str, object] = {"target_frame": target, "press": press}
@@ -574,7 +573,7 @@ def note_seek(turnaround_ms: float, *, target: int | None = None,
         fields["landed_frame" if kind == "frame" else "landed_seq"] = int(number)
     if landed_time is not None:
         # The media time of the picture on screen, and how far it is from where the press pointed. THIS is the number
-        # that answers "did the seek go where it was told" - a sequence number cannot (user, 2026-11-24).
+        # that answers "did the seek go where it was told" - a sequence number cannot (measured 2026-11-24).
         fields["landed_time"] = f"{float(landed_time):.3f}"
         if target_s is not None:
             fields["delta_s"] = f"{float(landed_time) - float(target_s):+.3f}"

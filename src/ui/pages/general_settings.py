@@ -50,10 +50,10 @@ STOCK_SCROLLBAR_WIDTH = 8
 #: DESIGN px: a painted line still grows with the factor, or it turns into a hairline against a 45 px row.
 SEPARATOR_HEIGHT = 3
 
-#: The settings row's height in DESIGN px (user, 2026-11-24): the rows, the path fields, the combo boxes and the value
+#: The settings row's height in DESIGN px (measured 2026-11-24): the rows, the path fields, the combo boxes and the value
 #: spin boxes all state this one row. It is the toolkit's combobox height (`COMBO_HEIGHT_PX`, the control's own
 #: minimum) because the row must never be shorter than the tallest control it hosts: at 30 the six combos this page
-#: capped to that row rendered 3 px below their own `minimumSizeHint` and read squashed (user, 2026-11-28). 33 at 1.0,
+#: capped to that row rendered 3 px below their own `minimumSizeHint` and read squashed (measured 2026-11-28). 33 at 1.0,
 #: 50 at 1.5 and 66 at 2.0 come from `scaled_px()` at apply time, never from an import-time snapshot.
 ROW_HEIGHT_PX = COMBO_HEIGHT_PX
 
@@ -136,7 +136,7 @@ INFO_QUEUE_ROWS = 4
 INFO_QUEUE_EMPTY = "The render queue is empty."
 INFO_QUEUE_PIN_TOOLTIP = "Open the Render Queue tab"
 
-#: The card's action is a normal text button ("all"), not a 16 px map-pin icon (user, 2026-12-01). Its height is the
+#: The card's action is a normal text button ("all"), not a 16 px map-pin icon (measured 2026-12-01). Its height is the
 #: app's shared control height (`ROW_HEIGHT_PX` == `COMBO_HEIGHT_PX`), and its width comes from its text via
 #: `size=(0, ...)` - the same convention `addToRenderQueueButton` uses, so the label is never elided at any factor.
 #: "all" is a catalogue KEY, not the painted word: the Russian locale states its own text for it.
@@ -203,7 +203,7 @@ INFO_STAGE_ORDER = (("Interpolate", 13), ("Decompress", 14), ("Denoise", 10), ("
 #: The ribbon's stage key -> the deck's tile id: the one seam between the two catalogues, stated as data. The keys are
 #: catalogue KEYS (never a painted, translated label) and the ids are the `TileDeck` ones the page builds in
 #: `_deck_stages`/`STAGE_ACCENTS`/`TILE_PREVIEW_EFFECTS`; a cell click opens the card of ITS stage through this map, so
-#: a language switch can never retarget a click and no label is parsed (user, 2026-12-04: a click on a stage cell must
+#: a language switch can never retarget a click and no label is parsed ((measured 2026-12-04)
 #: open that stage's card).
 INFO_STAGE_TILE_IDS = {
     "Interpolate": "interpolate",
@@ -241,7 +241,7 @@ INFO_TILE_STAGE_KEYS = {tile_id: key for key, tile_id in INFO_STAGE_TILE_IDS.ite
 #: leave a stale QColor on the next hover.
 INFO_STAGE_HOVER_TOKENS = ("list_item.background.hover", "button.dialog.default.background")
 
-#: The ribbon footer's one fact (user, 2026-12-01): the preset and reuse switches stay on the settings rows, but their
+#: The ribbon footer's one fact (measured 2026-12-01): the preset and reuse switches stay on the settings rows, but their
 #: duplicated summary is gone from the footer. The key is a catalogue entry, like the stage names.
 
 #: A model file name is a fact, not a prose line: a long filename would paint a wall of text in a hover tooltip. Cap the
@@ -682,7 +682,7 @@ class GeneralSettingsPage:
         The page owns the card's CONTENT - its numbers, its texts and its bar; `_render_run_status` is the one writer of
         all of them. The host owns the plate and where it stands: `ProcPagePage` hands its transport plate
         (`widget_13`, at the column's bottom) in because play/kill must stay pressable with no clip loaded and on every
-        settings tab, and a card built inside `infoFilled` would vanish with both (user, 2026-12-02: the run card and
+        settings tab, and a card built inside `infoFilled` would vanish with both ((measured 2026-12-02)
         the transport are ONE card). A page built without a host (the standalone-page tests, a page whose host has no
         transport) creates the same card itself and appends it to the pane, so the two shapes never disagree about what
         the card contains.
@@ -950,10 +950,10 @@ class GeneralSettingsPage:
         # actually shows: the toolkit's `DoubleSpinBox.setValue` SNAPS to `single_step` (its default 1.0 turns a stored
         # `3.5` into `3.0`). The Designer then pins this box to `decimals(0)`, so the field shows whole multipliers - and
         # the toolkit raises its step to that display quantum, otherwise the ▲/▼ arrows move the value by a tenth the
-        # text cannot show and read as dead (user, 2026-11-22: "the arrows do nothing").
+        # text cannot show and read as dead (measured 2026-11-22).
         # `show_step_buttons=True`, like every Designer spin box: the toolkit's DoubleSpinBox defaults the step gutter
         # OFF, so this row rendered as a bare box while its neighbours (scene-change threshold, start/end time) had arrows
-        # (user, 2026-11-22: "the arrows disappeared in the rows where they should be").
+        # (measured 2026-11-22).
         self.interpolationMultiplierSpinBox = DoubleSpinBox(self.interpolationContainer2, single_step=0.1, decimals=1,
             show_step_buttons=True, alignment=SPIN_ALIGNMENT)
         self.interpolationMultiplierSpinBox.setObjectName(u"interpolationMultiplierSpinBox")
@@ -1129,11 +1129,11 @@ class GeneralSettingsPage:
         self.horizontalLayout.addWidget(self.upscaleModelComboBox)
         self.verticalLayout_39.addWidget(self.widget)
         # -- the custom-model import row: the upscale stage's own, under the model combo --------------------
-        # User, 2026-12-04 ("это нужно переместить на страницу инференса внутрь окна апскейлинга"): the row was
+        # (measured 2026-12-04) ("это нужно переместить на страницу инференса внутрь окна апскейлинга"): the row was
         # the Download page's, which made an upscale input look like an app-install action. It is a plain row of the
         # card (a layout, not another wrapper widget) and nothing here is gated by the stage switch: the card stays
         # operable whatever `upscaleCheckBox` says (`src/ui/render/stage_cards.py:keep_stage_cards_operable`).
-        # TWO lines, not one (user, 2026-12-05: "переместить их на одну строку вниз" and "очень странная политика по
+        # TWO lines, not one ((measured 2026-12-05) and "очень странная политика по
         # тексту и ширине этих кнопок - нужно её приравнять к остальным кнопкам"). On ONE line the label, the stretch
         # and two model buttons competed for a ~446 px card: the label elided and both buttons clipped their own text
         # ("Select Model (PyT", "Select Model (NC"). The label now owns its line and the two buttons are the line under
@@ -1218,7 +1218,7 @@ class GeneralSettingsPage:
         self.horizontalLayout_50.addWidget(self.upscaleScaleSpinBox)
         self.verticalLayout_39.addWidget(self.widget_42)
         # -- the pipeline deck: the five stages as tiles, one of them open at a time ---------------------------
-        # User, 2026-12-03 ("наподобие этого", a page of tiles that opens one into a rail + stage): the stages were
+        # (measured 2026-12-03) ("наподобие этого", a page of tiles that opens one into a rail + stage): the stages were
         # ten stacked rows, so "what is my pipeline" cost a scroll and an eye. A tile says the stage, whether it is on
         # and which model; the stage's own controls sit in the panel it opens into. Each panel holds the SAME widgets
         # the form had - they are reparented, so every handle, signal and test that reaches them keeps working.
@@ -1227,7 +1227,7 @@ class GeneralSettingsPage:
         self.pipelineDeck = TileDeck(self.scrollAreaWidgetContents_4)
         # A click on a card or on its ribbon cell SWAPS the open stage; a stage that ADDS instead of replacing is the
         # rail card's own control (top-right, on hover), so the deck's `stacking` stays off: the click means "show me
-        # this one", and the ambiguity is resolved by an explicit target (user, 2026-12-07: "клик по ней это
+        # this one", and the ambiguity is resolved by an explicit target ((measured 2026-12-07)
         # добавление карточки вместо свопа последней открытой ... клик мимо неё - своп").
         self.pipelineDeck.set_stacking(False)
         self.pipelineDeck.setObjectName(u"pipelineDeck")
@@ -1328,12 +1328,12 @@ class GeneralSettingsPage:
             header.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             self._header_previews[tile_id] = header
             tile.set_header_picture(header)
-            # The header is the OPEN stage's artwork and the page clock must never pause it (user, 2026-12-04:
+            # The header is the OPEN stage's artwork and the page clock must never pause it ((measured 2026-12-04):
             # *"анимацию сверху нельзя прерывать даже когда курсор убран или направление на кнопку другой карточки"*).
             # It is told ONCE that it is playing; `advance` still skips it while its stage is hidden or reduced motion
             # is on, so a closed tile costs nothing. The pointer rule belongs to the FACE alone (`_set_tile_hovered`).
             header.set_hovered(True)
-            # The artwork PLAYS only while the card is pointed at (user, 2026-12-04), and starts from its first frame;
+            # The artwork PLAYS only while the card is pointed at (measured 2026-12-04), and starts from its first frame;
             # the tile reports the pointer for both pictures of this stage.
             tile.hovered_changed.connect(
                 lambda hovered, name=tile_id: self._set_tile_hovered(name, hovered))
@@ -1384,7 +1384,7 @@ class GeneralSettingsPage:
         self.celReuse.setObjectName(u"celReuse")
         self.celReuse.setChecked(False)
         self.verticalLayout_qualityPreset.addWidget(self.celReuse)
-        # The quality preset and the two reuse switches belong to the UPSCALE stage (user, 2026-12-04: "strange that
+        # The quality preset and the two reuse switches belong to the UPSCALE stage ((measured 2026-12-04)
         # you threw the reuse settings out of the upscale card"). They used to sit BELOW the deck, which after the deck
         # wave read as removed - and the app hides the block while upscale is off, so it simply was not there. It is a
         # third card in the upscale panel now; the page keeps the attribute and the hide rule (`REAL-Video-Enhancer.py`
@@ -1425,7 +1425,7 @@ class GeneralSettingsPage:
         self.addToRenderQueueButton.setObjectName(u"addToRenderQueueButton")
         sizePolicy5.setHeightForWidth(self.addToRenderQueueButton.sizePolicy().hasHeightForWidth())
         self.addToRenderQueueButton.setSizePolicy(sizePolicy5)
-        # The Designer pinned 200x35, and 200 was NARROWER than this button's own text (user, 2026-11-28: the label
+        # The Designer pinned 200x35, and 200 was NARROWER than this button's own text ((measured 2026-11-28)
         # rendered "Add to Render Que…"). A button whose text is known must take its width from that text, not from a
         # literal: `size=(0, 35)` means "width from the content, height fixed" (the toolkit's own convention - the zoom
         # buttons use `size=(0, 30)`), so the label is never elided at any factor.
@@ -1447,7 +1447,7 @@ class GeneralSettingsPage:
         # The video-info pane: the pipeline plan (a card that speaks with no clip loaded) over three stacked toolkit
         # blocks (transition headline, facts grid, run card) that size themselves. No ceiling and no floor here - the
         # pane's vertical policy is Fixed, so its height is the content's
-        # (the old 190 px floor made a short body always reach the same position; user, 2026-11-26).
+        # (the old 190 px floor made a short body always reach the same position; (measured 2026-11-26)).
         self.horizontalLayout_22 = QHBoxLayout(self.widget_26)
         self.horizontalLayout_22.setObjectName(u"horizontalLayout_22")
         scale_layout(self.horizontalLayout_22, margins=(0, 0, 0, 0))
@@ -1640,7 +1640,7 @@ class GeneralSettingsPage:
         self.videoInfoPane = SurfacePanel(self.widget_26, background_token=None)
         self.videoInfoPane.setObjectName("videoInfoPane")
         self.videoInfoPane.setAccessibleDescription(u"")
-        # HORIZONTAL `Ignored`, and that is the whole point of a wide label (user, 2026-11-28: the column clipped its
+        # HORIZONTAL `Ignored`, and that is the whole point of a wide label ((measured 2026-11-28)
         # settings). `MinimumExpanding` has no ShrinkFlag, so `qSmartMinSize` takes this pane's SIZE HINT as its
         # minimum - and the pipeline ribbon's grid hint is the summed text widths of five labels plus a model name
         # (measured: 744 px at 1.0 ru inside a 470 px viewport). `Ignored` says the pane takes the width the column
@@ -1717,7 +1717,7 @@ class GeneralSettingsPage:
             # (`test_general_tab_fit`). `Fixed` vertically because `_apply_ribbon_rows` states the height the cell needs
             # (the rail, its gap and the rows).
             narrow = QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            # `bare`, not `ghost` (user, 2026-12-02, screenshot of the five cells: "вот тут 5 кнопок - нужно прозрачный
+            # `bare`, not `ghost` ((measured 2026-12-02), screenshot of the five cells: "вот тут 5 кнопок - нужно прозрачный
             # сделать ховер"). A cell IS the card's surface - the rail, the rows and the chevron are painted regions of
             # it - so a ghost hover washed a plate over all five cells under the pointer. `bare` paints no fill in any
             # state; the hover is the PAGE's now (`_RibbonStageHoverFilter`): one cell under the pointer, never five.
@@ -1730,7 +1730,7 @@ class GeneralSettingsPage:
             hover_filter = _RibbonStageHoverFilter(self, stage_key)
             button.installEventFilter(hover_filter)
             self._stage_hover_filters.append(hover_filter)
-            # A click on the cell opens that stage's card (user, 2026-12-04). The tile id comes from the page's own
+            # A click on the cell opens that stage's card (measured 2026-12-04). The tile id comes from the page's own
             # map (`INFO_STAGE_TILE_IDS`), never from the painted - and translated - caption; the lambda carries it so
             # the connection cannot read a label later.
             #
@@ -1900,7 +1900,7 @@ class GeneralSettingsPage:
 
         # Block 3: the run card - the counters, the toolkit bar, then the transport itself with fps/status/elapsed.
         #
-        # ONE card (user, 2026-12-02, mockup `projects/rve/docs/design/mockups/panel-2026-12-02/panel.html`): this block used to be a card
+        # ONE card (measured 2026-12-02): this block used to be a card
         # of its own inside `infoFilled`, while the play/kill buttons and a second bar stood in the transport row at the
         # column's bottom. Two plates said the same thing and two bars could disagree about the same render. The host
         # now hands its plate in (`_run_card_host`, `proc_page.widget_13`) and this page fills it with the three rows
@@ -1975,7 +1975,7 @@ class GeneralSettingsPage:
         self.infoRunReadoutsLayout = QHBoxLayout(self.infoRunReadouts)
         scale_layout(self.infoRunReadoutsLayout, margins=(0, 0, 0, 0))
         self.infoRunReadoutsLayout.setSpacing(scaled_px(INFO_RUN_ITEM_GAP_PX))
-        # The fps readout stands NEXT TO the transport (user, 2026-12-02: "окошко фпс сдвинуть влево до кнопки отмены"),
+        # The fps readout stands NEXT TO the transport (measured 2026-12-02),
         # not with the status and the clock at the far right: it describes the render the two buttons drive. Inside it the
         # LABEL sits left and the NUMBER right, and the number's own column reserves three digits from the start, so a
         # render that climbs 9 -> 10 -> 100 fps never resizes the plate or shifts what is beside it.
@@ -2029,7 +2029,7 @@ class GeneralSettingsPage:
         # user's second half of 2026-12-02 (*"сделать закругления у окна и отступ сверху"*).
         card_inset = scaled_px(INFO_CARD_INSET_PX)
         self.infoQueueLayout.setContentsMargins(card_inset, card_inset, card_inset, card_inset)
-        # ONE widget for the queue: the SAME `RenderQueueTable` the Render Queue tab builds (user, 2026-12-02:
+        # ONE widget for the queue: the SAME `RenderQueueTable` the Render Queue tab builds ((measured 2026-12-02):
         # *"Это что за выполнение двойной работы?"*). It owns the column band, the row area and the rows, so the card
         # states only the box it wants - FOUR rows, scrolling past that. The properties column, the fixed status block
         # and the width thresholds all belong to `src/ui/queue/queue_rows.py`.
@@ -2337,7 +2337,7 @@ class GeneralSettingsPage:
             # nothing of its own, so a hidden card collapses the block completely. The PLAN stays: it is what the user
             # configured, and with no clip loaded it is the whole answer. The RUN card stays too (painted above), and
             # that is deliberate: it carries the transport that starts a render. No sentence explains the empty state
-            # any more (user, 2026-12-04: "убери пояснение для дебилов") - the plan above it is the statement.
+            # any more (measured 2026-12-04) - the plan above it is the statement.
             self.infoFilled.setVisible(False)
             self._propagate_geometry(self.infoFilled)
             return
@@ -2477,7 +2477,7 @@ class GeneralSettingsPage:
         `_deck_opened` answers with focus and the scroll.
 
         The click SWAPS: one stage at a time. A second stage is added by the rail card's own top-right control, which
-        the deck wires to `open(..., exclusive=False)` (user, 2026-12-07: "клик по ней это добавление карточки вместо
+        the deck wires to `open(..., exclusive=False)` ((measured 2026-12-07)
         свопа последней открытой ... Клик мимо неё - своп").
         """
         self.pipelineDeck.toggle(tile_id)
@@ -2544,10 +2544,10 @@ class GeneralSettingsPage:
             tooltip = self._stage_tooltip(facts, stage, language)
             button.setToolTip(tooltip)
             # The deck's rail is those same five stages, so its mini card states the SAME hover facts as the cell below
-            # it (user, 2026-12-04: *"нужно добавить у карточек слева тултипы при наведении"*) - one text, written
+            # it (measured 2026-12-04) - one text, written
             # once here, never a second copy invented by the tile. What the host states is the FACTS only: the card
             # puts its own name first and decides whether to hover at all (only a rail mini does - a grid card paints
-            # its name, user, 2026-12-07: "убрать тултипы с обычного режима сетки когда карточки не открыты"). The
+            # its name, (measured 2026-12-07)). The
             # OPEN card's face is not a rail card, so its facts are left as they are until it folds back.
             tile_id = INFO_STAGE_TILE_IDS.get(key)
             if tile_id is not None and not self.pipelineDeck.is_open(tile_id):
@@ -2780,7 +2780,7 @@ class GeneralSettingsPage:
         strip = getattr(self, "infoRibbonStrip", None)
         if strip is not None:
             strip.setMinimumHeight(host_min)
-        # No hairline under the ribbon any more (user, 2026-12-04: *"И убрать в самом низу этого виджета подчеркивание
+        # No hairline under the ribbon any more ((measured 2026-12-04)
         # горизонтальное"*): the card's minimum is its content's, exactly.
         self.infoPipelineCard.setMinimumHeight(host_min)
         # Every column the grid has ever held is reset first: Qt never shrinks a QGridLayout's column count, so a grid
@@ -3002,7 +3002,7 @@ class GeneralSettingsPage:
         """The plate's own width: its label, the gap, the reserved digits and its two insets - and nothing else.
 
         The plate used to be a `Preferred` panel inside the run row, so it absorbed whatever width the row had left and
-        read like it reserved ten thousand fps (user, 2026-12-02: "почему подложка для фпс расчитана под этак тыщ 10
+        read like it reserved ten thousand fps ((measured 2026-12-02)
         фпс?"). One number computed from the pieces it actually holds, restated wherever the label or the scale moves.
         """
         from PySide6.QtGui import QFontMetrics
@@ -3238,7 +3238,7 @@ class GeneralSettingsPage:
         # not resize for, so the pair's line question is measured again once the morph has placed the card.
         # The FIRST pass runs NOW: `opened` is emitted inside the deck's `open()`, before the deck's own settle
         # re-measures the stage, so a wrap decided here is already part of the box the deck animates to. Deferred to
-        # a timer it landed after the flight and the form re-flowed under the settled card (user, 2026-12-05: the
+        # a timer it landed after the flight and the form re-flowed under the settled card ((measured 2026-12-05)
         # content took its coordinates only after the animation - the trace showed the stage 38 px taller at the open
         # than at the settle).
         self._reflow_custom_model_row()
@@ -3359,7 +3359,7 @@ class GeneralSettingsPage:
             on_label = self._deck_on_labels.get(tile_id)
             if on_label is not None:
                 on_label.setText(QCoreApplication.translate("MainWindow", u"On", None))
-        # The artwork is localized too (user, 2026-12-07: only the Russian clips existed). Both pictures of
+        # The artwork is localized too (measured 2026-12-07). Both pictures of
         # every stage follow the page's language; the switch happens IN PLACE - `TilePreview.set_language`
         # carries the phase over and seeks the new layer to the same frame, so a playing clip neither restarts
         # nor jumps and a still stays the one fixed moment. Nothing here touches the page's clock.

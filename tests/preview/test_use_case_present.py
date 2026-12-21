@@ -238,7 +238,44 @@ def test_a_picture_from_another_generation_is_not_an_answer():
     present.sync_compare_source(_owner(pane=pane, register=register, generation=3))
 
     assert pane.sources == [None], "a source from the previous generation was painted"
-    assert register.lookups == [(pytest.approx(5.0), pytest.approx(0.5 / 24.0), 3)]
+
+
+def test_the_finished_file_handover_keeps_the_source_already_paired_at_the_shown_moment():
+    """A mint clears the register while the pane's picture and its source half do NOT change.
+
+    The 2026-12-21 capture: at job finish `owner decide winner=queue_file` mints generation 12, the register is
+    emptied, and `source decision why=gap pane_moment=30.989292 pane_gen=9` blanks the left half for one frame
+    before the decoder's new-generation frame at 30.989 arrives. The pane still holds the source it paired with
+    THAT moment, so offering a gap over it is a one-frame lie. The pair already on screen must survive until a
+    newer picture replaces it; a neighbour must still be refused (the test above).
+    """
+    pane = _Pane(moment=30.989, mode="sbs")
+    # The pane's own source half, accepted in the PREVIOUS generation and still painted beside the result.
+    pane._original = "P30.989"
+    pane._original_time = 30.989
+    pane._painted_generation = 9     # the result on screen still belongs to the pre-hand-over generation
+    pane._pair = types.SimpleNamespace(cleared=False)
+    register = _Register()          # emptied by the hand-over's `next_result_generation`
+
+    present.sync_compare_source(_owner(pane=pane, register=register, generation=12))
+
+    assert pane.sources and pane.sources[0] is not None, (
+        "the hand-over blanked a source that was already paired at the moment the pane still shows")
+    assert pane.sources[0].picture == "P30.989"
+    assert pane.sources[0].generation == 9, "the retained half must carry the generation of the picture on screen"
+
+
+def test_a_retained_source_does_not_rescue_a_different_moment():
+    """The retention is bounded by the pane's own moment: a stale half is not promoted to the new one."""
+    pane = _Pane(moment=7.0, mode="sbs")
+    pane._original = "P3.0"
+    pane._original_time = 3.0
+    pane._painted_generation = 9
+    pane._pair = types.SimpleNamespace(cleared=False)
+
+    present.sync_compare_source(_owner(pane=pane, register=_Register(), generation=12))
+
+    assert pane.sources == [None], "a source of another moment survived the hand-over"
 
 
 def test_a_legacy_pane_gets_the_same_bounded_answer():

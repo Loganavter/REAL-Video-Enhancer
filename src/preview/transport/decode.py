@@ -172,6 +172,11 @@ class VideoDecoder(QObject):
         #: A CLOSE-FORWARD jump: answered by decoding the frames between the read position and the target instead of
         #: rewinding to a keyframe (see `seek`).
         self._pending_step: float | None = None
+        #: Which rounding a pending seek/step uses. Playback keeps the FLOOR (the frame the position lands in); a
+        #: reposition after a one-shot still keeps the CEIL, so the decoder stands on the SAME frame the still painted
+        #: instead of its one-frame neighbour (2026-12-21: `landed=139.473` against a painted `139.512`).
+        self._pending_exact = False
+        self._pending_step_exact = False
         #: A one-off decode request ("the original at this PTS"), independent of the play position.
         self._request: float | None = None
         self._pumps = 0
@@ -201,6 +206,13 @@ class VideoDecoder(QObject):
 
     def open(self, path: str) -> bool:
         """Open the container and report the stream's shape through `opened`."""
+        # A caller on another thread (the GUI) must not touch the container beside a running pump: queue the
+        # call onto the decoder's own event loop and wait for its answer, which is what this method returns.
+        if self._invoke_control("_rve_open_sync", (str, str(path))):
+            error = getattr(self, "_rve_open_error", None)
+            if error is not None:
+                raise error
+            return bool(getattr(self, "_rve_open_result", False))
         try:
             import av
         except ImportError:
@@ -277,10 +289,20 @@ class VideoDecoder(QObject):
 
     def close(self) -> None:
         """Stop, release the container and forget every pending action."""
+        # Queued onto the decoder's thread when it is running: a GUI close must not pull the container out from
+        # under a pump. A thread that has already stopped has no pump left to race, so the direct body is safe.
+        if self._invoke_control("_rve_close_sync"):
+            error = getattr(self, "_rve_close_error", None)
+            if error is not None:
+                raise error
+            return
         self._playing = False
         self._pump_pending = False
         self._held = None
         self._pending_seek = None
+        self._pending_step = None
+        self._pending_exact = False
+        self._pending_step_exact = False
         self._request = None
         self._origin = 0.0
         self._media_origin = None
@@ -298,6 +320,8 @@ class VideoDecoder(QObject):
 
     def play(self) -> None:
         """Start (or resume) playback; after the end of the file, restart from the beginning."""
+        if self._dispatch_control("_rve_play"):
+            return
         if self._container is None:
             self.error.emit("play() called before open()")
             return
@@ -314,27 +338,38 @@ class VideoDecoder(QObject):
 
     def pause(self) -> None:
         """Stop presenting; the position is frozen and the next `play` resumes from it."""
+        if self._dispatch_control("_rve_pause"):
+            return
         if not self._playing:
             return
         self._clock.pause(time.monotonic())
         self._playing = False
 
-    def seek(self, seconds: float) -> None:
+    def seek(self, seconds: float, *, exact: bool = False) -> None:
         """Jump to `seconds`: forward from the read position when it is CLOSE AHEAD, else a keyframe rewind.
 
         A strip DRAG sends a press per movement, and every press used to rewind to its keyframe and walk back - the
         expensive half of a 4K seek (measured 2026-12-03: 59 frames, 1.3 s with slice threading). When the target is
         ahead of the read position and inside the cheap window, `_step_and_publish` decodes only the frames between
         the two moments, which is the same picture for a fraction of the work.
+
+        ``exact=True`` picks the FIRST frame at or after `seconds` (the one-shot/`-ss` ceil) instead of the LAST one
+        at or before it (playback's floor). Only a caller that just painted a one-shot still should ask for it: the
+        decoder then stands on the frame the picture on screen came from, not on the neighbour before it. The flag
+        names a rounding, not a new seek route - playback and ordinary presses keep the floor.
         """
+        if self._dispatch_control("_rve_seek", (float, float(seconds)), (bool, bool(exact))):
+            return
         if self._container is None:
             self.error.emit("seek() called before open()")
             return
         target = self._clamp(seconds)
         self._held = None
         self._at_eof = False
+        self._pending_exact = bool(exact)
         position = self._decode_pts - self._origin
-        if self._packed and not self._playing and forward_walk_is_cheap(position, target, self._interval):
+        if self._packed and not self._playing and not exact \
+                and forward_walk_is_cheap(position, target, self._interval):
             self._kick_step(target)
             return
         self._pending_seek = target
@@ -346,6 +381,8 @@ class VideoDecoder(QObject):
 
     def set_trace(self, on: bool) -> None:
         """Enable the `trace` signal (level 2). The receiver must live in the GUI thread - the emit crosses threads."""
+        if self._dispatch_control("_rve_set_trace", (bool, bool(on))):
+            return
         self._trace_on = bool(on)
 
     def request_frame(self, seconds: float, *, exact: bool = False, seek: bool = True,
@@ -356,10 +393,16 @@ class VideoDecoder(QObject):
         from the current read position instead of rewinding to a keyframe - the difference is measured, not stylistic:
         on a 1440p HEVC source an exact request with the rewind costs a median of 176 ms (p95 321) against 12.5 ms for
         one frame decoded in sequence (48 frames in 0.60 s, an 80 fps ceiling), and a compare asks once per playhead
-        step. At the old price the pair ran at a quarter of real time and arrived in two halves (user, 2026-11-26:
-        "прям видно как сначала один рисуется, а затем другой - при воспроизведении ещё хуже"). A target BEHIND the read
+        step. At the old price the pair ran at a quarter of real time and arrived in two halves (measured 2026-11-26). A target BEHIND the read
         position still rewinds, so a press/scrub is unchanged.
         """
+        if self._dispatch_control("_rve_request_frame",
+                                  (float, float(seconds)), (bool, bool(exact)), (bool, bool(seek)),
+                                  (bool, bool(span)), (float, max(0.0, float(tail_s)))):
+            if self._trace_on:
+                self.trace.emit(f"request at={float(seconds):.3f} seek={int(bool(seek))} span={int(bool(span))} "
+                                f"ms={self._since_open()}")
+            return
         if self._container is None:
             self.error.emit("request_frame() called before open()")
             return
@@ -440,11 +483,13 @@ class VideoDecoder(QObject):
             if self._pending_step is not None:
                 target, self._pending_step = self._pending_step, None
                 # `announce=True`: a seek keeps the playback rounding - the last frame at or before the target.
-                self._step_and_publish(target, announce=True)
+                self._step_and_publish(target, announce=True, exact=self._pending_step_exact)
+                self._pending_step_exact = False
                 continue
             if self._pending_seek is not None:
                 target, self._pending_seek = self._pending_seek, None
-                self._seek_and_publish(target)
+                self._seek_and_publish(target, announce=True, exact=self._pending_exact)
+                self._pending_exact = False
                 continue
             break
 
@@ -620,6 +665,15 @@ class VideoDecoder(QObject):
                 break
             self._rewind_walk.append(item)
             if announce:
+                if exact:
+                    # A reposition after a one-shot still: the FIRST frame at or after the target, the same rule
+                    # ffmpeg's `-ss` used for the picture already on screen. The playback floor would land one
+                    # frame BEFORE it and the pane would later adopt that neighbour (2026-12-21).
+                    if frame_at_or_after(item[1], target, tolerance=0.0):
+                        published = item
+                        break
+                    fallback = item
+                    continue
                 if not frame_belongs_to(item[1], target):
                     # First frame after the name: it belongs to the next playback tick, not to this seek's result.
                     self._held = self._pack_item(item)
@@ -869,9 +923,10 @@ class VideoDecoder(QObject):
             target = min(target, self._duration)
         return target
 
-    def _kick_step(self, target: float) -> None:
+    def _kick_step(self, target: float, *, exact: bool = False) -> None:
         """Ask for a CLOSE-FORWARD seek: the pump decodes to `target` from where it is, no keyframe rewind."""
         self._pending_step = float(target)
+        self._pending_step_exact = bool(exact)
         self._kick()
 
     def _kick(self) -> None:
@@ -887,3 +942,78 @@ class VideoDecoder(QObject):
             return
         self._pump_pending = True
         QTimer.singleShot(int(delay_ms), self, self._pump)
+
+    # -- cross-thread control dispatch -------------------------------------------------------------
+
+    def _dispatch_control(self, slot: str, *specs) -> bool:
+        """Queue one control slot on the decoder's own thread when a caller stands on another one.
+
+        Every public control (play/pause/seek/request_frame/set_trace) is called from the GUI by the page and
+        the use cases while the pump runs on the decoder's QThread. Mutating `_playing`, `_pending_seek` or
+        `_request` here and calling `_kick` across the boundary races the pump; one queued slot per call keeps
+        every mutation on the thread that owns it. False means "you are already on the owner thread (or it is
+        not running) - run the body here".
+        """
+        try:
+            owner = self.thread()
+        except Exception:
+            owner = None
+        if owner is None or QThread.currentThread() is owner or not owner.isRunning():
+            return False
+        from PySide6.QtCore import Q_ARG
+
+        args = [Q_ARG(kind, value) for kind, value in specs]
+        QMetaObject.invokeMethod(self, slot, Qt.ConnectionType.QueuedConnection, *args)
+        return True
+
+    def _invoke_control(self, slot: str, *specs) -> bool:
+        """Blocking form for open/close: run the slot on the decoder's thread and wait for its answer."""
+        try:
+            owner = self.thread()
+        except Exception:
+            owner = None
+        if owner is None or QThread.currentThread() is owner or not owner.isRunning():
+            return False
+        from PySide6.QtCore import Q_ARG
+
+        args = [Q_ARG(kind, value) for kind, value in specs]
+        QMetaObject.invokeMethod(self, slot, Qt.ConnectionType.BlockingQueuedConnection, *args)
+        return True
+
+    @Slot(str)
+    def _rve_open_sync(self, path: str) -> None:
+        self._rve_open_error = None
+        try:
+            self._rve_open_result = bool(self.open(str(path)))
+        except BaseException as exc:  # noqa: BLE001 - handed back to the caller's try/except, never swallowed
+            self._rve_open_error = exc
+            self._rve_open_result = False
+
+    @Slot()
+    def _rve_close_sync(self) -> None:
+        self._rve_close_error = None
+        try:
+            self.close()
+        except BaseException as exc:  # noqa: BLE001 - handed back to the caller
+            self._rve_close_error = exc
+
+    @Slot()
+    def _rve_play(self) -> None:
+        self.play()
+
+    @Slot()
+    def _rve_pause(self) -> None:
+        self.pause()
+
+    @Slot(float, bool)
+    def _rve_seek(self, seconds: float, exact: bool) -> None:
+        self.seek(float(seconds), exact=bool(exact))
+
+    @Slot(bool)
+    def _rve_set_trace(self, on: bool) -> None:
+        self.set_trace(bool(on))
+
+    @Slot(float, bool, bool, bool, float)
+    def _rve_request_frame(self, seconds: float, exact: bool, seek: bool, span: bool, tail_s: float) -> None:
+        self.request_frame(float(seconds), exact=bool(exact), seek=bool(seek),
+                           span=bool(span), tail_s=float(tail_s))

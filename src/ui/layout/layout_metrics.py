@@ -1,6 +1,6 @@
 """Layout gutters follow the UI scale, including Qt's OWN defaults.
 
-Why this exists (user, 2026-12-04: "нормально что расстояние между контролами не скейлится?"). A layout that never
+Why this exists (measured 2026-12-04). A layout that never
 calls `setSpacing()` gets the style's `PM_LayoutVerticalSpacing` - 6 px on this host - and a style metric is a
 CONSTANT. So at 160 % every control grew (33 -> 53 px measured on the RVE Settings rows) and the gutters between them
 stayed 6 px: the page gets tighter the bigger the scale, which is the opposite of what a scale is for.

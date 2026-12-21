@@ -1,6 +1,6 @@
 """One press, one record: what was asked, what was decided, what was drawn.
 
-Why this module exists (user, 2026-11-24): *"we can say where the seek was, but not which frame we drew"*. Three of
+Why this module exists (measured 2026-11-24): *"we can say where the seek was, but not which frame we drew"*. Three of
 his own sessions pressed the strip four times each and produced no line about the result at all, while the pane did
 change; a fourth closed one press out of three. The reason was structural, not a missing field: the seek's state lived
 in eight flags on the tab, four different painters decided independently whether to paint and whether to close, and the

@@ -2,14 +2,14 @@
 
 The pixel-format combo is a toolkit `ComboBox`; its field painting and its pooled dropdown rows
 belong to the toolkit, so this host-side helper draws OVER them instead of inside them - the same
-shape BlinkTable uses for its Find Action highlight (`ui/actions/widget_pulse.py`: a transparent
+shape the sibling app uses for its Find Action highlight (`ui/actions/widget_pulse.py`: a transparent
 overlay widget parented above the target, and `combo_reveal.py` pulses a dropdown row exactly this
 way). Two overlays, both mouse-transparent:
 
 * a frame child of the combo itself, stroked on the field's own rect - it follows the field through
   moves, resizes and scrolling with no tick at all, because a child shares its parent's geometry;
 * a wash over the recommended row, parented to the dropdown flyout (the rows' flyout ancestor, as in
-  BlinkTable). Rows are pooled slots that rebind on scroll, so while the dropdown is open a short
+  the sibling app). Rows are pooled slots that rebind on scroll, so while the dropdown is open a short
   timer re-derives the recommended row's rect and tooltip from `dropdown_row_widget()` - the tooltip
   must follow the ITEM, a pooled slot bound to another item must not keep it.
 
@@ -35,7 +35,7 @@ from sli_ui_toolkit.managers import scaled_px
 from ...media.encode_plan import PIXEL_FORMAT_ITEMS
 from ...media.video_probe import source_bit_depth
 
-#: How often the open dropdown's recommended row is re-derived. The pulse overlay in BlinkTable
+#: How often the open dropdown's recommended row is re-derived. The pulse overlay in the sibling app
 #: recomputes its rect on a timer for the same reason (a scrolling list moves the row under it).
 ROW_TICK_MS = 40
 
@@ -373,7 +373,7 @@ class ComboDepthWarning(QObject):
         return False
 
     def _flyout_for(self, slot) -> QWidget | None:
-        """The dropdown flyout that owns the row: the nearest flyout ancestor (BlinkTable's walk)."""
+        """The dropdown flyout that owns the row: the nearest flyout ancestor (the sibling app's walk)."""
         node = slot
         while node is not None:
             if getattr(type(node), "flyout_group", None):

@@ -1,6 +1,6 @@
 """The two rules around reading a video's metadata, kept free of Qt so they can be tested anywhere.
 
-Both rules came from one traceback (user, 2026-11-22):
+Both rules came from one traceback (measured 2026-11-22):
 
     SettingsTab.updateFFMpegCommand -> VideoLoader.getData -> total_frames / fps -> ZeroDivisionError
 

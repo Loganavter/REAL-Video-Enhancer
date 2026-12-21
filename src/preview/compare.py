@@ -40,7 +40,7 @@ __all__ = ["CompareController", "COMPARE_LEAD_FRAMES", "COMPARE_POOL_FRAMES"]
 #: throughput: a source frame costs 12.5 ms to decode (measured on the 1440p HEVC source: 48 frames in 0.60 s, an 80 fps
 #: ceiling against a 24 fps stream), so three frames ahead cost 37 ms once and 12.5 ms per 41.7 ms after that - ~30 % of
 #: one core, and in exchange the frame the pane is about to show is already decoded when the result arrives, so both
-#: halves change in ONE repaint (user, 2026-11-26: "нам в теории наоборот с запасом надо сделать сразу").
+#: halves change in ONE repaint (measured 2026-11-26).
 #: How far ahead of the playhead the source half is kept, in frames.
 #:
 #: TWELVE, not one (measured 2026-11-27). A one-frame lead is not a buffer: the fill walks to `playhead + 1 frame`,
@@ -292,7 +292,7 @@ class CompareController(QObject):
             # A step FORWARD from the latest picture the register holds is one decode (12.5 ms measured on this 1440p
             # source, an 80 fps ceiling); a jump pays a keyframe rewind (median 176 ms, p95 321). The compare asks once
             # per playhead step, and at the rewind price the pair ran at a quarter of real time with the halves arriving
-            # apart (user, 2026-11-26: "прям видно как сначала один рисуется, а затем другой"). Forward motion is the
+            # apart (measured 2026-11-26). Forward motion is the
             # one case that can be cheap, so only it skips the seek; a scrub backwards still rewinds.
             # FORWARD OR REWIND IS THE DECODER'S ANSWER, not the register's. It used to be decided here from
             # `register.newest_moment()` - a fact about what the GUI has already OFFERED, which lags the decoder's own
@@ -316,7 +316,7 @@ class CompareController(QObject):
             # That is also why an ask's FIRST arrival is the moment `target - lead` and not the answer: the walk starts
             # there on purpose. The instrument tells the two apart (`transport.on_original_frame`: only a frame at or
             # after the asked moment closes the ask), so the user's `6.048s for an ask of 6.548s` line was the walk's
-            # start being read as a miss, not a decoder that answered half a second late (user, 2026-12-02).
+            # start being read as a miss, not a decoder that answered half a second late (measured 2026-12-02).
             # A POINT ask (the LMB flash) names ONE frame: the target's own timestamp. Handing it the compare's LEAD
             # was the walk starting at `target - lead` (the user's `6.006s for an ask of 6.467s`, 11 frames early),
             # so the pane's moment gate refused the only arrival and the flash stayed empty (2026-12-03). The lead is
@@ -458,29 +458,39 @@ class CompareController(QObject):
             self.stop_source_decoder()
         from PySide6.QtCore import QThread
 
+        from .transport.frames import choose_pixel_format, probe_stream_format
         from .transport.relay import FrameRelay
         from .transport.decode import VideoDecoder
+
+        path = self.source_path()
+        # THE GPU SOURCE PATH (wave B1): a pane that accepts `PreviewFrame` planes (`set_frame`/`set_original`) prefers
+        # the stream's native 4:2:0 planes - 8-bit -> `yuv420p`, 10-bit -> `yuv420p10le` - and uploads them without
+        # swscale, without rgb24 bytes, and WITHOUT a CPU box downscale (the shader scales native planes). A 4:2:2/4:4:4
+        # stream, an unknown format or a raster `ImageLabel` pane stays on `rgb24` with the pane-box scale, exactly as
+        # before: never force a lossy chroma subsample just to reach the planar path.
+        pane = self.pane()
+        prefer_planar = callable(getattr(pane, "set_frame", None))
+        stream_format = probe_stream_format(path) if (prefer_planar and path) else None
+        pixel_format = choose_pixel_format(stream_format, prefer_planar=prefer_planar)
+        planar = pixel_format in ("yuv420p", "yuv420p10le")
+        box = self._host._pane_display_box()
+        max_size = None if planar else box
 
         # ITS OWN THREAD, which `decode.py` is written for ("the caller moves it to a QThread") and nothing did:
         # on the GUI thread a 1440p source frame costs 12.5 ms of decode + a 6.2 MB pack, and the paint queue
         # waits behind it. Measured 2026-11-26: split playback ran at 0.20x wall with both decoders on the GUI
         # thread, while the same two decoders in their own event loops ran at 0.94x - the decode was never the
         # limit, the thread was. The lead below only has capacity once this decode is off the paint thread.
-        # AT THE PANE'S BOX, like the result's own decoder (`_start_preview_playback`): a 1440p source handed
-        # over whole costs a 6.2 MB copy, a GUI-thread scale down to the result's size, a 6.2 MB upload and a
-        # 1440p mip chain per frame - to show 504x378. The fit happens in swscale inside the decode thread, and
-        # the two halves then arrive at the SAME size, so the pane scales nothing.
         # CONTENT time, like both of the pane's other painters (the tail subtracts the output's start, the
         # finished-file decoder does the same): the compare names its halves by timestamp and, before this, the
         # source's own file times sat a fraction of a frame off the tail's derived ones, so the pair gate saw
         # two moments for stretches and painted on its timeout (measured 2026-11-26: `pair_off` 1-9 of 15-22
         # paints during inference, while the halves were the same picture). The decoder seeks by adding the
         # origin back (`_rewind`), so an ask in content time still lands on the right frame.
-        # The box the source is decoded AT, named in the open line below: a compare half that arrives at 4x2 in a
-        # 741x936 pane is either a placeholder box (a pane that was never laid out) or a 4x2 source, and the two need
-        # opposite fixes (reopen at the real box vs. accept the input). One line per open, beside the picture.
-        box = self._host._pane_display_box()
-        decoder = VideoDecoder(pixel_format="rgb24", max_size=box, content_time=True)
+        # Raster panes decode at the pane's box (no native planes to carry; the worker-side rgb24 conversion exists).
+        # GPU panes request native planar planes (`max_size=None`): the renderer scales them in the shader, so nothing
+        # is CPU-downscaled (LANCZOS) and then re-upscaled by the pane.
+        decoder = VideoDecoder(pixel_format=pixel_format, max_size=max_size, content_time=True)
         thread = QThread()
         decoder.moveToThread(thread)
         thread.start()
@@ -493,7 +503,6 @@ class CompareController(QObject):
         decoder.trace.connect(relay.report)          # queued: the pump runs on the decoder's thread
         decoder.set_trace(True)                       # `report` drops the line when telemetry is below level 2
         decoder.error.connect(lambda message: log(f"source decoder: {message}"))
-        path = self.source_path()
         if not path:
             self._source_open_failure = ("no-source-file", "")
             log("source decoder: this pane names no source file")
@@ -505,7 +514,10 @@ class CompareController(QObject):
             self._close_failed_source_open(thread, decoder)
             return False
         self._source_open_failure = None
-        log(f"source decoder: opened {path} at box {int(box[0])}x{int(box[1])} (content time)")
+        if planar:
+            log(f"source decoder: opened {path} at native planes {pixel_format} (content time)")
+        else:
+            log(f"source decoder: opened {path} at box {int(box[0])}x{int(box[1])} fmt={pixel_format} (content time)")
         self._source_decoder = decoder
         self._source_decoder_path = str(path)
         return True

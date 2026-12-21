@@ -13,7 +13,7 @@ experiments.
 
 1. **One GPU job at a time.** Wrap every benchmark in the host GPU lock:
    ```bash
-   flock -n /var/tmp/opencode/gpu.lock <command>
+   flock -n /var/tmp/rve/gpu.lock <command>
    ```
    A second render or engine build on the card invalidates both numbers.
    `nvidia-smi` utilisation is not an idle check.

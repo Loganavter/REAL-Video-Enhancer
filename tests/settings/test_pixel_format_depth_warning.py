@@ -7,7 +7,7 @@ source in the list, and a tooltip on each. A choice DEEPER than the source stays
 nothing.
 
 The warning is drawn by a host-side overlay (`src/ui/widgets/combo_depth_warning.py`), the same
-shape as BlinkTable's Find Action pulse - the toolkit's ComboBox painting is untouched.
+shape as the sibling app's Find Action pulse - the toolkit's ComboBox painting is untouched.
 """
 
 from __future__ import annotations

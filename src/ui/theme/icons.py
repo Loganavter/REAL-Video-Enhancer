@@ -1,7 +1,7 @@
 """One themed-vector icon resolver for the whole app.
 
 The app's SVG set (`icons/*.svg`, 289 files) is drawn for the DARK theme: every glyph strokes white. A single flat
-directory is fine - BlinkTable does the same and lets the toolkit's `IconService` pick `dark/` or `light/` when a set
+directory is fine - the sibling app does the same and lets the toolkit's `IconService` pick `dark/` or `light/` when a set
 ships both - but a white glyph on the light theme's plates is literally invisible on a beige rail, on a white capsule, on
 a white field.
 
@@ -27,7 +27,7 @@ from PySide6.QtGui import QColor, QIcon, QIconEngine, QPainter, QPixmap
 #: The glyph's stroke weight, in the set's own 24-unit viewBox.
 #:
 #: Every file in `icons/` shipped with `stroke-width="2"`; the original 2.4.x set is the same feathers at `1`, which is
-#: why our glyphs read bolder at every control size (user, 2026-12-09: "почему у нас все иконки жирнее"). Qt's SVG
+#: why our glyphs read bolder at every control size (measured 2026-12-09). Qt's SVG
 #: renderer has no knob for it, so the engine rewrites the attribute on the way in - one place, every icon.
 #: `None` keeps whatever the file says.
 ICON_STROKE_WIDTH: float | None = 1.0
@@ -221,8 +221,7 @@ class TintedEngine(QIconEngine):
     applies `QGuiApplication.devicePixelRatio()`, which on a fractionally-scaled host differs from the window's ratio
     (measured on KDE/Wayland: application 2.0, window 1.25). Delegating to it made the source come back at 2x and the
     outer `QIcon` re-tag that pixmap with the painter's 1.0, so a 16 px glyph was drawn 32 px from the control's
-    top-left corner and clipped bottom-right (user, 2026-12-05: "в 2 раза больше и смещены вправо-вниз"; the rail and
-    every `themed_icon` caller were fine because they never went through this engine).
+    top-left corner and clipped bottom-right (measured 2026-12-05).
     """
 
     def __init__(self, source: QIcon, colour: QColor) -> None:

@@ -163,8 +163,8 @@ class RveSettingsPage:
             self.font_family.addItem(_family, _family)
         self.fontFamilyLayout.addWidget(self.font_family)
         self.verticalLayout_20.addLayout(self.fontFamilyLayout)
-        # The interface SCALE, the two rows above's sibling (user, 2026-12-04: "сделать как у blinktable").
-        # BlinkTable's control is a FREE slider over the factor, not a preset list: range 50..250 in hundredths (the
+        # The interface SCALE, the two rows above's sibling (measured 2026-12-04).
+        # the sibling app's control is a FREE slider over the factor, not a preset list: range 50..250 in hundredths (the
         # same 0.5..2.5 `UiScale.set_factor` clamps to), any step available, and a persistent readout of the actual
         # factor on the right. Copied rather than invented, so the two apps answer the same gesture the same way.
         # Applying and persisting is the shell's one path (`src/ui/shell/window.py`), which also restores it before any
@@ -188,7 +188,7 @@ class RveSettingsPage:
         self.ui_scale.setPageStep(10)
         self.ui_scale.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.uiScaleLayout.addWidget(self.ui_scale, 1)
-        # The readout BlinkTable keeps beside the track: the slider's VALUE is 50..250, which says nothing to a user;
+        # The readout the sibling app keeps beside the track: the slider's VALUE is 50..250, which says nothing to a user;
         # the factor does. A minimum width keeps the track's geometry stable as the text changes 1.00 -> 1.25.
         self.uiScaleValue = Text()
         self.uiScaleValue.setObjectName(u"uiScaleValue")

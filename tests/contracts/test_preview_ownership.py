@@ -10,7 +10,7 @@ roles:
 
 * `tab._result_generation` in `use_cases/job.py` - the page's FACT, written by its one mint;
 * `self._result_generation` in `src/jobs/render_job.py:128` - the canonical STORAGE, written at construction;
-* `_result_generation = _job_field(...)` in `src/ui/tabs/ProcessTab.py:1726` - a descriptor that only delegates.
+* `_result_generation = _job_field(...)` in `src/ui/tabs/ProcessTab.py:1722` - a descriptor that only delegates.
 
 The widget's own cache was renamed `_painted_generation` (W5b), so it is not a spelling of this fact any more.
 Only the first is a decision-time writer of the fact. The others are distinct receivers, each named in the
@@ -476,7 +476,7 @@ def test_the_three_generation_spellings_are_discovered_as_distinct_receivers():
     assert at("src.jobs.render_job", 128).receiver == "class:RenderJobController"
     # The widget's own cache was renamed `_painted_generation` (W5b), so the fourth spelling is gone from this fact:
     # what remains is the page's write, the canonical storage and the delegating descriptor.
-    assert at("src.ui.tabs.ProcessTab", 1726).receiver == "descriptor:ProcessTab"
+    assert at("src.ui.tabs.ProcessTab", 1711).receiver == "descriptor:ProcessTab"
     page_writers = {write.module for write in sites
                     if write.receiver == "page" and not write.construction and not write.descriptor}
     assert page_writers == {"src.preview.use_cases.job"}, page_writers

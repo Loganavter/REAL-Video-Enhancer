@@ -1,7 +1,7 @@
 """The window remembers its size, position and state across restarts.
 
 (2026-11-28) The behaviours are
-BlinkTable's (`src/utils/geometry.py`), not its code:
+the sibling app's (`src/utils/geometry.py`), not its code:
 
 * the NORMAL rect is what persists - closing maximized writes only the flag, so the size the user chose is not
   replaced by the screen-sized geometry the maximized window happens to show;

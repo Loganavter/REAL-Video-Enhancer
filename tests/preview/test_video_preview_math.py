@@ -95,7 +95,7 @@ def test_a_wheel_notch_scales_by_its_magnitude_not_by_the_event():
     """A burst and N separate notches must give the same zoom: the step is proportional to the delta.
 
     The surface used to multiply by a fixed 1.15 per EVENT, so one notch and an OS-coalesced burst of five looked the
-    same and every step was a 15 % jump - the "jerky" the user reported, against BlinkTable
+    same and every step was a 15 % jump - the "jerky" the user reported, against the sibling app
     (`ui/canvas_infra/viewport/zoom.py:135-147`: `1.1 ** (delta / 120)`). The per-notch step here is 1.2 rather than
     their 1.1 because the applied magnification is quantised to whole factors; with 1.1 a step would need four notches.
     """
@@ -129,7 +129,7 @@ def test_the_mip_chain_has_a_switch_so_an_ab_runs_on_one_build(monkeypatch):
 
 
 def test_the_zoom_is_continuous_and_nearest_covers_every_magnification():
-    """BlinkTable's rule: `Nearest` always, and a continuous scale - its own constant says why.
+    """the sibling app's rule: `Nearest` always, and a continuous scale - its own constant says why.
 
     The ladder that made nearest "honest" at whole factors also made one wheel notch do nothing and the next one
     double the picture; that is the jerky zoom the user reported ("рванное" = choppy, not jagged). Continuous plus
@@ -150,7 +150,7 @@ def test_magnified_views_sample_nearest_and_fitted_ones_do_not(surface):
     assert surface.zoom() == 2.0 and surface.samples_nearest() is True
     surface.set_zoom(1.87)
     assert surface.zoom() == pytest.approx(1.87), "the scale is continuous - no ladder"
-    assert surface.samples_nearest() is True, "BlinkTable's rule: nearest on every magnification"
+    assert surface.samples_nearest() is True, "the sibling app's rule: nearest on every magnification"
     surface.reset_view(actual_size=True)
     assert surface.samples_nearest() is True, "exactly 1:1 is a source pixel per screen pixel"
 
@@ -158,7 +158,7 @@ def test_magnified_views_sample_nearest_and_fitted_ones_do_not(surface):
 def test_a_fractional_pan_lands_on_the_device_pixel_grid(surface):
     """A NEAREST pan is stable because the drawn phase is rigid, not because the filter changes mid-gesture.
 
-    BlinkTable's live canvas pans a float uniform over a static bbox with a hardcoded NEAREST sampler and no
+    the sibling app's live canvas pans a float uniform over a static bbox with a hardcoded NEAREST sampler and no
     per-gesture blending; what keeps nearest from popping there is that the drawn picture only ever moves in whole
     device pixels. The pane now does the same: `_frame_rect()` snaps the DRAWN pan to the 1/dpr lattice while the raw
     `_pan` keeps the fraction, so the next event continues instead of being rounded away. Breaks it: a raw fractional

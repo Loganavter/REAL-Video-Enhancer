@@ -1,7 +1,7 @@
-"""The interface-scale control: BlinkTable's slider, in RVE's Settings.
+"""The interface-scale control: the sibling app's slider, in RVE's Settings.
 
 (2026-12-04) and then "лучше сделать контрол этого
-как у blinktable". BlinkTable's control is a FREE slider over the factor (range 50..250 hundredths, the same
+как у the sibling app". the sibling app's control is a FREE slider over the factor (range 50..250 hundredths, the same
 0.50..2.50 `UiScale.set_factor` clamps to) with a persistent readout of the factor beside the track — not a preset
 list. This file pins the same shape here: the row, the readout, the apply path, the drag/release split, and the
 startup restore.
@@ -98,12 +98,12 @@ def test_the_row_is_a_free_slider_over_the_factor(page):
     tab = page.rve_settings_page
     slider = tab.ui_scale
     assert slider.objectName() == "ui_scale"
-    # BlinkTable's range, in hundredths, and it must agree with the clamp `UiScale` enforces.
+    # the sibling app's range, in hundredths, and it must agree with the clamp `UiScale` enforces.
     assert (slider.minimum(), slider.maximum()) == (int(round(MIN_FACTOR * 100)), int(round(MAX_FACTOR * 100)))
     assert (slider.minimum(), slider.maximum()) == (int(UI_SCALE_MIN * 100), int(UI_SCALE_MAX * 100))
     assert slider.singleStep() > 0, "a keyboard user needs a step"
     assert tab.uiScaleLabel.text() == "Interface Scale"
-    # The readout is the factor, not the raw 50..250 step: this is what BlinkTable's hint_formatter does.
+    # The readout is the factor, not the raw 50..250 step: this is what the sibling app's hint_formatter does.
     assert tab.uiScaleValue.objectName() == "uiScaleValue"
 
 
@@ -141,7 +141,7 @@ def test_a_keyboard_step_moves_the_readout_and_waits_for_apply(page):
 
 
 def test_a_drag_moves_the_readout_and_applies_only_on_release(page, monkeypatch):
-    """One relayout per slider step would stutter under the pointer: BlinkTable applies at OK, RVE at release."""
+    """One relayout per slider step would stutter under the pointer: the sibling app applies at OK, RVE at release."""
     from src.ui.shell.window import MainWindowShell
 
     shell = _shell(page, ui_scale="1.00")

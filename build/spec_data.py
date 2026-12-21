@@ -79,6 +79,7 @@ def collect_tree(
     *,
     include_suffixes=None,
     include_names=None,
+    exclude_dirs=None,
 ):
     """Collect files under ``source_dir`` as ``(source_path, dest_dir)`` pairs.
 
@@ -96,6 +97,7 @@ def collect_tree(
         else {suffix.lower() for suffix in include_suffixes}
     )
     names = None if include_names is None else set(include_names)
+    excluded_dirs = set(exclude_dirs or ())
 
     collected = []
     for file_path in sorted(source_path.rglob("*")):
@@ -106,6 +108,8 @@ def collect_tree(
         if names is not None and file_path.name not in names:
             continue
         relative_parent = file_path.relative_to(source_path).parent
+        if excluded_dirs and any(part in excluded_dirs for part in relative_parent.parts):
+            continue
         dest = Path(dest_dir)
         if str(relative_parent) not in ("", "."):
             dest = dest / relative_parent
@@ -196,6 +200,18 @@ def collect_toolkit_data(toolkit_root):
             package_dir / "ui" / "widgets" / "composite" / "gpu_fill" / "shaders",
             "sli_ui_toolkit/ui/widgets/composite/gpu_fill/shaders",
             include_suffixes={".qsb"},
+        )
+    )
+    # The vendored markdown-it/mdurl sources live under sli_ui_toolkit/_vendor, a
+    # directory without __init__.py (a PEP 420 namespace package). collect_submodules
+    # cannot discover a namespace dir, so the frozen app crashed at HomeTab with
+    # "No module named 'sli_ui_toolkit._vendor'". Ship the tree as loose package files
+    # under sli_ui_toolkit/ so PathFinder resolves it from the frozen package __path__.
+    collected.extend(
+        collect_tree(
+            package_dir / "_vendor",
+            "sli_ui_toolkit/_vendor",
+            exclude_dirs={"__pycache__"},
         )
     )
     return collected

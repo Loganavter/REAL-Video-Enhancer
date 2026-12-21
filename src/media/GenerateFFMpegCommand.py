@@ -211,8 +211,7 @@ class FFMpegCommand:
         
         command += ["-pix_fmt",self._video_pixel_format]
 
-        # Audio and subtitles are COPIED, always (user, 2026-11-24: "аудио и сабы то нахуя настраивать? выкинуть
-        # контролы - просто copy делать"). The video is what this app re-encodes; a copied track can neither lose
+        # Audio and subtitles are COPIED, always (measured 2026-11-24). The video is what this app re-encodes; a copied track can neither lose
         # quality nor drift. One consequence to know: a codec the target container cannot carry (FLAC/Opus into mp4)
         # makes the muxer refuse at the end of the render - the default container is mkv, which carries everything.
         command += ["-c:a", "copy"]

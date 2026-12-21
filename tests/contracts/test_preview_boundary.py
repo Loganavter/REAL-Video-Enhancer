@@ -9,7 +9,7 @@ could not even be imported without the app's `cpuinfo`/`pypresence`. The four ga
 2. **Port contract** - a page read may only happen through `PreviewHostPort`, or from a module the shrink-only
    `ALLOWED_PAGE_READS` still lists. A read from an unlisted module fails; an entry a module no longer uses fails.
 3. **Port liveness** - every method on the port, and every page callback the package makes (`REPORTS`), has at least
-   one live caller in `src/`. A surface nobody uses is how BlinkTable's `TilePolicy` ended with 7 unread of 10 fields.
+   one live caller in `src/`. A surface nobody uses is how the sibling app's `TilePolicy` ended with 7 unread of 10 fields.
 4. **The cycle gate** - nothing under `src/preview` imports a tab module, function-body imports included.
 
 Each gate can be made red without touching the gate: (1) add `from ..Util import log` to a preview module; (2) add

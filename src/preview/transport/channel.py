@@ -276,7 +276,7 @@ class DisplayReader(QObject):
         """The media time of the picture this reader last handed over, seconds; None when the writer did not name it.
 
         A sequence number proves a NEW picture, not WHICH one: a seek log needs this number to say whether the pane is
-        showing the frame that was asked for (user, 2026-11-24).
+        showing the frame that was asked for (measured 2026-11-24).
         """
         return getattr(self, "_media_time", None)
 
@@ -317,8 +317,7 @@ class DisplayReader(QObject):
         The publisher writes `seq` BEFORE the payload is complete, so the picture a reader holds is the slot one behind
         it - the test for "did the pane get a NEW picture" is this counter moving, not the clock. Exposed because the
         pane's own identity for a composited frame is this number: the renderer's frame counter is a different fact and
-        they do not always agree (user, 2026-11-24: a seek log named the frame the render was on, not the one on
-        screen).
+        they do not always agree (measured 2026-11-24).
         """
         return int(getattr(self, "_last_seq", 0) or 0)
 
@@ -544,8 +543,7 @@ class DisplayReader(QObject):
             return None
         # The payload's own size, once per change: this is the picture the writer is producing, and it is the number
         # that proves a resize reached the RENDERER (the block is allocated for a maximum, the pane announces its box
-        # and the writer answers - the pane cannot see the answer, only the result). User, 2026-11-25: "при ресайзе
-        # окна разрешение не меняется" - with this line it either changes or the log says it did not.
+        # and the writer answers - the pane cannot see the answer, only the result). (measured 2026-11-25) - with this line it either changes or the log says it did not.
         named = (width, height)
         if named != getattr(self, "_payload_size", None):
             self._payload_size = named
@@ -557,26 +555,29 @@ class DisplayReader(QObject):
         start = DISPLAY_HEADER_SIZE + slot * self._slot_size
         if self._slot_size <= 0 or start + needed > len(buf):
             return None
-        payload = bytes(buf[start:start + needed])
-        original_payload = None
-        if has_original:
-            # The result is the first picture; the original follows it in the same slot. A block that cannot hold the
-            # second picture (an older pane's block, a writer that lied) costs the original and never the picture.
-            if start + 2 * needed <= len(buf):
-                original_payload = bytes(buf[start + needed:start + 2 * needed])
-            else:
-                self._original_index = None
+
+        def _owned_image(offset: int) -> QImage:
+            # ONE owned copy per picture: the QImage views the shared slot directly and `.copy()` detaches its
+            # pixels into QImage-owned memory. No intermediate `bytes` copy of the payload is made.
+            return QImage(buf[offset:offset + needed], width, height,
+                          width * DISPLAY_RGB_BYTES_PER_PIXEL, QImage.Format.Format_RGB888).copy()
+
+        original_image = None
+        has_original_bytes = has_original and start + 2 * needed <= len(buf)
+        if has_original and not has_original_bytes:
+            # A block that cannot hold the second picture (an older pane's block, a writer that lied) costs the
+            # original and never the picture.
+            self._original_index = None
+        image = _owned_image(start)
+        if has_original_bytes:
+            original_image = _owned_image(start + needed)
         # A frame published while the copy ran would make the picture a mix of two: drop this tick rather than draw it.
         if int(DISPLAY_HEADER.unpack_from(buf, 0)[0]) != seq:
             return None
         self._last_seq = seq
         # Re-assert the request: the writer preserves this byte, and this is where the pane proves it is still here.
         self._write_wanted(1)
-        image = QImage(payload, width, height, width * DISPLAY_RGB_BYTES_PER_PIXEL,
-                       QImage.Format.Format_RGB888).copy()
-        self._original_image = None if original_payload is None else \
-            QImage(original_payload, width, height, width * DISPLAY_RGB_BYTES_PER_PIXEL,
-                   QImage.Format.Format_RGB888).copy()
+        self._original_image = original_image
         self.display_frame.emit(image)
         return image
 

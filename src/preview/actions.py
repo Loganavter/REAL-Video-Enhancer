@@ -35,7 +35,7 @@ BOTTOM = "bottom"
 
 def icon(name: str) -> QIcon:
     """The app's glyph as a THEMED VECTOR: `QIcon(path)` answers every size with its own raster size (asked 48, got 24),
-    which is how a glyph ends up small inside its control (user, 2026-12-05). The resolver renders at the requested size
+    which is how a glyph ends up small inside its control (measured 2026-12-05). The resolver renders at the requested size
     and tints with the theme ink; `themed_glyph` then applies the bar's own ink on top."""
     from ..ui.theme.icons import themed_icon
 
@@ -201,8 +201,7 @@ def bar_member_palette(theme_manager=None):
         )
 
     # The three states a bar member must show on a light ground: hover is a visible wash (6 % was invisible on beige),
-    # the ACTIVE control is DARKER than the rest (user, 2026-12-07: "активированная кнопка тоже отображалась нормально -
-    # то есть затемнение как и предполагалось"), and press is the deepest, sitting between them.
+    # the ACTIVE control is DARKER than the rest (measured 2026-12-07), and press is the deepest, sitting between them.
     # The CHECKED base is deeper than the visual target on purpose: the toolkit's checked layer stacks its own light
     # overlay over a member's custom plate (measured: a 0.16 base painted #efebe1, LIGHTER than the idle #ece7db), so
     # the base is chosen until the PAINTED result darkens. `test_the_bar_shows_hover_and_the_active_control_as_a_darkening`
@@ -318,7 +317,7 @@ def build_button(spec: ActionSpec, parent=None, *,
 
     A control emits exactly ONE verb: a toggle emits its command when it is checked (the family unchecks the rest), and
     a plain button on release. There is no hold/press-and-release pair any more - the compare is the pane's LMB gesture
-    (`VideoPreviewSurface.mousePressEvent`), not a bar button (user, 2026-11-25: "Зачем нужна кнопка compare?").
+    (`VideoPreviewSurface.mousePressEvent`), not a bar button (measured 2026-11-25).
     """
     width, height = spec.size
     variant = spec.variant

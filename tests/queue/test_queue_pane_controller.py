@@ -904,3 +904,197 @@ def test_stale_serial_result_queue_frame_is_refused_at_both_gates(decoder, tmp_p
                                    instance_id=queue_decoder.instance_id, path_key=None, seek_answer=None)
     assert host.sink.present(QUEUE_SOURCE, frame=result_frame) is False, "the sink fences a stale RESULT too"
     assert host.sink_painted == []
+
+
+# --- wave B2: the queue decoder on native planes / the display-feed copy budget ----------------------
+
+class _RecordingDecoder:
+    """A decoder double that records the constructor kwargs and emits nothing on its own."""
+
+    instances: list = []
+
+    def __init__(self, *args, **kwargs) -> None:
+        type(self).instances.append(self)
+        self.kwargs = dict(kwargs)
+        self.frame_ready = _Signal()
+        self.opened = _Signal()
+        self.error = _Signal()
+        self.path: str | None = None
+        self.seeks: list[float] = []
+        self.closed = False
+
+    def open(self, path: str) -> bool:
+        self.path = str(path)
+        return True
+
+    def pause(self) -> None:
+        pass
+
+    def seek(self, seconds: float) -> None:
+        self.seeks.append(float(seconds))
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _PlanarHost(_Host):
+    """A host double that answers the GPU-pane capability and records the planes publication path."""
+
+    def __init__(self, *, jobs=None, generation: int = 3, prefer_planes: bool = True) -> None:
+        super().__init__(jobs=jobs)
+        self._generation = int(generation)
+        self._prefer_planes = bool(prefer_planes)
+        self.planes_calls: list[dict] = []
+
+    def generation(self) -> int:
+        return int(self._generation)
+
+    def pane_prefers_planes(self) -> bool:
+        return bool(self._prefer_planes)
+
+    def show_picture_planes(self, source, moment, planes, strides, width, height, **kwargs) -> None:
+        self.planes_calls.append({"source": source, "moment": moment, "planes": tuple(planes),
+                                  "strides": tuple(strides), "width": int(width), "height": int(height),
+                                  **kwargs})
+
+
+@pytest.mark.parametrize("stream_format,expected", [
+    ("yuv420p10le", "yuv420p10le"),
+    ("yuv420p", "yuv420p"),
+    ("p010le", "yuv420p10le"),
+    ("yuv422p", "rgb24"),
+    (None, "rgb24"),
+])
+def test_queue_decoder_requests_native_planar_planes_on_a_gpu_pane(monkeypatch, stream_format, expected):
+    """Wave B2: the queue decoder follows the compare selector: native 4:2:0 planes on GPU, rgb24 otherwise.
+
+    Native planes mean `max_size=None` for the planar formats (no swscale CPU downscale; the shader scales), while
+    the `rgb24` fallback keeps the pane-box cap exactly as before.
+    """
+    from src.preview.transport import frames as frames_module
+
+    probed: list[str] = []
+    monkeypatch.setattr(frames_module, "probe_stream_format",
+                        lambda path: probed.append(str(path)) or stream_format)
+    _RecordingDecoder.instances = []
+    monkeypatch.setattr(video_decode, "VideoDecoder", _RecordingDecoder)
+    host = _PlanarHost(jobs=[_job("/in/clip.mkv")], prefer_planes=True)
+    controller = QueuePaneController(host)
+    host.controller = controller
+
+    controller.show_item("/in/clip.mkv")
+
+    assert probed == ["/in/clip.mkv"], "a GPU pane probes the file's stream format once"
+    decoder = _RecordingDecoder.instances[-1]
+    assert decoder.kwargs["pixel_format"] == expected
+    assert decoder.kwargs["content_time"] is True
+    if expected == "rgb24":
+        assert decoder.kwargs["max_size"] == (960, 540), "the rgb24 fallback keeps the pane-box scale"
+    else:
+        assert decoder.kwargs["max_size"] is None, "native planes are not CPU-downscaled to the pane box"
+
+
+def test_queue_decoder_stays_rgb24_and_skips_the_probe_on_a_raster_pane(monkeypatch):
+    """A raster `ImageLabel` pane cannot upload planes: request rgb24 at the pane box without probing the stream."""
+    from src.preview.transport import frames as frames_module
+
+    probed: list[str] = []
+    monkeypatch.setattr(frames_module, "probe_stream_format",
+                        lambda path: probed.append(str(path)) or "yuv420p10le")
+    _RecordingDecoder.instances = []
+    monkeypatch.setattr(video_decode, "VideoDecoder", _RecordingDecoder)
+    host = _PlanarHost(jobs=[_job("/in/clip.mkv")], prefer_planes=False)
+    controller = QueuePaneController(host)
+    host.controller = controller
+
+    controller.show_item("/in/clip.mkv")
+
+    assert probed == [], "a raster pane never asks the selector: rgb24 is requested by construction"
+    decoder = _RecordingDecoder.instances[-1]
+    assert decoder.kwargs["pixel_format"] == "rgb24"
+    assert decoder.kwargs["max_size"] == (960, 540)
+
+
+def test_on_frame_routes_planar_frames_to_the_planes_path_without_building_a_q_image(monkeypatch):
+    """Wave B2: a planar queue frame stays planes: no QImage, no RGBA conversion, same bookkeeping and gates."""
+    import PySide6.QtGui as qt_gui
+
+    class _BombQImage:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("a planar queue frame must not construct a QImage on the GUI thread")
+
+    monkeypatch.setattr(qt_gui, "QImage", _BombQImage)
+    host = _PlanarHost(jobs=[_job("/in/clip.mkv")], prefer_planes=True)
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller._queue_pane_path = "/in/clip.mkv"
+    producer = SimpleNamespace(origin="INPUT")
+    controller._queue_pane_decoder = producer
+
+    width, height = 8, 6
+    chroma_w, chroma_h = (width + 1) // 2, (height + 1) // 2
+    planes = (bytes(width * height * 2), bytes(chroma_w * chroma_h * 2), bytes(chroma_w * chroma_h * 2))
+    strides = (width * 2, chroma_w * 2, chroma_w * 2)
+    frame = SimpleNamespace(format="yuv420p10le", planes=planes, strides=strides,
+                            width=width, height=height, pts=1.25, index=3,
+                            color_space="bt709", color_range="tv", buffer=b"\x00")
+
+    controller.on_frame(frame, producer=producer, instance_id=42)
+
+    assert host.pictures == [], "the QImage publication funnel was not used for a planar frame"
+    assert len(host.planes_calls) == 1, host.planes_calls
+    call = host.planes_calls[0]
+    assert call["source"] == QUEUE_SOURCE
+    assert call["moment"] == pytest.approx(1.25)
+    assert call["planes"] == planes and call["strides"] == strides
+    assert (call["width"], call["height"]) == (width, height)
+    assert call["format"] == "yuv420p10le"
+    assert call["color_space"] == "bt709" and call["color_range"] == "tv"
+    assert call["index"] == 3
+    assert call["epoch"] == 3, "the planar path carries the same pane epoch as the QImage path"
+    assert call["origin"] == "INPUT" and call["instance_id"] == 42
+    assert controller.playhead() == pytest.approx(1.25)
+    assert host.painted == [(1.25, 3)]
+
+
+def test_a_planar_frame_from_a_replaced_decoder_is_refused_before_the_planes_path(monkeypatch):
+    """The same instance gate runs before the planar branch: a replaced decoder's queued plane frame never paints."""
+    import PySide6.QtGui as qt_gui
+
+    class _BombQImage:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("a refused planar frame must not construct a QImage")
+
+    monkeypatch.setattr(qt_gui, "QImage", _BombQImage)
+    host = _PlanarHost(jobs=[_job("/in/clip.mkv")])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller._queue_pane_path = "/in/clip.mkv"
+    controller._queue_pane_decoder = SimpleNamespace(origin="INPUT")
+
+    frame = SimpleNamespace(format="yuv420p", planes=(b"y", b"u", b"v"), strides=(4, 2, 2),
+                            width=4, height=4, pts=2.0, index=1, color_space="bt709", color_range="tv")
+    controller.on_frame(frame, producer=SimpleNamespace(origin="INPUT"), instance_id=9)
+
+    assert host.planes_calls == [] and host.pictures == []
+    assert controller.playhead() == pytest.approx(0.0)
+
+
+def test_a_planar_rgb_frame_still_takes_the_qimage_fallback(monkeypatch):
+    """The planar branch is format-gated: an `rgb24` frame (the raster/fallback format) still reaches `show_picture`."""
+    host = _PlanarHost(jobs=[_job("/in/clip.mkv")], prefer_planes=True)
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller._queue_pane_path = "/in/clip.mkv"
+    producer = SimpleNamespace(origin="INPUT")
+    controller._queue_pane_decoder = producer
+    frame = SimpleNamespace(format="rgb24", buffer=bytes(12), width=2, height=2, stride=6,
+                            pts=4.5, index=6)
+
+    controller.on_frame(frame, producer=producer, instance_id=1)
+
+    assert host.planes_calls == []
+    assert host.pictures == [(QUEUE_SOURCE, pytest.approx(4.5))]

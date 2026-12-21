@@ -5,7 +5,7 @@ i.e. ``backend/`` on the path). Before this file existed each invocation carried
 ``PYTHONPATH``, which is why the same suite was green in one shell and an ImportError in another.
 
 It also owns the two guards that would otherwise need plugins this interpreter does not have
-(plan-rve-transfer-blinktable-2026-11-21 §3, correction 1):
+(plan-rve-transfer-the sibling app-2026-11-21 §3, correction 1):
 
 * **process-wide Qt state** - ``QT_QPA_PLATFORM`` is pinned to ``offscreen`` before any test imports
   Qt, a session ``qapp`` fixture hands out the one ``QApplication``, and every test's teardown sweeps
@@ -312,7 +312,7 @@ def _hang_guard(request):
 
 # --- markers, assigned from the file path -------------------------------------------------------------------
 #
-# The technique measured in BlinkTable's suite: the everyday gate runs a TIER, not the whole world, and the tier is a
+# The technique measured in the sibling app's suite: the everyday gate runs a TIER, not the whole world, and the tier is a
 # property of the FILE, so a new test inherits it instead of relying on a decorator somebody has to remember.
 # There are two independent axes now:
 #
@@ -505,6 +505,11 @@ TYPE_MARKERS: dict[str, str] = {
     "test_preview_timeline_drag.py": "seek",
     "test_preview_ui_image.py": "preview",
     "test_preview_yuv.py": "preview",
+    "test_paths.py": "preview",
+    "test_rgb_helper.py": "preview",
+    "test_rgb_helper_descriptors.py": "preview",
+    "test_file_decoder_thread.py": "preview",
+    "test_source_planes.py": "preview",
     "test_proc_page_layout_modes.py": "layout",  # also slow
     "test_proc_page_scale.py": "layout",  # also slow
     "test_process_readouts_language.py": "settings",

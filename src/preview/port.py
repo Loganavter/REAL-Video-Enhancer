@@ -12,7 +12,7 @@ The rules this module establishes, both enforced by `tests/contracts/test_previe
    names a read its module no longer makes fails the build, and a read from a module that has no entry fails it too.
 2. **Every method here is live or it goes.** `READS` names the page facts the port answers; `REPORTS` names the page
    methods the previewer calls back. The contract test derives both from the tree and fails on a method with no caller,
-   because a surface nobody uses is a surface that drifts (BlinkTable's `TilePolicy`: 10 fields, 7 unread).
+   because a surface nobody uses is a surface that drifts (the sibling app's `TilePolicy`: 10 fields, 7 unread).
 
 The port is an ADAPTER, not a base class: the page is not required to inherit it. That keeps the harness doubles that
 build a page with `object.__new__(ProcessTab)` (or a `SimpleNamespace` carrying only the fields a body reads) working,

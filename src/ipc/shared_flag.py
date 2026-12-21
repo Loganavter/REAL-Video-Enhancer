@@ -48,7 +48,7 @@ def register(getter) -> None:
 #: in 3.13; where it exists every block here is created untracked, and `release` must then say nothing to the tracker.
 #: It used to unregister anyway on the "the segment is already gone" path, which printed, at exit,
 #: `KeyError: '//status_state<pid>'` - the tracker refusing to forget a name this process never gave it
-#: (user, 2026-11-26: the traceback in the terminal).
+#: (measured 2026-11-26).
 _TRACKED = True
 
 

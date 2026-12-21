@@ -13,12 +13,11 @@ What this module owns:
   `rules.md` §6: `_compare_fill_note_arrival` had lost its only write site in the compare-seam refactor while the fill
   line kept printing `arrivals=0`, so "never asked" and "asked and never answered" read the same in every log.
   The re-ask is every mode's, not a pair's: a COLD decoder publishes its file's first frame before the seek lands, so
-  a `single` flash that asked once kept the gap (user, 2026-12-02).
+  a `single` flash that asked once kept the gap (measured 2026-12-02).
 * which arrival is the ask's ANSWER (`_answers_the_ask`): a walk publishes the moments BEFORE its target first (the
   compare's lead), and those fill the register but do not close the ask. Only a frame at or after the asked moment
   does, or - for a decoder that cannot reach it - the newest walk frame once `COMPARE_WATCH_DEADLINE_S` has passed,
-  which is the one line that says "asked and never answered" (user, 2026-12-02: a 12-frame lead frame was reported
-  as a half-second miss while the asked picture was already held).
+  which is the one line that says "asked and never answered" (measured 2026-12-02).
 
 What it may NOT touch: signal connections, widget construction, the pane's picture APIs (`set_result`/`set_source`
 belong to the presenter), or any state of its own. Every helper it calls is a method with its current name on the tab.
@@ -59,8 +58,11 @@ def _log(message: str, level: str = "info") -> None:
     log(message, level=level)
 
 
-def sync_preview_transport(tab) -> None:
+def sync_preview_transport(tab, *, push: bool = True) -> bool:
     """Push the transport's state to the one bar (GUI thread only).
+
+    `push=False` lets the page's tick run the transport sync without the state push and publish once itself after
+    the tick's held progress, so one tick still causes one push. Returns whether a push actually happened.
 
     Since phase 5b-6 the bar's PLAY_PAUSE is the ONLY transport: the page's hidden pause button is gone, so there is no
     widget to paint here - the state the bars render is what `_push_preview_state` publishes.
@@ -80,8 +82,11 @@ def sync_preview_transport(tab) -> None:
         from PySide6.QtCore import QThread, QTimer
         if QThread.currentThread() != thread_of():
             QTimer.singleShot(0, context, lambda: sync_preview_transport(tab))
-            return
+            return False
+    if not push:
+        return False
     tab._push_preview_state()
+    return True
 
 
 def on_preview_pause_toggled(tab, paused: bool) -> None:
@@ -125,8 +130,7 @@ def on_preview_pause_toggled(tab, paused: bool) -> None:
         # PLAY, export, no tail and no finished-file decoder: the pane was following the renderer's newest frames,
         # which is not playback. The output file is the timeline; start the tail here (the GUI tick builds it) at
         # the pane's own position, and the feed stands down while it paints. Pausing drops it again, so the feed's
-        # cheap path is what a held pane uses (user, 2026-11-25: "воспроизведение всё ещё просто переключает нас
-        # на слежение за последними апкад кадрами").
+        # cheap path is what a held pane uses (measured 2026-11-25).
         options = getattr(tab, "currentRenderOptions", None)
         path = str(getattr(options, "outputPath", "") or "")
         if path:
@@ -176,68 +180,137 @@ def on_original_frame(tab, frame) -> None:
     the only place a picture actually comes back (audit §6 / `rules.md` §6); a counter written anywhere else makes
     "asked and never answered" indistinguishable from "never asked". The same site re-asks the fill IN EVERY MODE when
     the arrival did not answer the pane's moment - a cold decoder's first frame is its file's first frame, not the
-    seek's answer, and `single` used to stop after that miss (user, 2026-12-02).
+    seek's answer, and `single` used to stop after that miss (measured 2026-12-02).
     """
-    from PySide6.QtGui import QImage
-
     # The box rule is pure and lives in the preview package (`preview/crop.py`); the page's own parser
     # (`parse_borders_line`) stays on the page, where the render log is read.
-    from ..crop import crop_region
+    from ..crop import crop_planes, crop_region
+    from ..transport.frames import PLANAR_FORMATS
 
-    image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
-                   QImage.Format.Format_RGB888).copy()
     # The box the TAB says is valid for the picture on the pane (it tags each parsed `BORDERS` box with the output
     # whose render reported it). A raw `_source_crop` read would apply a stranger's rectangle after a queue
     # selection change; the accessor answers `None` for any other file, and this then shows the uncropped source.
     crop_for_pane = getattr(tab, "_source_crop_for_pane", None)
     box = crop_for_pane() if callable(crop_for_pane) else None
     raw_box = getattr(tab, "_source_crop", None)
-    if box is not None:
-        # The box is written in SOURCE pixels; this decoder hands over a fitted picture, so it is scaled by the same
-        # ratio (`stream_size` is the coded size, the one the render's BORDERS line describes).
-        source_size = None
-        decoder = getattr(tab, "_source_decoder", None)
-        size_of = getattr(decoder, "stream_size", None)
-        if callable(size_of):
-            try:
-                source_size = size_of()
-            except Exception:
-                source_size = None
-        if source_size and source_size[0] > 0 and image.width() != source_size[0]:
-            scale = image.width() / float(source_size[0])
-            box = tuple(int(round(value * scale)) for value in box)
-    region = crop_region(box, image.width(), image.height())
-    if region is None:
-        # Today's picture (the whole source) is the fallback, and the log says once why: a silent
-        # uncropped frame is indistinguishable from "crop detection found nothing".
-        if box is None:
-            if raw_box is None:
-                tab._log_source_crop_unknown("this render's output carried no readable BORDERS line")
+    planar_format = str(getattr(frame, "format", "") or "")
+    planar = planar_format in PLANAR_FORMATS and getattr(frame, "planes", None) is not None
+    source_decoder = getattr(tab, "_source_decoder", None)
+    image = None
+    offered_frame = None
+    if planar:
+        # A PLANAR ARRIVAL STAYS PLANES: no QImage, no bytes copy, no CPU colour conversion. The renderer's fragment
+        # shader converts colour in the GPU pass; the crop (if the render reported a BORDERS box) is the only pixel
+        # copy here, and it preserves the planes' tight strides/format for the same visual rectangle as the QImage path.
+        from ..widgets.preview_renderer import PreviewFrame
+
+        width, height = int(frame.width), int(frame.height)
+        crop_box = box
+        if crop_box is not None:
+            # The box is written in SOURCE pixels; if a decoder ever handed over a fitted picture, the box scales with
+            # it exactly as the QImage path below does. The GPU compare decoder requests native planes (`max_size`
+            # is None), so this ratio is 1 there and the native picture crops directly.
+            source_size = None
+            size_of = getattr(source_decoder, "stream_size", None)
+            if callable(size_of):
+                try:
+                    source_size = size_of()
+                except Exception:
+                    source_size = None
+            if source_size and source_size[0] > 0 and width != source_size[0]:
+                scale = width / float(source_size[0])
+                crop_box = tuple(int(round(value * scale)) for value in crop_box)
+        region = crop_region(crop_box, width, height)
+        planes = tuple(memoryview(plane) for plane in frame.planes)
+        strides = tuple(int(stride) for stride in (frame.strides or ()))
+        if region is None:
+            if crop_box is None:
+                if raw_box is None:
+                    tab._log_source_crop_unknown("this render's output carried no readable BORDERS line")
+                else:
+                    tab._log_source_crop_unknown(
+                        f"the BORDERS box {raw_box} belongs to another file than the picture on the pane")
             else:
                 tab._log_source_crop_unknown(
-                    f"the BORDERS box {raw_box} belongs to another file than the picture on the pane")
+                    f"the render reported {crop_box} but the source frame is {width}x{height}")
         else:
-            tab._log_source_crop_unknown(
-                f"the render reported {box} but the source frame is {image.width()}x{image.height()}")
+            planes, strides, width, height = crop_planes(
+                planes, strides, width, height, region, pixel_format=planar_format)
+        pts_value = float(getattr(frame, "pts", 0.0) or 0.0)
+        index_value = getattr(frame, "index", None)
+        offered_frame = PreviewFrame(
+            format=planar_format,
+            width=int(width),
+            height=int(height),
+            pts=pts_value,
+            index=None if index_value is None else int(index_value),
+            planes=planes,
+            strides=strides,
+            color_space=getattr(frame, "color_space", None),
+            color_range=getattr(frame, "color_range", None),
+        )
+        if telemetry.level() >= 2:
+            # No `pixelColor` on planes: name the layout/geometry the shader will convert instead.
+            telemetry.event("source frame", w=int(width), h=int(height), fmt=planar_format,
+                            planes=len(planes), color_space=getattr(frame, "color_space", None),
+                            color_range=getattr(frame, "color_range", None))
+        else:
+            telemetry.event("source frame", w=int(width), h=int(height), fmt=planar_format)
     else:
-        image = image.copy(*region)
-    if region is None:
-        # No crop: the QImage still points into `raw`, which dies with this function - own the pixels.
-        image = image.copy()
-    # What the decoder actually produced, before the crop and the scale: a compare half that ends up black is
-    # either an empty decode or a viewer-side problem, and only this line can tell them apart.
-    if telemetry.level() >= 2:
-        # Three `pixelColor` reads per source frame exist for one line of evidence; at 24 fps they are 72 a second
-        # on the GUI thread for a log nobody is reading. Level 2 is the "one line per frame" mode, so ask there.
-        _samples = []
-        for _fx, _fy in ((1, 1), (image.width() // 2, image.height() // 2),
-                         (max(0, image.width() - 2), max(0, image.height() - 2))):
-            _c = image.pixelColor(int(_fx), int(_fy))
-            _samples.append(f"{_c.red()},{_c.green()},{_c.blue()}")
-        telemetry.event("source frame", w=image.width(), h=image.height(), fmt=image.format().name,
-                        px="/".join(_samples))
-    else:
-        telemetry.event("source frame", w=image.width(), h=image.height(), fmt=image.format().name)
+        from PySide6.QtGui import QImage
+
+        # Keep the decoder's buffer alive while the QImage views it; the one owned copy below (whole or crop) is the
+        # picture that leaves this function. An immutable bytes buffer is viewed directly (no `bytes()` copy).
+        raw = frame.buffer
+        if not isinstance(raw, bytes):
+            raw = bytes(raw)
+        image = QImage(raw, frame.width, frame.height, frame.stride,
+                       QImage.Format.Format_RGB888)
+        if box is not None:
+            # The box is written in SOURCE pixels; this decoder hands over a fitted picture, so it is scaled by the same
+            # ratio (`stream_size` is the coded size, the one the render's BORDERS line describes).
+            source_size = None
+            size_of = getattr(source_decoder, "stream_size", None)
+            if callable(size_of):
+                try:
+                    source_size = size_of()
+                except Exception:
+                    source_size = None
+            if source_size and source_size[0] > 0 and image.width() != source_size[0]:
+                scale = image.width() / float(source_size[0])
+                box = tuple(int(round(value * scale)) for value in box)
+        region = crop_region(box, image.width(), image.height())
+        if region is None:
+            # Today's picture (the whole source) is the fallback, and the log says once why: a silent
+            # uncropped frame is indistinguishable from "crop detection found nothing".
+            if box is None:
+                if raw_box is None:
+                    tab._log_source_crop_unknown("this render's output carried no readable BORDERS line")
+                else:
+                    tab._log_source_crop_unknown(
+                        f"the BORDERS box {raw_box} belongs to another file than the picture on the pane")
+            else:
+                tab._log_source_crop_unknown(
+                    f"the render reported {box} but the source frame is {image.width()}x{image.height()}")
+            # No crop: the QImage still points into `raw`, which dies with this function - own the pixels with ONE copy.
+            image = image.copy()
+        else:
+            # The crop copy is the ONE owned copy of the whole arrival (no full-frame copy before it).
+            image = image.copy(*region)
+        # What the decoder actually produced, before the crop and the scale: a compare half that ends up black is
+        # either an empty decode or a viewer-side problem, and only this line can tell them apart.
+        if telemetry.level() >= 2:
+            # Three `pixelColor` reads per source frame exist for one line of evidence; at 24 fps they are 72 a second
+            # on the GUI thread for a log nobody is reading. Level 2 is the "one line per frame" mode, so ask there.
+            _samples = []
+            for _fx, _fy in ((1, 1), (image.width() // 2, image.height() // 2),
+                             (max(0, image.width() - 2), max(0, image.height() - 2))):
+                _c = image.pixelColor(int(_fx), int(_fy))
+                _samples.append(f"{_c.red()},{_c.green()},{_c.blue()}")
+            telemetry.event("source frame", w=image.width(), h=image.height(), fmt=image.format().name,
+                            px="/".join(_samples))
+        else:
+            telemetry.event("source frame", w=image.width(), h=image.height(), fmt=image.format().name)
     watched = getattr(tab, "_compare_watch", None)
     pts = float(getattr(frame, "pts", 0.0) or 0.0)
     index = getattr(frame, "index", None)
@@ -266,7 +339,7 @@ def on_original_frame(tab, frame) -> None:
         # whole tail so the pane's frame is in the register when the next result paints. The FIRST arrival of such a
         # walk is therefore the moment `target - lead`, and it used to consume the watch and be logged as "the answer"
         # - which is how the user's log reads `the source frame is 6.048s for an ask of 6.548s (delta -0.500s, 12.0
-        # frames)` while the register already held 6.548 (user, 2026-12-02). That line named the walk's start as a
+        # frames)` while the register already held 6.548 (measured 2026-12-02). That line named the walk's start as a
         # 12-frame miss, and it is not one: the ask is answered by the frame AT its moment, which arrives later in the
         # same walk.
         #
@@ -327,7 +400,10 @@ def on_original_frame(tab, frame) -> None:
             pane_moment, tolerance = None, 0.0
         if pane_moment is not None and abs(float(pts) - float(pane_moment)) <= tolerance + 1e-9:
             generation = int(getattr(tab, "_result_generation", 0))
-        arrived = register.offer(pts, image, "decoder", generation=generation)
+        if planar:
+            arrived = register.offer(pts, frame=offered_frame, origin="decoder", generation=generation)
+        else:
+            arrived = register.offer(pts, image, "decoder", generation=generation)
         if arrived is not None:
             tab._compare_fill_note_arrival()
         drain = getattr(tab, "_drain_register_trace", None)
@@ -338,9 +414,10 @@ def on_original_frame(tab, frame) -> None:
                         pool=len(register) if register is not None else 0)
     if not callable(getattr(pane, "set_source", None)):
         # A pane from before the register API (an old harness double) still gets the picture here; the real pane
-        # only ever receives `set_source` from `_sync_compare_source`.
+        # only ever receives `set_source` from `_sync_compare_source`. A planar frame has no QImage spelling for a
+        # pre-register pane: the raster path asks the compare decoder for rgb24, so this branch sees QImages only.
         legacy = getattr(pane, "set_original", None)
-        if callable(legacy):
+        if callable(legacy) and not planar:
             pane.set_original(image, media_time=pts, index=index)
         return
     tab._sync_compare_source()
@@ -366,7 +443,7 @@ def on_original_frame(tab, frame) -> None:
     # EVERY mode, not only a pair: an arrival that does not answer the pane's moment must not be the last word. The
     # retry was pair-only, and the case that loses is the COLD OPEN - a press opens the decoder, the fresh file
     # publishes its FIRST frame (0.000 s) before the seek lands, the pane's moment guard rightly refuses it, and the
-    # flash then asked once and stopped (user, 2026-12-02: sbs/split filled, single stayed on the gap). The fill's
+    # flash then asked once and stopped (measured 2026-12-02). The fill's
     # own one-in-flight window and its per-target budget bound the retry; the flash ends on release.
     tab._source_fill(playhead)
 

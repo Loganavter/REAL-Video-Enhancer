@@ -1,4 +1,4 @@
-"""A gate-reused picture is NAMED by the source frame it stands for (user, 2026-12-03).
+"""A gate-reused picture is NAMED by the source frame it stands for (measured 2026-12-03).
 
 The reused picture is the cache's last rendered frame, and that one carries the pts of the frame it was RENDERED from.
 Emitting that name made the render's CFR filler read every reuse as a hole and write a held duplicate: measured on a

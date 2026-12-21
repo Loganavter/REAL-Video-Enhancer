@@ -120,7 +120,7 @@ def test_the_row_sits_on_the_column_one_content_plate(qapp):
         body = page.bottomMenuSubContainer
 
         assert body.background_token() == CONTENT_PLATE_TOKEN, (
-            "the column's container wears the content plate token, which is switched off for now (user, 2026-12-09)")
+            "the column's container wears the content plate token, which is switched off for now (measured 2026-12-09)")
         assert body.radius() > 0, "the radius stays so the plate can be switched back on without a second edit"
         assert row.background_token() is None, (
             "the original's transport sits ON the column (#16191d); a card here is a surface it does not have")

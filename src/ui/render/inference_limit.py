@@ -1,7 +1,6 @@
 """Keep the render backend from taking the whole machine while it infers.
 
-User, 2026-12-07: "можно ли ограничить нагрузку аппы до например 95%? ... Нам бы главное что инференс моделей
-подограничить (то есть бэкенд) - они в основном едят все ресы включая те что должны оставаться для ui" and "нужно
+(measured 2026-12-07) and "нужно
 что-то что будет работать и на винде и на линухе".
 
 The backend is a separate process (`python backend/rve-backend.py ...`, spawned by `preview/render_job.py`), so the

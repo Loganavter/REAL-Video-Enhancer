@@ -23,8 +23,8 @@ plain snapshots and no window.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
+from .paths import same_file
 
 __all__ = ["PreviewInputs", "inputs_of"]
 
@@ -98,7 +98,7 @@ def inputs_of(page) -> PreviewInputs:
         render_input = str(getattr(options, "inputFile", "") or "")
         if not queue_has_output and shown_input and render_input:
             try:
-                queue_is_live_job = os.path.realpath(shown_input) == os.path.realpath(render_input)
+                queue_is_live_job = same_file(shown_input, render_input)
             except Exception:
                 queue_is_live_job = shown_input == render_input
 

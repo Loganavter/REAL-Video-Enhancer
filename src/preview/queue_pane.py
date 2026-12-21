@@ -29,6 +29,7 @@ import time
 from PySide6.QtCore import QObject
 
 from .diagnostics import log
+from .paths import same_file
 from .engine import OwnerNamed, Source
 from .frame_key import next_instance_id
 from .sink import QUEUE as QUEUE_SOURCE
@@ -47,7 +48,7 @@ def _declared_origin(path: str | None, output: str | None) -> str:
     """
     shown = str(path or "")
     produced = str(output or "")
-    if shown and produced and os.path.realpath(shown) == os.path.realpath(produced):
+    if same_file(shown, produced):
         return "RESULT"
     return "INPUT"
 
@@ -341,7 +342,7 @@ class QueuePaneController(QObject):
         # The instrument: which file was asked for, which file opens, and where. A finished job arrives as its INPUT
         # and resolves to its OUTPUT - a different path with no memory of its own - so the caller that KNOWS the moment
         # (the finish hand-over) states it instead of leaving the pane to open at 0 s, which reads as "at the end of
-        # the render it seeks itself back to the start" (user, 2026-12-04).
+        # the render it seeks itself back to the start" (measured 2026-12-04).
         log(f"queue pane: show_item {path!r} asked={asked!r} remembered={remembered!r} "
             f"position={position:.3f}s ({landing})")
         previous_position = float(getattr(self, "_queue_pane_position", 0.0) or 0.0)
@@ -423,6 +424,22 @@ class QueuePaneController(QObject):
         right, which is what the `.srcpts` sidecar is indexed by.
         """
         from .transport.decode import VideoDecoder
+        from .transport.frames import PLANAR_FORMATS, choose_pixel_format, probe_stream_format
+
+        # THE GPU QUEUE PATH (wave B2): a pane that takes a `PreviewFrame` (`set_frame`/`set_frame_planes` - the
+        # shipped `VideoPreviewSurface`) prefers the stream's native 4:2:0 planes, exactly as the compare decoder does
+        # (wave B1): 8-bit -> `yuv420p`, 10-bit -> `yuv420p10le`, uploaded without swscale, without rgb24 bytes and
+        # without a CPU box downscale (`max_size=None`; the shader scales native planes). A 4:2:2/4:4:4 stream, an
+        # unknown format or a raster `ImageLabel` pane stays on `rgb24` with the pane-box scale exactly as before.
+        try:
+            prefer_planar = bool(self._host.pane_prefers_planes())
+        except AttributeError:
+            prefer_planar = False      # an older host double predates the capability question: keep rgb24
+        path = str(getattr(self, "_queue_pane_path", None) or "")
+        stream_format = probe_stream_format(path) if (prefer_planar and path) else None
+        pixel_format = choose_pixel_format(stream_format, prefer_planar=prefer_planar)
+        planar = pixel_format in PLANAR_FORMATS
+        max_size = None if planar else self._host.pane_box()
 
         #: The queue reader's decode budget. The codec pool is capped so decode never competes with inference
         #: (`VideoDecoder(codec_threads=2)`), but a PRESS is a short burst on a FINISHED file, and the walk from the
@@ -431,16 +448,16 @@ class QueuePaneController(QObject):
         #: stream: the decoder spends its life paused on one held picture.
         decode_threads = 4
         try:
-            decoder = VideoDecoder(pixel_format="rgb24", max_size=self._host.pane_box(), content_time=True,
+            decoder = VideoDecoder(pixel_format=pixel_format, max_size=max_size, content_time=True,
                                    codec_threads=decode_threads)
         except TypeError:              # a decoder without the cap: full resolution, still one painter
-            decoder = VideoDecoder(pixel_format="rgb24", content_time=True)
-        # The queue decoder decodes AND packs RGB24 on the thread that pumps it: a 1440x1080
-        # 10-bit HEVC frame costs ~45 ms here. Left on the GUI thread its `_advance()` burst
-        # (max_frames_per_tick=4) saturates the event loop, and the pane paints only ~3 fps
-        # while ~20-24 frames/s are accepted (`frames=24 paints=3 int_ms~385`). Give it its own
-        # QThread + FrameRelay (the same shape the compare source decoder uses) so only the
-        # cheap QImage hand-over and the paint run on the GUI thread.
+            decoder = VideoDecoder(pixel_format=pixel_format, content_time=True)
+        # The queue decoder decodes AND packs the requested pixel format on the thread that pumps it (rgb24 on the
+        # raster fallback; native YUV planes on the GPU path): a 1440x1080 10-bit HEVC RGB24 frame costs ~45 ms here.
+        # Left on the GUI thread its `_advance()` burst (max_frames_per_tick=4) saturates the event loop, and the
+        # pane paints only ~3 fps while ~20-24 frames/s are accepted (`frames=24 paints=3 int_ms~385`). Give it its
+        # own QThread + FrameRelay (the same shape the compare source decoder uses) so only the cheap hand-over and
+        # the paint run on the GUI thread.
         relay = None
         thread = None
         if callable(getattr(decoder, "moveToThread", None)):
@@ -548,16 +565,25 @@ class QueuePaneController(QObject):
         if callable(stale) and stale(getattr(frame, "pts", None), route="queue"):
             drop("stale-frame")
             return
-        from PySide6.QtGui import QImage
+        from .transport.frames import SAMPLE_BYTES, PLANAR_FORMATS
 
+        frame_format = str(getattr(frame, "format", "") or "")
+        planar_planes = getattr(frame, "planes", None)
+        planar = frame_format in PLANAR_FORMATS and planar_planes is not None
         path_started = time.perf_counter()
-        # ONE copy, not two: `bytes()` already owns a private buffer, so the QImage is built over it and only the CROP
-        # (or the whole frame when there is no crop) is copied.
-        raw = bytes(frame.buffer)
-        image = QImage(raw, frame.width, frame.height, frame.stride, QImage.Format.Format_RGB888)
-        # The ORIGIN travels with the picture: the frame carries it for anyone who reads the arrival, and the image
-        # (the picture handed to the host's funnel) carries it into the sink, which must not default the queue source.
-        # An INPUT's epoch is the pane's CURRENT generation for the RECORD only - the instance gate above is its identity.
+        image = None
+        if not planar:
+            from PySide6.QtGui import QImage
+
+            # ONE copy, not two: `bytes()` already owns a private buffer, so the QImage is built over it and only the
+            # CROP (or the whole frame when there is no crop) is copied. The planar branch above never reaches here:
+            # a planar queue frame has no QImage spelling and uploads its planes directly (`set_frame_planes`).
+            raw = bytes(frame.buffer)
+            image = QImage(raw, frame.width, frame.height, frame.stride, QImage.Format.Format_RGB888)
+        # The ORIGIN travels with the picture: the frame carries it for anyone who reads the arrival, and the
+        # picture handed to the host's funnel carries it into the sink, which must not default the queue source.
+        # An INPUT's epoch is the pane's CURRENT generation for the RECORD only - the instance gate above is its
+        # identity.
         try:
             setattr(frame, "origin", origin)
         except Exception:
@@ -580,9 +606,23 @@ class QueuePaneController(QObject):
                 stamp = int(self._host.mint_generation())
             except Exception:
                 pass
+        elapsed_ms = (time.perf_counter() - path_started) * 1000.0
+        if planar:
+            width, height = int(frame.width), int(frame.height)
+            strides = getattr(frame, "strides", None)
+            if not strides:
+                sample = int(SAMPLE_BYTES.get(frame_format, 1))
+                chroma_w = (width + 1) // 2
+                strides = (width * sample, chroma_w * sample, chroma_w * sample)
+            self.show_still_planes(
+                moment, planar_planes, strides, width, height,
+                index=getattr(frame, "index", None), format=frame_format,
+                color_space=getattr(frame, "color_space", None),
+                color_range=getattr(frame, "color_range", None),
+                gui_ms=elapsed_ms, epoch=stamp, origin=origin, instance_id=instance_id)
+            return
         self.show_still(moment, image, index=getattr(frame, "index", None),
-                        gui_ms=(time.perf_counter() - path_started) * 1000.0,
-                        epoch=stamp, origin=origin, instance_id=instance_id)
+                        gui_ms=elapsed_ms, epoch=stamp, origin=origin, instance_id=instance_id)
 
     def reopen_at_current(self) -> None:
         """Re-open the item's decoder at the CURRENT box, held where it stands.
@@ -633,6 +673,48 @@ class QueuePaneController(QObject):
         except Exception:
             pass                        # a picture double that cannot carry a stamp keeps the pane's declaration
         self._host.show_picture(QUEUE_SOURCE, pts, image, index=index, gui_ms=gui_ms, epoch=epoch)
+        self._finish_still(pts, index)
+
+    def show_still_planes(self, pts, planes, strides, width, height, *, index=None,
+                          format: str = "yuv420p10le", color_space=None, color_range=None,
+                          gui_ms: float | None = None, epoch=None, origin: str | None = None,
+                          instance_id: int | None = None) -> None:
+        """Paint ONE planar picture through the queue pane's OWN bookkeeping (the `show_still` planes twin).
+
+        No QImage and no RGBA conversion happen on the GUI thread: the three YUV planes reach the host's planes
+        funnel and the pane's `set_frame_planes`, with the SAME origin/instance/epoch stamps, playhead update,
+        `FrameArrived`/painted observation and state push as a QImage picture. The one-shot still (`show_still`) and
+        the raster `rgb24` route stay QImage paths.
+        """
+        if not self._may_paint():
+            return
+        origin = origin or getattr(self, "_queue_pane_origin", "INPUT")
+        planes = tuple(planes)
+        strides = tuple(int(stride) for stride in strides)
+        try:
+            shower = self._host.show_picture_planes
+        except AttributeError:
+            shower = None              # an older host double: hand it a descriptor through its `show_picture`
+        if callable(shower):
+            shower(QUEUE_SOURCE, pts, planes, strides, int(width), int(height),
+                   index=index, gui_ms=gui_ms, epoch=epoch,
+                   origin=origin, instance_id=instance_id, format=str(format or "yuv420p10le"),
+                   color_space=color_space, color_range=color_range)
+        else:
+            from types import SimpleNamespace
+
+            picture = SimpleNamespace(
+                format=str(format or "yuv420p10le"), width=int(width), height=int(height),
+                planes=planes, strides=strides, pts=pts, index=index,
+                color_space=color_space, color_range=color_range,
+                origin=origin, instance_id=instance_id)
+            self.show_still(pts, picture, index=index, gui_ms=gui_ms, epoch=epoch,
+                            origin=origin, instance_id=instance_id)
+            return
+        self._finish_still(pts, index)
+
+    def _finish_still(self, pts, index) -> None:
+        """The queue bookkeeping every painted picture shares (`show_still` and its planes twin)."""
         moment = float(pts or 0.0)
         self._queue_pane_position = moment
         path = getattr(self, "_queue_pane_path", None)
@@ -758,7 +840,7 @@ class QueuePaneController(QObject):
                 produced = str(getattr(self, "_queue_pane_output", None) or "")
                 # ONE path identity: `owner_of` compares `realpath`s, and a raw string compare here answered
                 # "not the result" for the same file reached through another spelling (2026-12-03 review).
-                return bool(shown) and os.path.realpath(shown) == os.path.realpath(produced)
+                return same_file(shown, produced)
             if source in ("feed", "tail", "file", "poster"):
                 return True
             return bool(facts.rendering)

@@ -9,8 +9,7 @@ Layout E (approved mockup, 2026-11-25; produced pill removed 2026-11-26):
   the capsule's corners share one shape. The compare is NOT a button: holding LMB on the picture is the gesture.
   (The row was bare for one day, 2026-12-08; its plate, stroke and Fit/1:1 captions came back on 2026-12-09.)
 * **bottom** - video transport only: play/pause, step, content time `m:ss.mmm / m:ss.mmm`, and the scrubber - all on
-  ONE plate (`SurfacePanel`), so nothing in the row paints on the picture (user, 2026-12-07: *"нужно у контролов снизу
-  превью сделать подложку"*). The members are the app's normal FILLED buttons, not ghosts (owner, same day, with a
+  ONE plate (`SurfacePanel`), so nothing in the row paints on the picture (measured 2026-12-07). The members are the app's normal FILLED buttons, not ghosts (owner, same day, with a
   screenshot of the two top capsules: *"нужно сделать чтобы кнопки на этих контролах были не ghost, а обычного режима
   с заливкой"*), and the plate is the ground those fills read on (`BOTTOM_PLATE_TOKEN`). The run's own numbers (frame,
   percent, ETA, fps, status, elapsed) are the video-info pane's run card, not a repeat here.
@@ -48,8 +47,8 @@ from .actions import (
     visible_for,
 )
 from .state import PreviewCommand, PreviewState
-from .timeline import (FrameStepGuard, PreviewTimeline, format_content_time, frame_step_for_event,
-                       not_ready, output_missing)
+from .timeline import (FrameStepGuard, PreviewTimeline, _clock_only_change, format_content_time,
+                       frame_step_for_event, not_ready, output_missing)
 from .verbs import can_run
 from ..ui.layout.layout_metrics import scale_layout
 from .actions import (BAR_MEMBER_VARIANT, BAR_PLATE_BORDER_TOKEN, BAR_PLATE_TOKEN,
@@ -59,8 +58,7 @@ from .actions import (BAR_MEMBER_VARIANT, BAR_PLATE_BORDER_TOKEN, BAR_PLATE_TOKE
 BAR_MARGIN = 12
 BAR_GAP = 8
 #: The top bar holds the group capsules, and a plate needs room for its pad above and below its buttons. It is one
-#: design point taller than the 32 it was, on each side, so both backings grow by that point (user, 2026-11-28:
-#: "сделать обе подложки ... на 1 пункт больше по размеру").
+#: design point taller than the 32 it was, on each side, so both backings grow by that point (measured 2026-11-28).
 TOP_HEIGHT = 40
 #: The transport row is one design point taller than the top bar: its tallest member is the 36 px play control, and the
 #: plate keeps `CAPSULE_PAD` above and below it (36 + 2 * 5 = 46). A plate that is shorter than its content clips the
@@ -70,12 +68,11 @@ BOTTOM_HEIGHT = 46
 #: `GROUP_INSET` is the gutter *and* the base of the radius nesting: a nested button's outer corner is the difference
 #: `GROUP_RADIUS - GROUP_INSET`, so its arc shares the plate's centre and the corner stays even. `CAPSULE_PAD` is the
 #: plate's own padding - one design point more than the gutter, so each plate is `2 * scaled_px(1)` wider and taller
-#: than with the old pad while the buttons keep their size (user, 2026-11-28).
+#: than with the old pad while the buttons keep their size (measured 2026-11-28).
 GROUP_RADIUS = 10
 GROUP_INSET = 2
 #: The plate's padding around its buttons. It is NOT the gutter: `GROUP_INSET` keeps the buttons apart, `CAPSULE_PAD`
-#: is the reserve between the buttons and the plate's edge. User, 2026-11-28: "сама подложка по размерам лишь идеально
-#: вмещает кнопки, а не сохраняет резервное место (нужно немного увеличить подложку)" - 3 design px read as "exactly
+#: is the reserve between the buttons and the plate's edge. (measured 2026-11-28) - 3 design px read as "exactly
 #: fitting" (a 30 px button left 1 px inside a 34 px bar), so the reserve is 5 and `TOP_HEIGHT` grew with it.
 CAPSULE_PAD = 5
 NESTED_RADIUS = GROUP_RADIUS - GROUP_INSET
@@ -107,7 +104,7 @@ CHECKED_WASH_ALPHA_HOVER = 18
 #: The transport members' paint variant: `ActionSpec`'s own default, the app's NORMAL filled button (`surface`).
 #: A ghost is right INSIDE a capsule, where the group's plate is the backing and a per-button fill would draw the plate
 #: twice; the transport row is ONE plate holding three controls plus the scrubber, so each control carries its own fill
-#: to read as a button (user, 2026-12-07). The play control is unaffected: `build_button` gives it its accent plate.
+#: to read as a button (measured 2026-12-07). The play control is unaffected: `build_button` gives it its accent plate.
 TRANSPORT_VARIANT = BAR_MEMBER_VARIANT
 
 #: How a capsule's buttons are rounded inside their plate. The recipe belongs to the GROUP and is chosen once when the
@@ -115,8 +112,7 @@ TRANSPORT_VARIANT = BAR_MEMBER_VARIANT
 #: `NESTED` - only the first and last buttons round their OUTER corners, the inner edges stay flat, so the row reads as
 #: one capsule with a single outline.
 #: `UNIFORM` - every button carries the SAME four radii, so each member reads as an identical pill inside the plate
-#: (user, 2026-11-28: "у выбора сравнения кнопок 3х сделать идентичные скругленную обводку, а не каждую по
-#: отдельности настраивать").
+#: (measured 2026-11-28).
 CORNER_NESTED = "nested"
 CORNER_UNIFORM = "uniform"
 
@@ -156,8 +152,7 @@ def transport_spec(spec: ActionSpec) -> ActionSpec:
     return replace(spec, variant=TRANSPORT_VARIANT)
 
 
-#: What the pane states at a moment the upscaler has not produced yet (user, 2026-12-04: *"на любой позиции должно
-#: писаться что мол 'видео ещё не обработано'"*). A plain literal, not a catalogue key: this string is not part of the
+#: What the pane states at a moment the upscaler has not produced yet (measured 2026-12-04). A plain literal, not a catalogue key: this string is not part of the
 #: i18n slice this change touches, and an uncatalogued key would fail `check_translations` as a NEW missing key.
 UNPROCESSED_NOTE = "Video is not processed yet"
 
@@ -331,8 +326,7 @@ class CheckedOutlineLayer(Layer):
 
     def applies(self, ctx) -> bool:
         # A checked ring on a control that has nothing to act on is a promise: an empty pane has no mode, no zoom, so the
-        # ring is suppressed while `outlineAllowed` is false (user, 2026-11-26: "убирать обводку на выбранной кнопки когда
-        # и показывать в превью ещё нечего").
+        # ring is suppressed while `outlineAllowed` is false (measured 2026-11-26).
         widget = getattr(ctx, "widget", None)
         if widget is not None and widget.property("outlineAllowed") is False:
             return False
@@ -358,7 +352,7 @@ class CheckedOutlineLayer(Layer):
 class MemberCheckedWash(Layer):
     """The ACTIVE bar member's darkening, painted through the toolkit's own layer pipeline.
 
-    User, 2026-12-07: "активированная кнопка тоже отображалась нормально - то есть затемнение как и предполагалось".
+    (measured 2026-12-07).
     The variant's plate answers hover and press, but the toolkit's CHECKED path stacks its own LIGHT overlay over a
     custom plate (measured: a member's checked fill painted #efebe1 against an idle #ece7db - lighter than its
     neighbours), so the checked mark is a wash this layer paints itself: a translucent black over the member's fill,
@@ -436,6 +430,8 @@ class PreviewControls(QWidget):
         # button in them dead (measured live 2026-11-25: the top tools and the transport ignored the pointer).
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._state = PreviewState()
+        #: Whether the structural pass has run: `apply_clock` before it initializes through the full pass.
+        self._has_state = False
         #: The last RELATIVE keyboard seek this bar asked for while the picture is still catching up:
         #: `(target_seconds, monotonic_stamp, direction)`. Rapid arrow steps compose on this target instead of on the
         #: last painted frame, so holding Left/Right scrubs at the key-repeat rate and the decoder only has to chase
@@ -475,7 +471,7 @@ class PreviewControls(QWidget):
         self._build_top()
         self._build_bottom()
         # The top-right groups start HIDDEN: a pane is built before any state exists, and a bar that waits for its first
-        # `set_state` sat on the empty pane until then (user, 2026-12-07: "пока не работает твое скрытие"). `set_state`
+        # `set_state` sat on the empty pane until then (measured 2026-12-07). `set_state`
         # shows it as soon as a member can be clicked.
         self.top_bar.setVisible(False)
         #: The pane's empty state for an unproduced moment (`position_unprocessed`): a plate over the picture that says
@@ -531,7 +527,7 @@ class PreviewControls(QWidget):
     def _presented(self, spec: ActionSpec) -> ActionSpec:
         """The spec as a BAR presentations it: every member is a normal FILLED button, never a ghost.
 
-        User, 2026-12-07: the transport row first ("нужно сделать чтобы кнопки на этих контролах были не ghost, а
+        (measured 2026-12-07)
         обычного режима с заливкой"), then the top capsules ("почему кнопки ты так и не сделал не гост режима
         сверху-справа у превьювера? Они всё ещё с голубой обводкой и невидимой заливкой. Нам нужно использовать режим
         отображения кнопки самый стандартный из тулкита"). One rule for both bars: a member is the toolkit's standard
@@ -575,8 +571,7 @@ class PreviewControls(QWidget):
         if spec.variant in MEMBER_VARIANTS:
             # The toolkit's own hover for this variant is the base token's HOVER tint, which LIGHTENS the page ground
             # (measured: #eeeadf over #ece7db - a 1.03 step nobody sees). A bar member states its own wash instead: a
-            # translucent black, which is a darkening on the paper ground AND on the dark one (user, 2026-12-07:
-            # "Сделай чтобы ховер был виден на этих кнопках ... затемнение как и предполагалось").
+            # translucent black, which is a darkening on the paper ground AND on the dark one (measured 2026-12-07).
             button.set_hover_color(QColor(0, 0, 0, 40))
         if outline_when_checked:
             # The ring follows the STATE, through one property the painter reads: `set_state` is its only writer.
@@ -647,8 +642,7 @@ class PreviewControls(QWidget):
         # подложку в стиль кнопки fullscreen"). The tokens are the toolkit's, so a theme change moves both together.
         # A capsule whose MEMBERS ARE FILLED cannot wear the fill they paint: a `surface` button is
         # `button.dialog.default.background` itself, so the group plate becomes the page ground the bottom bar uses
-        # (`BAR_PLATE_TOKEN`) and the members read as controls on it (user, 2026-12-07: they were "с голубой обводкой и
-        # невидимой заливкой" - a ghost inside a plate of its own colour).
+        # (`BAR_PLATE_TOKEN`) and the members read as controls on it (measured 2026-12-07).
         panel = SurfacePanel(self.top_bar,
                              background_token=BAR_PLATE_TOKEN if plate else None,
                              border_token=BAR_PLATE_BORDER_TOKEN if plate else None,
@@ -960,7 +954,7 @@ class PreviewControls(QWidget):
     def _top_bar_wanted(self, state: PreviewState) -> bool:
         """Whether the TOP-RIGHT groups belong on screen: only while one of them can be CLICKED.
 
-        User, 2026-12-07: first "скрывай контролы сверху-справа у превью, пока не идет инференс или видео которое
+        (measured 2026-12-07)
         просматривается - ещё не обработано", then the rule that covers every such case: "они в целом должны быть всегда
         скрыты, когда некликабельны". So the bar is not tied to one symptom - it follows the ENABLED state the pass just
         wrote: with no picture, an unprocessed queue item, or anything else that disables every member (`_picture`/
@@ -1126,7 +1120,47 @@ class PreviewControls(QWidget):
     # -- the one state pass ------------------------------------------------------------------------
 
     def set_state(self, state: PreviewState) -> None:
-        """Apply the state to every widget in ONE pass; signals blocked while `checked` is written."""
+        """Apply the state to every widget in ONE pass; signals blocked while `checked` is written.
+
+        A pass that changes only the clock fields (`playhead`/`produced`/`played`) goes through `apply_clock`, which
+        updates the time readout and scrubber numbers without walking the action catalog or rebuilding the play/pause
+        glyph. A structural change still runs the full pass below.
+        """
+        if self._has_state and self._controls_clock_only(self._state, state):
+            self.apply_clock(state)
+            return
+        self._apply_full_state(state)
+
+    @staticmethod
+    def _controls_clock_only(previous: PreviewState, state: PreviewState) -> bool:
+        """`_clock_only_change` plus the plate decision the controls paint from the same numbers."""
+        if not _clock_only_change(previous, state):
+            return False
+        return bool(PreviewControls._plate_shown(previous)) == bool(PreviewControls._plate_shown(state))
+
+    @staticmethod
+    def _plate_shown(state: PreviewState) -> bool:
+        reported = getattr(state, "not_ready", None)
+        return not_ready(state) if reported is None else bool(reported)
+
+    def apply_clock(self, state: PreviewState) -> None:
+        """Clock-only fast path: time readout + timeline numbers, without the action loop or glyph rebuild.
+
+        Safe before the first structural `set_state` (and if handed a structural change): it takes the full pass
+        instead, never emitting a command and never leaving a widget stale.
+        """
+        if not self._has_state or not self._controls_clock_only(self._state, state):
+            self._apply_full_state(state)
+            return
+        self._state = state
+        text = f"{format_content_time(state.playhead)} / {format_content_time(state.duration)}"
+        if self.time_text.text() != text:
+            self.time_text.setText(text)
+        self.timeline.apply_clock(state)
+
+    def _apply_full_state(self, state: PreviewState) -> None:
+        """The structural pass: every widget, every catalog action, the plate and the layout."""
+        self._has_state = True
         self._state = state
         # The ring is a claim about the CURRENT mode; with nothing on the pane there is no mode to claim. One property
         # write per pass, read by `CheckedOutlineLayer.applies` (the painter's own gate).

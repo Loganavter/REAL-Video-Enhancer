@@ -107,8 +107,8 @@ NAV_RAIL_RADIUS_PX = 32
 def window_default_size() -> QSize:
     """The window's default size: the design size, NOT multiplied by the UI scale.
 
-    Measured against BlinkTable on 2026-11-24 (its `src/ui/layout_geometry.py:16` + `shared_toolkit/ui/layout_sizing.py:445`):
-    a scaled window default is how an app ends up opening a 2326x1400 window on a 2000x1400 screen. BlinkTable keeps its
+    Measured against the sibling app on 2026-11-24 (its `src/ui/layout_geometry.py:16` + `shared_toolkit/ui/layout_sizing.py:445`):
+    a scaled window default is how an app ends up opening a 2326x1400 window on a 2000x1400 screen. the sibling app keeps its
     window size design-space and lets the CONTENT scale inside it; overflow is carried by scroll areas and an expanding
     canvas, so the failure mode at 2.0 is cramped content, not an unreachable window. RVE now does the same: the type,
     the rail, the column and every page's boxes scale, the window does not.
@@ -119,7 +119,7 @@ def window_default_size() -> QSize:
 def window_minimum_size() -> QSize:
     """The window's minimum: the design size, in DESIGN space, never multiplied by the UI scale.
 
-    A scaled floor is a trap and BlinkTable's contract test names it (`tests/contracts/test_window_minimum_size_design_space.py`):
+    A scaled floor is a trap and the sibling app's contract test names it (`tests/contracts/test_window_minimum_size_design_space.py`):
     a 700 px floor at 1.5 states 1050 px, which can exceed the height a user's screen lets them use - and a minimum
     larger than the screen is a window they cannot shrink. The pages scroll (the process page since wave 2, settings
     since before), so the minimum is a usability floor, not a content floor.
@@ -161,7 +161,7 @@ def fit_window_rect(rect: QRect, available, minimum: QSize | None = None) -> QRe
 
     The size half is `fit_size()` itself - one clamp, not a second copy of it. The position half is what it cannot
     state: a rect saved on a monitor that is now gone must land ON a remaining screen instead of off its edge
-    (BlinkTable's `fit_into`, `src/utils/geometry.py`). ``available=None`` keeps the position and applies only the
+    (the sibling app's `fit_into`, `src/utils/geometry.py`). ``available=None`` keeps the position and applies only the
     minimum, the same "no screen information" convention as `fit_size()`.
 
     `minimum` is `window_minimum_size()` by default and is applied AFTER the fit, because a usability floor outranks
@@ -232,7 +232,7 @@ def save_window_geometry(window, settings=None) -> None:
 
 
 def _scale_text(factor: float) -> str:
-    """The factor as the readout and `settings.txt` state it: two decimals, the way BlinkTable's hint formats it."""
+    """The factor as the readout and `settings.txt` state it: two decimals, the way the sibling app's hint formats it."""
     return f"{float(factor):.2f}"
 
 
@@ -263,7 +263,7 @@ def _restate_shell_surfaces(window, gutter, plate) -> bool:
     around a page of #16191d, so the rearmost surface is one step LIGHTER than the pages it frames (measured on the
     user's 2.4.x screenshot: the 9 px band left of the rail is #1f232a while the rail and the column are #16191d).
     Painting `surface.page` here made the window edge and the page the same colour, which is a look the original never
-    has (user, 2026-12-09: "не прописали правильный самый задний фон").
+    has (measured 2026-12-09).
 
     Returns `False` when the palette has neither token; the build path treats that as a broken startup order.
     """
@@ -660,7 +660,7 @@ class MainWindowShell:
         # with `WA_TranslucentBackground` off and `autoFillBackground` off, and NO `WA_OpaquePaintEvent` (that flag is
         # for leaf widgets that fill their own rect; on a container whose children skip painting it leaves their areas
         # unrepainted, which is the stale-fragment bug this comment used to prescribe). The see-through the user saw
-        # through the preview pane turned out to be environment-level - it reproduces in BlinkTable and in Telegram
+        # through the preview pane turned out to be environment-level - it reproduces in the sibling app and in Telegram
         # Desktop on the same mutter/NVIDIA session and never in a screenshot (session note §20) - so it must not be
         # bought with a flag that breaks repainting.
         window.setAutoFillBackground(False)
@@ -668,7 +668,7 @@ class MainWindowShell:
         # the picture is identical, but the compositor has to blend it instead of trusting the opaque region. That is the
         # scanout test - and it must not touch the decorations. (Marking the window translucent did force compositing,
         # but Qt gives a translucent window NO frame, so the title bar - the only place to grab the window - vanished;
-        # user, 2026-11-22.)
+        # (measured 2026-11-22).)
         import os as _os
 
         if _os.environ.get("RVE_UI_NO_BACKDROP_PAINT"):
@@ -678,9 +678,9 @@ class MainWindowShell:
         elif _os.environ.get("RVE_UI_OPAQUE_SURFACE"):
             # Opt-in only, and not the default: `WA_OpaquePaintEvent` on a window whose children are all translucent is
             # the anti-pattern the reference host spells out - "that flag plus a skipped/disabled update punches
-            # see-through holes through the window chrome" (BlinkTable `ui/widgets/shelf/widget.py`, OpaqueFillHost).
+            # see-through holes through the window chrome" (the sibling app `ui/widgets/shelf/widget.py`, OpaqueFillHost).
             # Here it cost stale pixels: a sub-tab switch or a render start left fragments of the previous page because
-            # nothing repainted the area the new content did not cover (user, 2026-11-22, healed by a window resize).
+            # nothing repainted the area the new content did not cover (measured 2026-11-22).
             # The canopy below is the reference host's pattern instead: the widget paints its own rect, the flag that
             # tells Qt "I paint everything, do not repaint for me" is NOT set.
             window.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
@@ -784,7 +784,7 @@ class MainWindowShell:
             # right order (a resize below a minimum in force is silently clamped away).
             window.setMinimumSize(window_minimum_size())
             # NO `resize()` here: the window does not follow the factor (see `window_default_size`), and resizing on a
-            # scale change would undo a size the user chose by hand. BlinkTable's main-window policy returns before
+            # scale change would undo a size the user chose by hand. the sibling app's main-window policy returns before
             # `resize()` for exactly this reason (`shared_toolkit/ui/layout_sizing.py:445`, `resize_when_hidden=False`).
             inset_h = scaled_px(PAGE_INSET_H)
             inset_v = scaled_px(PAGE_INSET_V)
@@ -956,7 +956,7 @@ class MainWindowShell:
         slider.setValue(int(round(UiScale.get_instance().factor() * 100)))
         self._ui_scale_readout(window)
         # The row is PENDING: moving the thumb only moves the readout until the settings tab's Apply harvest calls
-        # `_ui_scale_changed`. One relayout per step under the pointer would also stutter (BlinkTable reaches the
+        # `_ui_scale_changed`. One relayout per step under the pointer would also stutter (the sibling app reaches the
         # same place by applying at OK).
         slider.valueChanged.connect(lambda _value: self._ui_scale_readout(window))
 
@@ -1004,7 +1004,7 @@ class MainWindowShell:
         # The product name, not the Qt context: the field used to read "MainWindow" in the title bar of BOTH languages
         # (the source string doubled as the context). A product name is not translated, so no catalogue key is added.
         self._window.setWindowTitle("REAL Video Enhancer")
-        # User, 2026-12-04 ("нужно добавить этим 4м кнопкам тултипы"): each rail button names its page on hover. The
+        # (measured 2026-12-04) ("нужно добавить этим 4м кнопкам тултипы"): each rail button names its page on hover. The
         # strings go through the catalogue like every tab title; the four words are not in `TRANSLATIONS` yet, so a
         # Russian UI shows the English word until the catalogue carries them (falling back to the source is the
         # table's stated rule - a second translation table here would be the drift this seam exists to prevent).

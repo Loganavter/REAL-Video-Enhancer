@@ -1,6 +1,6 @@
 """RVE's own inspector families: the widgets the toolkit cannot describe by itself.
 
-Why this exists (user, 2026-12-04: "в blinktable эта штука работала идеально"). BlinkTable's Inspector reads each
+Why this exists (measured 2026-12-04). the sibling app's Inspector reads each
 widget's DECLARATION - an `InspectSpec` on the widget, or a family in the toolkit's registry - and falls back to a
 generic dump otherwise. RVE declares nothing, so `inspect_widget()` answered `fields=0 regions=0` for every control and
 the keyboard map had to be guessed from geometry instead of read from the widgets.

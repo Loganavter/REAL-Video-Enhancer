@@ -48,7 +48,7 @@ def validate_language(value: str | None) -> str:
 #: override so `UiFont` follows `QApplication.font()`.
 #: The interface scale the app opens at: 1.00 is the design size every layout in this tree was measured against.
 DEFAULT_UI_SCALE: str = "1.00"
-#: The clamp `UiScale.set_factor` enforces; the Settings slider spans exactly this range (BlinkTable's 50..250).
+#: The clamp `UiScale.set_factor` enforces; the Settings slider spans exactly this range (the sibling app's 50..250).
 UI_SCALE_MIN: float = 0.5
 UI_SCALE_MAX: float = 2.5
 
@@ -56,7 +56,7 @@ UI_SCALE_MAX: float = 2.5
 def validate_ui_scale(value: str | None) -> str:
     """`value` as a two-decimal factor inside the clamp, :data:`DEFAULT_UI_SCALE` when it is unusable.
 
-    A free factor, like BlinkTable's slider: any step in 0.50..2.50 is a real choice. A `settings.txt` from another
+    A free factor, like the sibling app's slider: any step in 0.50..2.50 is a real choice. A `settings.txt` from another
     build (or a hand edit) must open at a size the toolkit accepts - never at 10x, which would build a window taller
     than the screen - so an unreadable or out-of-range value falls back to the design size and says so in the log by
     being replaced, not by raising.
@@ -71,7 +71,7 @@ def validate_ui_scale(value: str | None) -> str:
     return f"{number:.2f}"
 
 
-#: The looks the app ships (user, 2026-12-04: a light theme "with a twist"). `dark` is the original; `light` is the
+#: The looks the app ships (measured 2026-12-04). `dark` is the original; `light` is the
 #: warm-paper one in `src/ui/theme/toolkit_theme.py`.
 SUPPORTED_THEMES: tuple[str, ...] = ("dark", "light")
 DEFAULT_THEME: str = "dark"

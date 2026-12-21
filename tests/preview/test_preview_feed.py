@@ -591,3 +591,229 @@ def _write_frame(block, *, seq: int, width: int, height: int, pixels: bytes,
         index = int(original_index or 0)
     stamp = DISPLAY_TIME_UNSET if media_time is None else float(media_time)
     DISPLAY_HEADER.pack_into(block.buf, 0, seq, width, height, DISPLAY_FMT_RGB888, 0, flags, 0, stamp, index)
+
+
+# --- wave B2: the display-feed poll copies each picture once and owns the pixels ---------------------
+
+def test_display_reader_poll_copies_each_picture_once_and_owns_its_pixels(monkeypatch):
+    """B2: `DisplayReader.poll` builds each picture with ONE owned copy (no intermediate bytes copy).
+
+    The payload is read directly from the shared slot into the QImage's own copy; the pixels must survive the
+    source buffer being overwritten and dropped, and the pair must cost two owned copies, not four.
+    """
+    import builtins
+
+    from src.preview.transport import channel as channel_module
+
+    width, height = 4, 2
+    picture_bytes = width * height * 3
+    name = _segment_name("poll-copies")
+    block = shared_flag.create(name, DISPLAY_HEADER_SIZE + 2 * 2 * picture_bytes)
+    reader = None
+    real_qimage = channel_module.QImage
+    qimage_copies: list[bool] = []
+    byte_copies: list[int] = []
+
+    class _CountingQImage:
+        Format = real_qimage.Format
+
+        def __init__(self, *args, **kwargs):
+            self._image = real_qimage(*args, **kwargs)
+
+        def copy(self, *args, **kwargs):
+            qimage_copies.append(True)
+            return self._image.copy(*args, **kwargs)
+
+    def _counting_bytes(value=0, *args, **kwargs):
+        try:
+            byte_copies.append(len(value))
+        except TypeError:
+            byte_copies.append(-1)
+        return builtins.bytes(value, *args, **kwargs)
+
+    monkeypatch.setattr(channel_module, "QImage", _CountingQImage)
+    monkeypatch.setattr(channel_module, "bytes", _counting_bytes, raising=False)
+    try:
+        result = bytes(((index * 17) & 0xFF) for index in range(picture_bytes))
+        original = bytes(((index * 29 + 3) & 0xFF) for index in range(picture_bytes))
+        _write_frame(block, seq=1, width=width, height=height, pixels=result, media_time=2.5,
+                     original=original, original_index=41)
+        reader = channel_module.DisplayReader(name, box=(width, height))
+        assert reader.attached
+        reader.set_wanted(True)
+        emitted: list = []
+        reader.display_frame.connect(emitted.append)
+
+        image = reader.poll()
+        assert image is not None and emitted == [image]
+        assert byte_copies == [], f"poll copied payloads through intermediate bytes: {byte_copies}"
+        assert len(qimage_copies) == 2, "one owned copy for the result and one for the original"
+
+        second_name = bytes(((index * 31 + 5) & 0xFF) for index in range(picture_bytes))
+        _write_frame(block, seq=2, width=width, height=height, pixels=second_name, media_time=None)
+        single = reader.poll()
+        assert single is not None
+        assert byte_copies == [], f"a single publication also bypassed intermediate bytes: {byte_copies}"
+        assert len(qimage_copies) == 3, "a single publication is one owned copy"
+        assert reader.original_image is None and reader.original_index is None
+
+        # Overwrite every payload byte and drop the block: an owned QImage must still draw the pixels it copied.
+        payload_start = DISPLAY_HEADER_SIZE
+        block.buf[payload_start:] = bytes(len(block.buf) - payload_start)
+        assert image.pixelColor(0, 0) == QColor(result[0], result[1], result[2])
+        assert single.pixelColor(0, 0) == QColor(second_name[0], second_name[1], second_name[2])
+
+        pair_name = _segment_name("poll-copies-pair")
+        pair_block = shared_flag.create(pair_name, DISPLAY_HEADER_SIZE + 2 * 2 * picture_bytes)
+        pair_reader = None
+        try:
+            _write_frame(pair_block, seq=1, width=width, height=height, pixels=result, media_time=2.5,
+                         original=original, original_index=41)
+            pair_reader = channel_module.DisplayReader(pair_name, box=(width, height))
+            pair_reader.set_wanted(True)
+            pair_image = pair_reader.poll()
+            pair_original = pair_reader.original_image
+            assert pair_image is not None and pair_original is not None
+            pair_start = DISPLAY_HEADER_SIZE
+            pair_block.buf[pair_start:] = bytes(len(pair_block.buf) - pair_start)
+            pair_reader.release()
+            pair_reader = None
+            _drop_block(pair_block)
+            pair_block = None
+            assert pair_image.pixelColor(0, 0) == QColor(result[0], result[1], result[2])
+            assert pair_original.pixelColor(0, 0) == QColor(original[0], original[1], original[2])
+        finally:
+            if pair_reader is not None:
+                pair_reader.release()
+            _drop_block(pair_block)
+        reader.release()
+        reader = None
+        _drop_block(block)
+        block = None
+        assert image.pixelColor(0, 0) == QColor(result[0], result[1], result[2])
+    finally:
+        if reader is not None:
+            reader.release()
+        _drop_block(block)
+
+
+def test_display_reader_drops_a_torn_copy_when_the_sequence_moves_mid_poll(monkeypatch):
+    """The seq re-read after the copies still refuses a publication that landed while the slot was read."""
+    import struct
+
+    from src.preview.transport import channel as channel_module
+
+    width, height = 4, 2
+    picture_bytes = width * height * 3
+    name = _segment_name("poll-torn")
+    block = shared_flag.create(name, DISPLAY_HEADER_SIZE + 2 * picture_bytes)
+    reader = None
+    real_qimage = channel_module.QImage
+    copy_count = [0]
+
+    class _TornQImage:
+        Format = real_qimage.Format
+
+        def __init__(self, *args, **kwargs):
+            self._image = real_qimage(*args, **kwargs)
+
+        def copy(self, *args, **kwargs):
+            copy_count[0] += 1
+            return self._image.copy(*args, **kwargs)
+
+    mutated = [False]
+
+    def _bump_sequence():
+        if not mutated[0]:
+            mutated[0] = True
+            struct.pack_into("<I", block.buf, 0, 2)
+
+    def _torn_bytes(value=0, *args, **kwargs):
+        copied = bytes(value, *args, **kwargs)
+        _bump_sequence()
+        return copied
+
+    real_copy = _TornQImage.copy
+
+    def _torn_copy(self, *args, **kwargs):
+        _bump_sequence()
+        return real_copy(self, *args, **kwargs)
+
+    _TornQImage.copy = _torn_copy
+    monkeypatch.setattr(channel_module, "bytes", _torn_bytes, raising=False)
+    monkeypatch.setattr(channel_module, "QImage", _TornQImage)
+    try:
+        pixels = bytes(((index * 7) & 0xFF) for index in range(picture_bytes))
+        _write_frame(block, seq=1, width=width, height=height, pixels=pixels, media_time=1.0)
+        reader = channel_module.DisplayReader(name, box=(width, height))
+        reader.set_wanted(True)
+        emitted: list = []
+        reader.display_frame.connect(emitted.append)
+
+        assert reader.poll() is None, "a publication that moved during the copy is dropped, not painted"
+        assert emitted == []
+        assert reader.seq == 0, "the refused copy did not advance the accepted sequence"
+        assert mutated[0], "the sequence moved during the poll (or shared-buffer read) itself"
+    finally:
+        if reader is not None:
+            reader.release()
+        _drop_block(block)
+
+
+def test_process_tab_planes_helpers_forward_queue_frames_without_qimage(monkeypatch):
+    """Wave B2 glue: the page answers the GPU-pane capability and routes planar frames to the existing planes funnel."""
+    import types
+
+    from src.ui.tabs import ProcessTab as page_module
+
+    class _GpuPane:
+        def set_frame(self, *args, **kwargs) -> None:
+            pass
+
+    class _RasterPane:
+        def setPixmap(self, *args, **kwargs) -> None:
+            pass
+
+    planar_seen: list[tuple] = []
+    image_seen: list[tuple] = []
+
+    def planar_spy(page, pane, planes, strides, width, height, **kwargs):
+        planar_seen.append((planes, strides, width, height, kwargs))
+
+    def image_spy(page, pane, moment, image, **kwargs):
+        image_seen.append((moment, image, kwargs))
+
+    monkeypatch.setattr(page_module, "_pane_result_planes", planar_spy)
+    monkeypatch.setattr(page_module, "_pane_result", image_spy)
+
+    gpu_page = types.SimpleNamespace(page_handles=types.SimpleNamespace(
+        proc=types.SimpleNamespace(previewLabel=_GpuPane())), _result_generation=5)
+    raster_page = types.SimpleNamespace(page_handles=types.SimpleNamespace(
+        proc=types.SimpleNamespace(previewLabel=_RasterPane())), _result_generation=5)
+    assert ProcessTab.pane_prefers_planes(gpu_page) is True
+    assert ProcessTab.pane_prefers_planes(raster_page) is False
+
+    planes = (bytes(8), bytes(2), bytes(2))
+    ProcessTab.show_picture_planes(
+        gpu_page, "queue", 1.25, planes, (4, 2, 2), 4, 4, index=3, epoch=5,
+        origin="INPUT", instance_id=7, format="yuv420p10le",
+        color_space="bt709", color_range="tv")
+    assert len(planar_seen) == 1 and image_seen == []
+    got_planes, got_strides, got_w, got_h, kw = planar_seen[0]
+    assert got_planes == planes and got_strides == (4, 2, 2) and (got_w, got_h) == (4, 4)
+    assert kw["source"] == "queue" and kw["pts"] == 1.25 and kw["index"] == 3
+    assert kw["epoch"] == 5 and kw["origin"] == "INPUT" and kw["instance_id"] == 7
+    assert kw["format"] == "yuv420p10le" and kw["color_space"] == "bt709" and kw["color_range"] == "tv"
+
+    # The fallback descriptor path: a planar picture object handed to `show_picture` also routes to planes.
+    descriptor = types.SimpleNamespace(
+        format="yuv420p", width=4, height=4, planes=planes, strides=(4, 2, 2),
+        color_space="bt709", color_range="tv", origin="INPUT", instance_id=7)
+    ProcessTab.show_picture(gpu_page, "queue", 2.0, descriptor, index=4, epoch=5)
+    assert len(planar_seen) == 2 and image_seen == []
+    assert planar_seen[-1][4]["pts"] == 2.0 and planar_seen[-1][4]["format"] == "yuv420p"
+
+    # A QImage path still reaches `_pane_result` (the one-shot still and the raster fallback are unchanged).
+    image = object()
+    ProcessTab.show_picture(gpu_page, "queue", 3.0, image, index=5)
+    assert len(image_seen) == 1 and image_seen[0][1] is image

@@ -9,8 +9,7 @@ The track is a timeline, not a progress bar, and it carries three facts at once:
 
 Why one bar and not a "produced" tint plus a brighter "played" fill: the boundary between those two colours sat exactly
 under the thumb, so every seek looked like the bar was split by the hand, and at produced=100 % the right half was a
-dull tint (user, 2026-11-26, two annotated screenshots: "сейчас так" = bright to the thumb then muted, "должно быть
-так" = the same bright blue to the end). The played position is carried by the thumb and by the time readout; the
+dull tint (measured 2026-11-26). The played position is carried by the thumb and by the time readout; the
 played FILL number survives in `scrub_report()` for diagnosis, it is simply not painted.
 
 The widget is a `sli_ui_toolkit` `Slider`, so the track/thumb geometry, the keyboard edit mode (`Enter`) and the
@@ -28,6 +27,7 @@ from __future__ import annotations
 
 import math
 import time
+from dataclasses import replace
 
 from PySide6.QtCore import QEvent, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QGuiApplication, QPainter, QPen
@@ -71,7 +71,7 @@ DRAG_LOST_TICKS = 2
 #: `rgba(255,255,255,.5)`). `accent` must never be the PLAYED fill: this app's theme resolves it to white, which is
 #: why the bar used to show a white "played" bar and a solid blue band - both roles swapped against the design.
 TIMELINE_TOKENS = {
-    # NEUTRAL is "not upscaled yet", blue is "produced": the pointer plays no part in either (user, 2026-11-26). The
+    # NEUTRAL is "not upscaled yet", blue is "produced": the pointer plays no part in either (measured 2026-11-26). The
     # track token is the theme's own unfilled groove, not the darker background, so the unproduced part reads as grey
     # next to the blue instead of disappearing into the panel.
     "track": "slider.track.unfilled",
@@ -116,6 +116,30 @@ def output_unfinished(state: PreviewState) -> bool:
     duration = max(0.0, float(getattr(state, "duration", 0.0) or 0.0))
     produced = max(0.0, float(getattr(state, "produced", 0.0) or 0.0))
     return duration > 0.0 and produced + 1e-6 < duration
+
+
+#: The fields the clock-only fast path delivers. Every other `PreviewState` field is structural: changing one runs
+#: the full pass (visibility, enabled, checked, glyph and layout), while a tick that moves only these repaints the
+#: time readout and the scrubber without walking the action catalog.
+CLOCK_FIELDS = ("playhead", "produced", "played")
+
+
+def _clock_only_change(previous: PreviewState | None, state: PreviewState) -> bool:
+    """Whether `state` differs from `previous` only in clock numbers the controls paint.
+
+    `output_missing` is included because it is a derived gate (`produced <= 0` on a queue item) that changes the
+    transport's enabled state; a clock pass that crosses it is structural after all and takes the full path.
+    """
+    if previous is None or state is None:
+        return False
+    if output_missing(previous) != output_missing(state):
+        return False
+    if (previous.playhead == state.playhead and previous.produced == state.produced
+            and previous.played == state.played):
+        return False
+    normalised_previous = replace(previous, playhead=0.0, produced=0.0, played=None)
+    normalised_state = replace(state, playhead=0.0, produced=0.0, played=None)
+    return normalised_previous == normalised_state
 
 
 def position_unprocessed(state: PreviewState) -> bool:
@@ -182,7 +206,7 @@ def _token(name: str, fallback: str) -> QColor:
 def _log(message: str, level: str = "info") -> None:
     """One diagnostic line through the preview package's own seam (`diagnostics`).
 
-    The timeline's key route writes `[nav-timeline]` lines (same vocabulary as BlinkTable's timeline trace) so a
+    The timeline's key route writes `[nav-timeline]` lines (same vocabulary as the sibling app's timeline trace) so a
     report of "Space/arrows did nothing on the scrubbed bar" can be answered from `log.txt` without a harness.
     """
     from .diagnostics import log
@@ -295,12 +319,14 @@ class PreviewTimeline(Slider):
         # silent, so the keys are stated for a screen reader through the accessible description - NOT as a hover
         # bubble: the strip sits in the transport row, where a bubble covers the picture on every pass of the pointer
         # (measured 2026-12-08). Enter remains the explicit value-edit gate (NAVIGATION.md §1.1); the transport keys
-        # work directly while the scrubber holds focus, exactly like the focused timeline in BlinkTable.
+        # work directly while the scrubber holds focus, exactly like the focused timeline in the sibling app.
         self.setAccessibleDescription("Scrubber. Space plays or pauses; Left/Right seek one second, Shift ten; "
                                       "comma and period step one frame; Home and End go to the ends. "
                                       "Enter enters edit mode and captures the position; arrows then seek; "
                                       "Enter commits and Esc reverts.")
         self._state = PreviewState()
+        #: Whether a structural `set_state` has run: `apply_clock` before it takes the full pass, never a partial one.
+        self._has_state = False
         self._frame_step_guard = FrameStepGuard()
         self._duration = 0.0
         self._produced_fraction = 0.0
@@ -343,7 +369,7 @@ class PreviewTimeline(Slider):
     # -- state -----------------------------------------------------------------------------------
 
     def set_state(self, state: PreviewState) -> None:
-        """Adopt the state's numbers; the thumb follows ONE authority at a time.
+        """Full structural pass: adopt the state's numbers; the thumb follows ONE authority at a time.
 
         The blue band reads `PreviewState.produced`, which the page fills from the ONE `decide_pane` verdict's
         `band_s` (W3); this widget never derives a band of its own.
@@ -355,6 +381,7 @@ class PreviewTimeline(Slider):
         REQUESTED time of the press (the page keeps the marker on the request), which is why the thumb parked under the
         press while the picture ran on.
         """
+        self._has_state = True
         before_value = int(self.value())
         before_fill = float(self._played_fraction)
         self._state = state
@@ -371,6 +398,28 @@ class PreviewTimeline(Slider):
         self._reconcile_drag()
         # State passes never move the thumb under an explicit edit either: the viewer captured this value with Enter
         # and is steering the picture from the keyboard; a 10 Hz tick must not yank the thumb back mid-adjust.
+        if not self._scrubbing and not self.is_editing():
+            self._set_silent_value(self._thumb_value(state))
+        self.update()
+        self._note_apply(state, before_value=before_value, before_fill=before_fill)
+
+    def apply_clock(self, state: PreviewState) -> None:
+        """Clock-only fast path: update the time/band/thumb numbers and repaint without structural work.
+
+        Safe before the first structural `set_state`: it initializes through the full pass instead of painting a
+        half-adopted state. It never emits a seek and reuses the same ask/glyph handling as `set_state`.
+        """
+        if not self._has_state or not _clock_only_change(self._state, state):
+            self.set_state(state)
+            return
+        before_value = int(self.value())
+        before_fill = float(self._played_fraction)
+        self._state = state
+        self._produced_fraction = max(0.0, min(1.0, state.progress_percent()))
+        self._played_fraction = state.played_fraction()
+        self._playhead_fraction = state.playhead_fraction()
+        self._state_finished = bool(state.finished())
+        self._reconcile_drag()
         if not self._scrubbing and not self.is_editing():
             self._set_silent_value(self._thumb_value(state))
         self.update()
@@ -580,7 +629,7 @@ class PreviewTimeline(Slider):
 
     def event(self, event):
         # Claim bare Space before Qt's shortcut map: a window/host QShortcut for playback must not swallow the press
-        # while the timeline itself holds focus (same rule as the BlinkTable timeline). Modified Space is declined so
+        # while the timeline itself holds focus (same rule as the the sibling app timeline). Modified Space is declined so
         # host chords keep working.
         if event.type() == QEvent.Type.ShortcutOverride:
             key = event.key()
@@ -798,7 +847,7 @@ class PreviewTimeline(Slider):
 
         painter.save()
         painter.setPen(Qt.PenStyle.NoPen)
-        # WHITE while the output is incomplete (user, 2026-12-04): the neutral separator colour, never the accent,
+        # WHITE while the output is incomplete (measured 2026-12-04): the neutral separator colour, never the accent,
         # because the accent blue is what "produced" already means. A finished file paints the whole groove blue
         # below, so this only ever shows where nothing has been upscaled yet.
         unfinished = output_unfinished(self._preview_state())

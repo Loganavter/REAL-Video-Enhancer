@@ -1,6 +1,6 @@
 """The RHI surface setup: which API the pane asks for, and what happens when it cannot be had.
 
-Ported from BlinkTable's `ui/canvas_infra/rhi/rhi_backend.py`, and kept in step with it because the failure modes are
+Ported from the sibling app's `ui/canvas_infra/rhi/rhi_backend.py`, and kept in step with it because the failure modes are
 the same ones. Three pieces:
 
 * **`resolve_rhi_backend_with_fallback`** - pick an API for THIS process before any `QRhiWidget` exists: the requested
@@ -13,7 +13,7 @@ the same ones. Three pieces:
   which Qt promotes from `RasterSurface` to an RHI-capable surface lazily, on the first real use by a `QRhiWidget`
   descendant. On a real Wayland session that lazy promotion loses a race against the first widget's own first
   paint/resize: Qt prints **`QRhiWidget: No QRhi`** repeatedly, emits `renderFailed()`, and the widget's content can
-  stick at a stale size across resizes (BlinkTable measured exactly this; Telegram Desktop's `lib_ui`
+  stick at a stale size across resizes (the sibling app measured exactly this; Telegram Desktop's `lib_ui`
   `GL::EnsureWindowRhi` fixes it the same way). The fix is a throwaway **shown** 1x1 `QRhiWidget` child of the
   top-level window, created as early as possible, so the promotion happens once, off the interaction path. It
   self-destructs on its first successful `initialize()`. Shown, not hidden: a hidden widget never gets paint events, so

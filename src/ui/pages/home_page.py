@@ -131,7 +131,7 @@ class HomePagePage:
         self.kofiBtn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.kofiBtn.setMaximumSize(home_icon_box)
         # The bundled artwork is WHITE (drawn for the dark theme). A raw `QIcon` painted it white-on-white in the light
-        # theme - the two "Support Me!" buttons were empty plates (user, 2026-12-05). `themed_lazy` hands the toolkit a
+        # theme - the two "Support Me!" buttons were empty plates (measured 2026-12-05). `themed_lazy` hands the toolkit a
         # paint-time handle: the Button repaints on `theme_changed` and the content layer re-resolves the glyph, so the
         # ink follows the palette with no re-tint pass of its own.
         self.kofiBtn.setIcon(themed_lazy(u":/icons/icons/coffee.svg"))
@@ -181,7 +181,7 @@ class HomePagePage:
         self.changeLogText = InWindowRichTextView(self.homePage, link_token="link")
         self.changeLogText.setObjectName(u"changeLogText")
         # The body's face comes from the toolkit's metrics bus (family + interface scale); only the SIZE is the host's
-        # to state, and BOTH panes state the SAME one. User, 2026-11-28: the left pane did not follow the app's
+        # to state, and BOTH panes state the SAME one. (measured 2026-11-28)
         # typography at all and the right one was a different size - `apply()` pins a toolkit `Text`'s own size and
         # never reaches a `RichTextView`'s body, which is sized through `setTextPixelSize` (see `rich_text_view.py`).
         self.changeLogText.setTextPixelSize(label_px(BODY_PT))

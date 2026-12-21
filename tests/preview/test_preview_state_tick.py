@@ -226,3 +226,42 @@ def test_the_tick_is_owned_by_the_update_thread_and_stops_with_it(qapp):
         f"({len(calls) - settled} extra calls)"
     )
     assert all(ident == main for ident in calls), f"a tick ran off the GUI thread: {sorted(set(calls))} vs {main}"
+
+
+# -- wave D1a: one state push per tick ------------------------------------------------------------
+
+def test_one_state_push_per_tick_even_through_the_real_transport_sync():
+    """The tick's transport sync must not push AND the tick push again: one tick, one state push."""
+    calls: list[str] = []
+    tab = _tab()
+    tab._push_preview_state = lambda: calls.append("state")
+    tab._sync_preview_transport = types.MethodType(ProcessTab._sync_preview_transport, tab)
+
+    tab.updateProcessTab()
+
+    assert calls == ["state"], calls
+
+
+def test_the_real_tick_pushes_once_after_held_progress():
+    """With the real transport sync deferred, the tick's single push still lands after held progress."""
+    order: list[str] = []
+    tab = _tab()
+    tab._refresh_held_progress = lambda: order.append("held")
+    tab._push_preview_state = lambda: order.append("state")
+    tab._sync_preview_transport = types.MethodType(ProcessTab._sync_preview_transport, tab)
+
+    tab.updateProcessTab()
+
+    assert order == ["held", "state"], order
+
+
+def test_transport_sync_can_defer_its_push_and_reports_whether_it_pushed():
+    from src.preview.use_cases import transport
+
+    pushes: list[int] = []
+    tab = _tab()
+    tab._push_preview_state = lambda: pushes.append(1)
+
+    assert transport.sync_preview_transport(tab) is True
+    assert transport.sync_preview_transport(tab, push=False) is False
+    assert pushes == [1], pushes

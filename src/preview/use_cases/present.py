@@ -90,10 +90,17 @@ def sync_compare_source(tab, *, paint: bool = False) -> None:
         except Exception:
             moment = float(getattr(tab, "_preview_playhead", 0.0) or 0.0)
     register = getattr(tab, "_source_register", None)
+    generation = int(getattr(tab, "_result_generation", 0))
+    tolerance = tab._source_tolerance()
     snapshot = None
     if register is not None:
-        snapshot = register.picture_for(moment, tab._source_tolerance(),
-                                        generation=int(getattr(tab, "_result_generation", 0)))
+        snapshot = register.picture_for(moment, tolerance, generation=generation)
+        if snapshot is None:
+            # A finished-file hand-over mints a generation and empties the register while the PICTURE on the pane
+            # does not change. Offering a gap over the pair already on screen blanks its left half for one frame
+            # (2026-12-21: `source decision why=gap pane_moment=30.989292 pane_gen=9` before the new frame arrived).
+            # Retain the pane's own source at that exact moment; a neighbour or a cleared pane is still refused.
+            snapshot = _retained_source(pane, moment, tolerance, generation)
         if snapshot is None and paint:
             # WHICH filter refused it, at level 1 - and ONLY for a PAINT, once per PAINTED RESULT. This function is also
             # called from the source-feed offer path (`_sync_compare_source`), so logging every miss made the counter
@@ -113,7 +120,7 @@ def sync_compare_source(tab, *, paint: bool = False) -> None:
                 except Exception:
                     pass
     _note_ask(tab, pane, moment, moment_was_named=callable(moment_of), snapshot=snapshot,
-              generation=int(getattr(tab, "_result_generation", 0)))
+              generation=generation)
     setter = getattr(pane, "set_source", None)
     if callable(setter):
         setter(snapshot)
@@ -126,6 +133,56 @@ def sync_compare_source(tab, *, paint: bool = False) -> None:
             legacy(None)
         else:
             legacy(snapshot.picture, media_time=snapshot.moment)
+
+
+def _retained_source(pane, moment, tolerance, generation: int):
+    """The source half the pane is ALREADY showing for `moment`, or None.
+
+    A file hand-over mints a new result generation and empties the register while the picture on the pane - and
+    the source paired with it - does not change. The next sync then has no register answer and offers a gap over a
+    complete pair: the left half disappears for one frame and comes back when the decoder's new-generation frame
+    arrives (owner capture 2026-12-21, `source decision why=gap pane_moment=30.989292 pane_gen=9` followed by
+    `source delivered pts=30.989`). That one frame is the report.
+
+    The pane's own source at the EXACT moment it shows is the one picture that cannot be a neighbour, so it is the
+    only half allowed to bridge the mint. It carries the generation of the picture on screen, not the tab's new
+    one - the pane's `set_source` gate requires that identity and would clear the half on a mismatch. The same
+    bounds as a fresh offer apply: a cleared pane, an unnamed moment and a different moment all answer None, so
+    a stale source is never promoted into the new generation (PREVIEWER_RULES §3/§4). A real register answer from
+    the new generation always wins over this fallback.
+    """
+    if moment is None:
+        return None
+    try:
+        pair = getattr(pane, "_pair", None)
+        if pair is not None and bool(getattr(pair, "cleared", False)):
+            return None
+        original = getattr(pane, "_original", None)
+        original_moment = getattr(pane, "_original_time", None)
+        if original is None or original_moment is None:
+            return None
+        if abs(float(original_moment) - float(moment)) > float(tolerance) + 1e-9:
+            return None
+        # The generation of the PICTURE on screen: the source half belongs to that pair, not to the tab's newer
+        # generation. `set_source` checks the snapshot against `_painted_generation`, so stamping it with the
+        # tab's number would be refused as a stranger and would clear the half we are trying to keep.
+        painted = getattr(pane, "_painted_generation", None)
+        if painted is None or int(painted) == int(generation):
+            # No mint happened (a plain register clear): an ordinary gap must still clear the half - the
+            # single-mode test pins that a `clear()` is a gap, not a retention. The hand-over's signature is
+            # exactly `pane_gen=9` against the ask's `generation=12`: the tab moved, the picture did not.
+            return None
+        held_generation = int(painted)
+    except (TypeError, ValueError):
+        return None
+    if (hasattr(original, "strides") and hasattr(original, "format")
+            and not hasattr(original, "isNull")):
+        # A frame snapshot's `_original` is the PreviewFrame itself; retain it as the same spelling so the renderer's
+        # source half keeps its format/planes across the hand-over instead of being coerced to a QImage.
+        return SourcePicture(moment=float(moment), picture=None, origin="retained",
+                             generation=int(held_generation), frame=original)
+    return SourcePicture(moment=float(moment), picture=original, origin="retained",
+                         generation=int(held_generation))
 
 
 def _note_ask(tab, pane, moment, *, moment_was_named: bool, snapshot, generation: int) -> None:

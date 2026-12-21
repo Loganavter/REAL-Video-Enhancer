@@ -61,6 +61,73 @@ SAMPLE_BYTES = {"yuv420p": 1, "yuv420p10le": 2}
 #: The planar formats, as a tuple, for callers that branch on "is this a planes frame".
 PLANAR_FORMATS = ("yuv420p", "yuv420p10le")
 
+#: The 4:2:0 stream formats the planar GPU path can request, mapped to the decoder format whose layout
+#: matches the stream's depth. Everything else (4:2:2, 4:4:4, RGB, unknown) stays on `rgb24`: silently
+#: subsampling chroma to 4:2:0 would be a lossy conversion the user never asked for.
+_PLANAR_420_FORMATS = {
+    "yuv420p": "yuv420p",
+    "yuvj420p": "yuv420p",          # JPEG / full-range 8-bit 4:2:0: same layout, the range travels in the tags
+    "yuv420p10le": "yuv420p10le",
+    "p010le": "yuv420p10le",        # 10-bit 4:2:0 with high-bit codes; the reformat is a bit-shift, not a matrix
+}
+
+
+def choose_pixel_format(stream_format: str | None, *, prefer_planar: bool) -> str:
+    """Pick the decoder's `pixel_format` for a stream: planar 4:2:0 on a GPU pane, `rgb24` everywhere else.
+
+    * GPU (`prefer_planar=True`) and a 4:2:0 YUV stream: `yuv420p` at 8 bits, `yuv420p10le` at 10 bits. A call site
+      that can only upload 10-bit planes may map both to `yuv420p10le`; this selector keeps the native depth because
+      the pane's `PreviewFrame` carries both (the renderer's `YUV_FORMATS`).
+    * Raster pane (`prefer_planar=False`): always `rgb24` - the worker-side H.273 conversion already exists.
+    * 4:2:2 / 4:4:4 / packed RGB / unknown / absent stream tags: `rgb24`, never a silent lossy chroma subsample.
+    """
+    if not prefer_planar:
+        return "rgb24"
+    name = str(stream_format or "").strip().lower()
+    return _PLANAR_420_FORMATS.get(name, "rgb24")
+
+
+def probe_stream_format(path: str) -> str | None:
+    """The first video stream's pixel-format name, read from the container header only.
+
+    Used once when the compare decoder opens to choose `choose_pixel_format`; returns `None` when PyAV is absent
+    (the test interpreter), the path is empty/unreadable, or the stream names no format - callers then stay on the
+    `rgb24` default, exactly as before the planar source path existed. The container is closed immediately; no frame
+    is decoded here. PyAV stays a lazy import so this module remains importable without it.
+    """
+    if not path:
+        return None
+    try:
+        import av
+    except Exception:
+        return None
+    container = None
+    try:
+        container = av.open(str(path), mode="r")
+        streams = getattr(container, "streams", None)
+        video = getattr(streams, "video", None) if streams is not None else None
+        if not video:
+            return None
+        stream = video[0]
+        context = getattr(stream, "codec_context", None) or stream
+        fmt = getattr(context, "format", None)
+        name = getattr(fmt, "name", None)
+        if not name and isinstance(fmt, str):
+            name = fmt
+        if not name:
+            pix_fmt = getattr(context, "pix_fmt", None)
+            if isinstance(pix_fmt, str):
+                name = pix_fmt
+        return str(name) if name else None
+    except Exception:
+        return None
+    finally:
+        if container is not None:
+            try:
+                container.close()
+            except Exception:
+                pass
+
 #: The H.273 matrices, rows `(Y, Cb, Cr) -> R|G|B`, on luma already expanded to 0..1 and chroma
 #: centred on 0 - the range is an affine on the codes, the matrix itself is range-free (ITU-T H.273),
 #: which is exactly how the shader path splits it (`preview_renderer.yuv_uniform_floats`). These are
@@ -216,8 +283,7 @@ def pack_frame(frame, index: int, pixel_format: str = "rgb24",
     if size is not None:
         # Convert AND scale in one step, at the size the pane can actually show. Measured cost of not doing it: an
         # RGB24 picture of a 2880x2160 upscale is 24.9 MB per frame, and the pane draws about 504x378 of it - the
-        # packing and the QImage in the pane moved 43x more bytes than the screen can use (user, 2026-11-25: the
-        # playback path should be the cheap one). Never upscales: a frame already smaller than `size` is left alone.
+        # packing and the QImage in the pane moved 43x more bytes than the screen can use (measured 2026-11-25). Never upscales: a frame already smaller than `size` is left alone.
         #
         # THE ASPECT IS KEPT, because `size` is the PANE's box, not the video's. Handing the box straight to
         # `reformat` squashed a 4:3 frame into the pane's 1260x896 shape (5.5 % vertically, measured live 2026-11-26),
@@ -290,6 +356,16 @@ def rgb24_buffer(frame, color_space: str | None = None,
     layout = _PLANAR_LAYOUTS.get(name)
     if layout is not None:
         try:
+            # The same conversion in a free-threaded Python 3.15 helper process when one is present (see
+            # `rgb_helper`): the GUI thread holds the GIL in its Qt calls, which inflated this conversion from
+            # 17 ms to ~40 ms in-app. None (no helper / helper failed) keeps the in-process path below.
+            from .rgb_helper import converted as _helper_converted
+            shared = _helper_converted(frame, name, layout, color_space, color_range)
+            if shared is not None:
+                return shared
+        except Exception:
+            pass
+        try:
             return _planar_rgb24(frame, name, layout, color_space, color_range)
         except Exception as exc:        # noqa: BLE001 - dark beats blank, and the note names it
             _note_scaler_fallback(name, exc)
@@ -299,7 +375,15 @@ def rgb24_buffer(frame, color_space: str | None = None,
 
 
 def _planar_rgb24(frame, format_name: str, layout, color_space, color_range) -> bytes:
-    """Range-expand one planar YUV picture and apply its matrix, in one pass per channel."""
+    """Range-expand one planar YUV picture and apply its matrix, in one pass per channel.
+
+    Load-sensitive work: this runs once per decoded frame on the compare decoder's thread (24 fps at 1440x1080 =
+    ~17 ms a frame idle), and every numpy call hands the GIL to the GUI thread and asks for it back. Measured
+    2026-12-21: while the GUI thread held the GIL in its Qt calls (PySide holds it for a whole QImage.scaled), the
+    same conversion took 41 ms a frame - above the 41.7 ms a 24 fps compare playback needs, so the source half fell
+    behind the result and the pair never closed. Fewer and larger array calls, constants folded once and zero
+    coefficients skipped keep the GIL round trips down; the arithmetic is the same H.273 order as before.
+    """
     numpy = _numpy()
     hsub, vsub, depth, shift = layout
     width, height = int(frame.width), int(frame.height)
@@ -307,15 +391,28 @@ def _planar_rgb24(frame, format_name: str, layout, color_space, color_range) -> 
     y, cb, cr = _planar_samples(frame, format_name,
                                 ((width, height), (chroma_w, chroma_h)), depth, shift)
     (luma_offset, luma_span), (chroma_offset, chroma_span) = _RANGE_CODES[int(depth)][_range_name(color_range)]
-    luma = (y.astype(numpy.float32) - luma_offset) / luma_span
-    cb = _upsampled(numpy, (cb.astype(numpy.float32) - chroma_offset) / chroma_span, hsub, vsub)
-    cr = _upsampled(numpy, (cr.astype(numpy.float32) - chroma_offset) / chroma_span, hsub, vsub)
+    luma = y.astype(numpy.float32)
+    luma -= luma_offset
+    luma *= 1.0 / luma_span
+    chroma = numpy.empty((2, chroma_h, chroma_w), numpy.float32)
+    chroma[0] = cb
+    chroma[1] = cr
+    chroma -= chroma_offset
+    chroma *= 1.0 / chroma_span
+    cb = _upsampled(numpy, chroma[0], hsub, vsub)
+    cr = _upsampled(numpy, chroma[1], hsub, vsub)
     # The upsampler returns whole chroma samples, so an odd picture size is cropped back here.
     cb, cr = cb[:height, :width], cr[:height, :width]
     matrix = _RGB_MATRICES.get(str(color_space or _DEFAULT_COLOR_SPACE), _RGB_MATRICES[_DEFAULT_COLOR_SPACE])
     channels = []
     for row in matrix:
-        channel = row[0] * luma + row[1] * cb + row[2] * cr
+        # Every matrix row carries 1.0 in its luma column (`_RGB_MATRICES`, pinned against the shader): the luma
+        # term is shared, and a zero chroma coefficient costs nothing to add.
+        channel = luma.copy() if row[0] == 1.0 else luma * row[0]
+        if row[1]:
+            channel += row[1] * cb
+        if row[2]:
+            channel += row[2] * cr
         numpy.clip(channel, 0.0, 1.0, out=channel)
         channel *= 255.0
         channel += 0.5                    # round half up, which is how H.273's 127.5 becomes 128

@@ -903,3 +903,170 @@ def test_a_cleared_pane_stays_cleared_when_a_late_source_arrives(surface):
     surface.set_result(ResultPicture(moment=2.0, picture=_picture(*FRAME_SIZE, "#3060a0"), generation=0))
     surface.set_source(SourcePicture(moment=2.0, picture=_picture(*FRAME_SIZE), origin="decoder", generation=0))
     assert surface._original is not None, "a new picture re-opens the pane, with its own source"
+
+
+def test_accept_and_source_skip_matching_format_and_scale_work(monkeypatch):
+    """D2: an RGBA8888 result/source is not converted again, and a same-size source is not scaled.
+
+    The old path called `convertToFormat(RGBA8888)` on every accepted result and every source snapshot even when the
+    QImage already was RGBA8888; the conversion is a no-op copy of the whole frame. The compat path for another format
+    stays: a RGB888 source is converted and scaled to the result's grid exactly as before.
+    """
+    from PySide6.QtGui import QImage
+    from src.preview.widgets.video_preview import VideoPreviewSurface
+    from src.preview.source_register import SourcePicture
+
+    class SpyImage(QImage):
+        converts = 0
+        scales = 0
+
+        def convertToFormat(self, *args):  # noqa: N802 - Qt spelling
+            SpyImage.converts += 1
+            return SpyImage(QImage.convertToFormat(self, *args))
+
+        def scaled(self, *args):
+            SpyImage.scales += 1
+            return SpyImage(QImage.scaled(self, *args))
+
+    def widget() -> VideoPreviewSurface:
+        _app()
+        pane = VideoPreviewSurface()
+        pane.resize(*PANE_SIZE)
+        return pane
+
+    pane = widget()
+    frame = SpyImage(32, 18, QImage.Format.Format_RGBA8888)
+    frame.fill(QColor("#204060"))
+    SpyImage.converts = SpyImage.scales = 0
+    pane.set_frame(frame, index=1, media_time=0.0)
+    assert (SpyImage.converts, SpyImage.scales) == (0, 0), (
+        "a result that already is RGBA8888 was converted/scaled again")
+    assert pane._frame.pixelColor(1, 1) == QColor("#204060")
+
+    source = SpyImage(32, 18, QImage.Format.Format_RGBA8888)
+    source.fill(QColor("#30a028"))
+    SpyImage.converts = SpyImage.scales = 0
+    pane.set_source(SourcePicture(moment=0.0, picture=source, origin="decoder", generation=0))
+    assert (SpyImage.converts, SpyImage.scales) == (0, 0), (
+        "a same-size RGBA8888 source was converted/scaled again")
+    assert pane._original.pixelColor(1, 1) == QColor("#30a028")
+
+    # A source on another grid: RGBA8888 still skips the format conversion, but must scale to the result's size.
+    pane2 = widget()
+    frame2 = QImage(32, 18, QImage.Format.Format_RGBA8888)
+    frame2.fill(QColor("#204060"))
+    pane2.set_frame(frame2, index=1, media_time=0.0)
+    small = SpyImage(16, 9, QImage.Format.Format_RGBA8888)
+    small.fill(QColor("#30a028"))
+    SpyImage.converts = SpyImage.scales = 0
+    pane2.set_source(SourcePicture(moment=0.0, picture=small, origin="decoder", generation=0))
+    assert (SpyImage.converts, SpyImage.scales) == (0, 1), "RGBA8888 scaled once, never re-converted"
+    assert pane2._original.size().width() == 32 and pane2._original.size().height() == 18
+
+    # The compat path for a different source format is preserved: convert once, then scale once.
+    pane3 = widget()
+    frame3 = QImage(32, 18, QImage.Format.Format_RGBA8888)
+    frame3.fill(QColor("#204060"))
+    pane3.set_frame(frame3, index=1, media_time=0.0)
+    rgb = SpyImage(16, 9, QImage.Format.Format_RGB888)
+    rgb.fill(QColor("#30a028"))
+    SpyImage.converts = SpyImage.scales = 0
+    pane3.set_source(SourcePicture(moment=0.0, picture=rgb, origin="decoder", generation=0))
+    assert (SpyImage.converts, SpyImage.scales) == (1, 1)
+    assert pane3._original.format() == QImage.Format.Format_RGBA8888
+    assert pane3._original.pixelColor(1, 1) == QColor("#30a028")
+    for item in (pane, pane2, pane3):
+        item.close()
+
+
+def test_on_original_frame_makes_one_owned_copy_and_keeps_crop_pixels(monkeypatch):
+    """D2: the source arrival copies the decoded RGB888 picture ONCE, not twice (whole + crop)."""
+    import types
+
+    from PySide6.QtGui import QImage
+    import PySide6.QtGui as qt_gui
+
+    from src.preview.use_cases import transport
+
+    class CountingQImage(QImage):
+        copies = 0
+
+        def copy(self, *args):
+            CountingQImage.copies += 1
+            return CountingQImage(QImage.copy(self, *args))
+
+    class Register:
+        def __init__(self):
+            self.offers = []
+
+        def offer(self, pts, image, origin, generation=None):
+            self.offers.append((pts, image))
+            return None
+
+        def __len__(self):
+            return len(self.offers)
+
+    class Pane:
+        def shown_time(self):
+            return 1.0
+
+        def shown(self):
+            return "result"
+
+        def shown_moment(self):
+            return None
+
+        def set_source(self, *_args, **_kwargs):
+            pass
+
+        def view_mode(self):
+            return "single"
+
+    def owner(register, box):
+        return types.SimpleNamespace(
+            _source_register=register, _result_generation=3, _source_crop=None,
+            _source_crop_for_pane=lambda: box, _source_decoder=None, _compare_watch=None,
+            _log_source_crop_unknown=lambda reason: None,
+            page_handles=types.SimpleNamespace(proc=types.SimpleNamespace(previewLabel=Pane())),
+            _sync_compare_source=lambda: None, _source_fill=lambda playhead: None,
+            _source_tolerance=lambda: 1.0 / 48.0, _compare_fill_stats={},
+            _compare_fill_note_arrival=lambda: None,
+        )
+
+    row0 = bytes((255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255))
+    row1 = bytes((255, 255, 0, 0, 255, 255, 255, 0, 255, 0, 0, 0))
+    pixels = row0 + row1
+    frame = types.SimpleNamespace(buffer=pixels, width=4, height=2, stride=12, pts=1.0, index=0)
+
+    monkeypatch.setattr(qt_gui, "QImage", CountingQImage)
+    try:
+        # Uncropped: the whole-picture copy is the ONE copy (the old path copied in the constructor AND again).
+        CountingQImage.copies = 0
+        register = Register()
+        transport.on_original_frame(owner(register, None), frame)
+        assert CountingQImage.copies == 1, f"the uncropped source made {CountingQImage.copies} QImage copies"
+        offered = register.offers[-1][1]
+        assert offered.width() == 4 and offered.height() == 2
+        assert offered.pixelColor(0, 0) == QColor(255, 0, 0)
+        assert offered.pixelColor(3, 0) == QColor(255, 255, 255)
+        assert offered.pixelColor(0, 1) == QColor(255, 255, 0)
+
+        # Cropped: one crop copy directly from the decoder-backed view, with the exact rectangle's pixels.
+        CountingQImage.copies = 0
+        register = Register()
+        transport.on_original_frame(owner(register, (2, 1, 1, 0)), frame)
+        assert CountingQImage.copies == 1, f"the cropped source made {CountingQImage.copies} QImage copies"
+        crop = register.offers[-1][1]
+        assert (crop.width(), crop.height()) == (2, 1)
+        assert crop.pixelColor(0, 0) == QColor(0, 255, 0)
+        assert crop.pixelColor(1, 0) == QColor(0, 0, 255)
+    finally:
+        # The offered pictures are owned QImages; they must stay valid after the source buffer goes away.
+        fill = bytearray(pixels)
+        mutable = types.SimpleNamespace(buffer=memoryview(fill), width=4, height=2, stride=12,
+                                        pts=1.0, index=0)
+        register = Register()
+        transport.on_original_frame(owner(register, None), mutable)
+        fill[:] = b"\x00" * len(fill)
+        owned = register.offers[-1][1]
+        assert owned.pixelColor(0, 0) == QColor(255, 0, 0), "offered QImage still aliases the decoder buffer"

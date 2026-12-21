@@ -1,6 +1,6 @@
 """A pair is counted where the DECISION is made, and the seam has exactly one writer.
 
-Two infrastructure pieces from `projects/rve/docs/notes/blinktable-infrastructure-2026-11-27.md`:
+Two infrastructure pieces from `projects/rve/docs/notes/the sibling app-infrastructure-2026-11-27.md`:
 
 1. **A counter at the commit.** The pane used to count pairs at PAINT time. During the 2026-11-27 defect every result
    was held (no source presented, `held_block=24`), so no paint carried a pair - and the stats looked normal, because

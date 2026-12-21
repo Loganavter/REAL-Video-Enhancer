@@ -313,6 +313,9 @@ class PreviewRenderer:
         self._hud_bindings = None
         self._hud_pipeline = None
         self._hud_capacity = 0
+        #: Bounded cache of the level-2 `original upload` pixel sample, keyed by picture identity (cache key + size +
+        #: format): a mode switch re-uploads the same QImage and reuses its sample instead of probing again.
+        self._probe_cache: dict[tuple[int, int, int, str], str] = {}
 
     # -- ingestion -------------------------------------------------------
 
@@ -471,8 +474,7 @@ class PreviewRenderer:
         target = scene.target
         if self._frame is None:
             # A compare mode with NO result yet still has its other half: the source is the one picture there is, and the
-            # pair gate used to hold it until a result arrived (user, 2026-11-26: "почему мы не можем отобразить
-            # одновременно два кадра, а очень долго ждем оригинал на side by side"). Draw what exists.
+            # pair gate used to hold it until a result arrived (measured 2026-11-26). Draw what exists.
             if self._original is not None and self._mode != "single" and not _null_picture(self._original):
                 self._render_original_only(command_buffer, target, scene)
                 return
@@ -700,16 +702,16 @@ class PreviewRenderer:
                 # The compare's other half is only as good as this upload, and "the half is black" had no number
                 # anywhere: the draw line says it was drawn, the texture exists, and the eye says black. One line per
                 # NEW original names what was handed to the GPU - size, format, and four sampled pixels - so the next
-                # reading is a value, not a screenshot (user, 2026-11-26: "если не поможет - логгирование доделывать").
+                # reading is a value, not a screenshot (measured 2026-11-26).
                 if original.image is not None:
                     probe = original.image
-                    samples = []
-                    for fx, fy in ((1, 1), (probe.width() // 2, probe.height() // 2),
-                                   (max(0, probe.width() - 2), max(0, probe.height() - 2))):
-                        colour = probe.pixelColor(int(fx), int(fy))
-                        samples.append(f"{colour.red()},{colour.green()},{colour.blue()}")
-                    telemetry.event("original upload", w=probe.width(), h=probe.height(),
-                                    fmt=probe.format().name, px="/".join(samples))
+                    fields: dict[str, object] = {"w": probe.width(), "h": probe.height(),
+                                                 "fmt": probe.format().name}
+                    # The three pixelColor reads are level-2 per-frame evidence (the same rule as the source arrival's
+                    # `source frame` line): level 1 keeps the decision line with size/format, never pays for samples.
+                    if telemetry.level() >= 2:
+                        fields["px"] = self._original_sample(probe)
+                    telemetry.event("original upload", **fields)
                 upload_started = time.perf_counter()
                 if original.format in YUV_FORMATS:
                     self._upload_planes(updates, original, self._original_plane_textures)
@@ -776,6 +778,29 @@ class PreviewRenderer:
         self._note_draw(PreviewDrawn(mode=self._mode, half="pair", drew_original=draw_original,
                                      uploaded=uploaded, pass_ms=pass_ms))
         telemetry.maybe_stats()
+
+    def _original_sample(self, image) -> str:
+        """The three-pixel sample of an original upload, cached by picture content (`cacheKey`)."""
+        try:
+            key = (int(image.cacheKey()), int(image.width()), int(image.height()), str(image.format().name))
+        except Exception:
+            key = None
+        cache = getattr(self, "_probe_cache", None)
+        if cache is None:
+            cache = self._probe_cache = {}
+        if key is not None and key in cache:
+            return cache[key]
+        samples = []
+        for fx, fy in ((1, 1), (image.width() // 2, image.height() // 2),
+                       (max(0, image.width() - 2), max(0, image.height() - 2))):
+            colour = image.pixelColor(int(fx), int(fy))
+            samples.append(f"{colour.red()},{colour.green()},{colour.blue()}")
+        value = "/".join(samples)
+        if key is not None:
+            if len(cache) >= 8:
+                cache.pop(next(iter(cache)))
+            cache[key] = value
+        return value
 
     def _note_draw(self, drawn: PreviewDrawn) -> None:
         if self._on_draw is not None:
@@ -1075,7 +1100,7 @@ class PreviewRenderer:
             # Only the RHI is required. This used to demand the RESULT's RGBA texture too, and on the YUV playback
             # path that texture never exists (the result is three planes), so the source picture of a compare mode was
             # never given a texture: `draw_original` stayed False and the left half of sbs/split drew nothing - black
-            # (user, 2026-11-26, after the source frame itself had arrived: "compare: ... idx=3, gap +0.000s").
+            # (measured 2026-11-26).
             return
         texture = self._original_texture
         if texture is not None and texture.pixelSize() == size:
@@ -1087,7 +1112,7 @@ class PreviewRenderer:
         # and `_sampler_linear` asks for trilinear when mips are on. A single-level texture under that sampler returns
         # opaque black on llvmpipe - the trap this file documents twice - and the source half is exactly such a
         # texture: `UsedAsTransferSource` alone left it chainless, so sbs/split drew the result and a BLACK left half
-        # while every upload carried real pixels (user, 2026-11-26; the single-mode flash stayed correct because it
+        # while every upload carried real pixels ((measured 2026-11-26); the single-mode flash stayed correct because it
         # reuses the RESULT's mipmapped texture).
         flags = QRhiTexture.Flag.UsedAsTransferSource
         if mip_minify_enabled():

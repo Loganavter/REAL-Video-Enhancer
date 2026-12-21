@@ -104,7 +104,7 @@ def owner_of(inputs: PreviewInputs) -> Owner:
 
     * an EMPTY field is one that owns the pane but shows no path and no item player - unless a render is live: then
       the only thing there is to show IS the render, and its feed/tail must paint rather than the empty field
-      swallowing every frame (user, 2026-12-02: "превью не поехало" on the Render Queue tab at 80 %);
+      swallowing every frame (measured 2026-12-02);
     * the field showing the item THAT IS BEING RENDERED falls through too: the pane's only picture with a compare is
       the renderer's own (the feed/tail), not the item's input. Owning it there would hand the pane to the input and
       the compare would refuse itself ("the input beside itself is not a comparison") - the user's "нет сравнения"

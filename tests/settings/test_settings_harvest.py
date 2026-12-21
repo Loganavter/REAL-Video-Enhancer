@@ -1,6 +1,6 @@
 """The settings page's one harvest point: the widgets are the pending edit, Apply is where it reaches the store.
 
-The model this file pins (BlinkTable's shape, reported in `BLINKTABLE-SETTINGS.md`):
+The model this file pins (the sibling app's shape, reported in `BLINKTABLE-SETTINGS.md`):
 
 * there is NO draft object. The `Settings` store is the only authority, and a control the user touches holds the
   not-yet-applied value itself.
