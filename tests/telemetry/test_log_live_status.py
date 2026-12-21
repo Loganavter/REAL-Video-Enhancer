@@ -23,10 +23,15 @@ from types import SimpleNamespace
 import pytest
 
 from src.ui.render.render_log import (
+    LEVEL_ERROR,
+    LEVEL_INFO,
+    LEVEL_PHASE,
     LEVEL_STATUS,
+    LEVEL_WARN,
     BUILD_HISTORY_CAP,
     BuildHistory,
     LiveStatus,
+    LogLine,
     annotate_build_line,
     build_hint,
     build_slot,
@@ -63,31 +68,31 @@ def test_nothing_has_rendered_yet_means_no_status_line():
     assert status_text(fps=0.0, eta="", frame=0, total=493) == ""
 
 
-def test_the_new_shape_leads_with_progress_then_a_reuse_hit_rate():
-    """Progress first, reuse as a hit rate (never a second fraction), then the unchanged rate and ETA."""
+def test_the_new_shape_leads_with_progress_then_a_reused_count_and_percent():
+    """Progress first, reuse as a count and whole percent (no 'hit rate', no commas), then rate and ETA."""
     assert status_text(fps=0.53, eta="0:12:10", frame=345, total=9650,
                        reused=200, processed=345) == (
-        "frame 345/9,650 · reused 200 (58% hit rate) · 1.9 s/frame · 0.53 fps · ETA 0:12:10")
+        "frame 345/9650 · reused 200 (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10")
 
 
 def test_a_slow_render_keeps_both_rate_forms_after_the_reuse_segment():
     """Below 10 fps the inverse still leads the speed half; only its position in the line moved."""
     parts = status_text(fps=0.53, eta="0:12:10", frame=345, total=9650,
                         reused=200, processed=345).split(" · ")
-    assert parts == ["frame 345/9,650", "reused 200 (58% hit rate)",
+    assert parts == ["frame 345/9650", "reused 200 (58%)",
                      "1.9 s/frame", "0.53 fps", "ETA 0:12:10"]
 
 
 def test_the_reuse_segment_sits_after_frame_and_before_rate_and_eta():
     parts = status_text(fps=29.34, eta="0:01:00", frame=345, total=9650,
                         reused=200, processed=345).split(" · ")
-    assert parts[0] == "frame 345/9,650"
-    assert parts[1] == "reused 200 (58% hit rate)"
+    assert parts[0] == "frame 345/9650"
+    assert parts[1] == "reused 200 (58%)"
     assert parts[2:] == ["29.3 fps", "ETA 0:01:00"]
 
 
 def test_zero_processed_omits_the_reuse_segment():
-    """Gate off, or no decision yet: no hit rate is invented from 0/0."""
+    """Gate off, or no decision yet: no percent is invented from 0/0."""
     assert status_text(fps=0.53, eta="0:12:10", frame=120, total=493,
                        reused=0, processed=0) == (
         "frame 120/493 · 1.9 s/frame · 0.53 fps · ETA 0:12:10")
@@ -97,41 +102,43 @@ def test_processed_beyond_the_shown_frame_is_clamped_to_it():
     """The gate counts input frames and can run ahead of rendered output; its total can never print again."""
     line = status_text(fps=0.53, eta="0:12:10", frame=345, total=9650,
                        reused=200, processed=4000)
-    assert "frame 345/9,650" in line
-    assert "reused 200 (58% hit rate)" in line
+    assert "frame 345/9650" in line
+    assert "reused 200 (58%)" in line
     assert "4000" not in line and "4,000" not in line
 
 
 def test_reused_beyond_processed_is_clamped_to_processed():
     line = status_text(fps=0.53, eta="0:12:10", frame=345, total=9650,
                        reused=500, processed=345)
-    assert "reused 345 (100% hit rate)" in line
+    assert "reused 345 (100%)" in line
     assert "500" not in line
 
 
 def test_a_zero_hit_rate_is_stated_not_hidden():
     line = status_text(fps=0.53, eta="0:12:10", frame=345, total=9650,
                        reused=0, processed=345)
-    assert "reused 0 (0% hit rate)" in line
+    assert "reused 0 (0%)" in line
 
 
 def test_the_hit_rate_rounds_to_an_integer_percent():
-    assert "reused 200 (58% hit rate)" in status_text(
+    assert "reused 200 (58%)" in status_text(
         fps=29.34, eta="0:01:00", frame=345, total=345, reused=200, processed=345)
-    assert "reused 137 (28% hit rate)" in status_text(
+    assert "reused 137 (28%)" in status_text(
         fps=29.34, eta="0:01:00", frame=493, total=493, reused=137, processed=493)
 
 
-def test_large_reused_counts_are_grouped_like_the_frame_count():
+def test_large_counts_are_plain_digits_with_no_thousands_commas():
+    """Contract change: the row is compact, so counts print plain (2000, 1200) - never 2,000 / 1,200."""
     line = status_text(fps=29.34, eta="0:00:10", frame=2000, total=9650,
                        reused=1200, processed=2000)
-    assert "frame 2,000/9,650" in line
-    assert "reused 1,200 (60% hit rate)" in line
+    assert "frame 2000/9650" in line
+    assert "reused 1200 (60%)" in line
+    assert "," not in line
 
 
 def test_without_a_total_the_frame_is_bare_and_reuse_still_scopes_to_it():
     assert status_text(fps=0.53, eta="0:12:10", frame=345, processed=345, reused=200) == (
-        "frame 345 · reused 200 (58% hit rate) · 1.9 s/frame · 0.53 fps · ETA 0:12:10")
+        "frame 345 · reused 200 (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10")
 
 
 def test_a_shown_frame_of_zero_shows_no_reuse_even_with_counters():
@@ -195,9 +202,9 @@ def stub_tab():
 def test_the_status_row_says_how_many_frames_were_reused(stub_tab):
     """The periodic `reuse:` line is filtered as telemetry; the curated running line is where a person reads it.
 
-    `_append_status_line` passes the gate's counters through, and the line states them as a hit rate scoped to the
-    frames already shown - not a second `x/y` fraction with its own denominator. The fixture pair is physical:
-    `reused <= processed <= frame`.
+    `_append_status_line` passes the gate's counters through, and the line states them as a reused count and whole
+    percent scoped to the frames already shown - not a second `x/y` fraction with its own denominator. The fixture
+    pair is physical: `reused <= processed <= frame`.
     """
     stub_tab.currentFrame = 345
     stub_tab.reused_frames = 200
@@ -207,8 +214,32 @@ def test_the_status_row_says_how_many_frames_were_reused(stub_tab):
 
     rows = [entry for entry in stub_tab.renderLogLines if entry.level == LEVEL_STATUS]
     assert len(rows) == 1
-    assert "reused 200 (58% hit rate)" in rows[0].text, rows[0].text
+    assert "reused 200 (58%)" in rows[0].text, rows[0].text
     assert "frame 345/493" in rows[0].text
+
+
+def test_status_rows_are_plain_ink_and_other_levels_keep_their_style(qapp):
+    """`_console_lines` paints LEVEL_STATUS plain: no colour, no bold, no italic - like an info row.
+
+    Error/warn/phase keep their own paint (red bold / default-ink bold / accent bold); the status row is no longer
+    the italic, ambient third style. The level-to-style map is the host-visible contract pinned here.
+    """
+    from src.ui.tabs.ProcessTab import ProcessTab
+
+    entries = [
+        LogLine("frame 345/9650 · reused 200 (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10", LEVEL_STATUS),
+        LogLine("error: device out of memory", LEVEL_ERROR),
+        LogLine("warn: falling back", LEVEL_WARN),
+        LogLine("BACKEND: Rendering", LEVEL_PHASE),
+        LogLine("BACKEND: Wrote 60 frames", LEVEL_INFO),
+    ]
+    status, error, warn, phase, info = ProcessTab._console_lines(entries)
+
+    assert (status.color, status.bold, status.italic) == (None, False, False)
+    assert (info.color, info.bold, info.italic) == (None, False, False), "status ink matches a plain info row"
+    assert error.bold is True and error.italic is False and error.color is not None
+    assert warn.bold is True and warn.italic is False and warn.color is None
+    assert phase.bold is True and phase.italic is False and phase.color is not None
 
 
 def test_the_tick_carries_the_gates_counters_off_the_status_record():

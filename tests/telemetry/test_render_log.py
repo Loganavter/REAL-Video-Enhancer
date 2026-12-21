@@ -448,14 +448,14 @@ def test_concise_pane_keeps_events_phases_and_status_and_counts_each_reason():
         "BACKEND: Rendering",
         "BACKEND: auto gate: frame 1 judged reuse",
         "BACKEND: engine built in 12.34 seconds.",
-        "frame 345/9,650 · reused 200 (58% hit rate) · 1.9 s/frame · 0.53 fps · ETA 0:12:10",
+        "frame 345/9650 · reused 200 (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10",
     ])
     texts = [entry.text for entry in kept]
     assert "BACKEND: Getting Input Video Properties" in texts
     assert "Reference-frame reuse enabled" in texts[1]
     assert phase_header("BACKEND: Rendering") in texts
     assert phase_header("BACKEND: engine built in 12.34 seconds.") in texts
-    assert texts[-1].startswith("frame 345/9,650"), "the curated status row is not telemetry"
+    assert texts[-1].startswith("frame 345/9650"), "the curated status row is not telemetry"
     assert log_filter.dropped == {"setup": 1, "media-info": 1, "auto-gate": 1}
     summary = log_filter.hidden_summary()
     assert summary is not None and "3 telemetry lines hidden" in summary.text
