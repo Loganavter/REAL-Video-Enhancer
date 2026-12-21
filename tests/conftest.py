@@ -508,6 +508,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_paths.py": "preview",
     "test_rgb_helper.py": "preview",
     "test_rgb_helper_descriptors.py": "preview",
+    "test_file_decoder_thread.py": "preview",
     "test_proc_page_layout_modes.py": "layout",  # also slow
     "test_proc_page_scale.py": "layout",  # also slow
     "test_process_readouts_language.py": "settings",
