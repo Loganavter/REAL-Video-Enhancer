@@ -51,7 +51,7 @@ from sli_ui_toolkit.widgets import MarqueeBandWidget, MarqueeState
 from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea
 
 from ...render_jobs import fps_text, percentage, short_duration, state_text, task_rate
-from .queue_previews import (PREVIEW_PRIORITY_VISIBLE, QueuePreviewCache,
+from .queue_previews import (PREVIEW_PRIORITY_BACKGROUND, PREVIEW_PRIORITY_VISIBLE, QueuePreviewCache,
                              QueueThumbnailCache)  # noqa: F401 - the old cache name is part of the API
 from . import queue_trace
 from ..theme.toolkit_theme import BARE_VARIANT
@@ -1072,12 +1072,9 @@ class QueueRowSource:
         landed at 358,137). The row passes the pressed REGION's centre; a caller with no point (a synthetic open) keeps
         the row's centre, which is the answer it always had.
         """
-        # The menu's subject becomes the selection WITHOUT moving the model's cursor: `select()` also sets
-        # the current row, and the preview pane follows currentRowChanged - so a "..." click used to open
-        # the row's video in the pane on its way to the menu (reported 2026-12-13). Set-only, like the
-        # right-click path, and a row already inside a multi-selection keeps the whole selection.
-        if int(row) not in self.selected():
-            self.set_selected([int(row)])
+        # Opening the menu changes NOTHING about the model: no selection, no current row. The menu is addressed to
+        # THIS row through the host-written `_last_queue_menu_row` below; the host's actions read that subject, while
+        # the selection/current-row stay exactly where the person left them (the preview still follows the cursor).
         widget = self.list_widget()
         if widget is None:
             return
@@ -4071,6 +4068,7 @@ class RenderQueueTable(QWidget):
         # pool and only for the rows in view. No decoder is imported here.
         self._thumbnails = QueuePreviewCache(parent=self, size=(QUEUE_THUMB_W_PX, QUEUE_THUMB_H_PX))
         self._thumbnails.key_ready.connect(self._on_preview_ready)
+        self._thumbnails.key_resolved.connect(self._on_key_resolved)
 
         # The drag: the toolkit's ONE marquee mechanism tracks the band, the table hit-tests the rows and owns the
         # selection (the file-manager gesture the user asked for on 2026-11-22, kept because the rows are Buttons and
@@ -4402,21 +4400,35 @@ class RenderQueueTable(QWidget):
         # the window and again for each frame made a 24-row window cost 232 lookups on a single scroll event (measured
         # 2026-12-10). The map built here is also what a landed frame reads: `_on_preview_ready` then costs NO lookup.
         triples = []
+        window_paths = []
         for index, row in pairs:
+            name = str(row.row_text().key or "")
+            window_paths.append(name)
             # ONE lookup per BINDING, not per scroll: the row remembers the key its file got, and `rebind` is what
             # invalidates it (it is another file then). The key's own promise - a re-encoded file gets a new key - holds
             # for the moment the row was bound, which is when its picture is decided.
             key = getattr(row, "_preview_key", None)
             if key is None:
-                key = self._thumbnails.key(row.row_text().key)
-                row._preview_key = key
+                # The content key is two `stat` calls. They run on the preview pool, NEVER on the GUI thread: on a
+                # mounted/network input a stalled stat froze add/refresh and tab activation (the reason the key task
+                # exists). A row whose key is still resolving is skipped this pass and painted when `key_resolved`
+                # brings the table back here.
+                key = self._thumbnails.known_key(name)
+                if key is None:
+                    self._thumbnails.request_key_for_path(
+                        name,
+                        priority=(PREVIEW_PRIORITY_VISIBLE if index in on_screen
+                                  else PREVIEW_PRIORITY_BACKGROUND),
+                    )
+                else:
+                    row._preview_key = key
             if key is not None:
                 triples.append((index, row, key))
         window_index: dict[Any, list[int]] = {}
         for index, _row, key in triples:
             window_index.setdefault(key, []).append(index)
         self._window_index = window_index
-        self._thumbnails.begin_window_keys([key for _index, _row, key in triples])
+        self._thumbnails.begin_window_keys([key for _index, _row, key in triples], paths=window_paths)
 
         # The VIEWPORT's rows are asked for now; the overscan rows one screen away only take a picture that is already
         # decoded. A decode is hundreds of milliseconds of CPU on a real file, so a first display that queued the whole
@@ -4439,6 +4451,17 @@ class RenderQueueTable(QWidget):
             # them now that `_layout_rows` has run (memoised - a pure scroll
             # re-asks with the same key and costs one comparison).
             self._header.relayout()
+
+    def _on_key_resolved(self, key) -> None:
+        """A row's content key landed off the GUI thread: remember it on the bound row and paint what can be painted."""
+        try:
+            path = str(getattr(key, "path", "") or "")
+            for row in self._body.rows():
+                if row._preview_key is None and str(row.row_text().key or "") == path:
+                    row._preview_key = key
+            self._apply_thumbnails()
+        except Exception:  # pragma: no cover - a table torn down with a key task in flight
+            pass
 
     def _on_preview_ready(self, key, frame) -> None:
         """A decode landed: paint the row(s) whose CURRENT content is exactly this key, drop everything else.
@@ -5166,6 +5189,13 @@ class RenderQueueTable(QWidget):
             # the clicked row before the menu opened - so Pause/Cancel/Remove acted on one row, not the selection
             # (defect 5, 2026-12-08). The menu reads `selectedRows`, so the selection is the menu's subject.
             self.select(index)
+        # A right-click menu's subject is the SELECTION (the existing contract). Clear any kebab-row subject left by
+        # an earlier "..." open so this request cannot inherit it.
+        try:
+            self._last_queue_menu_row = None
+            self._last_queue_menu_anchor = None
+        except Exception:  # pragma: no cover - a list double without attribute writes
+            pass
         self._emit_context_menu(point)
 
     def _emit_context_menu(self, point: QPoint) -> None:

@@ -399,3 +399,54 @@ def test_the_live_tail_also_asks_a_raster_pane_for_rgb(monkeypatch):
     tail.ensure()
     assert tail._field("_live_tail").pixel_format == "rgb24"
     tail.stop()
+
+
+def test_tail_request_stop_does_not_wait_for_a_blocking_tail():
+    """The render start's non-blocking stop returns at once; a tail that only offers stop_and_wait joins in background."""
+    import threading
+
+    released = threading.Event()
+    joined = threading.Event()
+
+    class _BlockingTail:
+        def stop_and_wait(self) -> None:
+            released.set()
+            joined.wait(5)
+
+    host, tail, _ = _host_with_followers()
+    tail._live_tail = _BlockingTail()
+    started_at = __import__("time").monotonic()
+    tail.request_stop()
+    elapsed = __import__("time").monotonic() - started_at
+    assert elapsed < 0.25, f"request_stop blocked the GUI thread for {elapsed:.2f}s"
+    assert tail._field("_live_tail") is None, "ownership is released without waiting"
+    assert released.wait(2), "the blocking tail was never asked to stop"
+    joined.set()
+    assert joined.wait(2)
+
+
+def test_file_request_stop_does_not_wait_for_a_blocking_decoder_shutdown():
+    """A finished-file decoder's blocking close/join is retired off the GUI thread."""
+    import threading
+    import time
+
+    released = threading.Event()
+    joined = threading.Event()
+
+    class _BlockingHandle:
+        def shutdown(self, *, close: bool = True) -> None:
+            released.set()
+            joined.wait(5)
+
+    host, _, file = _host_with_followers()
+    handle = _BlockingHandle()
+    file._decoder_handle = handle
+    file._preview_decoder = object()
+    started_at = time.monotonic()
+    file.request_stop()
+    elapsed = time.monotonic() - started_at
+    assert elapsed < 0.25, f"request_stop blocked the GUI thread for {elapsed:.2f}s"
+    assert released.wait(2), "the blocking decoder handle was never asked to shut down"
+    assert file._field("_preview_decoder") is None
+    joined.set()
+    assert joined.wait(2)
