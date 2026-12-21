@@ -5,12 +5,6 @@ import sys
 import platform
 from PySide6.QtCore import QDir
 
-#: Application-wide scrollbar visibility/response policy, applied by
-#: ``MainWindowShell.build`` through ``sli_ui_toolkit.widgets.set_scrollbar_behavior``.
-#: Supported values: "browser" (default: scroll fade + hover hold), "always_visible",
-#: "always_hidden", "scroll_only", "hover_fade", "hover_hold".
-SCROLLBAR_BEHAVIOR = "browser"
-
 
 def networkCheck(hostname="https://raw.githubusercontent.com", timeout: float = 1.0) -> bool:
     """Is there a usable network right now? A TCP connect, not an HTTP request.
