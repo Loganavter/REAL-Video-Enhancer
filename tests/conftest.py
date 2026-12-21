@@ -419,6 +419,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_general_tab_fit.py": "layout",
     "test_gpu_pacing.py": "inference",
     "test_head_pad.py": "inference",
+    "test_model_export.py": "inference",
     "test_model_precision.py": "inference",
     "test_hide_int8_lookup.py": "settings",
     "test_home_text_face.py": "ui",

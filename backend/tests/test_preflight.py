@@ -42,10 +42,11 @@ def test_auto_takes_fast_for_a_short_clip_when_best_build_does_not_pay_back():
     assert decision.best_total_s > decision.fast_total_s
 
 
-def test_auto_takes_best_for_a_long_clip_when_the_build_pays_back():
+def test_auto_takes_fast_for_compact_at_every_clip_length_when_rtx_is_faster():
     decision = resolve_preflight("auto", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 864_000)
-    assert decision.resolved == "best"
-    assert decision.best_total_s < decision.fast_total_s
+    assert decision.resolved == "fast"
+    assert decision.fast_total_s < decision.best_total_s
+    assert "not paid back" in decision.reason
 
 
 def test_auto_uses_the_measured_omnisr_break_even():
@@ -293,8 +294,8 @@ def test_build_and_runtime_scales_flip_short_and_long_auto_decisions():
     assert short_cheap_build.best_total_s < short_cheap_build.fast_total_s
 
     long_base = resolve_preflight("auto", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 864_000)
-    assert long_base.resolved == "best"
-    # A slower standard runtime makes fast win even for a long clip.
+    assert long_base.resolved == "fast"
+    # A slower standard runtime keeps fast even when the standard build is scaled cheap.
     long_slow_runtime = resolve_preflight(
         "auto", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 864_000,
         runtime_scale={"standard": 2.0},
@@ -305,7 +306,7 @@ def test_build_and_runtime_scales_flip_short_and_long_auto_decisions():
 
 def test_flavor_mapping_scales_apply_per_flavor_and_missing_keys_default_to_one():
     base_fast, base_best = estimate("RealESRGAN Compact", COMPACT_PARAMS, W, H, 1000)
-    assert base_fast == approx(1.43 + 1000 * 0.02017, rel=1e-6)
+    assert base_fast == approx(1.43 + 1000 * 0.01032, rel=1e-6)
     assert base_best == approx(38.03 + 1000 * 0.01082, rel=1e-6)
 
     scaled_fast, scaled_best = estimate(
@@ -313,7 +314,7 @@ def test_flavor_mapping_scales_apply_per_flavor_and_missing_keys_default_to_one(
         build_scale={"rtx": 2.0, "standard": 0.5},
         runtime_scale={"rtx": 0.5, "standard": 2.0},
     )
-    assert scaled_fast == approx(1.43 * 2.0 + 1000 * 0.02017 * 0.5, rel=1e-6)
+    assert scaled_fast == approx(1.43 * 2.0 + 1000 * 0.01032 * 0.5, rel=1e-6)
     assert scaled_best == approx(38.03 * 0.5 + 1000 * 0.01082 * 2.0, rel=1e-6)
 
     # Missing flavor key stays at 1.0 and only the named side moves.
@@ -321,7 +322,7 @@ def test_flavor_mapping_scales_apply_per_flavor_and_missing_keys_default_to_one(
         "RealESRGAN Compact", COMPACT_PARAMS, W, H, 1000,
         build_scale={"rtx": 3.0},
     )
-    assert rtx_only_fast == approx(1.43 * 3.0 + 1000 * 0.02017, rel=1e-6)
+    assert rtx_only_fast == approx(1.43 * 3.0 + 1000 * 0.01032, rel=1e-6)
     assert rtx_only_best == approx(base_best, rel=1e-6)
 
 
@@ -363,7 +364,7 @@ def test_measured_history_overrides_scaled_anchor_components():
         runtime_scale={"rtx": 2.0},
         measured_build_s={"rtx": 4.0},
     )
-    assert partial_fast == approx(4.0 + 1000 * 0.02017 * 2.0, rel=1e-6)
+    assert partial_fast == approx(4.0 + 1000 * 0.01032 * 2.0, rel=1e-6)
 
     short_base = resolve_preflight("auto", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 240)
     assert short_base.resolved == "fast"

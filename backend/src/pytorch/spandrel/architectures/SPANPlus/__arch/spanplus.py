@@ -11,9 +11,7 @@ class Conv3XC(nn.Module):
         self, c_in: int, c_out: int, gain: int = 1, s: int = 1, bias: bool = True
     ):
         super(Conv3XC, self).__init__()
-        self.weight_concat = None
-        self.bias_concat = None
-        self.update_params_flag = False
+        self._eval_params_ready = False
         self.stride = s
 
         self.sk = nn.Conv2d(
@@ -63,52 +61,81 @@ class Conv3XC(nn.Module):
         if self.training is False:
             self.eval_conv.weight.requires_grad = False
             self.eval_conv.bias.requires_grad = False
+            if not self._eval_params_ready:
+                self.update_params()
 
     def update_params(self):
-        w1 = self.conv[0].weight.data.clone().detach()
-        b1 = self.conv[0].bias.data.clone().detach()
-        w2 = self.conv[1].weight.data.clone().detach()
-        b2 = self.conv[1].bias.data.clone().detach()
-        w3 = self.conv[2].weight.data.clone().detach()
-        b3 = self.conv[2].bias.data.clone().detach()
+        """Fold ``conv`` and ``sk`` into ``eval_conv`` without plain tensor attributes.
 
-        w = (
-            F.conv2d(w1.flip(2, 3).permute(1, 0, 2, 3), w2, padding=2, stride=1)
-            .flip(2, 3)
-            .permute(1, 0, 2, 3)
-        )
-        b = (w2 * b1.reshape(1, -1, 1, 1)).sum((1, 2, 3)) + b2
+        The folded tensors are written straight into ``eval_conv`` (the old
+        ``weight_concat``/``bias_concat`` attributes were lifted as constants by
+        torch.export). Runs outside inference_mode so they are ordinary tensors.
+        """
+        with torch.inference_mode(False), torch.no_grad():
+            w1 = self.conv[0].weight.detach().clone()
+            b1 = self.conv[0].bias.detach().clone()  # type: ignore
+            w2 = self.conv[1].weight.detach().clone()
+            b2 = self.conv[1].bias.detach().clone()  # type: ignore
+            w3 = self.conv[2].weight.detach().clone()
+            b3 = self.conv[2].bias.detach().clone()  # type: ignore
 
-        self.weight_concat = (
-            F.conv2d(w.flip(2, 3).permute(1, 0, 2, 3), w3, padding=0, stride=1)
-            .flip(2, 3)
-            .permute(1, 0, 2, 3)
-        )
-        self.bias_concat = (w3 * b.reshape(1, -1, 1, 1)).sum((1, 2, 3)) + b3
+            w = (
+                F.conv2d(w1.flip(2, 3).permute(1, 0, 2, 3), w2, padding=2, stride=1)
+                .flip(2, 3)
+                .permute(1, 0, 2, 3)
+            )
+            b = (w2 * b1.reshape(1, -1, 1, 1)).sum((1, 2, 3)) + b2
 
-        sk_w = self.sk.weight.data.clone().detach()
-        sk_b = self.sk.bias.data.clone().detach()
-        target_kernel_size = 3
+            weight_concat = (
+                F.conv2d(w.flip(2, 3).permute(1, 0, 2, 3), w3, padding=0, stride=1)
+                .flip(2, 3)
+                .permute(1, 0, 2, 3)
+            )
+            bias_concat = (w3 * b.reshape(1, -1, 1, 1)).sum((1, 2, 3)) + b3
 
-        H_pixels_to_pad = (target_kernel_size - 1) // 2
-        W_pixels_to_pad = (target_kernel_size - 1) // 2
-        sk_w = F.pad(
-            sk_w, [H_pixels_to_pad, H_pixels_to_pad, W_pixels_to_pad, W_pixels_to_pad]
-        )
+            sk_w = self.sk.weight.detach().clone()
+            sk_b = self.sk.bias.detach().clone()
+            target_kernel_size = 3
 
-        self.weight_concat = self.weight_concat + sk_w
-        self.bias_concat = self.bias_concat + sk_b
+            H_pixels_to_pad = (target_kernel_size - 1) // 2
+            W_pixels_to_pad = (target_kernel_size - 1) // 2
+            sk_w = F.pad(
+                sk_w, [H_pixels_to_pad, H_pixels_to_pad, W_pixels_to_pad, W_pixels_to_pad]
+            )
 
-        self.eval_conv.weight.data = self.weight_concat
-        self.eval_conv.bias.data = self.bias_concat
+            weight_concat = weight_concat + sk_w
+            bias_concat = bias_concat + sk_b
 
+            self.eval_conv.weight.copy_(weight_concat.contiguous())
+            self.eval_conv.bias.copy_(bias_concat.contiguous())
+        self._eval_params_ready = True
+
+    def _load_from_state_dict(self, state_dict, prefix, local_metadata, strict,
+                              missing_keys, unexpected_keys, error_msgs):
+        super()._load_from_state_dict(state_dict, prefix, local_metadata, strict,
+                                      missing_keys, unexpected_keys, error_msgs)
+        loaded_eval = (prefix + "eval_conv.weight") in state_dict
+        if self.eval_conv.bias is not None:
+            loaded_eval = loaded_eval and (prefix + "eval_conv.bias") in state_dict
+        # Keep checkpoint-provided folded eval weights intact; fold at the next eval
+        # transition/forward only when the checkpoint did not carry them.
+        self._eval_params_ready = bool(loaded_eval)
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if not mode and not self._eval_params_ready:
+            self.update_params()
+        return self
 
     def forward(self, x):
-        self.update_params()
         if self.training:
+            # Training uses the parallel branches; keep eval_conv in sync as before.
+            self.update_params()
             x_pad = F.pad(x, (1, 1, 1, 1), "constant", 0)
             out = self.conv(x_pad) + self.sk(x)
         else:
+            if not self._eval_params_ready:
+                self.update_params()
             out = self.eval_conv(x)
 
         return out

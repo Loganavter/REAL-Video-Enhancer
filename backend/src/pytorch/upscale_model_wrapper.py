@@ -216,6 +216,14 @@ def pad_head_channels(model: torch.nn.Module, multiple: int = HEAD_PAD_MULTIPLE)
     if callable(getattr(parent, "fuse", None)):
         log(f"head padding skipped for {name}: {type(parent).__name__} fuses parallel branches on eval")
         return model, 0
+    # SPAN/SPANPlus's Conv3XC keeps a dead 1x1 `sk` branch and materialises the executed
+    # 3x3 `eval_conv` from `conv` + `sk`. Widening only `sk` either breaks the fold or
+    # pads a branch the eval graph never runs (a false `headpad` tag in the engine key).
+    if callable(getattr(parent, "update_params", None)) or isinstance(
+            getattr(parent, "eval_conv", None), torch.nn.Conv2d):
+        log(f"head padding skipped for {name}: {type(parent).__name__} folds its branches "
+            f"into eval_conv on eval; the selected convolution is not the executed head")
+        return model, 0
     extra = multiple - channels % multiple
     weight = conv.weight.data
     widened = torch.nn.Conv2d(
@@ -236,7 +244,7 @@ def pad_head_channels(model: torch.nn.Module, multiple: int = HEAD_PAD_MULTIPLE)
     # model that adds a copy of its input to its output sees 8 channels against 3. Ten of the 78
     # models in the user's collection are one of those; reverting here costs a 32x32 forward.
     try:
-        with torch.inference_mode():
+        with torch.no_grad():
             model(torch.zeros(1, channels, 32, 32, dtype=widened.weight.dtype,
                               device=widened.weight.device))
     except Exception as error:
@@ -328,7 +336,10 @@ class UpscaleModelWrapper:
         dtype = parameter.dtype if parameter is not None else torch.float32
         device = parameter.device if parameter is not None else self.__device
         sample = torch.zeros(1, self.__channels, size, size, dtype=dtype, device=device)
-        with torch.inference_mode():
+        # no_grad, not inference_mode: the first forward can materialise lazy folded
+        # weights (SPAN/SPANPlus Conv3XC); under inference_mode those become inference
+        # tensors that torch.export later refuses to save.
+        with torch.no_grad():
             output = helper(sample)
         height, width = int(output.shape[-2]), int(output.shape[-1])
         if width % size or height % size:
@@ -354,18 +365,26 @@ class UpscaleModelWrapper:
         self.__model.load_state_dict(state_dict)
 
     def __test_inference(self, test_input:torch.Tensor):
-        # inference and get re-load state dict due to issue with span.
-        with torch.inference_mode():
-            model = self.inference_helper
+        # A forward probe under no_grad, never inference_mode: loading a state dict or a
+        # model module/parameter state inside inference_mode leaves inference tensors that
+        # torch.export cannot save. That the probe used to reload the state dict to "fix
+        # span" is obsolete now Conv3XC materialises its folded eval weights explicitly
+        # and never mutates parameters during an eval forward.
+        model = self.inference_helper
+        with torch.no_grad():
             model(test_input)
             output = model(test_input)
-            self.__model.load_state_dict(model.state_dict()) # reload state dict to fix span
-            TorchUtils.clear_cache()
-            del model
+        # The temporal helpers cache the probe frames; clear them so the first real frame
+        # is not rendered against probe input (the old reload reset this via state_dict()).
+        frame_cache = getattr(model, "frame_cache", None)
+        if frame_cache is not None:
+            frame_cache.clear()
+        TorchUtils.clear_cache()
+        del model
 
     def __test_model_precision(self):
         test_input = torch.randn(1, 3, 64, 64).to(self.__device, dtype=self.__precision)
-        with torch.inference_mode():
+        with torch.no_grad():
             try:
                 self.__test_inference(test_input)
             except Exception as e:
@@ -385,7 +404,6 @@ class UpscaleModelWrapper:
         dummy_input.append(width)
         return torch.zeros(dummy_input, dtype=self.__precision, device=self.__device)
     
-    @torch.inference_mode()
     def load_model(self, model=None) -> torch.nn.Module:
         if not model:
             from .spandrel import ModelLoader, ImageModelDescriptor, UnsupportedModelError

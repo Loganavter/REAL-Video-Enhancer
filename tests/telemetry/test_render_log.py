@@ -135,7 +135,8 @@ def test_levels_drive_the_colour_the_host_paints():
     error = log_filter.feed("Traceback (most recent call last):")[0]
     warn = log_filter.feed("BACKEND: int8 probe unavailable (invalid literal for int()): int8 stays off")[0]
     phase = log_filter.feed("BACKEND: Rendering")[0]
-    info = log_filter.feed("BACKEND: Total Output Frames: 60")[0]
+    # `Total Output Frames:` is now one-shot setup chatter (hidden), so use a plain info event for the level probe.
+    info = log_filter.feed("BACKEND: Wrote 60 frames to /tmp/out.mp4")[0]
     assert error.level == LEVEL_ERROR
     assert warn.level == LEVEL_WARN
     assert phase.level == LEVEL_PHASE
@@ -175,3 +176,288 @@ def test_a_phase_renders_as_one_rule_row_with_the_phase_in_it():
     assert long_header.startswith("── ") and long_header.endswith("──")
     assert long_text in long_header, "a long phase is not truncated"
     assert long_header.count("─") == 4, "no filler rule when the text already fills the row"
+
+
+# -- display-pane resize chatter: geometry, not render events -------------------------------------------------------
+
+
+def test_backend_fitting_it_resize_line_is_dropped_and_counted():
+    """The common backend acknowledgement is geometry chatter, hidden from the pane with its own reason."""
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all([
+        "BACKEND: display: pane announced 2880x2160; fitting it (generation 2)",
+    ])
+    assert kept == []
+    assert log_filter.dropped == {"display-resize": 1}
+
+
+def test_backend_mismatch_resize_line_is_dropped():
+    """The `but the block holds` mismatch spelling (with the slot size) is the same chatter, also dropped."""
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all([
+        "BACKEND: display: pane announced 2880x2160 but the block holds 1920x1080; fitting that "
+        "(generation 3, slot 8294400 bytes)",
+    ])
+    assert kept == []
+    assert log_filter.dropped == {"display-resize": 1}
+
+
+def test_ui_pane_box_announced_line_is_dropped():
+    """The UI bridge's unprefixed phrasing is dropped too; the prefix is optional for all three shapes."""
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all([
+        "display: pane box 2880x2160 announced (generation 2)",
+    ])
+    assert kept == []
+    assert log_filter.dropped == {"display-resize": 1}
+
+
+def test_resize_lines_are_dropped_prefixed_or_unprefixed():
+    """Both producers' optional-`BACKEND:` forms are hidden; one reason accumulates all of them."""
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all([
+        "BACKEND: display: pane announced 2880x2160; fitting it (generation 1)",
+        "display: pane announced 1920x1080; fitting it (generation 2)",
+        "BACKEND: display: pane box 1280x720 announced (generation 3)",
+        "display: pane box 3840x2160 announced (generation 4)",
+    ])
+    assert kept == []
+    assert log_filter.dropped == {"display-resize": 4}
+
+
+def test_resize_line_that_names_a_cause_is_kept():
+    """The cause-preserving guard outranks the chatter rule: a `failed` resize is a reason, not a number."""
+    kept = _kept([
+        "BACKEND: display: pane announced 2880x2160; fitting it (generation 2) failed to allocate the block",
+        "display: pane box 2880x2160 announced (generation 2) WARN: channel unavailable",
+    ])
+    assert len(kept) == 2, kept
+    assert "failed to allocate the block" in kept[0]
+    assert "WARN" in kept[1]
+
+
+def test_resize_chatter_does_not_swallow_surrounding_events():
+    """Events around the resize acknowledgements still pass through in order; only the chatter disappears."""
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all([
+        "BACKEND: Rendering",
+        "display: pane announced 2880x2160; fitting it (generation 2)",
+        "BACKEND: engine built in 12.34 seconds.",
+        "display: pane box 1920x1080 announced (generation 3)",
+    ])
+    assert [entry.text for entry in kept] == [
+        phase_header("BACKEND: Rendering"),
+        phase_header("BACKEND: engine built in 12.34 seconds."),
+    ]
+    assert log_filter.dropped == {"display-resize": 2}
+
+
+def test_hidden_summary_names_the_display_resize_reason():
+    """The counted closing line reports `display-resize` separately from the other reasons."""
+    log_filter = RenderLogFilter()
+    log_filter.feed_all([
+        "display: pane announced 2880x2160; fitting it (generation 2)",
+        "display: pane box 1920x1080 announced (generation 3)",
+    ])
+    summary = log_filter.hidden_summary()
+    assert summary is not None
+    assert "2 display-resize" in summary.text
+    assert "2 telemetry lines hidden" in summary.text
+
+
+def test_non_resize_display_lines_are_untouched():
+    """Other `display:` lines (per-frame drawn-frame telemetry included) are not swept up by the resize rule."""
+    kept = _kept([
+        "display: pane announced 2880x2160; fitting it (generation 2)",
+        "display: output size changed to 1920x1080",
+        "BACKEND: display: drew source frame 391 named 13.055s (pts 13.055s)",
+        "display: pane resized by the operator",
+    ])
+    assert any(text == "display: output size changed to 1920x1080" for text in kept), kept
+    assert any("pane resized by the operator" in text for text in kept), kept
+    assert not any("fitting it" in text for text in kept), "the resize line itself is dropped"
+    # `drew source frame` is per-frame telemetry, dropped under its own reason - never `display-resize`.
+    assert not any("drew source frame" in text for text in kept)
+
+
+# -- broader Logs-tab chatter: only events/warnings/phase headers/milestones reach the pane --------------------------
+
+
+def test_unprefixed_ffmpeg_command_dump_is_dropped():
+    """The real backend emits `FFMPEG WRITE COMMAND: ...` without a prefix; a prefixed-only rule let it leak."""
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all([
+        "FFMPEG WRITE COMMAND: ['/workspace/bin/ffmpeg', '-i', 'in.mp4']",
+        "BACKEND: FFMPEG READ COMMAND: ['/workspace/bin/ffmpeg', '-t', '6.0']",
+        "BACKEND: Rendering",
+    ])
+    assert [entry.text for entry in kept] == [phase_header("BACKEND: Rendering")]
+    assert log_filter.dropped == {"dump": 2}
+
+
+def test_media_info_metadata_dump_lines_are_dropped():
+    lines = [
+        "Duration: 00:00:06.00, start: 0.000000",
+        "BACKEND: Duration Measured: 6.000000",
+        "Total Frames: 60",
+        "Frame Count Measured: 60",
+        "Resolution: 1920x1080",
+        "FPS: 30",
+        "FPS Rational: 30000/1001",
+        "Color Space: bt709",
+        "Color Transfer: bt709",
+        "Color Primaries: bt709",
+        "Pixel Format: yuv420p",
+        "Video Codec: h264",
+        "Video Bitrate: 657 kb/s",
+        "Is HDR: no",
+        "Bit Depth: 8",
+    ]
+    log_filter = RenderLogFilter()
+    assert log_filter.feed_all(lines) == []
+    assert log_filter.dropped == {"media-info": len(lines)}
+
+
+def test_a_metadata_line_with_a_cause_is_kept():
+    kept = _kept(["BACKEND: Duration: unavailable (probe failed)"])
+    assert len(kept) == 1 and "probe failed" in kept[0]
+
+
+def test_setup_banner_version_and_config_chatter_is_dropped():
+    lines = [
+        "==================================================",
+        "BACKEND: RVE Backend Version: 1.2.3",
+        "BACKEND: Working Directory: /workspace/projects/REAL-Video-Enhancer",
+        "TensorRT flavor: standard",
+        "status: publishing to the queue",
+        "BORDERS w=4 h=4",
+        "Using backend: tensorrt",
+        "Setting up Upscale pipeline",
+        "vram: 4.2 GB free",
+        "head convolution enabled",
+        "model scale: 2",
+        "TensorRT optimization level: 3",
+        "preflight: ok",
+        "Override upscale scale: 2",
+        "Upscale Times: 2",
+        "Interpolate Factor: 1",
+        "BACKEND: Total Output Frames: 60",
+        "Model Scale: 2",
+        "HDR Mode: off",
+        "TensorRT engine already loaded in this process",
+        "BACKEND: Reference-frame reuse: the correction applied",
+        "pack ring: 8 slots",
+        "upload overlap: on",
+        "pacing: 1 frame",
+        "display: publishing to '/image_display' at most every 1 frame(s), box 2560x1440",
+    ]
+    log_filter = RenderLogFilter()
+    assert log_filter.feed_all(lines) == []
+    assert log_filter.dropped == {"setup": len(lines)}
+
+
+def test_reference_frame_reuse_enabled_line_survives_but_correction_is_hidden():
+    kept = _kept([
+        "BACKEND: Reference-frame reuse: the correction applied at frame 2",
+        "BACKEND: Reference-frame reuse enabled (threshold 5.0/255, statistic coarse, max chain 4, pixel veto 0.0)",
+    ])
+    assert len(kept) == 1 and "Reference-frame reuse enabled" in kept[0], kept
+
+
+def test_a_setup_line_with_a_cause_is_kept():
+    kept = _kept([
+        "BACKEND: Working Directory: /missing/path — probe failed",
+        "RVE Backend Version: WARN unknown build",
+    ])
+    assert len(kept) == 2, kept
+
+
+def test_phase_timing_rows_are_dropped_but_named_milestones_survive():
+    lines = [
+        "BACKEND: phase: video probe 12.0 ms",
+        "phase: model load 340.0 ms",
+        "BACKEND: phase: reader open 3.0 ms",
+        "BACKEND: phase: writer init 5.0 ms",
+        "BACKEND: phase: backend init 40.0 ms",
+    ]
+    log_filter = RenderLogFilter()
+    assert log_filter.feed_all(lines) == []
+    assert log_filter.dropped == {"phase-timing": len(lines)}
+
+    milestones = _kept([
+        "BACKEND: Rendering",
+        "BACKEND: startup: first frame enqueued 2.96 s after process start",
+        "BACKEND: render loop: 0.30 s for 60 frames",
+        "BACKEND: engine built in 12.34 seconds.",
+    ])
+    assert milestones == [
+        phase_header("BACKEND: Rendering"),
+        phase_header("BACKEND: startup: first frame enqueued 2.96 s after process start"),
+        phase_header("BACKEND: render loop: 0.30 s for 60 frames"),
+        phase_header("BACKEND: engine built in 12.34 seconds."),
+    ]
+
+
+def test_int8_setup_diagnostics_are_dropped_but_per_frame_rows_keep_their_reason():
+    lines = [
+        "int8: body available, using int8",
+        "int8 preflight passed on this GPU",
+        "BACKEND: int8 setup: calibrating scale",
+        "Initialized Frame PyTorch utils",
+    ]
+    log_filter = RenderLogFilter()
+    assert log_filter.feed_all(lines) == []
+    assert log_filter.dropped == {"int8": len(lines)}
+
+    per_frame = RenderLogFilter()
+    per_frame.feed_all([
+        "int8 host: 16 launches cost 0.73 ms of HOST (0.046 ms each); whole hop loop 0.92 ms",
+        "int8 engine GPU: 0.68 ms/frame (last 8)",
+    ])
+    assert per_frame.dropped == {"per-frame": 2}, "per-frame int8 rows are NOT re-labelled as int8 setup"
+
+
+def test_int8_line_with_a_cause_is_kept():
+    kept = _kept([
+        "BACKEND: int8 setup failed: no tensor cores",
+        "BACKEND: int8 unavailable, falling back to fp16",
+    ])
+    assert len(kept) == 2, kept
+    assert "failed" in kept[0] and "falling back" in kept[1]
+
+
+def test_auto_gate_diagnostics_are_dropped_but_a_warning_passes():
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all([
+        "BACKEND: auto gate: frame 12 judged reuse 0.0/255",
+        "BACKEND: auto gate: threshold adapted to 5.0/255",
+        "BACKEND: auto gate: WARN gate disabled by override",
+    ])
+    assert [entry.text for entry in kept] == ["BACKEND: auto gate: WARN gate disabled by override"]
+    assert kept[0].level == LEVEL_WARN
+    assert log_filter.dropped == {"auto-gate": 2}
+
+
+def test_concise_pane_keeps_events_phases_and_status_and_counts_each_reason():
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all([
+        "==================================================",
+        "BACKEND: Getting Input Video Properties",
+        "Duration: 6.0 seconds",
+        "BACKEND: Reference-frame reuse enabled (threshold 5.0/255)",
+        "BACKEND: Rendering",
+        "BACKEND: auto gate: frame 1 judged reuse",
+        "BACKEND: engine built in 12.34 seconds.",
+        "frame 345/9,650 · reused 200 (58% hit rate) · 1.9 s/frame · 0.53 fps · ETA 0:12:10",
+    ])
+    texts = [entry.text for entry in kept]
+    assert "BACKEND: Getting Input Video Properties" in texts
+    assert "Reference-frame reuse enabled" in texts[1]
+    assert phase_header("BACKEND: Rendering") in texts
+    assert phase_header("BACKEND: engine built in 12.34 seconds.") in texts
+    assert texts[-1].startswith("frame 345/9,650"), "the curated status row is not telemetry"
+    assert log_filter.dropped == {"setup": 1, "media-info": 1, "auto-gate": 1}
+    summary = log_filter.hidden_summary()
+    assert summary is not None and "3 telemetry lines hidden" in summary.text
+    for reason in ("setup", "media-info", "auto-gate"):
+        assert f"1 {reason}" in summary.text

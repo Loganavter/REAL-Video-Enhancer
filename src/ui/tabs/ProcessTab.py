@@ -6434,7 +6434,7 @@ class ProcessTab:
     LOG_LINES_KEPT = 10_000
 
     def _append_status_line(self) -> None:
-        """The curated once-a-second line: `1.9 s/frame · 0.53 fps · ETA 0:12:10 · frame 120/493 · reuse 137/493`.
+        """The curated once-a-second line: `frame 345/9,650 · reused 200 (58% hit rate) · 1.9 s/frame · 0.53 fps · ETA 0:12:10`.
 
         Every number is one this tick already carries (`_sync_render_status` wrote them - including the reuse gate's
         two counters, which arrive through the status record); the backend's own `FPS: ... ETA:` and periodic

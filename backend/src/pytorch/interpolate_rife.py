@@ -292,6 +292,7 @@ class InterpolateRifeTorch(BaseInterpolate):
                 KIND_TORCHSCRIPT,
                 EngineIdentity,
                 cached_engine_flavors,
+                prelu_rewrite_tag,
                 update_manifest,
             )
             from .trt_flavor import (
@@ -375,6 +376,7 @@ class InterpolateRifeTorch(BaseInterpolate):
                     dynamic_bounds=dynamic_bounds,
                     gpu=gpu_name,
                     opt_level=self.trt_optimization_level,
+                    prelu=prelu_rewrite_tag(flavor),
                     scale=self.scale,
                     ensemble=self.ensemble,
                     appendix=__version__,
