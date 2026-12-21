@@ -74,7 +74,7 @@ editing — the map is the source of truth):
 
 | Architecture | Params | Standard build s | Standard ms | RTX build s | RTX ms |
 |---|---:|---:|---:|---:|---:|
-| RealESRGAN Compact | 603,532 | 38.03 | 10.82 | 1.43 | 20.17 |
+| RealESRGAN Compact | 603,532 | 38.03 | 10.82 | 1.43 | 10.32 |
 | ESRGAN | 16,700,867 | 1693.214 | 416.70 | 14.32 | 660.33 |
 | OmniSR | 805,376 | 2636.874 | 278.10 | 14.64 | 327.04 |
 | SCUNet | 17,946,072 | 1022.306 | 175.86 | 23.90 | 123.63 |
@@ -198,8 +198,14 @@ tiling full, 10 warmup + 40 timed runs, 3 interleaved rounds):
 The workaround output was bit-for-bit identical to the `nn.PReLU` engine on
 both RTX versions. On standard TensorRT the rewrite is **not** a win: it
 produced 61 layers instead of 23 and was not bit-identical, so the rewrite is
-RTX-only. This is exactly why the gate requires both the layer census and the
-parity check, not only a millisecond number.
+RTX-only. RVE wires the rewrite in the RTX build path only
+(`backend/src/pytorch/prelu_rewrite.py`), tags the engine identity with
+`prelu-min-relu` so old unfused caches are not reused, and exposes
+`RVE_NO_PRELU_REWRITE=1` as the A/B control. The Compact baked anchor's RTX
+runtime is refreshed to 10.32 ms; the other anchors still await the full
+matrix gate and are unchanged, not silently guessed. This is exactly why the
+gate requires both the layer census and the parity check, not only a
+millisecond number.
 
 ## Tooling
 
@@ -212,18 +218,18 @@ The harness works against an explicit RVE checkout via `RVE_ROOT` (or
 
 | Tool | What it does |
 |---|---|
-| `harness/scripts/prelu_form_ab.py` | Acceptance + interleaved timing for a set of TensorRT plans in one session: picture statistic against the reference, then alternating timing rounds and medians. |
-| `harness/scripts/compare_plans.py` | Runs two TensorRT plans on the same frame and reports the picture difference in levels. |
-| `harness/scripts/inspect_plan.py` | Per-layer time, kernel/tactic name and whether PReLU fused in a built plan. |
-| `harness/scripts/prelu_form_rewrite.py` | Rewrites ONNX `PRelu` into a fusion-friendly algebraic form (use `mul_relu`; `relu_add` is intentionally not PReLU and exists only as a negative control). |
-| `harness/scripts/probe_prelu_forms.py` | Builds/times PReLU forms directly. |
-| `harness/scripts/probe_build_stability.py` | Measures TensorRT build-time stability and tactic behaviour. |
-| `harness/README.md`, `harness/docs/FRAME-BUDGET.md`, `harness/AGENTS.md` | Harness model, record rules, worked examples and the A/A protocol. |
+| `harness/model/esrgan-compact/scripts/prelu_form_ab.py` | Acceptance + interleaved timing for a set of TensorRT plans in one session: picture statistic against the reference, then alternating timing rounds and medians. |
+| `harness/model/esrgan-compact/scripts/compare_plans.py` | Runs two TensorRT plans on the same frame and reports the picture difference in levels. |
+| `harness/model/esrgan-compact/scripts/inspect_plan.py` | Per-layer time, kernel/tactic name and whether PReLU fused in a built plan. |
+| `harness/model/esrgan-compact/scripts/prelu_form_rewrite.py` | Rewrites ONNX `PRelu` into a fusion-friendly algebraic form (use `mul_relu`; `relu_add` is intentionally not PReLU and exists only as a negative control). |
+| `harness/model/esrgan-compact/scripts/probe_prelu_forms.py` | Builds/times PReLU forms directly. |
+| `harness/model/esrgan-compact/scripts/probe_build_stability.py` | Measures TensorRT build-time stability and tactic behaviour. |
+| `harness/README.md`, `harness/model/esrgan-compact/docs/FRAME-BUDGET.md`, `harness/AGENTS.md` | Harness model, record rules, worked examples and the A/A protocol. |
 
 Typical plan-level parity + timing check:
 
 ```bash
-python3 harness/scripts/prelu_form_ab.py \
+python3 harness/model/esrgan-compact/scripts/prelu_form_ab.py \
   --ref reference_fp16.plan \
   --arm candidate=candidate_fp16.plan \
   --frames /path/to/raw/rgb24/frames \
@@ -233,7 +239,7 @@ python3 harness/scripts/prelu_form_ab.py \
 Plan census:
 
 ```bash
-python3 harness/scripts/inspect_plan.py candidate_fp16.plan --width 854 --height 480
+python3 harness/model/esrgan-compact/scripts/inspect_plan.py candidate_fp16.plan --width 854 --height 480
 ```
 
 For stack-level or graph-level work that builds the engine through RVE's own
