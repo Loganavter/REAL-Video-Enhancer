@@ -88,6 +88,20 @@ def test_a_draw_burst_keeps_exact_order_and_flushes_fewer_times_than_records(spy
     assert spy_file.flushes < len(lines), "coalescing must beat one flush per record"
 
 
+def test_per_frame_arbitrate_lines_ride_the_buffer_until_the_stats_observation(spy_file):
+    for i in range(3):
+        assert telemetry.arbitrate(f"pane t={i / 60:.3f}", inputs={"band_s": 0.0}, candidates=(),
+                                   winner="pane.paint", code="paint") is True
+    assert spy_file.flushes == 0, "per-frame arbitrate records must not flush one syscall per frame"
+
+    assert telemetry.maybe_stats(force=True) is True
+    assert spy_file.flushes == 1, "the per-second aggregate is the observation point that flushes them"
+    lines = spy_file.text.splitlines()
+    assert sum(1 for line in lines if line.startswith("preview: arbitrate ")) == 3
+    assert lines[-1].startswith("preview: stats ")
+    assert spy_file.flushes < len(lines)
+
+
 def test_an_action_record_flushes_pending_lines_first_in_exact_order(spy_file):
     telemetry.event("draw", mode="single", half="result", idx=1)
     telemetry.event("draw", mode="single", half="result", idx=2)

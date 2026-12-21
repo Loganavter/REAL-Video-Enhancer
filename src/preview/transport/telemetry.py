@@ -32,10 +32,10 @@ widget's per-pass draw callback, independently of the line's dedupe (the rendere
 which has no draw callback).
 
 The lines go to the pane's OWN file - `preview-log.txt` next to the app's `log.txt` (or `RVE_PREVIEW_LOG_FILE`) -
-one line per record, written as it is produced and flushed at the documented observation points: a decision/action
-record, the per-second `stats`/`snapshot` aggregate, a verbosity level change, rotation/path change, and the explicit
-`flush()`/`close()` helpers. High-rate per-frame/per-pass event kinds share a bounded write buffer (flushed when it
-reaches `BUFFER_BYTES`) instead of paying a file flush syscall per frame on the GUI thread. The file belongs to ONE
+one line per record, written as it is produced and flushed at the documented observation points: an action record,
+the per-second `stats`/`snapshot` aggregate, a verbosity level change, rotation/path change, and the explicit
+`flush()`/`close()` helpers. High-rate per-frame records (`draw`, `source frame`, `pair hand`, `arbitrate`) ride a
+bounded write buffer instead of paying a file flush syscall per frame on the GUI thread. The file belongs to ONE
 session: the first write of a process erases the previous run's file (and its `.1`) and writes a session header. That
 file is the thing to paste into a report; the app's `log.txt` stays clean.
 
@@ -293,9 +293,9 @@ def _flush_handle(handle) -> None:
 def _write(line: str, which: str, *, flush_now: bool = True) -> None:
     """One record: to the injected writer (tests), else the pane's file, else the console. Never the app log.
 
-    A high-rate record passes ``flush_now=False`` and rides the bounded write buffer: the file sees the line at once
-    (through the handle's own buffering) but the flush syscall waits for the next observation point, a level change,
-    or :data:`BUFFER_BYTES`. Every other record flushes the buffer after writing, in line order.
+    A high-rate record passes ``flush_now=False`` and rides the bounded write buffer: the line is written into the
+    handle's buffer now, and the flush syscall waits for the next observation point, a level change, or
+    :data:`BUFFER_BYTES`. Every other record flushes the buffer after writing, in line order.
     """
     if _writer is not None:
         _writer(line, which)
@@ -444,7 +444,9 @@ def arbitrate(subject: str, *, inputs: Mapping[str, object], candidates=(),
             + (f" {named}" if named else "")
             + f" | candidates: {losers or '-'}"
             + f" | winner={winner} code={code}")
-    _write(line, "decision")
+    # `arbitrate` is emitted per pane/sink tick at level 1/0; it rides the same bounded buffer as other per-frame
+    # records and is flushed at the observation points (stats/snapshot, action records, level change, size, close).
+    _write(line, "decision", flush_now=False)
     return True
 
 

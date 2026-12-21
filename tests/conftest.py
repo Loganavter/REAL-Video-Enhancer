@@ -476,6 +476,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_preview_controls.py": "preview",
     "test_overlay_compositing.py": "preview",
     "test_overlay_cache_headroom.py": "preview",
+    "test_preview_headroom_path.py": "preview",
     "test_preview_playhead_held.py": "preview",
     "test_rhi_standdown.py": "preview",
     "test_seek_never_renders.py": "preview",
