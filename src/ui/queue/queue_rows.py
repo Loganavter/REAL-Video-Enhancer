@@ -4037,24 +4037,13 @@ class RenderQueueTable(QWidget):
         # The plate is THIS widget's (see the class docstring): the body is transparent so one rounded fill shows
         # behind the band and the rows instead of the body's own square one.
         self._surface_token = surface_token
-        # The body is transparent (the plate is this table's), so it cannot derive the edge ramp's colour from itself:
-        # the host states the token once, and the area re-resolves it on a theme switch like its own surface.
-        #: The colour the edge ramp ends in: the PLATE'S OWN, resolved from the same token `paintEvent` fills with.
-        #: The body is transparent, so it cannot derive the ramp from itself; a host token was the old answer and it
-        #: let the ramp be a DIFFERENT colour from the plate the rows actually sit on (a visible band at the list's
-        #: edges, reported 2026-12-12). Now the ramp is restated from the plate's colour whenever that colour can
-        #: change - construction and a theme switch - so "fade = background" is true by construction.
-        self._fade_token = fade_token
+        #: The body is transparent over this table's rounded plate. It derives the edge ramp's colour through the
+        #: toolkit helper's ancestor walk (`painted_surface_colour()` below returns the exact colour `paintEvent`
+        #: fills), so no colour is threaded down here and a theme switch restates automatically. `fade_token` stays
+        #: an optional host escape hatch for a plate the walk cannot see.
         self._body = QueueRowsView(self, metrics=self._metrics, surface_token=None,
-                                   fade_token=fade_token or surface_token,
+                                   fade_token=fade_token,
                                    corner_radius=self.plate_radius(), painted=painted)
-        self._restate_plate_fade()
-        try:
-            from sli_ui_toolkit.theme import ThemeManager
-
-            ThemeManager.get_instance().theme_changed.connect(self._restate_plate_fade)
-        except Exception:  # pragma: no cover - a table built before a palette is installed
-            pass
         if self._header is not None:
             # The band reads the ROWS' width (the body owns the scrollbar strip), so a caption stands over its own
             # column by construction; the reserve is only the fallback while no row exists.
@@ -4241,28 +4230,33 @@ class RenderQueueTable(QWidget):
         except Exception:  # pragma: no cover - no scale manager under a stubbed toolkit
             return max(0, int(QUEUE_ROW_RADIUS_PX))
 
-    def _restate_plate_fade(self, *_args) -> None:
-        """Paint the edge ramp in the PLATE's colour - the exact colour `paintEvent` fills, re-read on a theme switch.
+    def _plate_colour(self) -> "QColor | None":
+        """The exact colour ``paintEvent`` fills the table's rounded plate with, or ``None`` without a plate.
 
-        A ramp is only invisible when it ends in the colour the content sits on. The body is transparent, so this is
-        the one place that can resolve that colour; a host may still override it with `fade_token` (the card's own
-        tokens), and an unresolvable token leaves the area's own default alone instead of guessing.
+        Shared by the paint pass and the toolkit's edge-fade resolver
+        (`painted_surface_colour`), so the ramp can never end in a
+        different colour from the plate the rows sit on.
         """
-        body = getattr(self, "_body", None)
-        if body is None:
-            return
-        token = getattr(self, "_fade_token", None) or getattr(self, "_surface_token", None)
-        if not token:
-            return
+        if self._surface_token is None:
+            return None
         try:
             from PySide6.QtGui import QColor
             from sli_ui_toolkit.theme import ThemeManager
 
-            colour = QColor(ThemeManager.get_instance().get_color(token))
+            colour = QColor(ThemeManager.get_instance().get_color(self._surface_token))
         except Exception:  # pragma: no cover - a table built before a palette is installed
-            return
-        if colour.isValid():
-            body.set_edge_fade_colour(colour)
+            return None
+        return colour if colour.isValid() else None
+
+    def painted_surface_colour(self) -> "QColor | None":
+        """Surface protocol consumed by the toolkit edge-fade helper.
+
+        The transparent body's ancestor walk asks the nearest painting
+        ancestor for its actual fill; this table paints its rounded plate
+        itself, or is transparent (`surface_token=None`) so the walk continues
+        to the card/page that paints one.
+        """
+        return self._plate_colour()
 
     def paints_plate(self) -> bool:
         """Whether this table paints its own frame (`surface_token`): the card lets ITS card paint one instead."""
@@ -4276,17 +4270,11 @@ class RenderQueueTable(QWidget):
         rounded shape the rest of the page uses, and the body is transparent over it.
         """
         super().paintEvent(event)
-        if self._surface_token is None:
+        colour = self._plate_colour()
+        if colour is None:
             return
-        from PySide6.QtGui import QColor, QPainter
-        from sli_ui_toolkit.theme import ThemeManager
+        from PySide6.QtGui import QPainter
 
-        try:
-            colour = QColor(ThemeManager.get_instance().get_color(self._surface_token))
-        except Exception:  # pragma: no cover - a table built before a palette is installed
-            return
-        if not colour.isValid():
-            return
         radius = self.plate_radius()
         painter = QPainter(self)
         try:

@@ -91,8 +91,11 @@ class LogsPage:
         apply(self.renderOutput, SMALL_PT)
         # Content that continues past the pane's edge fades instead of being cut by a hard line, and the log keeps
         # itself pinned to the bottom while the user has not scrolled away (measured 2026-11-22). Both live in the console:
-        # the fade is one painted gradient, the follow is the console's own scroll state.
-        self.renderOutput.set_edge_fade_enabled(True)
+        # the fade is one painted gradient, the follow is the console's own scroll state. The toolkit helper derives
+        # the ramp colour from the console's own painted surface and the ramp height from its line height/scale.
+        from sli_ui_toolkit.ui.widgets.helpers.edge_fade import enable_edge_fade
+
+        enable_edge_fade(self.renderOutput)
         # The same number the page's model keeps (`ProcessTab.LOG_LINES_KEPT`): a console that trims below the
         # model would answer a scroll into rows the model still holds, and a console above it would hold rows the
         # model already dropped. 10 000 lines is hours of a render (measured 2026-12-08).
