@@ -351,6 +351,7 @@ class UpscalePytorch:
                     KIND_TORCHSCRIPT,
                     EngineIdentity,
                     cached_engine_flavors,
+                    prelu_rewrite_tag,
                     update_manifest,
                 )
                 from .trt_flavor import (
@@ -403,6 +404,9 @@ class UpscalePytorch:
                         # name a cached unpadded engine would be served for a padded model (and the
                         # other way round). Ledger E19.
                         headpad=head_pad,
+                        # the RTX PReLU rewrite is a graph change too: tag the engine so an old
+                        # unfused plan is not served for the rewritten graph (issue #52).
+                        prelu=prelu_rewrite_tag(flavor),
                         workspace=self.trt_workspace_size,
                         appendix=__version__,
                     )

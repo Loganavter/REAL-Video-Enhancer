@@ -48,6 +48,7 @@ from .trt_engine_cache import (
     EngineIdentity,
     cleanup_stale_engines,
     engine_appendix,
+    prelu_rewrite_tag,
 )
 from .unicode_paths import load_jit, save_torchscript
 
@@ -493,6 +494,7 @@ class TorchTensorRTHandler:
         self._note_preflight_runtime()
         TorchUtils.clear_cache()
         effective_kind = self._effective_kind(trt_engine_name, kind)
+        rewrite_prelu = bool(prelu_rewrite_tag(self.flavor))
         # The raw builder is faster on this graph (ledger E22: 11.01 s against 11.92 s on the same
         # clip, picture bit-identical). Engines are static per resolution by default (tensorrt_
         # dynamic_shapes is off), which is exactly the shape this path exports; the opt-in dynamic
@@ -502,8 +504,13 @@ class TorchTensorRTHandler:
             raw_base = self.engine_path(trt_engine_name, KIND_RAW)
             try:
                 from .RawTRTEngine import RawTRTEngine, build_plan, export_onnx
+                from .prelu_rewrite import prelu_rewrite_context
                 onnx_path = raw_base + ".onnx"
-                export_onnx(model, example_inputs, onnx_path)
+                with prelu_rewrite_context(model, rewrite_prelu) as rewritten:
+                    if rewritten:
+                        log(f"TensorRT-RTX PReLU rewrite: {rewritten} nn.PReLU module(s) -> "
+                            f"relu(x) + slope * min(x, 0)")
+                    export_onnx(model, example_inputs, onnx_path)
                 build_plan(onnx_path, raw_base + ".plan", fp16=(dtype == torch.float16),
                            tiling=tiling_optimization_level,
                            optimization_level=self.optimization_level)
@@ -552,7 +559,12 @@ class TorchTensorRTHandler:
                 "only under `auto`, which the window does not send (the certification was withdrawn 2026-11-19).")
         
         with suppress_stdout_stderr():
-            exported_program = nnmodule_to_dynamo(model, example_inputs, dynamic_shapes=dynamic_shapes)
+            from .prelu_rewrite import prelu_rewrite_context
+            with prelu_rewrite_context(model, rewrite_prelu) as rewritten:
+                if rewritten:
+                    log(f"TensorRT-RTX PReLU rewrite: {rewritten} nn.PReLU module(s) -> "
+                        f"relu(x) + slope * min(x, 0)")
+                exported_program = nnmodule_to_dynamo(model, example_inputs, dynamic_shapes=dynamic_shapes)
             TorchUtils.clear_cache()
 
             exported_program = self.grid_sample_decomp(exported_program)

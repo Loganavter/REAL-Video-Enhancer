@@ -68,8 +68,8 @@ def _identity(flavor: str, trt: str, tt: str) -> cache.EngineIdentity:
 def _activate_auto(tmp_path, cache_dir, **kwargs):
     return select.ensure_runtime_flavor(
         "auto",
-        arch_name="RealESRGAN Compact",
-        params=603532,
+        arch_name=kwargs.pop("arch_name", "RealESRGAN Compact"),
+        params=kwargs.pop("params", 603532),
         width=854,
         height=480,
         frames=kwargs.pop("frames", 240),
@@ -91,10 +91,11 @@ def test_auto_short_clip_selects_rtx_when_both_stacks_installed(tmp_path):
     assert sys.path[0] == tf.vendor_root("rtx", app)
 
 
-def test_auto_long_clip_selects_standard_when_both_stacks_installed(tmp_path):
+def test_auto_long_clip_selects_standard_for_compact_with_fresh_anchor(tmp_path):
     app = _make_root(tmp_path, "standard", "rtx")
     decision = _activate_auto(app, tmp_path / "models", frames=864_000)
     assert decision.resolved == "standard"
+    assert "pays back" in decision.reason
     assert tf.active_flavor() == "standard"
     assert sys.path[0] == tf.vendor_root("standard", app)
 
@@ -115,11 +116,11 @@ def test_auto_prefers_a_cached_rtx_engine_even_when_standard_build_pays_back(tmp
 
     decision = select.ensure_runtime_flavor(
         "auto",
-        arch_name="RealESRGAN Compact",
-        params=603532,
+        arch_name="ESRGAN",
+        params=16700867,
         width=854,
         height=480,
-        frames=864_000,  # estimate alone would pick standard/best
+        frames=100_000,  # estimate alone would pick standard/best
         cache_dir=models,
         identity_factory=factory,
         app_root=app,
@@ -139,7 +140,7 @@ def test_auto_without_metadata_still_uses_the_estimate_matrices(tmp_path, caplog
     # Empty vendor roots: no versions, no cache hit, the estimate must still pick RTX
     # for a short clip rather than defaulting to standard at process start.
     decision = select.ensure_runtime_flavor(
-        "auto", arch_name="OmniSR", params=805376, width=854, height=480, frames=240,
+        "auto", arch_name="RealESRGAN Compact", params=603532, width=854, height=480, frames=240,
         cache_dir=models, identity_factory=_identity, app_root=app, env={},
     )
     assert decision.resolved == "rtx"

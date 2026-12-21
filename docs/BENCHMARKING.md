@@ -69,19 +69,95 @@ The sources of truth are:
   matching hardware fingerprint/model/configuration; cache hits and explicit
   pins take precedence over both.
 
-Current baked map snapshot (2026-12-21; verify against the code before
-editing — the map is the source of truth):
+Current baked map snapshot (2026-12-21 same-session rerun; verify against the
+code before editing — the map is the source of truth). Configuration: RTX 4060
+Ti, 854×480, tiling-full, torch_tensorrt 2.15.0, standard TensorRT 11.4.0.106
+vs TensorRT-RTX 1.7.1.116; opt-5 for RealESRGAN Compact, opt-3 for the other
+rows; fp16 for
+Compact/ESRGAN/SCUNet/OmniSR/SPAN/Real Time MoSR/SPANPlus, fp32 for
+DRUNet/SwinIR-M/SwinIR-S/DAT/PLKSR/DnCNN; PReLU→relu+slope·min(x,0) rewrite on
+RTX Compact (17 modules); headpad 5 for
+Compact/ESRGAN/SwinIR-S/SwinIR-M/DAT/DnCNN, 0 for
+DRUNet/SCUNet/OmniSR/Real Time MoSR (RepConv head skip)/SPANPlus (Conv3XC
+head skip); 3 interleaved subprocess rounds, 10 warmup + 40 timed (median of
+round medians) unless noted; parity and A/A on 16 spread `clip_a` frames for
+paired rows, RTX-only 2-frame A/A smoke for unpaired rows:
 
 | Architecture | Params | Standard build s | Standard ms | RTX build s | RTX ms |
 |---|---:|---:|---:|---:|---:|
-| RealESRGAN Compact | 603,532 | 38.03 | 10.82 | 1.43 | 20.17 |
-| ESRGAN | 16,700,867 | 1693.214 | 416.70 | 14.32 | 660.33 |
-| OmniSR | 805,376 | 2636.874 | 278.10 | 14.64 | 327.04 |
-| SCUNet | 17,946,072 | 1022.306 | 175.86 | 23.90 | 123.63 |
-| DRUNet | 32,640,960 | 437.0 | 27.66 | 0.91 | 35.42 |
-| SwinIR-M | 11,723,659 | — | — | 30.90 | 1772.62 |
-| SwinIR-S | 932,328 | — | — | 20.08 | 339.64 |
-| DAT | 11,220,231 | — | — | 67.99 | 3606.14 |
+| RealESRGAN Compact | 603,532 | 30.295 | 9.125 | 1.125 | 10.426 |
+| ESRGAN | 16,700,867 | 69.258 | 601.835 | 9.595 | 684.915 |
+| OmniSR | 805,376 | — | — | 9.070 | 328.932 |
+| SCUNet | 17,946,072 | 489.049 | 135.215 | 15.764 | 132.622 |
+| DRUNet | 32,640,960 | 25.762 | 105.573 | 1.477 | 106.250 |
+| SPAN (2x_AniSD_G6i1_SPAN_215K, 48nf) | 2,221,140 | 40.859 | 12.931 | 1.216 | 13.470 |
+| PLKSR (1xDeH264_realplksr) | 7,366,595 | 38.585 | 595.623 | 3.907 | 650.228 |
+| DnCNN (dncnn_color_blind.pth) | 671,107 | 5.585 | 35.498 | 0.789 | 36.223 |
+| Real Time MoSR (1xDeH264_RTMoSR.pth) | 2,820,738 | 35.262 | 17.300 | 1.312 | 6.957 |
+| SPANPlus (2x_ModernSpanimationV3.pth) | 2,219,195 | 8.873 | 41.149 | 1.618 | 21.281 |
+| SwinIR-M | 11,723,659 | — | — | 20.148 | 2865.339 |
+| SwinIR-S | 932,328 | — | — | 13.199 | 631.486 |
+| DAT | 11,220,231 | — | — | 39.820 | 5723.798 |
+
+For the paired rows the standard/RTX per-frame millisecond ratio is: Compact
+0.875, ESRGAN 0.879, DRUNet 0.994, SPAN 0.960, PLKSR 0.916, SCUNet 1.020,
+DnCNN 0.980, Real Time MoSR 2.487, SPANPlus 1.934. RTX is much faster to build
+on every row; the per-frame winner differs per row (standard slightly ahead for
+Compact, ESRGAN, DRUNet, SPAN, PLKSR and DnCNN; RTX ahead for SCUNet, Real Time
+MoSR and SPANPlus) and `auto` picks by total build + frames × ms.
+
+Record ids are file-qualified because the two same-day record files reuse
+R-numbers independently — always cite the file plus the R-id:
+
+- `table-2026-12-21.jsonl` (harness `check` PASS): Compact builds R001/R003,
+  ms R005/R006, parity R008/R009, A/A R010; SCUNet builds R011/R013, ms
+  R015/R016, parity R018/R019, A/A R020; OmniSR standard build R021, ms R023;
+  SwinIR-M standard build R024, ms R026; SwinIR-S standard build R027, ms R029;
+  DAT standard build R030, ms R032 (the earlier R033/R035 citation was stale);
+  DnCNN builds R033/R035, ms R037/R038, parity R040/R041, A/A R042; Real Time
+  MoSR builds R043/R045, ms R047/R048, parity R050/R051, A/A R052; SPANPlus
+  builds R053/R055, ms R057/R058, parity R060/R061, A/A R062.
+- `trt-rtx-arch-ab.jsonl` (same-day earlier records): SPAN builds R001/R003,
+  ms R005/R006, parity R008/R009, A/A R010; PLKSR builds R011/R013, ms
+  R015/R016, parity R018/R019, A/A R020; ESRGAN builds R021/R023, ms
+  R025/R026; DRUNet builds R031/R033, ms R035/R036.
+
+Honest coverage notes for this rerun:
+
+- OmniSR, SwinIR-M, SwinIR-S and DAT standard builds were deliberately skipped
+  per owner (the heavy standard path was not waited on); their standard
+  anchors are `None` (the old cross-session anchors were removed), `auto` falls
+  back to RTX/fast for any clip length, and an explicit `best` still resolves
+  best. Those RTX-only rows have only a 2-frame RTX A/A smoke, not a
+  cross-stack parity claim.
+- SCUNet standard took 489.049 s and is included.
+- SPAN and PLKSR are paired rows with full standard/RTX parity (0.000% of
+  pixels more than 8 levels off, peak 2) and byte-identical A/A.
+- DnCNN, Real Time MoSR and SPANPlus are paired rows too: 0.000% of pixels more
+  than 8 levels off with peak 1 and bit-identical A/A on the same 16 spread
+  `clip_a` frames. DnCNN is fp32 (headpad 5); Real Time MoSR and SPANPlus are
+  fp16 with the head skipped (headpad 0).
+- NAFNet (`nafnet_gopro1x.pth`, 17113347 params) was measured but NOT baked:
+  standard-vs-RTX parity failed (worst 22.285% of pixels more than 8 levels
+  off, peak 148/255, 4/16 854x480 frames over the 0.1% bar; PyTorch fp32 also
+  disagrees with both arms on those frames). Tracked as
+  `rve-trt-rtx-nafnet-parity-2026-12-21`. An unmeasured architecture still
+  resolves to the conservative RTX/fast fallback; there is no NAFNet `_PROFILES`
+  row.
+- The baked SPAN anchor is the 48nf AniSD representative
+  (`2x_AniSD_G6i1_SPAN_215K`) only. Other SPAN variants were measured in the
+  same session and differ: Modern2 (same parameter count) standard 13.196 ms
+  vs RTX 12.916 ms, builds 3.607 s / 1.197 s; DeH264 52nf standard 18.298 ms
+  vs RTX 18.444 ms, builds 32.745 s / 1.195 s; Nomos8k standard 13.783 ms vs
+  RTX 13.293 ms, builds 5.181 s / 1.255 s. These are documented in
+  investigation §1b and are deliberately **not** extra `_PROFILES` rows, to
+  avoid same-parameter anchor collisions in the `params`-based lookup.
+- SwinIR-M, SwinIR-S and DAT used reduced timing iterations (10+3, 20+5, 5+2
+  timed+warmup per round); all other rows used 40+10.
+
+The level-5 paragraph below (`_BUILD5_ANCHORS`) is a separate older
+trt-opt-levels dataset and was **not** re-measured by this preflight anchor
+rerun; it is not a claim from this table.
 
 The level-5 map currently covers ESRGAN (16.7M and 5.0M parameter buckets) and
 RealESRGAN Compact (603k and 46k buckets) across shape buckets; SPAN, DRUNet,
@@ -115,7 +191,7 @@ census, parity and the hardware fingerprint recorded.
 |---|---|---:|---|---|
 | Turing | RTX 20xx | 7.5 | unmeasured | wanted |
 | Ampere | RTX 30xx / RTX A | 8.6 / 8.0 | unmeasured | wanted |
-| Ada | RTX 40xx | 8.9 | **RTX 4060 Ti baseline only** | 2026-12-21 PReLU example + existing `_PROFILES` anchors |
+| Ada | RTX 40xx | 8.9 | **RTX 4060 Ti baseline only** | 2026-12-21 same-session `_PROFILES` table rerun (`table-2026-12-21.jsonl` + `trt-rtx-arch-ab.jsonl`) + PReLU example; level-5 `_BUILD5_ANCHORS` older dataset not re-measured |
 | Blackwell | RTX 50xx | 12.0 | unmeasured | wanted |
 
 How to fill a generation row:
@@ -198,8 +274,15 @@ tiling full, 10 warmup + 40 timed runs, 3 interleaved rounds):
 The workaround output was bit-for-bit identical to the `nn.PReLU` engine on
 both RTX versions. On standard TensorRT the rewrite is **not** a win: it
 produced 61 layers instead of 23 and was not bit-identical, so the rewrite is
-RTX-only. This is exactly why the gate requires both the layer census and the
-parity check, not only a millisecond number.
+RTX-only. RVE wires the rewrite in the RTX build path only
+(`backend/src/pytorch/prelu_rewrite.py`), tags the engine identity with
+`prelu-min-relu` so old unfused caches are not reused, and exposes
+`RVE_NO_PRELU_REWRITE=1` as the A/B control. The 10.32 ms row above is from
+that earlier single-cell PReLU comparison; the full same-session 2026-12-21
+preflight rerun baked into `_PROFILES` above supersedes it (Compact standard
+9.125 ms vs RTX 10.426 ms, builds 30.295 s vs 1.125 s). This is exactly why the
+gate requires both the layer census and the parity check, not only a
+millisecond number.
 
 ## Tooling
 
@@ -212,18 +295,18 @@ The harness works against an explicit RVE checkout via `RVE_ROOT` (or
 
 | Tool | What it does |
 |---|---|
-| `harness/scripts/prelu_form_ab.py` | Acceptance + interleaved timing for a set of TensorRT plans in one session: picture statistic against the reference, then alternating timing rounds and medians. |
-| `harness/scripts/compare_plans.py` | Runs two TensorRT plans on the same frame and reports the picture difference in levels. |
-| `harness/scripts/inspect_plan.py` | Per-layer time, kernel/tactic name and whether PReLU fused in a built plan. |
-| `harness/scripts/prelu_form_rewrite.py` | Rewrites ONNX `PRelu` into a fusion-friendly algebraic form (use `mul_relu`; `relu_add` is intentionally not PReLU and exists only as a negative control). |
-| `harness/scripts/probe_prelu_forms.py` | Builds/times PReLU forms directly. |
-| `harness/scripts/probe_build_stability.py` | Measures TensorRT build-time stability and tactic behaviour. |
-| `harness/README.md`, `harness/docs/FRAME-BUDGET.md`, `harness/AGENTS.md` | Harness model, record rules, worked examples and the A/A protocol. |
+| `harness/model/esrgan-compact/scripts/prelu_form_ab.py` | Acceptance + interleaved timing for a set of TensorRT plans in one session: picture statistic against the reference, then alternating timing rounds and medians. |
+| `harness/model/esrgan-compact/scripts/compare_plans.py` | Runs two TensorRT plans on the same frame and reports the picture difference in levels. |
+| `harness/model/esrgan-compact/scripts/inspect_plan.py` | Per-layer time, kernel/tactic name and whether PReLU fused in a built plan. |
+| `harness/model/esrgan-compact/scripts/prelu_form_rewrite.py` | Rewrites ONNX `PRelu` into a fusion-friendly algebraic form (use `mul_relu`; `relu_add` is intentionally not PReLU and exists only as a negative control). |
+| `harness/model/esrgan-compact/scripts/probe_prelu_forms.py` | Builds/times PReLU forms directly. |
+| `harness/model/esrgan-compact/scripts/probe_build_stability.py` | Measures TensorRT build-time stability and tactic behaviour. |
+| `harness/README.md`, `harness/model/esrgan-compact/docs/FRAME-BUDGET.md`, `harness/AGENTS.md` | Harness model, record rules, worked examples and the A/A protocol. |
 
 Typical plan-level parity + timing check:
 
 ```bash
-python3 harness/scripts/prelu_form_ab.py \
+python3 harness/model/esrgan-compact/scripts/prelu_form_ab.py \
   --ref reference_fp16.plan \
   --arm candidate=candidate_fp16.plan \
   --frames /path/to/raw/rgb24/frames \
@@ -233,7 +316,7 @@ python3 harness/scripts/prelu_form_ab.py \
 Plan census:
 
 ```bash
-python3 harness/scripts/inspect_plan.py candidate_fp16.plan --width 854 --height 480
+python3 harness/model/esrgan-compact/scripts/inspect_plan.py candidate_fp16.plan --width 854 --height 480
 ```
 
 For stack-level or graph-level work that builds the engine through RVE's own

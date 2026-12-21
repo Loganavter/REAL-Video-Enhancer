@@ -1,6 +1,6 @@
 """What the Logs tab shows: the backend's output, minus the telemetry.
 
-The backend prints three kinds of lines, and only one of them is a log:
+The backend prints several kinds of lines, and only one of them is a log:
 
 * **events** - a phase started, a model loaded, a render finished, plus warnings and errors. This is what a person
   reads, and it is what this filter keeps.
@@ -9,14 +9,21 @@ The backend prints three kinds of lines, and only one of them is a log:
   of the 106 lines the old pane showed were 40 events and 66 telemetry rows (measured 2026-11-22). The numbers are still recorded in the run report and in `log.txt`.
 * **the live progress line** - ``FPS: 29 Current Frame: 120 ETA: 0:03:19``, reprinted twice a second. The process page
   already shows FPS, ETA and the progress bar from the same line, so the log copy is pure duplication.
+* **display-pane resize acknowledgements** - ``display: pane announced 2880x2160; fitting it (generation 2)`` and its
+  mismatch spelling (``... but the block holds ...``) from the backend, plus ``display: pane box 2880x2160 announced
+  (generation 2)`` from the UI bridge. Geometry chatter emitted on every pane resize, not render events: kept in
+  `log.txt`/the terminal log, hidden from the curated pane with a counted reason. The same counted-only treatment
+  covers one-shot setup/banner/version lines, the media-info metadata dump, ``BACKEND: phase:`` timing rows, int8
+  setup diagnostics and auto-gate verbose diagnostics: the pane keeps events, warnings/errors, phase headers and
+  milestones, while `log.txt` and the terminal log keep every line. A cause (``failed``/``WARN``/...) always wins.
 
 Three more rules make the pane read like a status report rather than a profiler dump (measured 2026-11-28):
 
 * :func:`phase_header` turns a phase line into a rule with the phase in it - one bold accent row a reader's eye lands
   on without a second line of whitespace;
-* :class:`LiveStatus` is the curated once-a-second line the page's tick appends (``1.9 s/frame · 0.53 fps · ETA
-  0:12:10 · frame 120/493``), built from the numbers the tick already carries. The backend's own ``FPS: ... ETA:``
-  line stays filtered, so the log never states the same numbers twice;
+* :class:`LiveStatus` is the curated once-a-second line the page's tick appends (``frame 345/9650 · reused 200
+  (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10``), built from the numbers the tick already carries. The
+  backend's own ``FPS: ... ETA:`` line stays filtered, so the log never states the same numbers twice;
 * :class:`BuildHistory` and :func:`annotate_build_line` answer "how long until the engine is built" honestly: the
   duration is unknown before it happens, so the start line names the median of the builds this machine actually
   timed in that GPU/precision/model slot, and says so plainly when there is no history.
@@ -43,7 +50,8 @@ LEVEL_INFO = "info"
 LEVEL_WARN = "warn"
 LEVEL_ERROR = "error"
 LEVEL_PHASE = "phase"
-#: The curated once-a-second progress line (:class:`LiveStatus`); painted quiet - it is ambient, not an event.
+#: The curated once-a-second progress line (:class:`LiveStatus`); plain default ink, not italic - ambient, not an
+#: event. It ranks below the events and phases without a third colour token.
 LEVEL_STATUS = "status"
 
 
@@ -71,9 +79,45 @@ _PER_FRAME = (
 )
 #: Periodic telemetry: a reuse counter printed every 250 frames.
 _PERIODIC = (re.compile(r"^BACKEND: reuse: .* of \d+ frames"),)
-#: Multi-line dumps that are one long command each.
+#: Display-pane resize acknowledgements: geometry chatter emitted on every pane resize, not render events. The
+#: backend prints ``display: pane announced WxH; fitting it (generation N)`` and the mismatch form ``... but the
+#: block holds WxH; fitting that (generation N, slot ... bytes)``; the UI bridge prints ``display: pane box WxH
+#: announced (generation N)``. The optional ``BACKEND: `` prefix covers both producers. These stay in `log.txt` and
+#: the terminal log; only the curated pane drops them (reason ``display-resize``). Other ``display:`` lines, e.g.
+#: ``display: drew source frame ...``, are NOT matched here.
+_DISPLAY_RESIZE = (
+    re.compile(r"^(?:BACKEND:\s+)?display:\s+pane announced\s+\d+x\d+"),
+    re.compile(r"^(?:BACKEND:\s+)?display:\s+pane box\s+\d+x\d+\s+announced\s+\(generation\s+\d+\)"),
+)
+#: One-shot media metadata dump (source probe output), not events. Prefix optional: both producers print these.
+_MEDIA_INFO = re.compile(
+    r"^(?:BACKEND:\s+)?(?:Duration:|Duration Measured:|Total Frames:|Frame Count Measured:|"
+    r"Resolution:|FPS:|FPS Rational:|Color Space:|Color Transfer:|Color Primaries:|"
+    r"Pixel Format:|Video Codec:|Video Bitrate:|Is HDR:|Bit Depth:)"
+)
+#: Banner/version/setup chatter printed once per process. The single ``Reference-frame reuse enabled (...)`` line is
+#: deliberately NOT matched (only ``reuse: the correction`` is), so the one useful reuse statement survives.
+_SETUP_CHATTER = re.compile(
+    r"^(?:BACKEND:\s+)?(?:"
+    r"=+\s*$|RVE Backend Version:|Working Directory:|TensorRT flavor:|status: publishing to|"
+    r"BORDERS w=|Using backend:|Setting up Upscale|vram:|head convolution|model scale:|"
+    r"TensorRT optimization level|preflight:|Override upscale scale|Upscale Times:|Interpolate Factor:|"
+    r"Total Output Frames:|Model Scale:|HDR Mode:|TensorRT engine already loaded in this process|"
+    r"Reference-frame reuse: the correction|pack ring:|upload overlap:|pacing:|display: publishing to)"
+)
+#: Phase timing rows: ``BACKEND: phase: video probe ...`` etc. The named milestones (``Rendering``,
+#: ``startup: first frame``, ``render loop``, engine built/loaded) do NOT start with ``phase:`` and still pass.
+_PHASE_TIMING = re.compile(r"^(?:BACKEND:\s+)?phase:\s")
+#: int8 setup/diagnostic chatter. The per-frame ``int8 host:``/``int8 engine GPU:`` rows are matched by ``_PER_FRAME``
+#: first and keep their own reason; this rule only catches the setup/diagnostic rows that reach it.
+_INT8_SETUP = re.compile(r"^(?:BACKEND:\s+)?(?:int8(?::|\s)|Initialized Frame PyTorch utils)")
+#: Auto-gate verbose diagnostics; a warning/error on such a line still passes through the cause guard.
+_AUTO_GATE = re.compile(r"^(?:BACKEND:\s+)?auto gate:\s")
+#: Multi-line dumps that are one long command each. The FFMPEG header is matched with an optional ``BACKEND:``
+#: prefix: the backend's own logger emits it bare (``FFMPEG WRITE COMMAND: [...]``), so a prefixed-only pattern let
+#: the real command row leak into the pane.
 _DUMPS = (
-    re.compile(r"^BACKEND: FFMPEG (READ|WRITE) COMMAND:"),
+    re.compile(r"^(?:BACKEND:\s+)?FFMPEG (READ|WRITE) COMMAND:"),
     # The backend prints its own argument list with `show_backend=False` -> the header arrives WITHOUT the
     # `BACKEND: ` prefix (backend/rve-backend.py:99), so the prefixed-only pattern let the argv row through into the
     # pane: the one dump continuation the filter failed to swallow (measured 2026-12-08).
@@ -98,7 +142,15 @@ _PHASE = re.compile(
 
 @dataclass
 class RenderLogFilter:
-    """Accumulate the backend's stdout into the user-facing log."""
+    """Accumulate the backend's stdout into the user-facing log.
+
+    Events, warnings/errors, phase headers and milestones pass through; everything else (per-frame telemetry,
+    periodic counters, the live progress line, display-pane resize acknowledgements, media-info metadata,
+    setup/banner chatter, ``phase:`` timing rows, int8 setup diagnostics and auto-gate diagnostics) is dropped with
+    a counted reason. A line that names a cause (``failed``/``WARN``/...) is always kept, even when it wears a
+    chatter shape, because the filter hides numbers, never reasons. The raw terminal log keeps every line; only
+    the curated pane is narrowed.
+    """
 
     #: Set while a multi-line dump's continuation lines must be swallowed (the CLI argument list).
     _skip_next: bool = False
@@ -132,6 +184,18 @@ class RenderLogFilter:
                 return self._drop("per-frame")
             if any(pattern.search(text) for pattern in _PERIODIC):
                 return self._drop("periodic")
+            if any(pattern.search(text) for pattern in _DISPLAY_RESIZE):
+                return self._drop("display-resize")
+            if _MEDIA_INFO.search(text):
+                return self._drop("media-info")
+            if _SETUP_CHATTER.search(text):
+                return self._drop("setup")
+            if _PHASE_TIMING.search(text):
+                return self._drop("phase-timing")
+            if _INT8_SETUP.search(text):
+                return self._drop("int8")
+            if _AUTO_GATE.search(text):
+                return self._drop("auto-gate")
         if _DEBUG.search(text):
             return self._drop("debug")
         for pattern in _DUMPS:
@@ -224,14 +288,20 @@ def status_text(*, fps: float = 0.0, eta: str = "", frame: int = 0, total: int =
                 reused: int = 0, processed: int = 0, task=None) -> str:
     """The one line a person needs while a render runs, or "" when the tick has nothing to say yet.
 
-    Shape: ``1.9 s/frame · 0.53 fps · ETA 0:12:10 · frame 120/493 · reuse 137/493``. Every number comes from the
-    tick's own state (`fps`, `eta`, `currentFrame`/`max_value`, and the reuse gate's counters the render-status
-    record carries); nothing here re-reads the backend or parses its prose. The ``·`` separator keeps the fields
-    scannable without the punctuation noise of ``|`` or brackets.
+    Shape: ``frame 345/9650 · reused 200 (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10``.
+    Progress leads; the reuse gate is stated as a reused count and a whole percent over the frames already inside
+    that progress, never as a second ``x/y`` fraction with its own denominator. Counts print as plain digits, with
+    no thousands separators, so the row stays compact. Every number comes from the tick's own state (`fps`,
+    `eta`, `currentFrame`/`max_value`, and the reuse gate's counters the render-status record carries); nothing
+    here re-reads the backend or parses its prose. The ``·`` separator keeps the fields scannable without the
+    punctuation noise of ``|`` or brackets.
 
-    `reused`/`processed` are the GATE's counters and therefore counted in INPUT frames - the denominator is not
-    `total`, which counts output frames. The segment appears only once the gate has judged a frame, so a run with
-    no gate (or before its first decision) says nothing about reuse instead of "0 of 0".
+    `reused`/`processed` are the GATE's counters and therefore counted in INPUT frames, not output frames like
+    `total`. They are scoped to the frames already SHOWN: `processed` is clamped to the shown frame count and
+    `reused` to that clamped `processed`, so a counter ahead of the rendered frames can never print as a second
+    progress bar (the percent stays physical). The segment appears only once the gate has judged a frame within
+    the shown progress: no shown frames, or no gate decision yet, says nothing about reuse instead of "0 of 0".
+    Scoping/clamping is unchanged; only the printed words and separators are simplified.
 
     `task` makes the log ONE of the four readers of the queue's single task state (defect 3, 2026-12-08): the rate
     then comes from `task_rate(task)` - the value the processing core published - instead of the caller's own copy, so
@@ -247,16 +317,26 @@ def status_text(*, fps: float = 0.0, eta: str = "", frame: int = 0, total: int =
     processed = max(0, int(processed or 0))
     if frame <= 0 and fps <= 0:
         return ""                                   # nothing has rendered yet: an empty status is noise
-    parts = _rate_text(fps)
+    parts: list[str] = []
+    if total:
+        shown = min(frame, total)
+        parts.append(f"frame {shown}/{total}")
+    elif frame:
+        shown = frame
+        parts.append(f"frame {shown}")
+    else:
+        shown = 0
+    if shown > 0 and processed > 0:
+        # The gate counts INPUT frames and can run ahead of rendered output; scope both counters to the shown
+        # progress before dividing, so the percent is a rate over what a person can see, not a second fraction.
+        shown_processed = min(processed, shown)
+        shown_reused = min(reused, shown_processed)
+        hit = int(round(100.0 * shown_reused / shown_processed))
+        parts.append(f"reused {shown_reused} ({hit}%)")
+    parts.extend(_rate_text(fps))
     eta = str(eta or "").strip()
     if eta:
         parts.append(f"ETA {eta}")
-    if total:
-        parts.append(f"frame {min(frame, total)}/{total}")
-    elif frame:
-        parts.append(f"frame {frame}")
-    if processed:
-        parts.append(f"reuse {min(reused, processed)}/{processed}")
     return " · ".join(parts)
 
 

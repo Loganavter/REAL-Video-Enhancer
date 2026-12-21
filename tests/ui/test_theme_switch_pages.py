@@ -52,7 +52,7 @@ def _build_tab(console):
     """A `ProcessTab` carrying only what `syncRenderConsole` touches, with three buffered lines.
 
     One line per paint slot that differs between themes: phase (accent token), error (red token), warn (the view's
-    default token) - plus a status line, which is the italic ambient row.
+    default token) - plus a status line, which is the plain default-ink ambient row.
     """
     from src.ui.tabs import ProcessTab as process_tab_module
     from src.ui.render.render_log import LEVEL_ERROR, LEVEL_PHASE, LEVEL_STATUS, LEVEL_WARN, LogLine

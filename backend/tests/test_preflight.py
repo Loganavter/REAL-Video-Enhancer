@@ -1,8 +1,8 @@
 """Preflight mode policy: explicit fast/best and the rough auto total-time estimate.
 
-The anchors are the measured values in harness trt-opt-levels plus the 2026-12-17/18 TensorRT-RTX runs.
-"auto" compares build wait + frames x per-frame time; unmeasured models/durations default to fast so an
-unknown build wait is never imposed on the user.
+The anchors are the same-session 2026-12-21 measured values (RTX 4060 Ti, 854x480):
+"auto" compares build wait + frames x per-frame time; unmeasured models/durations
+default to fast so an unknown build wait is never imposed on the user.
 """
 import importlib.util
 import sys
@@ -42,22 +42,48 @@ def test_auto_takes_fast_for_a_short_clip_when_best_build_does_not_pay_back():
     assert decision.best_total_s > decision.fast_total_s
 
 
-def test_auto_takes_best_for_a_long_clip_when_the_build_pays_back():
+def test_auto_takes_best_for_compact_long_clips_with_the_measured_standard_anchor():
+    # Fresh anchors: standard 9.125 ms vs RTX 10.426 ms; break-even ~22.4k frames.
+    short = resolve_preflight("auto", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 10_000)
+    assert short.resolved == "fast"
     decision = resolve_preflight("auto", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 864_000)
     assert decision.resolved == "best"
+    assert decision.best_total_s is not None and decision.fast_total_s is not None
     assert decision.best_total_s < decision.fast_total_s
+    assert decision.best_total_s == approx(30.295 + 864_000 * 0.009125, rel=1e-6)
+    assert decision.fast_total_s == approx(1.125 + 864_000 * 0.010426, rel=1e-6)
+    assert "pays back" in decision.reason
 
 
-def test_auto_uses_the_measured_omnisr_break_even():
+def test_auto_falls_back_fast_for_omnisr_without_a_standard_anchor():
     short = resolve_preflight("auto", "OmniSR", OMNISR_PARAMS, W, H, 240)
     long = resolve_preflight("auto", "OmniSR", OMNISR_PARAMS, W, H, 100_000)
     assert short.resolved == "fast"
-    assert long.resolved == "best"
+    assert long.resolved == "fast"
+    assert long.fast_total_s is not None and long.best_total_s is None
+    assert "no standard-build anchor" in long.reason
+    explicit = resolve_preflight("best", "OmniSR", OMNISR_PARAMS, W, H, 240)
+    assert explicit.resolved == "best"
 
 
-def test_auto_keeps_scunet_fast_because_rtx_is_faster_to_build_and_run():
+def test_auto_keeps_scunet_fast_because_standard_is_slower_to_build_and_run():
     decision = resolve_preflight("auto", "SCUNet", 17946072, W, H, 500_000)
     assert decision.resolved == "fast"
+    assert decision.fast_total_s is not None and decision.best_total_s is not None
+    assert decision.fast_total_s < decision.best_total_s
+
+
+def test_span_and_plksr_anchors_are_baked_and_used_by_estimate():
+    # Same-session 2026-12-21 trt-rtx-arch-ab.jsonl anchors (48nf AniSD SPAN,
+    # 1xDeH264 real PLKSR). Both are paired standard/RTX rows.
+    assert _preflight._PROFILES["SPAN"] == [(2221140, 40.859, 12.931, 1.216, 13.470)]
+    assert _preflight._PROFILES["PLKSR"] == [(7366595, 38.585, 595.623, 3.907, 650.228)]
+    fast, best = _preflight.estimate("SPAN", 2221140, W, H, 1000)
+    assert fast == approx(1.216 + 1000 * 0.013470, rel=1e-6)
+    assert best == approx(40.859 + 1000 * 0.012931, rel=1e-6)
+    fast, best = _preflight.estimate("PLKSR", 7366595, W, H, 1000)
+    assert fast == approx(3.907 + 1000 * 0.650228, rel=1e-6)
+    assert best == approx(38.585 + 1000 * 0.595623, rel=1e-6)
 
 
 def test_auto_avoids_unknown_build_wait():
@@ -198,9 +224,9 @@ def test_unknown_anchors_and_duration_keep_the_conservative_fallback_with_availa
 def test_pad_dimensions_scale_the_build_and_frame_estimate():
     anchor = resolve_preflight("fast", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 240)
     padded = resolve_preflight("fast", "RealESRGAN Compact", COMPACT_PARAMS, W * 2, H * 2, 240)
-    # 4x pixel count scales the 1.43 s build wait by 4; frame time stays 240 * ms.
+    # 4x pixel count scales the 1.125 s build wait by 4; frame time stays 240 * ms.
     assert anchor.fast_total_s is not None and padded.fast_total_s is not None
-    expected_delta = 1.43 * 3.0
+    expected_delta = 1.125 * 3.0
     assert padded.fast_total_s - anchor.fast_total_s == approx(expected_delta, rel=1e-6)
 
 
@@ -241,7 +267,7 @@ def test_pinned_flavor_that_is_not_installed_is_not_a_cache_hit_and_never_switch
 
 def test_forced_mode_without_cache_or_fallback_keeps_the_requested_mode():
     fast = resolve_preflight(
-        "fast", "OmniSR", OMNISR_PARAMS, W, H, 240,
+        "fast", "ESRGAN", ESRGAN_PARAMS, W, H, 240,
         available_flavors=("standard", "rtx"), cached_flavors=(),
     )
     assert (fast.resolved, fast.flavor, fast.reason, fast.cache_hit) == ("fast", "rtx", "forced", False)
@@ -249,7 +275,7 @@ def test_forced_mode_without_cache_or_fallback_keeps_the_requested_mode():
     assert fast.fast_total_s is not None and fast.best_total_s is not None
 
     best = resolve_preflight(
-        "best", "OmniSR", OMNISR_PARAMS, W, H, 240,
+        "best", "ESRGAN", ESRGAN_PARAMS, W, H, 240,
         available_flavors=("standard", "rtx"), cached_flavors=(),
     )
     assert (best.resolved, best.flavor, best.reason) == ("best", "standard", "forced")
@@ -294,7 +320,7 @@ def test_build_and_runtime_scales_flip_short_and_long_auto_decisions():
 
     long_base = resolve_preflight("auto", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 864_000)
     assert long_base.resolved == "best"
-    # A slower standard runtime makes fast win even for a long clip.
+    # A slower standard runtime flips the long clip back to fast.
     long_slow_runtime = resolve_preflight(
         "auto", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 864_000,
         runtime_scale={"standard": 2.0},
@@ -305,23 +331,23 @@ def test_build_and_runtime_scales_flip_short_and_long_auto_decisions():
 
 def test_flavor_mapping_scales_apply_per_flavor_and_missing_keys_default_to_one():
     base_fast, base_best = estimate("RealESRGAN Compact", COMPACT_PARAMS, W, H, 1000)
-    assert base_fast == approx(1.43 + 1000 * 0.02017, rel=1e-6)
-    assert base_best == approx(38.03 + 1000 * 0.01082, rel=1e-6)
+    assert base_fast == approx(1.125 + 1000 * 0.010426, rel=1e-6)
+    assert base_best == approx(30.295 + 1000 * 0.009125, rel=1e-6)
 
     scaled_fast, scaled_best = estimate(
         "RealESRGAN Compact", COMPACT_PARAMS, W, H, 1000,
         build_scale={"rtx": 2.0, "standard": 0.5},
         runtime_scale={"rtx": 0.5, "standard": 2.0},
     )
-    assert scaled_fast == approx(1.43 * 2.0 + 1000 * 0.02017 * 0.5, rel=1e-6)
-    assert scaled_best == approx(38.03 * 0.5 + 1000 * 0.01082 * 2.0, rel=1e-6)
+    assert scaled_fast == approx(1.125 * 2.0 + 1000 * 0.010426 * 0.5, rel=1e-6)
+    assert scaled_best == approx(30.295 * 0.5 + 1000 * 0.009125 * 2.0, rel=1e-6)
 
     # Missing flavor key stays at 1.0 and only the named side moves.
     rtx_only_fast, rtx_only_best = estimate(
         "RealESRGAN Compact", COMPACT_PARAMS, W, H, 1000,
         build_scale={"rtx": 3.0},
     )
-    assert rtx_only_fast == approx(1.43 * 3.0 + 1000 * 0.02017, rel=1e-6)
+    assert rtx_only_fast == approx(1.125 * 3.0 + 1000 * 0.010426, rel=1e-6)
     assert rtx_only_best == approx(base_best, rel=1e-6)
 
 
@@ -363,7 +389,7 @@ def test_measured_history_overrides_scaled_anchor_components():
         runtime_scale={"rtx": 2.0},
         measured_build_s={"rtx": 4.0},
     )
-    assert partial_fast == approx(4.0 + 1000 * 0.02017 * 2.0, rel=1e-6)
+    assert partial_fast == approx(4.0 + 1000 * 0.010426 * 2.0, rel=1e-6)
 
     short_base = resolve_preflight("auto", "RealESRGAN Compact", COMPACT_PARAMS, W, H, 240)
     assert short_base.resolved == "fast"
@@ -449,38 +475,38 @@ def test_pin_is_never_switched_by_measured_overrides_or_budget():
 
 
 def test_max_build_s_falls_back_from_auto_standard_to_fast_and_names_budget():
-    base = resolve_preflight("auto", "OmniSR", OMNISR_PARAMS, W, H, 100_000)
+    base = resolve_preflight("auto", "ESRGAN", ESRGAN_PARAMS, W, H, 100_000)
     assert base.resolved == "best"
     capped = resolve_preflight(
-        "auto", "OmniSR", OMNISR_PARAMS, W, H, 100_000,
-        max_build_s=300,
+        "auto", "ESRGAN", ESRGAN_PARAMS, W, H, 100_000,
+        max_build_s=50,
     )
     assert capped.resolved == "fast" and capped.flavor == "rtx"
-    assert "budget" in capped.reason and "300" in capped.reason
+    assert "budget" in capped.reason and "50" in capped.reason
     assert "standard build wait" in capped.reason
     assert capped.fast_total_s is not None and capped.best_total_s is not None
     assert capped.best_total_s < capped.fast_total_s
-    assert capped.build_wait_s == approx(14.64)
+    assert capped.build_wait_s == approx(9.595)
 
     generous = resolve_preflight(
-        "auto", "OmniSR", OMNISR_PARAMS, W, H, 100_000,
-        max_build_s=10_000,
+        "auto", "ESRGAN", ESRGAN_PARAMS, W, H, 100_000,
+        max_build_s=100_000,
     )
     assert generous.resolved == "best"
     assert "standard build pays back" in generous.reason
-    assert generous.build_wait_s == approx(2636.874)
+    assert generous.build_wait_s == approx(69.258)
 
 
 def test_max_build_s_compares_the_scaled_or_measured_standard_build_wait():
     scaled = resolve_preflight(
-        "auto", "OmniSR", OMNISR_PARAMS, W, H, 100_000,
+        "auto", "ESRGAN", ESRGAN_PARAMS, W, H, 100_000,
         build_scale={"standard": 0.001}, max_build_s=10.0,
     )
     assert scaled.resolved == "best"
-    assert scaled.build_wait_s == approx(2636.874 * 0.001)
+    assert scaled.build_wait_s == approx(69.258 * 0.001)
 
     measured = resolve_preflight(
-        "auto", "OmniSR", OMNISR_PARAMS, W, H, 100_000,
+        "auto", "ESRGAN", ESRGAN_PARAMS, W, H, 100_000,
         measured_build_s={"standard": 11.0}, max_build_s=10.0,
     )
     assert measured.resolved == "fast"
@@ -489,17 +515,17 @@ def test_max_build_s_compares_the_scaled_or_measured_standard_build_wait():
 
 def test_forced_modes_and_pin_ignore_max_build_s():
     fast = resolve_preflight(
-        "fast", "OmniSR", OMNISR_PARAMS, W, H, 100_000, max_build_s=1.0,
+        "fast", "ESRGAN", ESRGAN_PARAMS, W, H, 100_000, max_build_s=1.0,
     )
     assert (fast.resolved, fast.flavor, fast.reason) == ("fast", "rtx", "forced")
     best = resolve_preflight(
-        "best", "OmniSR", OMNISR_PARAMS, W, H, 100_000, max_build_s=1.0,
+        "best", "ESRGAN", ESRGAN_PARAMS, W, H, 100_000, max_build_s=1.0,
     )
     assert (best.resolved, best.flavor, best.reason) == ("best", "standard", "forced")
-    assert best.build_wait_s == approx(2636.874)
+    assert best.build_wait_s == approx(69.258)
 
     pinned = resolve_preflight(
-        "auto", "OmniSR", OMNISR_PARAMS, W, H, 100_000,
+        "auto", "ESRGAN", ESRGAN_PARAMS, W, H, 100_000,
         pinned_flavor="standard", max_build_s=1.0,
     )
     assert (pinned.resolved, pinned.flavor) == ("best", "standard")
@@ -614,3 +640,53 @@ def test_estimate_uses_generation_anchor_components(monkeypatch):
     )
     assert fast == approx(3.0 + 1000 * 0.004, rel=1e-6)
     assert best == approx(1.0 + 1000 * 0.002, rel=1e-6)
+
+
+# --- same-session 2026-12-21 table additions ----------------------------------------------------
+
+
+def test_dncnn_rtmosr_spanplus_anchors_are_baked_and_used_by_estimate():
+    # table-2026-12-21.jsonl paired standard/RTX rows (0.000% >8, peak 1, A/A identical).
+    assert _preflight._PROFILES["DnCNN"] == [(671107, 5.585, 35.498, 0.789, 36.223)]
+    assert _preflight._PROFILES["Real Time MoSR"] == [(2820738, 35.262, 17.300, 1.312, 6.957)]
+    assert _preflight._PROFILES["SPANPlus"] == [(2219195, 8.873, 41.149, 1.618, 21.281)]
+    fast, best = _preflight.estimate("DnCNN", 671107, W, H, 1000)
+    assert fast == approx(0.789 + 1000 * 0.036223, rel=1e-6)
+    assert best == approx(5.585 + 1000 * 0.035498, rel=1e-6)
+    fast, best = _preflight.estimate("Real Time MoSR", 2820738, W, H, 1000)
+    assert fast == approx(1.312 + 1000 * 0.006957, rel=1e-6)
+    assert best == approx(35.262 + 1000 * 0.017300, rel=1e-6)
+    fast, best = _preflight.estimate("SPANPlus", 2219195, W, H, 1000)
+    assert fast == approx(1.618 + 1000 * 0.021281, rel=1e-6)
+    assert best == approx(8.873 + 1000 * 0.041149, rel=1e-6)
+
+
+def test_benchmarking_snapshot_matches_profiles_and_excludes_nafnet():
+    # The BENCHMARKING.md baked-map table must stay mechanically equal to the
+    # flattened _PROFILES rows (same order, params and all four timings).
+    doc = (Path(__file__).resolve().parents[2] / "docs/BENCHMARKING.md").read_text(encoding="utf-8")
+    table_rows = []
+    in_table = False
+    for raw in doc.splitlines():
+        line = raw.strip()
+        if not line.startswith("|"):
+            in_table = False
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if cells[0] == "Architecture":
+            in_table = True
+            continue
+        if in_table and not set(cells[0]) <= {"-", ":"}:
+            table_rows.append(cells)
+
+    def cell_number(cell):
+        return None if cell in {"—", "-", ""} else float(cell.replace(",", ""))
+
+    flattened = [anchor for anchors in _preflight._PROFILES.values() for anchor in anchors]
+    assert len(table_rows) == len(flattened) == 13
+    for cells, (params, best_build, best_ms, fast_build, fast_ms) in zip(table_rows, flattened):
+        assert int(cells[1].replace(",", "")) == params, cells[0]
+        actual = tuple(cell_number(c) for c in cells[2:6])
+        assert actual == (best_build, best_ms, fast_build, fast_ms), cells[0]
+    assert all("nafnet" not in cells[0].lower() for cells in table_rows)
+    assert "NAFNet" not in _preflight._PROFILES
