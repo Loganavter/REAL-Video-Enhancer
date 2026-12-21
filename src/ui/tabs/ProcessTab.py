@@ -2092,11 +2092,18 @@ class ProcessTab:
         block's answer to a press was refused. The fact is live - `inputs_of` reads `display.attached` and the process
         - and the engine keeps it as `feed`, the fallback a failed tail hands the pane to.
         """
-        if getattr(self, "_shadow", None) is None:
+        shadow = getattr(self, "_shadow", None)
+        if shadow is None:
             return
         inputs = inputs_of(self)
-        self._shadow_observe(DisplayAttached(available=bool(inputs.display_attached),
-                                            rendering=bool(inputs.rendering)), MismatchView())
+        available = bool(inputs.display_attached)
+        rendering = bool(inputs.rendering)
+        try:
+            if bool(shadow.state.feed) == bool(available and rendering):
+                return
+        except (AttributeError, TypeError, ValueError):
+            pass
+        self._shadow_observe(DisplayAttached(available=available, rendering=rendering), MismatchView())
 
     def _shadow_source_preview(self, active: bool) -> None:
         """Tell the engine whether the pane plays a queued item's own source (wave W4c2, B.5).
@@ -2105,8 +2112,14 @@ class ProcessTab:
         push and the engine keeps the copy: `_preview_seek_ceiling` reads it back instead of re-deriving the same rule
         a second time in the same tick. A page with no engine has nothing to tell and no second answer to give.
         """
-        if getattr(self, "_shadow", None) is None:
+        shadow = getattr(self, "_shadow", None)
+        if shadow is None:
             return
+        try:
+            if bool(shadow.state.source_preview) == bool(active):
+                return
+        except (AttributeError, TypeError, ValueError):
+            pass
         self._shadow_observe(SourcePreview(active=bool(active)), MismatchView())
 
     def _engine_source_preview(self) -> bool:
@@ -2131,8 +2144,23 @@ class ProcessTab:
         is the one place the phase is derived from them (`EngineState.phase`). Nothing is performed for the event - a
         reading has no effect - and a page with no engine has nothing to tell.
         """
-        if getattr(self, "_shadow", None) is None:
+        shadow = getattr(self, "_shadow", None)
+        if shadow is None:
             return
+        try:
+            current = shadow.state
+            shown_reach = None if current.reach is None else max(0.0, float(current.reach))
+            wanted_reach = None if reach is None else max(0.0, float(reach))
+            if (max(0.0, float(current.produced)) == max(0.0, float(produced))
+                    and max(0.0, float(current.duration)) == max(0.0, float(duration))
+                    and shown_reach == wanted_reach
+                    and max(0.0, float(current.playhead)) == max(0.0, float(playhead))
+                    and max(0.0, float(current.fps)) == max(0.0, float(fps))
+                    and bool(current.showable) == bool(showable)
+                    and bool(current.failed) == bool(failed)):
+                return
+        except (AttributeError, TypeError, ValueError):
+            pass
         self._shadow_observe(
             Progressed(produced=float(produced), duration=float(duration), reach=reach,
                        playhead=float(playhead), fps=float(fps), showable=bool(showable), failed=bool(failed)),
@@ -4769,9 +4797,10 @@ class ProcessTab:
         """
         self._ensure_host().set_paused(bool(paused))
 
-    def _sync_preview_transport(self) -> None:
+    def _sync_preview_transport(self) -> bool:
         """Push the transport's state to the one bar. Logic: `transport.sync_preview_transport`."""
-        transport.sync_preview_transport(self)
+        deferred = bool(self.__dict__.get("_preview_state_push_deferred", False))
+        return transport.sync_preview_transport(self, push=not deferred)
 
     # -- the control surface (plan-rve-preview-controls-frame-path-2026-11-25) -------------------------
 
@@ -5140,6 +5169,7 @@ class ProcessTab:
         their own signals build their own read, at their own frame - a cached owner would go stale exactly where a
         one-frame loan lives.
         """
+        self._preview_state_push_serial = int(self.__dict__.get("_preview_state_push_serial", 0)) + 1
         # The painter can change without a tab switch (the queue field fills while its tab is already current).
         self._shadow_owner_named()
         # ... and the display block can APPEAR after the job started (the engine build alone is tens of seconds): the
@@ -5241,8 +5271,15 @@ class ProcessTab:
             # A queue item is its OWN clock (P3's note, closed in P5): the adapter the session binds must be the
             # queue's, or a press there is judged against the render's position behind the tab.
             decoder = getattr(self, "_queue_pane_decoder", None)
-        controller.register_backend(
-            kind, backend_for(self, kind, tail=tail, decoder=decoder, host_playable=bool(has_picture)))
+        playable = bool(has_picture)
+        cached = self.__dict__.get("_preview_backend_cache")
+        if (cached is not None and cached[0] is controller and cached[1] is kind
+                and cached[2] is tail and cached[3] is decoder and bool(cached[4]) == playable):
+            backend = cached[5]
+        else:
+            backend = backend_for(self, kind, tail=tail, decoder=decoder, host_playable=playable)
+            self._preview_backend_cache = (controller, kind, tail, decoder, playable, backend)
+            controller.register_backend(kind, backend)
         controller.set_backend(kind)
         # The clip's NUMBERS are the phase's facts (wave W4c1): one event, one writer, and the ENGINE names the phase
         # from them. The page keeps the facts (it is the only reader of the renderer's counters); the decision moved.
@@ -6545,7 +6582,14 @@ class ProcessTab:
         self._tick_press_deadline()
         # Keep the transport honest for whichever painter owns the pane this tick (the tail or the file decoder): an
         # enabled button that holds nothing, or a disabled one that holds the picture, is worse than no button.
-        self._sync_preview_transport()
+        # The transport sync ends in the one state push; defer it for this tick so held progress lands first and one
+        # tick still causes ONE push (the explicit publish below is the tick's single one).
+        pushes_before = int(self.__dict__.get("_preview_state_push_serial", 0))
+        self._preview_state_push_deferred = True
+        try:
+            pushed_during_sync = self._sync_preview_transport()
+        finally:
+            self._preview_state_push_deferred = False
         self._refresh_held_progress()
         # A HELD pane has this one clock: the moment a press parked on (its dark plate) must come back by itself once
         # the render has produced it - nothing else would ever read the block again (`_reask_parked_moment`).
@@ -6554,7 +6598,9 @@ class ProcessTab:
         # paused pane froze the produced band and the thumb at the last frame while the renderer kept producing
         # (measured 2026-11-25). The tick is the only clock a paused pane has, and `Controller._emit` drops an unchanged state, so
         # this costs nothing until a number actually moves.
-        self._push_preview_state()
+        pushed_by_serial = int(self.__dict__.get("_preview_state_push_serial", 0)) != pushes_before
+        if not pushed_during_sync and not pushed_by_serial:
+            self._push_preview_state()
         # The PICTURE path has its own clock (`_picture_tick`): this one is the readout tick at 100 ms, and running the
         # feed and the compare on it capped the preview at 10 pictures a second during a render, whatever the model did
         # (measured 2026-11-26: paints at exactly 100 ms while the render produced ~29 fps).

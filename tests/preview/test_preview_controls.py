@@ -1941,3 +1941,167 @@ def test_the_widget_state_scrub_block_keeps_its_keys_and_types():
     assert isinstance(report["recent"], list) and isinstance(report["paint"], dict)
 
 
+
+
+# --- wave D1a: clock-only fast path and repeated-push caching ------------------------------------
+
+def test_a_clock_only_pass_updates_time_and_scrubber_without_the_action_loop(controls, monkeypatch):
+    """A tick that moves only playhead/produced/played must not walk ACTIONS or rebuild the play glyph."""
+    import src.preview.controls as controls_module
+
+    structural_calls: list[str] = []
+    original_enabled_for = controls_module.enabled_for
+    original_bar_glyph = controls_module.bar_glyph
+
+    def spy_enabled_for(*args, **kwargs):
+        structural_calls.append("enabled")
+        return original_enabled_for(*args, **kwargs)
+
+    def spy_bar_glyph(*args, **kwargs):
+        structural_calls.append("glyph")
+        return original_bar_glyph(*args, **kwargs)
+
+    monkeypatch.setattr(controls_module, "enabled_for", spy_enabled_for)
+    monkeypatch.setattr(controls_module, "bar_glyph", spy_bar_glyph)
+    full_passes: list[object] = []
+    original_full = controls._apply_full_state
+
+    def spy_full(state):
+        full_passes.append(state)
+        return original_full(state)
+
+    monkeypatch.setattr(controls, "_apply_full_state", spy_full)
+    emitted: list[tuple[object, object]] = []
+    controls.commandRequested.connect(lambda command, value: emitted.append((command, value)))
+
+    base = controls._state
+    clock = base.with_(playhead=base.playhead + 1.25, played=base.playhead + 0.5)
+    controls.set_state(clock)
+
+    assert full_passes == [], "a clock-only pass took the structural path"
+    assert structural_calls == [], f"a clock-only pass ran structural widget work: {structural_calls}"
+    assert emitted == []
+    assert controls._state is clock
+    assert controls.time_text.text() == f"{format_content_time(clock.playhead)} / {format_content_time(clock.duration)}"
+    assert controls.timeline.playhead_fraction() == pytest.approx(clock.playhead_fraction())
+    assert controls.timeline.played_fraction() == pytest.approx(clock.played_fraction())
+
+    # A real structural change still runs the full pass and refreshes the widgets it governs.
+    structural = clock.with_(mode="sbs", phase=PreviewPhase.PLAYING)
+    controls.set_state(structural)
+    assert full_passes == [structural]
+    assert controls.button("mode_sbs").isChecked()
+    assert not controls.button("mode_single").isChecked()
+    assert controls.button("play").isEnabled()
+    assert emitted == []
+
+
+def test_apply_clock_before_a_structural_state_initializes_and_never_emits():
+    """`apply_clock` is safe on a fresh control: it initializes through the full pass, no crash, no emit."""
+    pane = QWidget()
+    pane.resize(400, 400)
+    fresh = PreviewControls(pane, pane=pane)
+    emitted: list[tuple[object, object]] = []
+    fresh.commandRequested.connect(lambda command, value: emitted.append((command, value)))
+    state = PreviewState(phase=PreviewPhase.READY, mode="sbs", duration=10.0, produced=5.0, playhead=2.0,
+                         picture=True, has_pair=True)
+    fresh.apply_clock(state)
+
+    assert emitted == []
+    assert fresh._state == state
+    assert fresh.button("mode_sbs").isChecked()
+    assert fresh.time_text.text() == "0:02.000 / 0:10.000"
+    assert fresh.timeline.playhead_fraction() == pytest.approx(0.2)
+    assert fresh.timeline.produced_fraction() == pytest.approx(0.5)
+
+
+def test_timeline_apply_clock_is_safe_before_set_state_and_updates_clock_numbers():
+    """The timeline's public fast path initializes before set_state and moves band/thumb on clock-only states."""
+    timeline = PreviewTimeline()
+    timeline.resize(400, 24)
+    first = PreviewState(phase=PreviewPhase.READY, duration=20.0, produced=10.0, playhead=4.0, played=3.0)
+    timeline.apply_clock(first)
+    assert timeline.produced_fraction() == pytest.approx(0.5)
+    assert timeline.playhead_fraction() == pytest.approx(0.2)
+    assert timeline.played_fraction() == pytest.approx(0.15)
+
+    second = first.with_(produced=15.0, playhead=12.0, played=11.0)
+    timeline.apply_clock(second)
+    assert timeline.produced_fraction() == pytest.approx(0.75)
+    assert timeline.playhead_fraction() == pytest.approx(0.6)
+    assert timeline.played_fraction() == pytest.approx(0.55)
+
+
+def test_repeated_push_reuses_backend_adapter_and_reports_only_real_changes(controls, monkeypatch):
+    """An unchanged tick reuses the adapter and skips unchanged shadow events; real changes still register/emit."""
+    import src.preview.backends as backends_module
+    from src.preview.shadow import ShadowEngine
+
+    builds: list[tuple] = []
+    original_backend_for = backends_module.backend_for
+
+    def counting_backend_for(*args, **kwargs):
+        builds.append((args, kwargs))
+        return original_backend_for(*args, **kwargs)
+
+    monkeypatch.setattr(backends_module, "backend_for", counting_backend_for)
+
+    class _CountingController(PreviewController):
+        def __init__(self) -> None:
+            super().__init__(FakeSurface())
+            self.registered: list[PreviewBackendKind] = []
+            self.observed = 0
+
+        def register_backend(self, kind, backend) -> None:
+            self.registered.append(kind)
+            super().register_backend(kind, backend)
+
+        def observe(self, **kwargs) -> None:
+            self.observed += 1
+            super().observe(**kwargs)
+
+    controller = _CountingController()
+    page = _fake_page(controls.parentWidget(), controller)
+    page._shadow = ShadowEngine(log_mismatch=lambda line: None)
+    shadow_events: list[str] = []
+    original_shadow_observe = page._shadow_observe
+
+    def recording_shadow_observe(event, view):
+        shadow_events.append(type(event).__name__)
+        original_shadow_observe(event, view)
+
+    monkeypatch.setattr(page, "_shadow_observe", recording_shadow_observe)
+    emitted: list[PreviewState] = []
+    controller.stateChanged.connect(emitted.append)
+
+    page._push_preview_state()
+    assert builds and controller.registered
+    assert controller.observed == 1
+    builds_after_first = len(builds)
+    registered_after_first = len(controller.registered)
+
+    # Nothing moved: no adapter rebuild, no shadow re-observation, no second stateChanged, observe still runs.
+    shadow_events.clear()
+    emitted.clear()
+    page._push_preview_state()
+    assert len(builds) == builds_after_first, "an unchanged push rebuilt the backend adapter"
+    assert len(controller.registered) == registered_after_first, "an unchanged push re-registered the adapter"
+    assert shadow_events == [], f"unchanged shadow events were re-observed: {shadow_events}"
+    assert controller.observed == 2, "observe must still be called on every push"
+    assert emitted == [], "an unchanged state must not emit stateChanged"
+
+    # A real clock change still reaches the controller and the shadow, emitting one stateChanged.
+    page._preview_playhead = 12.0
+    page._push_preview_state()
+    assert controller.observed == 3
+    assert controller.state().playhead == pytest.approx(12.0)
+    assert len(emitted) == 1 and emitted[0].playhead == pytest.approx(12.0)
+    assert "Progressed" in shadow_events, f"a real shadow fact change was suppressed: {shadow_events}"
+
+    # A real owner change rebuilds and registers a fresh adapter for the new backend kind.
+    page._preview_decoder = types.SimpleNamespace(duration=20.0)
+    page._push_preview_state()
+    assert controller.state().backend is PreviewBackendKind.FINISHED_FILE
+    assert len(builds) == builds_after_first + 1, "a changed owner did not rebuild the backend adapter"
+    assert len(controller.registered) == registered_after_first + 1
+    assert controller.registered[-1] is PreviewBackendKind.FINISHED_FILE

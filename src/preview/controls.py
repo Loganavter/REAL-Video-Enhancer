@@ -47,8 +47,8 @@ from .actions import (
     visible_for,
 )
 from .state import PreviewCommand, PreviewState
-from .timeline import (FrameStepGuard, PreviewTimeline, format_content_time, frame_step_for_event,
-                       not_ready, output_missing)
+from .timeline import (FrameStepGuard, PreviewTimeline, _clock_only_change, format_content_time,
+                       frame_step_for_event, not_ready, output_missing)
 from .verbs import can_run
 from ..ui.layout.layout_metrics import scale_layout
 from .actions import (BAR_MEMBER_VARIANT, BAR_PLATE_BORDER_TOKEN, BAR_PLATE_TOKEN,
@@ -430,6 +430,8 @@ class PreviewControls(QWidget):
         # button in them dead (measured live 2026-11-25: the top tools and the transport ignored the pointer).
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._state = PreviewState()
+        #: Whether the structural pass has run: `apply_clock` before it initializes through the full pass.
+        self._has_state = False
         #: The last RELATIVE keyboard seek this bar asked for while the picture is still catching up:
         #: `(target_seconds, monotonic_stamp, direction)`. Rapid arrow steps compose on this target instead of on the
         #: last painted frame, so holding Left/Right scrubs at the key-repeat rate and the decoder only has to chase
@@ -1118,7 +1120,47 @@ class PreviewControls(QWidget):
     # -- the one state pass ------------------------------------------------------------------------
 
     def set_state(self, state: PreviewState) -> None:
-        """Apply the state to every widget in ONE pass; signals blocked while `checked` is written."""
+        """Apply the state to every widget in ONE pass; signals blocked while `checked` is written.
+
+        A pass that changes only the clock fields (`playhead`/`produced`/`played`) goes through `apply_clock`, which
+        updates the time readout and scrubber numbers without walking the action catalog or rebuilding the play/pause
+        glyph. A structural change still runs the full pass below.
+        """
+        if self._has_state and self._controls_clock_only(self._state, state):
+            self.apply_clock(state)
+            return
+        self._apply_full_state(state)
+
+    @staticmethod
+    def _controls_clock_only(previous: PreviewState, state: PreviewState) -> bool:
+        """`_clock_only_change` plus the plate decision the controls paint from the same numbers."""
+        if not _clock_only_change(previous, state):
+            return False
+        return bool(PreviewControls._plate_shown(previous)) == bool(PreviewControls._plate_shown(state))
+
+    @staticmethod
+    def _plate_shown(state: PreviewState) -> bool:
+        reported = getattr(state, "not_ready", None)
+        return not_ready(state) if reported is None else bool(reported)
+
+    def apply_clock(self, state: PreviewState) -> None:
+        """Clock-only fast path: time readout + timeline numbers, without the action loop or glyph rebuild.
+
+        Safe before the first structural `set_state` (and if handed a structural change): it takes the full pass
+        instead, never emitting a command and never leaving a widget stale.
+        """
+        if not self._has_state or not self._controls_clock_only(self._state, state):
+            self._apply_full_state(state)
+            return
+        self._state = state
+        text = f"{format_content_time(state.playhead)} / {format_content_time(state.duration)}"
+        if self.time_text.text() != text:
+            self.time_text.setText(text)
+        self.timeline.apply_clock(state)
+
+    def _apply_full_state(self, state: PreviewState) -> None:
+        """The structural pass: every widget, every catalog action, the plate and the layout."""
+        self._has_state = True
         self._state = state
         # The ring is a claim about the CURRENT mode; with nothing on the pane there is no mode to claim. One property
         # write per pass, read by `CheckedOutlineLayer.applies` (the painter's own gate).
