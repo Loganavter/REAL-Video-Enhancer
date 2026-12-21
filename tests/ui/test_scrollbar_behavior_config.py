@@ -1,29 +1,39 @@
-"""RVE configures the toolkit global scrollbar behavior from one code-level constant."""
+"""RVE applies a composable toolkit ScrollbarPolicy object to its scrollbars at build."""
 
 from __future__ import annotations
 
 import sys
 import types
+from dataclasses import replace
 from pathlib import Path
 
-from sli_ui_toolkit.widgets import ScrollbarBehavior
+from sli_ui_toolkit.widgets import ScrollbarPolicy, ScrollbarTrigger
 
-# The app and the backend both own a `src` namespace package; the suite's conftest puts the backend first. The app's
-# `src.constants` owns SCROLLBAR_BEHAVIOR, so the app root goes first for this module.
+# The app and the backend both own a `src` namespace package; the suite's conftest puts the backend first. The app
+# root goes first for this module so `src.ui.scrollbar_policy` resolves to the app's module.
 _ROOT = str(Path(__file__).resolve().parents[2])
 if _ROOT in sys.path:
     sys.path.remove(_ROOT)
 sys.path.insert(0, _ROOT)
 sys.modules.pop("src.constants", None)
 
-from src.constants import SCROLLBAR_BEHAVIOR  # noqa: E402
+from src.ui.scrollbar_policy import RVE_SCROLLBAR_POLICY  # noqa: E402
 
 
-def test_the_configured_scrollbar_behavior_is_a_supported_toolkit_mode():
-    assert SCROLLBAR_BEHAVIOR in {mode.value for mode in ScrollbarBehavior}
+def test_the_rve_scrollbar_policy_is_composable():
+    assert isinstance(RVE_SCROLLBAR_POLICY, ScrollbarPolicy)
+    custom = replace(
+        RVE_SCROLLBAR_POLICY,
+        triggers=frozenset({ScrollbarTrigger.SCROLL, ScrollbarTrigger.ALWAYS}),
+        fade_seconds=0.25,
+        visible_when=lambda ctx: True if ctx.overflowing else None,
+    )
+    assert custom.fade_seconds == 0.25
+    assert ScrollbarTrigger.ALWAYS in custom.triggers
+    assert custom.visible_when is not None
 
 
-def test_the_shell_applies_the_constant_before_installing_the_scrollbar_policy(monkeypatch):
+def test_the_shell_applies_the_policy_object_before_installing_the_scrollbar_policy(monkeypatch):
     if "resources_rc" not in sys.modules:
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
     from PySide6.QtWidgets import QApplication, QMainWindow
@@ -36,13 +46,13 @@ def test_the_shell_applies_the_constant_before_installing_the_scrollbar_policy(m
     calls: list[tuple[str, object]] = []
     monkeypatch.setattr(
         toolkit_widgets,
-        "set_scrollbar_behavior",
-        lambda mode: calls.append(("behavior", mode)),
+        "set_scrollbar_policy",
+        lambda policy: calls.append(("policy", policy)),
     )
     monkeypatch.setattr(
         toolkit_widgets,
         "install_scrollbar_policy",
-        lambda: calls.append(("policy", None)),
+        lambda: calls.append(("install", None)),
     )
     app = QApplication.instance() or QApplication([])
     toolkit_boot.ensure()
@@ -53,4 +63,4 @@ def test_the_shell_applies_the_constant_before_installing_the_scrollbar_policy(m
     finally:
         window.deleteLater()
         app.processEvents()
-    assert calls[:2] == [("behavior", SCROLLBAR_BEHAVIOR), ("policy", None)]
+    assert calls[:2] == [("policy", RVE_SCROLLBAR_POLICY), ("install", None)]
