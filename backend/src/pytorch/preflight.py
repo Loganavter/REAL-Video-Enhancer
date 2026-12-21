@@ -1,24 +1,31 @@
 """Preflight engine-build mode: TensorRT-RTX fast build vs standard TensorRT best runtime.
 
-The measured trade on RTX 4060 Ti (harness trt-opt-levels + 2026-12-18 remeasure;
-Compact's RTX runtime refreshed 2026-12-21 after the RTX-only PReLU rewrite from
-NVIDIA/TensorRT-RTX issue #52 brought 42 -> 25 layers and 18.08 -> 10.32 ms):
+Measured same-session rerun (2026-12-21, RTX 4060 Ti, 854x480, torch_tensorrt
+2.15.0, standard TensorRT 11.4.0.106 vs TensorRT-RTX 1.7.1.116, tiling-full;
+opt-5 for RealESRGAN Compact, opt-3 for the other rows; fp16 for
+Compact/ESRGAN/SCUNet/OmniSR, fp32 for DRUNet/SwinIR/DAT; standard intentionally
+skipped for OmniSR/SwinIR/DAT):
 
     model                 standard TRT build   RTX build   standard ms   RTX ms
-    RealESRGAN Compact    38.03 s               1.43 s      10.82         10.32
-    ESRGAN 64nf23nb       1693.2 s              14.3 s      416.70        660.33
-    OmniSR 64nf5nr        2636.9 s              14.6 s      278.10        327.04
-    SCUNet                1022.3 s              23.9 s      175.86        123.63
-    DRUNet                ~983 s (720p)          2.0 s      62.2          79.7
-    SwinIR-M              unknown               30.9 s      unknown       1772.6
-    DAT                   unknown               68.0 s      unknown       3606.1
+    RealESRGAN Compact    30.295 s              1.125 s      9.125        10.426
+    ESRGAN 64nf23nb       69.258 s              9.595 s      601.835      684.915
+    OmniSR 64nf5nr        skipped               9.070 s      -            328.932
+    SCUNet                489.049 s             15.764 s    135.215      132.622
+    DRUNet                25.762 s              1.477 s     105.573      106.250
+    SwinIR-M              skipped               20.148 s    -            2865.339
+    SwinIR-S              skipped               13.199 s    -            631.486
+    DAT                   skipped               39.820 s    -            5723.798
 
-"fast" is the RTX builder (seconds to build, usually a little slower per frame,
-except where the RTX-only PReLU rewrite makes it faster, e.g. RealESRGAN Compact);
-"best" is the full TensorRT builder (minutes to hours to build, usually faster per frame).
+"fast" is the RTX builder (seconds to build, much faster to build on every
+measured row); the per-frame winner differs per paired row (RTX is faster for
+Compact and SCUNet, standard is slightly faster for ESRGAN and DRUNet), and
+"auto" picks by the rough total (build wait + frames x ms/frame).
+"best" is the full TensorRT builder (minutes to hours to build, cheaper per
+frame on the rows where standard wins per frame).
 "auto" is a rough total-time estimate for the clip: build wait + frames x per-frame time.
 If the model or its standard-TensorRT build/runtime is unmeasured, "auto" picks "fast",
-because an unknown wait is the worst thing to make the user sit through.
+because an unknown wait is the worst thing to make the user sit through; OmniSR,
+SwinIR and DAT have no standard anchor (standard skipped) so auto falls back to fast.
 
 Cache-aware policy: the caller can state which TensorRT flavors are available in this
 process and which flavors already have a compatible cached engine. A cache hit is decided
@@ -49,29 +56,31 @@ _ANCHOR_PX = 854 * 480
 #: None for best_* means the standard build was never measured (or never finished).
 _PROFILES: dict[str, list[tuple[int, float | None, float | None, float | None, float | None]]] = {
     "RealESRGAN Compact": [
-        # RTX runtime is the fused conv+PReLU rewrite from issue #52 (measured 2026-12-21,
-        # RTX 4060 Ti, 854x480 fp16 opt-5 tiling-full, TRT-RTX 1.7.1.116: 18.08 -> 10.32 ms).
-        (603532, 38.03, 10.82, 1.43, 10.32),
+        # Same-session rerun 2026-12-21 (RTX 4060 Ti, 854x480, fp16, opt-5, tiling-full;
+        # standard TRT 11.4.0.106 vs TRT-RTX 1.7.1.116 with the PReLU rewrite).
+        (603532, 30.295, 9.125, 1.125, 10.426),
     ],
     "ESRGAN": [
-        (16700867, 1693.214, 416.70, 14.32, 660.33),
+        (16700867, 69.258, 601.835, 9.595, 684.915),
     ],
     "OmniSR": [
-        (805376, 2636.874, 278.10, 14.64, 327.04),
+        # Standard build intentionally skipped; auto falls back to fast.
+        (805376, None, None, 9.070, 328.932),
     ],
     "SCUNet": [
-        (17946072, 1022.306, 175.86, 23.90, 123.63),
+        (17946072, 489.049, 135.215, 15.764, 132.622),
     ],
     "DRUNet": [
-        # 720p anchors divided by 2.248 (pixels relative to 854x480) to state one shape.
-        (32640960, 437.0, 27.66, 0.91, 35.42),
+        (32640960, 25.762, 105.573, 1.477, 106.250),
     ],
     "SwinIR": [
-        (11723659, None, None, 30.90, 1772.62),
-        (932328, None, None, 20.08, 339.64),
+        # Standard builds intentionally skipped; auto falls back to fast.
+        (11723659, None, None, 20.148, 2865.339),
+        (932328, None, None, 13.199, 631.486),
     ],
     "DAT": [
-        (11220231, None, None, 67.99, 3606.14),
+        # Standard build intentionally skipped; auto falls back to fast.
+        (11220231, None, None, 39.820, 5723.798),
     ],
 }
 
