@@ -69,19 +69,59 @@ The sources of truth are:
   matching hardware fingerprint/model/configuration; cache hits and explicit
   pins take precedence over both.
 
-Current baked map snapshot (2026-12-21; verify against the code before
-editing — the map is the source of truth):
+Current baked map snapshot (2026-12-21 same-session rerun; verify against the
+code before editing — the map is the source of truth). Configuration: RTX 4060
+Ti, 854×480, tiling-full, torch_tensorrt 2.15.0, standard TensorRT 11.4.0.106
+vs TensorRT-RTX 1.7.1.116; opt-5 for RealESRGAN Compact, opt-3 for the other
+rows; fp16 for Compact/ESRGAN/SCUNet/OmniSR, fp32 for DRUNet/SwinIR-M/SwinIR-S/
+DAT; PReLU→relu+slope·min(x,0) rewrite on RTX Compact (17 modules); headpad 5 for
+Compact/ESRGAN/SwinIR-S/SwinIR-M/DAT, 0 for DRUNet/SCUNet/OmniSR; 3
+interleaved subprocess rounds, 10 warmup + 40 timed (median of round medians)
+unless noted; parity and A/A on 16 spread `clip_a` frames for paired rows,
+RTX-only 2-frame A/A smoke for unpaired rows:
 
 | Architecture | Params | Standard build s | Standard ms | RTX build s | RTX ms |
 |---|---:|---:|---:|---:|---:|
-| RealESRGAN Compact | 603,532 | 38.03 | 10.82 | 1.43 | 10.32 |
-| ESRGAN | 16,700,867 | 1693.214 | 416.70 | 14.32 | 660.33 |
-| OmniSR | 805,376 | 2636.874 | 278.10 | 14.64 | 327.04 |
-| SCUNet | 17,946,072 | 1022.306 | 175.86 | 23.90 | 123.63 |
-| DRUNet | 32,640,960 | 437.0 | 27.66 | 0.91 | 35.42 |
-| SwinIR-M | 11,723,659 | — | — | 30.90 | 1772.62 |
-| SwinIR-S | 932,328 | — | — | 20.08 | 339.64 |
-| DAT | 11,220,231 | — | — | 67.99 | 3606.14 |
+| RealESRGAN Compact | 603,532 | 30.295 | 9.125 | 1.125 | 10.426 |
+| ESRGAN | 16,700,867 | 69.258 | 601.835 | 9.595 | 684.915 |
+| OmniSR | 805,376 | — | — | 9.070 | 328.932 |
+| SCUNet | 17,946,072 | 489.049 | 135.215 | 15.764 | 132.622 |
+| DRUNet | 32,640,960 | 25.762 | 105.573 | 1.477 | 106.250 |
+| SwinIR-M | 11,723,659 | — | — | 20.148 | 2865.339 |
+| SwinIR-S | 932,328 | — | — | 13.199 | 631.486 |
+| DAT | 11,220,231 | — | — | 39.820 | 5723.798 |
+
+For the paired rows the standard/RTX per-frame millisecond ratio is: Compact
+0.875, ESRGAN 0.879, DRUNet 0.994, SCUNet 1.020. RTX is much faster to build on
+every row; the per-frame winner differs per row (standard slightly ahead for
+Compact, ESRGAN and DRUNet; RTX ahead for SCUNet) and `auto` picks by total
+build + frames × ms.
+
+Record ids are file-qualified because the two same-day record files reuse
+R-numbers independently — always cite the file plus the R-id:
+
+- `table-2026-12-21.jsonl` (harness `check` PASS): Compact builds R001/R003,
+  ms R005/R006, parity R008/R009, A/A R010; SCUNet builds R011/R013, ms
+  R015/R016, parity R018/R019, A/A R020; OmniSR R021/R023; SwinIR-M
+  R025/R027; SwinIR-S R029/R031; DAT R033/R035.
+- `trt-rtx-arch-ab.jsonl` (same-day earlier records): ESRGAN builds R021/R023,
+  ms R025/R026; DRUNet builds R031/R033, ms R035/R036.
+
+Honest coverage notes for this rerun:
+
+- OmniSR, SwinIR-M, SwinIR-S and DAT standard builds were deliberately skipped
+  per owner (the heavy standard path was not waited on); their standard
+  anchors are `None` (the old cross-session anchors were removed), `auto` falls
+  back to RTX/fast for any clip length, and an explicit `best` still resolves
+  best. Those RTX-only rows have only a 2-frame RTX A/A smoke, not a
+  cross-stack parity claim.
+- SCUNet standard took 489.049 s and is included.
+- SwinIR-M, SwinIR-S and DAT used reduced timing iterations (10+3, 20+5, 5+2
+  timed+warmup per round); all other rows used 40+10.
+
+The level-5 paragraph below (`_BUILD5_ANCHORS`) is a separate older
+trt-opt-levels dataset and was **not** re-measured by this preflight anchor
+rerun; it is not a claim from this table.
 
 The level-5 map currently covers ESRGAN (16.7M and 5.0M parameter buckets) and
 RealESRGAN Compact (603k and 46k buckets) across shape buckets; SPAN, DRUNet,
@@ -115,7 +155,7 @@ census, parity and the hardware fingerprint recorded.
 |---|---|---:|---|---|
 | Turing | RTX 20xx | 7.5 | unmeasured | wanted |
 | Ampere | RTX 30xx / RTX A | 8.6 / 8.0 | unmeasured | wanted |
-| Ada | RTX 40xx | 8.9 | **RTX 4060 Ti baseline only** | 2026-12-21 PReLU example + existing `_PROFILES` anchors |
+| Ada | RTX 40xx | 8.9 | **RTX 4060 Ti baseline only** | 2026-12-21 same-session `_PROFILES` table rerun (`table-2026-12-21.jsonl` + `trt-rtx-arch-ab.jsonl`) + PReLU example; level-5 `_BUILD5_ANCHORS` older dataset not re-measured |
 | Blackwell | RTX 50xx | 12.0 | unmeasured | wanted |
 
 How to fill a generation row:
@@ -201,9 +241,10 @@ produced 61 layers instead of 23 and was not bit-identical, so the rewrite is
 RTX-only. RVE wires the rewrite in the RTX build path only
 (`backend/src/pytorch/prelu_rewrite.py`), tags the engine identity with
 `prelu-min-relu` so old unfused caches are not reused, and exposes
-`RVE_NO_PRELU_REWRITE=1` as the A/B control. The Compact baked anchor's RTX
-runtime is refreshed to 10.32 ms; the other anchors still await the full
-matrix gate and are unchanged, not silently guessed. This is exactly why the
+`RVE_NO_PRELU_REWRITE=1` as the A/B control. The 10.32 ms row above is from
+that earlier single-cell PReLU comparison; the full same-session 2026-12-21
+preflight rerun baked into `_PROFILES` above supersedes it (Compact standard
+9.125 ms vs RTX 10.426 ms, builds 30.295 s vs 1.125 s). This is exactly why the
 gate requires both the layer census and the parity check, not only a
 millisecond number.
 
