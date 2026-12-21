@@ -5733,12 +5733,44 @@ class ProcessTab:
         pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
         if pane is None:
             return
+        plane_set = getattr(image, "planes", None)
+        if plane_set is not None and str(getattr(image, "format", "") or "") in ("yuv420p", "yuv420p10le"):
+            _pane_result_planes(self, pane, plane_set, tuple(getattr(image, "strides", ()) or ()),
+                                int(image.width), int(image.height), source=source, index=index,
+                                pts=moment, format=str(image.format),
+                                color_space=getattr(image, "color_space", None),
+                                color_range=getattr(image, "color_range", None),
+                                gui_ms=gui_ms, epoch=epoch, origin=getattr(image, "origin", None),
+                                instance_id=getattr(image, "instance_id", None))
+            return
         if hasattr(pane, "set_frame") or hasattr(pane, "set_result"):
             _pane_result(self, pane, moment, image, source=source, index=index, gui_ms=gui_ms, epoch=epoch,
                          origin=getattr(image, "origin", None),
                          instance_id=getattr(image, "instance_id", None))
         elif hasattr(pane, "setPixmap"):
             pane.setPixmap(self.getRoundedPixmap(QtGui.QPixmap.fromImage(image), corner_radius=10))
+
+    def pane_prefers_planes(self) -> bool:
+        """Whether the pane accepts planar `PreviewFrame`s (the GPU surface); the raster `ImageLabel` does not."""
+        pane = getattr(getattr(getattr(self, "page_handles", None), "proc", None), "previewLabel", None)
+        return callable(getattr(pane, "set_frame", None))
+
+    def show_picture_planes(self, source, moment, planes, strides, width, height, *, index=None,
+                            gui_ms=None, epoch=None, origin=None, instance_id=None,
+                            format: str = "yuv420p10le", color_space=None, color_range=None) -> None:
+        """Hand one planar picture to the pane through the existing planes result funnel (no QImage on the GUI).
+
+        The queue decoder's GPU path publishes native YUV planes here, with the same sink decision, epoch/origin/
+        instance passport and `set_frame_planes` commit `_pane_result_planes` already owns.
+        """
+        pane = getattr(getattr(getattr(self, "page_handles", None), "proc", None), "previewLabel", None)
+        if pane is None:
+            return
+        if hasattr(pane, "set_frame_planes") or hasattr(pane, "set_frame") or hasattr(pane, "set_result"):
+            _pane_result_planes(self, pane, planes, strides, int(width), int(height),
+                                source=source, index=index, pts=moment, format=str(format),
+                                color_space=color_space, color_range=color_range,
+                                gui_ms=gui_ms, epoch=epoch, origin=origin, instance_id=instance_id)
 
     def open_playback(self, path, position) -> None:
         """Re-open the render's finished file on the hand-back; the page's `_preview_playhead` is the render's head."""
