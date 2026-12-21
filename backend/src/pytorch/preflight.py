@@ -3,8 +3,9 @@
 Measured same-session rerun (2026-12-21, RTX 4060 Ti, 854x480, torch_tensorrt
 2.15.0, standard TensorRT 11.4.0.106 vs TensorRT-RTX 1.7.1.116, tiling-full;
 opt-5 for RealESRGAN Compact, opt-3 for the other rows; fp16 for
-Compact/ESRGAN/SCUNet/OmniSR, fp32 for DRUNet/SwinIR/DAT; standard intentionally
-skipped for OmniSR/SwinIR/DAT):
+Compact/ESRGAN/SCUNet/OmniSR/SPAN/Real Time MoSR/SPANPlus, fp32 for
+DRUNet/SwinIR/DAT/PLKSR/DnCNN; standard intentionally skipped for
+OmniSR/SwinIR/DAT):
 
     model                 standard TRT build   RTX build   standard ms   RTX ms
     RealESRGAN Compact    30.295 s              1.125 s      9.125        10.426
@@ -12,14 +13,27 @@ skipped for OmniSR/SwinIR/DAT):
     OmniSR 64nf5nr        skipped               9.070 s      -            328.932
     SCUNet                489.049 s             15.764 s    135.215      132.622
     DRUNet                25.762 s              1.477 s     105.573      106.250
+    SPAN 2x_AniSD 215K    40.859 s              1.216 s      12.931       13.470
+    PLKSR DeH264 real     38.585 s              3.907 s      595.623      650.228
+    DnCNN                  5.585 s               0.789 s      35.498       36.223
+    Real Time MoSR         35.262 s              1.312 s      17.300       6.957
+    SPANPlus               8.873 s               1.618 s      41.149       21.281
     SwinIR-M              skipped               20.148 s    -            2865.339
     SwinIR-S              skipped               13.199 s    -            631.486
     DAT                   skipped               39.820 s    -            5723.798
 
+NAFNet (`nafnet_gopro1x.pth`, 17113347 params) was measured in the same session
+but is deliberately NOT baked: standard-vs-RTX picture parity failed (worst
+22.285% of pixels more than 8 levels off, peak 148/255, 4/16 854x480 frames
+over the bar; PyTorch fp32 also disagrees with both arms on those frames),
+tracked as `rve-trt-rtx-nafnet-parity-2026-12-21`. An unknown/unmeasured arch
+still takes the conservative RTX/fast fallback.
+
 "fast" is the RTX builder (seconds to build, much faster to build on every
 measured row); the per-frame winner differs per paired row (standard is
-slightly faster for Compact, ESRGAN and DRUNet; RTX is ahead for SCUNet), and
-"auto" picks by the rough total (build wait + frames x ms/frame).
+slightly faster for Compact, ESRGAN, DRUNet, SPAN, PLKSR and DnCNN; RTX is
+ahead for SCUNet, Real Time MoSR and SPANPlus), and "auto" picks by the rough
+total (build wait + frames x ms/frame).
 "best" is the full TensorRT builder (minutes to hours to build, cheaper per
 frame on the rows where standard wins per frame).
 "auto" is a rough total-time estimate for the clip: build wait + frames x per-frame time.
@@ -72,6 +86,44 @@ _PROFILES: dict[str, list[tuple[int, float | None, float | None, float | None, f
     ],
     "DRUNet": [
         (32640960, 25.762, 105.573, 1.477, 106.250),
+    ],
+    "SPAN": [
+        # 2x_AniSD_G6i1_SPAN_215K (48nf), fp16, opt-3, tiling-full, 854x480;
+        # same-session 2026-12-21 trt-rtx-arch-ab.jsonl records R001/R003
+        # (builds), R005/R006 (ms), R008/R009 (parity 0.000% >8, peak 2),
+        # R010 (A/A identical). Other SPAN variants (Modern2, DeH264 52nf,
+        # Nomos8k) were measured separately and differ; they are documented in
+        # investigation §1b / BENCHMARKING.md and are not separate rows here to
+        # avoid same-parameter anchor collisions.
+        (2221140, 40.859, 12.931, 1.216, 13.470),
+    ],
+    "PLKSR": [
+        # 1xDeH264_realplksr, fp32, opt-3, tiling-full, 854x480; same-session
+        # 2026-12-21 trt-rtx-arch-ab.jsonl records R011/R013 (builds),
+        # R015/R016 (ms), R018/R019 (parity 0.000% >8, peak 2), R020 (A/A
+        # identical).
+        (7366595, 38.585, 595.623, 3.907, 650.228),
+    ],
+    "DnCNN": [
+        # dncnn_color_blind.pth, fp32, opt-3, tiling-full, 854x480, headpad 5;
+        # same-session 2026-12-21 table-2026-12-21.jsonl records R033/R035
+        # (builds), R037/R038 (ms), R040/R041 (parity 0.000% >8, peak 1), R042
+        # (A/A identical).
+        (671107, 5.585, 35.498, 0.789, 36.223),
+    ],
+    "Real Time MoSR": [
+        # 1xDeH264_RTMoSR.pth, fp16, opt-3, tiling-full, 854x480, headpad 0
+        # (RepConv skip); same-session 2026-12-21 table-2026-12-21.jsonl records
+        # R043/R045 (builds), R047/R048 (ms), R050/R051 (parity 0.000% >8,
+        # peak 1), R052 (A/A identical).
+        (2820738, 35.262, 17.300, 1.312, 6.957),
+    ],
+    "SPANPlus": [
+        # 2x_ModernSpanimationV3.pth, fp16, opt-3, tiling-full, 854x480,
+        # headpad 0 (Conv3XC skip); same-session 2026-12-21
+        # table-2026-12-21.jsonl records R053/R055 (builds), R057/R058 (ms),
+        # R060/R061 (parity 0.000% >8, peak 1), R062 (A/A identical).
+        (2219195, 8.873, 41.149, 1.618, 21.281),
     ],
     "SwinIR": [
         # Standard builds intentionally skipped; auto falls back to fast.
