@@ -73,6 +73,19 @@ def test_auto_keeps_scunet_fast_because_standard_is_slower_to_build_and_run():
     assert decision.fast_total_s < decision.best_total_s
 
 
+def test_span_and_plksr_anchors_are_baked_and_used_by_estimate():
+    # Same-session 2026-12-21 trt-rtx-arch-ab.jsonl anchors (48nf AniSD SPAN,
+    # 1xDeH264 real PLKSR). Both are paired standard/RTX rows.
+    assert _preflight._PROFILES["SPAN"] == [(2221140, 40.859, 12.931, 1.216, 13.470)]
+    assert _preflight._PROFILES["PLKSR"] == [(7366595, 38.585, 595.623, 3.907, 650.228)]
+    fast, best = _preflight.estimate("SPAN", 2221140, W, H, 1000)
+    assert fast == approx(1.216 + 1000 * 0.013470, rel=1e-6)
+    assert best == approx(40.859 + 1000 * 0.012931, rel=1e-6)
+    fast, best = _preflight.estimate("PLKSR", 7366595, W, H, 1000)
+    assert fast == approx(3.907 + 1000 * 0.650228, rel=1e-6)
+    assert best == approx(38.585 + 1000 * 0.595623, rel=1e-6)
+
+
 def test_auto_avoids_unknown_build_wait():
     assert resolve_preflight("auto", "MysteryArch", 1234, W, H, 1000).resolved == "fast"
     assert resolve_preflight("auto", "OmniSR", OMNISR_PARAMS, W, H, 0).resolved == "fast"

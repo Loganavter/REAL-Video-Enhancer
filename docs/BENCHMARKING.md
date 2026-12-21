@@ -73,8 +73,9 @@ Current baked map snapshot (2026-12-21 same-session rerun; verify against the
 code before editing — the map is the source of truth). Configuration: RTX 4060
 Ti, 854×480, tiling-full, torch_tensorrt 2.15.0, standard TensorRT 11.4.0.106
 vs TensorRT-RTX 1.7.1.116; opt-5 for RealESRGAN Compact, opt-3 for the other
-rows; fp16 for Compact/ESRGAN/SCUNet/OmniSR, fp32 for DRUNet/SwinIR-M/SwinIR-S/
-DAT; PReLU→relu+slope·min(x,0) rewrite on RTX Compact (17 modules); headpad 5 for
+rows; fp16 for Compact/ESRGAN/SCUNet/OmniSR/SPAN, fp32 for
+DRUNet/SwinIR-M/SwinIR-S/DAT/PLKSR; PReLU→relu+slope·min(x,0) rewrite on RTX
+Compact (17 modules); headpad 5 for
 Compact/ESRGAN/SwinIR-S/SwinIR-M/DAT, 0 for DRUNet/SCUNet/OmniSR; 3
 interleaved subprocess rounds, 10 warmup + 40 timed (median of round medians)
 unless noted; parity and A/A on 16 spread `clip_a` frames for paired rows,
@@ -87,15 +88,17 @@ RTX-only 2-frame A/A smoke for unpaired rows:
 | OmniSR | 805,376 | — | — | 9.070 | 328.932 |
 | SCUNet | 17,946,072 | 489.049 | 135.215 | 15.764 | 132.622 |
 | DRUNet | 32,640,960 | 25.762 | 105.573 | 1.477 | 106.250 |
+| SPAN (2x_AniSD_G6i1_SPAN_215K, 48nf) | 2,221,140 | 40.859 | 12.931 | 1.216 | 13.470 |
+| PLKSR (1xDeH264_realplksr) | 7,366,595 | 38.585 | 595.623 | 3.907 | 650.228 |
 | SwinIR-M | 11,723,659 | — | — | 20.148 | 2865.339 |
 | SwinIR-S | 932,328 | — | — | 13.199 | 631.486 |
 | DAT | 11,220,231 | — | — | 39.820 | 5723.798 |
 
 For the paired rows the standard/RTX per-frame millisecond ratio is: Compact
-0.875, ESRGAN 0.879, DRUNet 0.994, SCUNet 1.020. RTX is much faster to build on
-every row; the per-frame winner differs per row (standard slightly ahead for
-Compact, ESRGAN and DRUNet; RTX ahead for SCUNet) and `auto` picks by total
-build + frames × ms.
+0.875, ESRGAN 0.879, DRUNet 0.994, SPAN 0.960, PLKSR 0.916, SCUNet 1.020. RTX
+is much faster to build on every row; the per-frame winner differs per row
+(standard slightly ahead for Compact, ESRGAN, DRUNet, SPAN and PLKSR; RTX ahead
+for SCUNet) and `auto` picks by total build + frames × ms.
 
 Record ids are file-qualified because the two same-day record files reuse
 R-numbers independently — always cite the file plus the R-id:
@@ -104,8 +107,10 @@ R-numbers independently — always cite the file plus the R-id:
   ms R005/R006, parity R008/R009, A/A R010; SCUNet builds R011/R013, ms
   R015/R016, parity R018/R019, A/A R020; OmniSR R021/R023; SwinIR-M
   R025/R027; SwinIR-S R029/R031; DAT R033/R035.
-- `trt-rtx-arch-ab.jsonl` (same-day earlier records): ESRGAN builds R021/R023,
-  ms R025/R026; DRUNet builds R031/R033, ms R035/R036.
+- `trt-rtx-arch-ab.jsonl` (same-day earlier records): SPAN builds R001/R003,
+  ms R005/R006, parity R008/R009, A/A R010; PLKSR builds R011/R013, ms
+  R015/R016, parity R018/R019, A/A R020; ESRGAN builds R021/R023, ms
+  R025/R026; DRUNet builds R031/R033, ms R035/R036.
 
 Honest coverage notes for this rerun:
 
@@ -116,6 +121,16 @@ Honest coverage notes for this rerun:
   best. Those RTX-only rows have only a 2-frame RTX A/A smoke, not a
   cross-stack parity claim.
 - SCUNet standard took 489.049 s and is included.
+- SPAN and PLKSR are paired rows with full standard/RTX parity (0.000% of
+  pixels more than 8 levels off, peak 2) and byte-identical A/A.
+- The baked SPAN anchor is the 48nf AniSD representative
+  (`2x_AniSD_G6i1_SPAN_215K`) only. Other SPAN variants were measured in the
+  same session and differ: Modern2 (same parameter count) standard 13.196 ms
+  vs RTX 12.916 ms, builds 3.607 s / 1.197 s; DeH264 52nf standard 18.298 ms
+  vs RTX 18.444 ms, builds 32.745 s / 1.195 s; Nomos8k standard 13.783 ms vs
+  RTX 13.293 ms, builds 5.181 s / 1.255 s. These are documented in
+  investigation §1b and are deliberately **not** extra `_PROFILES` rows, to
+  avoid same-parameter anchor collisions in the `params`-based lookup.
 - SwinIR-M, SwinIR-S and DAT used reduced timing iterations (10+3, 20+5, 5+2
   timed+warmup per round); all other rows used 40+10.
 
