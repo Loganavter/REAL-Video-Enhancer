@@ -323,16 +323,7 @@ def pack_frame(frame, index: int, pixel_format: str = "rgb24",
     # picture). A GPU consumer that uploads `planes` passes `materialize_buffer=False`: the stacked join is two
     # copies of the whole frame under the GIL (50 MB per 4K 10-bit frame), and its omission was measured to take
     # 4K playback from 24 to 32 fps before the other hot-path costs were removed.
-    if materialize_buffer:
-        stacked = b"".join(bytes(plane) for plane in planes)
-    else:
-        # Own the planes on the DECODING thread instead of leaving PyAV decoder views for the GUI
-        # thread's upload to copy (~25 MB/frame at 4K): each plane becomes an immutable `bytes` object
-        # that the renderer's zero-copy upload accepts unchanged. A plane that already is such a bytes
-        # object (or a full read-only view over one) is reused by identity; anything else is copied once
-        # here, on the worker that already packs the frame.
-        stacked = None
-        planes = tuple(_owned_plane_bytes(plane) for plane in planes)
+    stacked = b"".join(bytes(plane) for plane in planes) if materialize_buffer else None
     return FrameRef(
         buffer=stacked,
         width=width,
@@ -346,30 +337,6 @@ def pack_frame(frame, index: int, pixel_format: str = "rgb24",
         color_space=color_space,
         color_range=color_range,
     )
-
-
-def _owned_plane_bytes(plane) -> bytes:
-    """One plane as owned immutable `bytes`: reuse a full read-only `bytes` view, else copy once.
-
-    The same zero-copy rule the renderer's `_plane_upload_bytes` applies on the GUI thread, moved to
-    the decoding worker: a `memoryview` that is a full, contiguous, read-only 1-D byte view of an
-    entire `bytes` backing object is unwrapped to that object without copying; PyAV plane buffers,
-    writable/foreign backings, partial views and multi-dimensional/cast views are copied once. The
-    packed bytes are identical either way, and the renderer can hand each returned object to QRhi
-    without its own `bytes()` copy.
-    """
-    if isinstance(plane, bytes):
-        return plane
-    if isinstance(plane, memoryview):
-        backing = plane.obj
-        if (isinstance(backing, bytes)
-                and plane.readonly
-                and plane.ndim == 1
-                and plane.format == "B"
-                and plane.c_contiguous
-                and plane.nbytes == len(backing)):
-            return backing
-    return bytes(plane)
 
 
 def rgb24_buffer(frame, color_space: str | None = None,
