@@ -337,6 +337,9 @@ class PreviewRenderer:
         self._overlay_srbs: dict[str, object] = {}
         self._overlay_sizes: dict[str, QSize] = {}
         self._overlay_generations: dict[str, int] = {}
+        #: The mvp last written into each layer's dynamic uniform buffer: an unchanged-token layer reuses its
+        #: previous uniform write instead of queueing an identical one every frame.
+        self._overlay_mvps: dict[str, tuple[float, ...]] = {}
         #: Bounded cache of the level-2 `original upload` pixel sample, keyed by picture identity (cache key + size +
         #: format): a mode switch re-uploads the same QImage and reuses its sample instead of probing again.
         self._probe_cache: dict[tuple[int, int, int, str], str] = {}
@@ -437,6 +440,7 @@ class PreviewRenderer:
                     pass
         self._overlay_generations.pop(key, None)
         self._overlay_sizes.pop(key, None)
+        self._overlay_mvps.pop(key, None)
 
     def _build_overlay_pipeline(self, bindings) -> None:
         rhi = self._rhi
@@ -512,14 +516,17 @@ class PreviewRenderer:
                     self._overlay_pipeline.destroy()
                     self._overlay_pipeline = None
                 changed = True
-            if changed or self._overlay_generations.get(layer.key) != int(layer.generation):
+            generation = int(layer.generation)
+            if changed or self._overlay_generations.get(layer.key) != generation:
                 updates.uploadTexture(texture, image)
-                self._overlay_generations[layer.key] = int(layer.generation)
-            mvp = list(layer.mvp)
+                self._overlay_generations[layer.key] = generation
+            mvp = tuple(float(value) for value in layer.mvp)
             if len(mvp) != 16:
-                mvp = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
-            updates.updateDynamicBuffer(self._overlay_uniforms[layer.key], 0, 64 + 16,
-                                        _floats(mvp + [1.0, 1.0, 1.0, 1.0]))
+                mvp = (1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+            if changed or self._overlay_mvps.get(layer.key) != mvp:
+                updates.updateDynamicBuffer(self._overlay_uniforms[layer.key], 0, 64 + 16,
+                                            _floats(list(mvp) + [1.0, 1.0, 1.0, 1.0]))
+                self._overlay_mvps[layer.key] = mvp
             prepared.append(self._overlay_srbs[layer.key])
         if prepared and self._overlay_pipeline is None:
             self._build_overlay_pipeline(prepared[0])
@@ -577,7 +584,7 @@ class PreviewRenderer:
                 except Exception:
                     pass
                 setattr(self, attr, None)
-        for mapping in ("_overlay_generations", "_overlay_sizes"):
+        for mapping in ("_overlay_generations", "_overlay_sizes", "_overlay_mvps"):
             getattr(self, mapping, {}).clear()
         for attr in ("_plane_textures", "_original_plane_textures"):
             self._destroy_textures(getattr(self, attr, None))
