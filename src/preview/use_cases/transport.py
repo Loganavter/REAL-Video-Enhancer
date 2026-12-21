@@ -58,8 +58,11 @@ def _log(message: str, level: str = "info") -> None:
     log(message, level=level)
 
 
-def sync_preview_transport(tab) -> None:
+def sync_preview_transport(tab, *, push: bool = True) -> bool:
     """Push the transport's state to the one bar (GUI thread only).
+
+    `push=False` lets the page's tick run the transport sync without the state push and publish once itself after
+    the tick's held progress, so one tick still causes one push. Returns whether a push actually happened.
 
     Since phase 5b-6 the bar's PLAY_PAUSE is the ONLY transport: the page's hidden pause button is gone, so there is no
     widget to paint here - the state the bars render is what `_push_preview_state` publishes.
@@ -79,8 +82,11 @@ def sync_preview_transport(tab) -> None:
         from PySide6.QtCore import QThread, QTimer
         if QThread.currentThread() != thread_of():
             QTimer.singleShot(0, context, lambda: sync_preview_transport(tab))
-            return
+            return False
+    if not push:
+        return False
     tab._push_preview_state()
+    return True
 
 
 def on_preview_pause_toggled(tab, paused: bool) -> None:

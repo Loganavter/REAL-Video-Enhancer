@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import math
 import time
+from dataclasses import replace
 
 from PySide6.QtCore import QEvent, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QGuiApplication, QPainter, QPen
@@ -115,6 +116,30 @@ def output_unfinished(state: PreviewState) -> bool:
     duration = max(0.0, float(getattr(state, "duration", 0.0) or 0.0))
     produced = max(0.0, float(getattr(state, "produced", 0.0) or 0.0))
     return duration > 0.0 and produced + 1e-6 < duration
+
+
+#: The fields the clock-only fast path delivers. Every other `PreviewState` field is structural: changing one runs
+#: the full pass (visibility, enabled, checked, glyph and layout), while a tick that moves only these repaints the
+#: time readout and the scrubber without walking the action catalog.
+CLOCK_FIELDS = ("playhead", "produced", "played")
+
+
+def _clock_only_change(previous: PreviewState | None, state: PreviewState) -> bool:
+    """Whether `state` differs from `previous` only in clock numbers the controls paint.
+
+    `output_missing` is included because it is a derived gate (`produced <= 0` on a queue item) that changes the
+    transport's enabled state; a clock pass that crosses it is structural after all and takes the full path.
+    """
+    if previous is None or state is None:
+        return False
+    if output_missing(previous) != output_missing(state):
+        return False
+    if (previous.playhead == state.playhead and previous.produced == state.produced
+            and previous.played == state.played):
+        return False
+    normalised_previous = replace(previous, playhead=0.0, produced=0.0, played=None)
+    normalised_state = replace(state, playhead=0.0, produced=0.0, played=None)
+    return normalised_previous == normalised_state
 
 
 def position_unprocessed(state: PreviewState) -> bool:
@@ -300,6 +325,8 @@ class PreviewTimeline(Slider):
                                       "Enter enters edit mode and captures the position; arrows then seek; "
                                       "Enter commits and Esc reverts.")
         self._state = PreviewState()
+        #: Whether a structural `set_state` has run: `apply_clock` before it takes the full pass, never a partial one.
+        self._has_state = False
         self._frame_step_guard = FrameStepGuard()
         self._duration = 0.0
         self._produced_fraction = 0.0
@@ -342,7 +369,7 @@ class PreviewTimeline(Slider):
     # -- state -----------------------------------------------------------------------------------
 
     def set_state(self, state: PreviewState) -> None:
-        """Adopt the state's numbers; the thumb follows ONE authority at a time.
+        """Full structural pass: adopt the state's numbers; the thumb follows ONE authority at a time.
 
         The blue band reads `PreviewState.produced`, which the page fills from the ONE `decide_pane` verdict's
         `band_s` (W3); this widget never derives a band of its own.
@@ -354,6 +381,7 @@ class PreviewTimeline(Slider):
         REQUESTED time of the press (the page keeps the marker on the request), which is why the thumb parked under the
         press while the picture ran on.
         """
+        self._has_state = True
         before_value = int(self.value())
         before_fill = float(self._played_fraction)
         self._state = state
@@ -370,6 +398,28 @@ class PreviewTimeline(Slider):
         self._reconcile_drag()
         # State passes never move the thumb under an explicit edit either: the viewer captured this value with Enter
         # and is steering the picture from the keyboard; a 10 Hz tick must not yank the thumb back mid-adjust.
+        if not self._scrubbing and not self.is_editing():
+            self._set_silent_value(self._thumb_value(state))
+        self.update()
+        self._note_apply(state, before_value=before_value, before_fill=before_fill)
+
+    def apply_clock(self, state: PreviewState) -> None:
+        """Clock-only fast path: update the time/band/thumb numbers and repaint without structural work.
+
+        Safe before the first structural `set_state`: it initializes through the full pass instead of painting a
+        half-adopted state. It never emits a seek and reuses the same ask/glyph handling as `set_state`.
+        """
+        if not self._has_state or not _clock_only_change(self._state, state):
+            self.set_state(state)
+            return
+        before_value = int(self.value())
+        before_fill = float(self._played_fraction)
+        self._state = state
+        self._produced_fraction = max(0.0, min(1.0, state.progress_percent()))
+        self._played_fraction = state.played_fraction()
+        self._playhead_fraction = state.playhead_fraction()
+        self._state_finished = bool(state.finished())
+        self._reconcile_drag()
         if not self._scrubbing and not self.is_editing():
             self._set_silent_value(self._thumb_value(state))
         self.update()
