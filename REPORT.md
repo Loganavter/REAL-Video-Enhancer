@@ -1,9 +1,9 @@
 # The Logs block: emitter audit and policy
 
 The Logs tab (`src/ui/pages/tab_5.py` -> `ConsoleView`) is a **pure consumer**. `RenderJobController.worker`
-reads the backend child's merged stdout/stderr line by line (`src/jobs/render_job.py:336`), runs every line
+reads the backend child's merged stdout/stderr line by line (`src/jobs/render_job.py:346`), runs every line
 through `src/ui/render/render_log.py:RenderLogFilter`, and appends what survives to `renderLogLines`; `syncRenderConsole`
-(`src/ui/tabs/ProcessTab.py:6392`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
+(`src/ui/tabs/ProcessTab.py:6612`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
 policy for the block belongs at the backend emitters, and that is where this change puts it.
 
 One shared module, `backend/src/utils/LogPolicy.py`, is imported by both processes (`src/Util.py` loads it by path
@@ -37,40 +37,40 @@ frame/body call; **250f** = every 250 rendered frames.
 
 | line | what it prints | frequency | level now |
 |---|---|---|---|
-| 121/133 | `borders: ...` / machine `BORDERS ...` record | job | info |
+| 118/130 | `borders: ...` / machine `BORDERS ...` record | job | info |
 | 278/281/285 | working directory, invalid input | job | info |
-| 393 | **new** `phase: video probe N ms (WxH, frames, fps)` | job | info |
+| 400 | **new** `phase: video probe N ms (WxH, frames, fps)` | job | info |
 | 326/348/351 | 10-bit / 8-bit pipe decisions | job | info |
-| 465 | `Detecting borders` | job | info |
-| 477 | `Detected borders: ...` | job | info |
-| 487 | `Using backend: ...` | job | info |
-| 496 | **new** `phase: model load upscale '<name>' N ms` | job | info |
-| 498 | `Using Upscaling Model: ...` | job | info |
-| 510/513 | `Using Extra Restoration Model` + **new** `phase: model load restoration '<name>' N ms` | job, per model | info |
-| 520/522 | **new** `phase: model load interpolation '<name>' N ms` + `Using Interpolation Model` | job | info |
-| 526 | `debug: after hotReload ...` (was `DEBUG after hotReload`) | job | **debug** |
+| 467 | `Detecting borders` | job | info |
+| 479 | `Detected borders: ...` | job | info |
+| 489 | `Using backend: ...` | job | info |
+| 498 | **new** `phase: model load upscale '<name>' N ms` | job | info |
+| 500 | `Using Upscaling Model: ...` | job | info |
+| 514/517 | `Using Extra Restoration Model` + **new** `phase: model load restoration '<name>' N ms` | job, per model | info |
+| 524/526 | **new** `phase: model load interpolation '<name>' N ms` + `Using Interpolation Model` | job | info |
+| 530 | `debug: after hotReload ...` (was `DEBUG after hotReload`) | job | **debug** |
 | 423-430 | override/model scale/config lines | job | info |
-| 585 | **new** `phase: reader open N ms` | job | info |
-| 625 | **new** `phase: writer/encoder init N ms` | job | info |
+| 589 | **new** `phase: reader open N ms` | job | info |
+| 629 | **new** `phase: writer/encoder init N ms` | job | info |
 | 519-545 | display / seek channel setup | job | info |
 | 573-635 | reuse gate, auto-gate and correction config | job | info |
-| 854 | **new** `phase: backend init N ms (backend, device, precision); N s since process start` | job | info |
+| 858 | **new** `phase: backend init N ms (backend, device, precision); N s since process start` | job | info |
 | 725-730 | tile probe stats / reason / failure | job | info |
 | 764-779 | int8 probe stats / verdict / failure | job | info |
 | 839/976/987/1001/1010/1021 | auto-gate calibration and tuner summaries | job | info |
 | 1042/1046/1374/1382 | reuse/correction/calibration failures | job (on failure) | info |
 | 1115/1117 | run report written / failed | job | info |
 | 1165/1226/1232/1252/1254 | seek request/preview lines | req | info |
-| 2000 | `startup: first frame enqueued N s after process start` | job (guarded by `JobPhases`) | info |
-| 2008 | `reuse: ...` progress | 250f, **now rate-limited to <=1/s** | info |
-| 2055 | `render loop: N s for M frames (N ms/frame), total ...` | job (guarded) | info |
+| 2037 | `startup: first frame enqueued N s after process start` | job (guarded by `JobPhases`) | info |
+| 2045 | `reuse: ...` progress | 250f, **now rate-limited to <=1/s** | info |
+| 2092 | `render loop: N s for M frames (N ms/frame), total ...` | job (guarded) | info |
 | 1465/1467/1487/1503 | temporal-reuse, tuner, tile and seek-reader summaries | job | info |
-| 2075 | `profile over N frames: gate ... model wall ... unaccounted ...` | job | **debug** |
+| 2112 | `profile over N frames: gate ... model wall ... unaccounted ...` | job | **debug** |
 | 1512 | pyinstrument dump (inside a `"""` block, dead) | never | - |
-| 2312/2320/2443 | `Setting up ...` | job | info |
+| 2349/2357/2480 | `Setting up ...` | job | info |
 | 1611/1617 | int8 calibration frames / forced fit | job | info |
 | 1637/1648/1651 | determinism diagnostics (`RVE_DIAG_*`) | job, env-gated | info |
-| 2416 | `debug: after assign ...` (was `DEBUG after assign`) | job | **debug** |
+| 2453 | `debug: after assign ...` (was `DEBUG after assign`) | job | **debug** |
 | 1692/1695 | scene detection on/off | job | info |
 
 ### `backend/src/utils/util.py`
@@ -86,7 +86,7 @@ frame/body call; **250f** = every 250 rendered frames.
 
 | line | what it prints | frequency | level now |
 |---|---|---|---|
-| 146 | `FPS: N Current Frame: N ETA: h:mm:ss` (in-place `\r`) | 2/s | info (the pane drops the copy and shows FPS/ETA from the same line) |
+| 161 | `FPS: N Current Frame: N ETA: h:mm:ss` (in-place `\r`) | 2/s | info (the pane drops the copy and shows FPS/ETA from the same line) |
 
 ### `backend/src/pytorch/compact/int8_body.py`
 
@@ -95,24 +95,24 @@ frame/body call; **250f** = every 250 rendered frames.
 | 231/323/328/346 | calibration cache / layout notes | job | info |
 | 474/478/486 | calibration/grid notes | job | info |
 | 628/637 | non-contiguous input, `RVE_DEBUG_INPUT` dump | once, env-gated | info |
-| 763 | `int8 body GPU: N ms/frame (last 8), frame N` | 8f | **debug** |
-| 782 | `int8 phases: head ... quantise ... hops ... tail ... SUM ... BODY-TOTAL ...` | 8f | **debug** |
-| 793 | `int8 tail: dequant ... conv ... shuffle ... residual ... SUM ... ms` | 8f (per tail call) | **debug** |
-| 810 | `int8 head FUSED: ...` | once | info |
+| 778 | `int8 body GPU: N ms/frame (last 8), frame N` | 8f | **debug** |
+| 797 | `int8 phases: head ... quantise ... hops ... tail ... SUM ... BODY-TOTAL ...` | 8f | **debug** |
+| 808 | `int8 tail: dequant ... conv ... shuffle ... residual ... SUM ... ms` | 8f (per tail call) | **debug** |
+| 825 | `int8 head FUSED: ...` | once | info |
 | 723/776/818/826/843/851 | branch notes / certification / refusals | job | info |
 
 ### `backend/src/pytorch/tensor_rt_handler.py`
 
 | line | what it prints | frequency | level now |
 |---|---|---|---|
-| 510 | `TensorRT engine built in N s (raw builder).` | per engine build | info, **now `BACKEND:`-prefixed** |
-| 538 | `Building TensorRT engine <name>. This may take a while...` | per engine build | info, **now `BACKEND:`-prefixed** |
-| 510 | `TensorRT engine built in N s.` | per engine build | info, **now `BACKEND:`-prefixed** |
-| 638 | `raw TensorRT plan kept at ...` | per engine save | info |
-| 699 | `TensorRT engine already loaded in this process: ...` | per cached load | info |
-| 691/694 | **new** `Loading raw TensorRT plan from ...` + `TensorRT engine loaded in N s (...)` | per engine load | info |
-| 702/709 | **new** `Loading TensorRT engine from ...` + `TensorRT engine loaded in N s (...)` | per engine load | info |
-| 714 | `TensorRT partitioning (loaded): N sub-engine(s)` | per load | info |
+| 522 | `TensorRT engine built in N s (raw builder).` | per engine build | info, **now `BACKEND:`-prefixed** |
+| 550 | `Building TensorRT engine <name>. This may take a while...` | per engine build | info, **now `BACKEND:`-prefixed** |
+| 522 | `TensorRT engine built in N s.` | per engine build | info, **now `BACKEND:`-prefixed** |
+| 655 | `raw TensorRT plan kept at ...` | per engine save | info |
+| 728 | `TensorRT engine already loaded in this process: ...` | per cached load | info |
+| 720/723 | **new** `Loading raw TensorRT plan from ...` + `TensorRT engine loaded in N s (...)` | per engine load | info |
+| 731/738 | **new** `Loading TensorRT engine from ...` + `TensorRT engine loaded in N s (...)` | per engine load | info |
+| 743 | `TensorRT partitioning (loaded): N sub-engine(s)` | per load | info |
 
 The four build/load prints used bare `print(..., file=sys.stderr)`. They reached the pane (stderr is merged) but
 without the `BACKEND: ` prefix the pane's phase colouring and any prefix-keyed reader miss them; they now go through
@@ -122,10 +122,10 @@ without the `BACKEND: ` prefix the pane's phase colouring and any prefix-keyed r
 
 | line | what it prints | frequency | pane filter | policy verdict |
 |---|---|---|---|---|
-| 764 | `fp16 INPUT shape/dtype/mean...` | once, `RVE_DEBUG_INPUT=1` | not dropped | debug-only already |
-| 798 | `fp16 engine GPU: N ms/frame (last 8); alloc_retries N` | 8f | dropped (`_PER_FRAME`) | candidate for `debug` |
-| 854 | `host timeline: upload ... model-call ... total ... ms` | first 3 + 8f | dropped (`_PER_FRAME`) | candidate for `debug` |
-| 877 | `int8: start/built/refused/calibration/grid/sanity` | job | not dropped | info |
+| 787 | `fp16 INPUT shape/dtype/mean...` | once, `RVE_DEBUG_INPUT=1` | not dropped | debug-only already |
+| 821 | `fp16 engine GPU: N ms/frame (last 8); alloc_retries N` | 8f | dropped (`_PER_FRAME`) | candidate for `debug` |
+| 877 | `host timeline: upload ... model-call ... total ... ms` | first 3 + 8f | dropped (`_PER_FRAME`) | candidate for `debug` |
+| 900 | `int8: start/built/refused/calibration/grid/sanity` | job | not dropped | info |
 
 These per-frame rows never reach the block today because the pane filter drops them. They are the remaining
 emitter-level debt: the same `debug` gate should be applied when that file is next touched.
@@ -142,7 +142,7 @@ emitter-level debt: the same `debug` gate should be applied when that file is ne
 | file:line | what | frequency |
 |---|---|---|
 | `backend/src/utils/scene_detect.py:150` | `Transition Mismatch ... skipping` | per mismatch |
-| `backend/src/io/ffmpeg_write.py:790` | `Failed to read FFmpeg log file` | job failure |
+| `backend/src/io/ffmpeg_write.py:869` | `Failed to read FFmpeg log file` | job failure |
 | `backend/src/utils/frame.py:39` | `Initialized Frame PyTorch utils` | once |
 | `backend/src/utils/util.py:63` | `Failed to remove file!` | on failure |
 | `backend/src/utils/get_ffmpeg.py:18-30` | download progress | startup only |
