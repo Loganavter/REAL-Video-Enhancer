@@ -53,6 +53,10 @@ class Dependency(ABC):
     @abstractmethod
     def download(self) -> None: ...
 
+    def download_job(self):
+        """``(title, link, download_path, finish)`` for the batched first-run window, or ``None``."""
+        return None
+
     def is_installed(self) -> bool:
         """Whether this dependency's installed artifact is already present on disk."""
         return bool(self.installed_path) and os.path.exists(str(self.installed_path))
@@ -80,6 +84,13 @@ class Backend(Dependency):
         download_link = self.get_download_link()
         DownloadProgressPopup(link=download_link, downloadLocation=self.download_path, title="Downloading Backend")
         extractTarGZ(self.download_path)
+
+    def download_job(self):
+        if USE_LOCAL_BACKEND:
+            return None
+        needs_network_else_exit()
+        path = self.download_path
+        return ("Downloading Backend", self.get_download_link(), path, lambda: extractTarGZ(path))
     
     def get_if_update_available(self) -> bool:
         try:
@@ -137,6 +148,16 @@ class Python(Dependency):
         FileHandler.createDirectory(os.path.dirname(self.download_path))
         DownloadProgressPopup(link = download_link, downloadLocation=self.download_path, title = f"Downloading Python {PYTHON_VERSION}")
         extractTarGZ(self.download_path)
+
+    def download_job(self):
+        needs_network_else_exit()
+        path = self.download_path
+        return (
+            f"Downloading Python {PYTHON_VERSION}",
+            self.get_download_link(),
+            path,
+            lambda: extractTarGZ(path),
+        )
     
     def get_version(self):
         return subprocess.run([PYTHON_EXECUTABLE_PATH, "--version"], check=True, capture_output=True, text=True).stdout.strip().split(" ")[1] # this extracts the version number from the output
@@ -195,6 +216,17 @@ class FFMpeg(Dependency):
         FileHandler.createDirectory(os.path.dirname(self.installed_path))
         FileHandler.moveFile(self.download_path, self.installed_path)
         FileHandler.makeExecutable(self.installed_path)
+
+    def download_job(self):
+        needs_network_else_exit()
+        path = self.download_path
+
+        def finish():
+            FileHandler.createDirectory(os.path.dirname(self.installed_path))
+            FileHandler.moveFile(self.download_path, self.installed_path)
+            FileHandler.makeExecutable(self.installed_path)
+
+        return ("Downloading FFMpeg", self.get_download_link(), path, finish)
 
 
 #: The ffprobe archives per (platform, normalised architecture). Every supported RVE target is pinned here;
@@ -300,6 +332,19 @@ class FFProbe(Dependency):
         if PLATFORM != "win32":
             FileHandler.makeExecutable(self.installed_path)
 
+    def download_job(self):
+        download_link = self.get_download_link()
+        needs_network_else_exit()
+        path = self.download_path
+
+        def finish():
+            FileHandler.createDirectory(os.path.dirname(self.installed_path))
+            extract_ffprobe_from_archive(self.download_path, self.installed_path)
+            if PLATFORM != "win32":
+                FileHandler.makeExecutable(self.installed_path)
+
+        return ("Downloading FFProbe", download_link, path, finish)
+
 
 class VCRedList(Dependency):
     updatable = False
@@ -308,6 +353,30 @@ class VCRedList(Dependency):
 
     def get_download_link(self) -> str:
         return "https://aka.ms/vs/17/release/vc_redist.x64.exe"
+
+    def download_job(self):
+        if PLATFORM != "win32":
+            return None
+        needs_network_else_exit()
+
+        def finish():
+            # Use ShellExecute to properly handle admin elevation
+            import ctypes
+            try:
+                result = ctypes.windll.shell32.ShellExecuteW(
+                    None,                          # hwnd
+                    "runas",                       # operation (runas = run as admin)
+                    self.download_path,            # file
+                    "/install /norestart /quiet",         # parameters
+                    None,                          # directory
+                    1                              # show command (1 = normal window)
+                )
+                if result <= 32:  # Error codes are <= 32
+                    log("Failed to launch VCRedist installer. Please run it manually.")
+            except Exception as e:
+                log(f"Error launching VCRedist installer: {str(e)}")
+
+        return ("Downloading VCRedist", self.get_download_link(), self.download_path, finish)
     
     def download(self):
         if PLATFORM == 'win32':
@@ -430,6 +499,8 @@ class DownloadDependencies:
         return_code = d.get_return_code()
 
         if purge_cache:
+            # Housekeeping only - never a second modal window after the install window. Old code opened a
+            # "Purging Cache" dialog (and in pip's no-cache environment it just printed an ERROR line).
             purge_command = [
                 PYTHON_EXECUTABLE_PATH,
                 "-m",
@@ -437,17 +508,40 @@ class DownloadDependencies:
                 "cache",
                 "purge",
             ]
-            DisplayCommandOutputPopup(
-                command=purge_command,
-                title="Purging Cache",
-                progressBarLength=1,
-            )
+            try:
+                subprocess.run(purge_command, capture_output=True, text=True)
+            except OSError:
+                pass
         return return_code
+
+    @staticmethod
+    def _run_quiet_command(command: list, *, label: str = "Running") -> int:
+        """Run a non-interactive command (vendor-root removal, legacy pip cleanup, small pip step) silently.
+
+        These used to each open a modal ``DisplayCommandOutputPopup`` - uninstalling TensorRT alone flashed
+        three "Download Dependencies" windows for immediate rmtree/pip commands. Only failures reach the
+        user now (the final Uninstall Failed popup points at the log).
+        """
+        log(f"{label}: {command}")
+        try:
+            result = subprocess.run(command, capture_output=True, text=True)
+        except OSError as exc:
+            log(f"{label} failed to start: {exc}")
+            return 1
+        output = "\n".join(part for part in (result.stdout, result.stderr) if part).strip()
+        if output:
+            log(output)
+        return int(result.returncode)
+
+    def _run_pip_quiet(self, command: list) -> int:
+        return self._run_quiet_command(command, label="Downloading Deps")
 
     def pip(
         self,
         deps: list,
         install: bool = True,
+        *,
+        quiet: bool = False,
     ):  # going to have to make this into a qt module pop up
         command = [
             PYTHON_EXECUTABLE_PATH,
@@ -459,6 +553,8 @@ class DownloadDependencies:
             command += [
                 "--no-warn-script-location",
                 "--isolated",
+                "--progress-bar",
+                "raw",
                 "--extra-index-url",
                 "https://download.pytorch.org/whl/test/", 
                 "--extra-index-url",
@@ -473,7 +569,14 @@ class DownloadDependencies:
         totalDeps = len(deps)
         origTemp = self._prepare_pip_environment()
         try:
-            return self._run_pip_command(command, totalDeps, purge_cache=install)
+            if quiet:
+                return self._run_pip_quiet(command)
+            return self._run_pip_command(
+                command,
+                totalDeps,
+                title="Download Dependencies" if install else "Removing Dependencies",
+                purge_cache=install,
+            )
         finally:
             self._restore_pip_environment(origTemp)
 
@@ -547,7 +650,9 @@ class DownloadDependencies:
                 argv = TrtStacks.uninstall_argv(flavor, PYTHON_EXECUTABLE_PATH, CWD)
                 orig_temp = self._prepare_pip_environment()
                 try:
-                    return_code = self._run_pip_command(argv, 1, purge_cache=False)
+                    return_code = self._run_quiet_command(
+                        argv, label="Removing TensorRT vendor root"
+                    )
                 finally:
                     self._restore_pip_environment(orig_temp)
                 if return_code != 0:
@@ -560,8 +665,8 @@ class DownloadDependencies:
                 argv = [PYTHON_EXECUTABLE_PATH, "-m", "pip", "uninstall", "-q", "-y", *legacy]
                 orig_temp = self._prepare_pip_environment()
                 try:
-                    return_code = self._run_pip_command(
-                        argv, 1, title="Removing legacy TensorRT", purge_cache=False
+                    return_code = self._run_quiet_command(
+                        argv, label="Removing legacy TensorRT"
                     )
                 finally:
                     self._restore_pip_environment(orig_temp)
@@ -622,7 +727,8 @@ class DownloadDependencies:
                         "--no-deps",
                         f"torchvision=={torchvision_version}{_wheel_suffix(torch_backend)}",
                     ]
-                    return_code = self.pip(deps, install)
+                    # Small companion install: no second modal console right after the big torch one.
+                    return_code = self.pip(deps, install, quiet=True)
                     return_codes.append(return_code)
             case "tensorrt":
                 return self._download_tensorrt(install)

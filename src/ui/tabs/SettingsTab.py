@@ -1305,6 +1305,28 @@ class SettingsTab:
         return self.parent.shell.procPage_page.generalSettings_page
          
 
+    def apply_backend_report(self, *, half_precision_support: bool,
+                             pytorch_gpu_count: int, ncnn_gpu_count: int) -> None:
+        """Refresh follow-ups of a fresh backend probe after an install/uninstall, without a restart.
+
+        The precision combo lost its ``float16`` entry when no backend was available at launch; restore
+        it when the next probe reports half precision support, and update both GPU-id rows and the
+        quality preset applicability from the same report.
+        """
+        precision = self.page_handles.render_settings.precision
+        has_half = precision.findText("float16") >= 0
+        if half_precision_support and not has_half:
+            precision.insertItem(1, "float16")
+        elif not half_precision_support and has_half:
+            index = precision.findText("float16")
+            if index >= 0:
+                precision.removeItem(index)
+        self._render_settings_page().apply_gpu_counts(
+            ncnn_gpu_count=ncnn_gpu_count,
+            pytorch_gpu_count=pytorch_gpu_count,
+        )
+        self._refresh_quality_preset_applicability()
+
     def _refresh_quality_preset_applicability(self, *_args) -> None:
         apply_quality_preset_applicability(self.parent, self.settings)
 

@@ -338,7 +338,11 @@ class MainWindow(QMainWindow):
                 settings=settings,
             )
         self.homeTab = HomeTab(parent=self)
-        self.downloadTab = DownloadTab(parent=self, backends=self.backends)
+        self.downloadTab = DownloadTab(
+            parent=self,
+            backends=self.backends,
+            on_dependencies_changed=self.refresh_dependency_state,
+        )
         self.settingsTab = SettingsTab(
             parent=self,
             halfPrecisionSupport=halfPrecisionSupport,
@@ -406,6 +410,79 @@ class MainWindow(QMainWindow):
             log(f"[nav] page switch to {page_name} failed: {_nav_exc}")
         # A missing/broken graph must not lose the page itself: showing it is the slot's primary job.
         self.page_handles.menu.pages.show(page_name)
+
+    def refresh_dependency_state(self) -> None:
+        """Re-probe the backends and update every dependent surface in-place after an install/uninstall.
+
+        Backend work runs in a fresh subprocess per render, so installing or removing PyTorch, TensorRT
+        or NCNN never needed an app restart - only the window's stale copies (backend list, Home report,
+        Download-page icons, Settings rows, Process tab) had to be refreshed. Renders are still spawned
+        by RenderJob with the same interpreter, so they pick up the new packages on the next run.
+        """
+        handler = BackendHandler(self, self.settings)
+        backends, full_output = startup_io.available_backends(handler)
+        self.backends = list(backends)
+        self.fullOutput = full_output
+        self.anyBackendsInstalled = bool(self.backends)
+
+        download_tab = getattr(self, "downloadTab", None)
+        if download_tab is not None and hasattr(download_tab, "apply_backends"):
+            download_tab.apply_backends(self.backends)
+
+        try:
+            report_text = startup_io.format_system_report(
+                os_info=getOSInfo(),
+                cpu_info=getCPUInfo(),
+                ram_info=getRAMAmount(),
+                app_version=version,
+                python_version=Python().get_version(),
+                local_backend=USE_LOCAL_BACKEND,
+                working_directory=CWD,
+                backend_output=self.fullOutput,
+            )
+            self.page_handles.home.systemInfoText.setText(report_text)
+        except Exception as exc:  # noqa: BLE001 - the refresh must not undo the completed action
+            log(f"home report refresh failed: {exc}")
+
+        combo = self.page_handles.general.backendComboBox
+        previous = combo.currentText()
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItems(self.backends)
+        if previous in self.backends:
+            combo.setCurrentText(previous)
+        elif self.backends:
+            combo.setCurrentIndex(0)
+        combo.blockSignals(False)
+
+        if self.backends and getattr(self, "processTab", None) is None:
+            self.processTab = ProcessTab(parent=self, settings=self.settings)
+
+        report = startup_io.parse_backend_report(self.fullOutput)
+        settings_tab = getattr(self, "settingsTab", None)
+        if settings_tab is not None and hasattr(settings_tab, "apply_backend_report"):
+            try:
+                settings_tab.apply_backend_report(
+                    half_precision_support=report.half_precision,
+                    pytorch_gpu_count=report.pytorch_gpu_count,
+                    ncnn_gpu_count=report.ncnn_gpu_count,
+                )
+            except Exception as exc:  # noqa: BLE001
+                log(f"settings refresh failed: {exc}")
+
+        process_btn = self.page_handles.menu.processBtn
+        process_btn.setEnabled(bool(self.backends))
+        if self.backends:
+            process_btn.setToolTip("")
+        else:
+            process_btn.setToolTip("Please install at least one backend to enable processing.")
+
+        process_tab = getattr(self, "processTab", None)
+        if process_tab is not None and self.backends:
+            try:
+                process_tab.populateModels(combo.currentText())
+            except Exception as exc:  # noqa: BLE001
+                log(f"process model refresh failed: {exc}")
 
     def QConnect(self):
         # connect buttons to switch menus

@@ -76,3 +76,52 @@ def test_progress_appends_one_line_instead_of_rebuilding_the_console(qapp):
         assert popup.plainTextEdit.toPlainText() == "line one\nline two"
     finally:
         popup.close()
+
+
+def test_pip_raw_progress_line_drives_the_bar_without_entering_the_console(qapp):
+    from src.ui.dialogs.toolkit_dialogs import DisplayCommandOutputPopup
+
+    popup = DisplayCommandOutputPopup(command="", blocking=False)
+    try:
+        popup.setProgress("Progress 25 of 100")
+        assert popup.progressBar.value() == 25
+        assert popup.plainTextEdit.toPlainText() == "", "raw progress lines are bar telemetry, not console noise"
+        assert "25%" in popup.statusLabel.text()
+        popup.setProgress("Progress 80 of 100")
+        assert popup.progressBar.value() == 80
+        popup.setProgress("Installing collected packages: torch")
+        assert popup.progressBar.value() == 0, "installation is not still 100% downloading"
+        assert "Installing packages" in popup.statusLabel.text()
+        popup.setProgress("line after")
+        assert "Installing collected packages: torch" in popup.plainTextEdit.toPlainText()
+    finally:
+        popup.close()
+
+
+def test_file_download_progress_is_not_shifted_by_ten_percent(qapp):
+    from src.ui.dialogs.toolkit_dialogs import DownloadProgressPopup
+
+    popup = DownloadProgressPopup(link="https://example.invalid/x", downloadLocation="/tmp/unused",
+                                  title="Downloading X", blocking=False)
+    try:
+        popup.setProgress(50)
+        assert popup.value() == 50
+        assert "50%" in popup.label.text()
+    finally:
+        popup.close()
+
+
+def test_setup_download_popup_builds_one_window_for_all_jobs(qapp):
+    from src.ui.dialogs.toolkit_dialogs import SetupDownloadPopup
+
+    jobs = [
+        ("Downloading Python 3.12.9", "https://example.invalid/py", "/tmp/py", None),
+        ("Downloading FFProbe", "https://example.invalid/probe", "/tmp/probe", None),
+    ]
+    popup = SetupDownloadPopup(jobs, blocking=False)
+    try:
+        assert popup.jobs == jobs
+        assert popup.step_label.text() == "Preparing downloads..."
+        assert popup.progressBar.maximum() == 100
+    finally:
+        popup.close()

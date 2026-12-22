@@ -46,7 +46,8 @@ def prepare_temp_directory(path: str, create_directory: Callable[[str], object])
     return path
 
 
-def download_missing_dependencies(dependency_types: Iterable[type] | None = None) -> list[str]:
+def download_missing_dependencies(dependency_types: Iterable[type] | None = None,
+                                  *, batch_runner: Callable | None = None) -> list[str]:
     """Instantiate each dependency and download only the missing ones; the class names downloaded, in order.
 
     The list is what makes a launch legible in the log: the dependency classes (backend, python, ffmpeg,
@@ -54,16 +55,31 @@ def download_missing_dependencies(dependency_types: Iterable[type] | None = None
     true is skipped, so an upgrade that adds one artifact (ffprobe) does not re-download the runtime or reopen
     the VC runtime installer. A dependency type without the predicate is treated as missing. A downloader that
     raises propagates - installing a broken dependency is not a condition to continue past.
+
+    Dependencies that expose ``download_job()`` run in ONE window (``SetupDownloadPopup``) with real byte
+    progress instead of a new modal download window per artifact (the old first-run opened up to four).
+    Test doubles without the method keep the plain ``download()`` path.
     """
     types = tuple(dependency_types) if dependency_types is not None else _dependency_types()
     names: list[str] = []
+    batch_jobs = []
     for dependency_type in types:
         dependency = dependency_type()
         predicate = getattr(dependency, "is_installed", None)
         if callable(predicate) and predicate():
             continue
+        maker = getattr(dependency, "download_job", None)
+        job = maker() if callable(maker) else None
+        if job is not None:
+            batch_jobs.append(job)
+            names.append(dependency_type.__name__)
+            continue
         dependency.download()
         names.append(dependency_type.__name__)
+    if batch_jobs:
+        if batch_runner is None:
+            from ...ui.dialogs.QTcustom import SetupDownloadPopup as batch_runner
+        batch_runner(batch_jobs)
     return names
 
 
