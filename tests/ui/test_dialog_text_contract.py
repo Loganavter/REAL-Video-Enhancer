@@ -125,3 +125,16 @@ def test_setup_download_popup_builds_one_window_for_all_jobs(qapp):
         assert popup.progressBar.maximum() == 100
     finally:
         popup.close()
+
+
+def test_display_popup_reports_the_last_error_line(qapp):
+    from src.ui.dialogs.toolkit_dialogs import DisplayCommandOutputPopup
+
+    popup = DisplayCommandOutputPopup(command="", blocking=False)
+    try:
+        popup.setProgress("line one")
+        popup.setProgress("ERROR: THESE PACKAGES DO NOT MATCH THE HASHES")
+        popup.setProgress("more detail")
+        assert popup.failure_summary() == "ERROR: THESE PACKAGES DO NOT MATCH THE HASHES"
+    finally:
+        popup.close()
