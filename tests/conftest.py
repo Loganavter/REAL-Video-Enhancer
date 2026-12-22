@@ -426,6 +426,8 @@ TYPE_MARKERS: dict[str, str] = {
     "test_model_precision.py": "inference",
     "test_hide_int8_lookup.py": "settings",
     "test_home_text_face.py": "ui",
+    "test_i18n_gate.py": "gate",
+    "test_i18n_runtime_switch.py": "gate",
     "test_i18n_settings_tooltips.py": "settings",
     "test_i18n_switch.py": "settings",
     "test_quality_preset_applicability.py": "settings",
