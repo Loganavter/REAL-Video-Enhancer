@@ -689,25 +689,28 @@ def scanCustomModels(root: str | None = None) -> tuple[dict, dict]:
             pending.append((model, os.path.realpath(model_path), True))
         if model.endswith(".pth") or model.endswith(".safetensors"):
             pending.append((model, os.path.realpath(model_path), False))
-    scales: dict[str, int] = {}
+    meta_by_path: dict[str, tuple[int, str]] = {}
     missing: list[str] = []
     for _name, model_path, _is_ncnn in pending:
-        if model_path in scales or model_path in missing:
+        if model_path in meta_by_path or model_path in missing:
             continue
-        cached = _cached_model_scale(model_path)
+        cached = _cached_model_meta(model_path)
         if cached is None:
             missing.append(model_path)
         else:
-            scales[model_path] = cached
+            meta_by_path[model_path] = cached
     if missing:
-        for model_path, (scale, detail) in _probe_model_scales(missing).items():
-            scales[model_path] = scale
-            _remember_model_scale(model_path, scale)
+        for model_path, (scale, arch, detail) in _probe_model_scales(missing).items():
+            meta_by_path[model_path] = (scale, arch)
+            _remember_model_scale(model_path, scale, arch)
             if scale <= 0 and detail:
                 log(f"Model scale of {os.path.basename(model_path)}: {detail}")
         _flush_scale_cache()
     for model, model_path, is_ncnn in pending:
-        entry = (model, model, scales.get(model_path, 0), "custom")
+        scale = meta_by_path.get(model_path, (0, ""))[0]
+        # `arch` stays the "custom" path sentinel (render_command picks the custom_models directory from it);
+        # the loader's real architecture lives on `ModelFacts.architecture` via the probe cache.
+        entry = (model, model, scale, "custom")
         (ncnn_entries if is_ncnn else pytorch_entries)[model] = entry
     return pytorch_entries, ncnn_entries
 
@@ -720,9 +723,9 @@ def scanCustomModels(root: str | None = None) -> tuple[dict, dict]:
 _SCALE_PROBE = r"""
 import json, os, sys
 root, path = sys.argv[1], sys.argv[2]
-sys.path.insert(0, os.path.join(root, "backend", "src", "pytorch"))
+sys.path.insert(0, os.path.join(root, "backend"))
 try:
-    from spandrel import ModelLoader
+    from src.pytorch.spandrel import ModelLoader
     descriptor = ModelLoader().load_from_file(path)
     scale = int(getattr(descriptor, "scale", 0) or 0)
     arch = getattr(getattr(descriptor, "architecture", None), "name", "")
@@ -797,29 +800,43 @@ def _scale_cache() -> dict:
         return _SCALE_CACHE
 
 
-def _cached_model_scale(path: str) -> int | None:
-    """The scale measured for exactly this file's current bytes, or None when the cache holds no answer for it."""
+def _cached_model_meta(path: str) -> tuple[int, str] | None:
+    """`(scale, architecture)` measured for this file's current bytes, or None when absent/stale."""
     stamp = _scale_stamp(path)
     if stamp is None:
         return None
     entry = _scale_cache().get(os.path.realpath(path))
     if not isinstance(entry, dict) or list(entry.get("stamp") or []) != list(stamp):
         return None
+    if "arch" not in entry or not isinstance(entry.get("arch"), str):
+        return None
     try:
         scale = int(entry.get("scale", 0))
     except (TypeError, ValueError):
         return None
-    return scale if 0 <= scale <= 8 else None
+    if not (0 <= scale <= 8):
+        return None
+    return scale, str(entry.get("arch") or "")
 
 
-def _remember_model_scale(path: str, scale: int) -> None:
-    """Record one measured scale in the in-memory cache (flushed by `_flush_scale_cache`)."""
+def _cached_model_scale(path: str) -> int | None:
+    """The scale measured for exactly this file's current bytes, or None when the cache holds no answer for it."""
+    cached = _cached_model_meta(path)
+    return cached[0] if cached is not None else None
+
+
+def _remember_model_scale(path: str, scale: int, arch: str = "") -> None:
+    """Record one measured scale/architecture in the in-memory cache (flushed by `_flush_scale_cache`)."""
     global _SCALE_CACHE_DIRTY
     stamp = _scale_stamp(path)
     if stamp is None:
         return
     with _SCALE_CACHE_LOCK:
-        _scale_cache()[os.path.realpath(path)] = {"stamp": list(stamp), "scale": int(scale)}
+        _scale_cache()[os.path.realpath(path)] = {
+            "stamp": list(stamp),
+            "scale": int(scale),
+            "arch": str(arch or ""),
+        }
         _SCALE_CACHE_DIRTY = True
 
 
@@ -838,8 +855,8 @@ def _flush_scale_cache() -> None:
             log(f"Could not write the model scale cache {cache_path}: {exc}")
 
 
-def _store_model_scale(path: str, scale: int) -> None:
-    _remember_model_scale(path, scale)
+def _store_model_scale(path: str, scale: int, arch: str = "") -> None:
+    _remember_model_scale(path, scale, arch)
     _flush_scale_cache()
 
 
@@ -884,9 +901,9 @@ def _probe_model_scale(path: str) -> tuple[int, str]:
 _SCALE_PROBE_BATCH = r"""
 import json, os, sys
 root = sys.argv[1]
-sys.path.insert(0, os.path.join(root, "backend", "src", "pytorch"))
+sys.path.insert(0, os.path.join(root, "backend"))
 try:
-    from spandrel import ModelLoader
+    from src.pytorch.spandrel import ModelLoader
 except Exception as exc:
     for path in sys.argv[2:]:
         print(json.dumps({"path": path, "scale": 0, "error": "probe import: %s: %s" % (type(exc).__name__, exc)}), flush=True)
@@ -894,14 +911,17 @@ except Exception as exc:
 for path in sys.argv[2:]:
     try:
         descriptor = ModelLoader().load_from_file(path)
-        print(json.dumps({"path": path, "scale": int(getattr(descriptor, "scale", 0) or 0)}), flush=True)
+        arch = getattr(getattr(descriptor, "architecture", None), "name", "")
+        print(json.dumps({"path": path, "scale": int(getattr(descriptor, "scale", 0) or 0),
+                          "arch": str(arch or "")}), flush=True)
     except Exception as exc:
-        print(json.dumps({"path": path, "scale": 0, "error": "%s: %s" % (type(exc).__name__, exc)}), flush=True)
+        print(json.dumps({"path": path, "scale": 0, "arch": "",
+                          "error": "%s: %s" % (type(exc).__name__, exc)}), flush=True)
 """
 
 
-def _probe_model_scales(paths: list[str]) -> dict[str, tuple[int, str]]:
-    """`{path: (scale, detail)}` for every path, from ONE bundled-interpreter subprocess."""
+def _probe_model_scales(paths: list[str]) -> dict[str, tuple[int, str, str]]:
+    """`{path: (scale, arch, detail)}` for every path, from ONE bundled-interpreter subprocess."""
     import subprocess
 
     from ..constants import CWD, PYTHON_EXECUTABLE_PATH
@@ -909,7 +929,7 @@ def _probe_model_scales(paths: list[str]) -> dict[str, tuple[int, str]]:
     if not paths:
         return {}
     if not os.path.isfile(PYTHON_EXECUTABLE_PATH):
-        return {p: (0, "the bundled interpreter is not installed (a source checkout cannot load a model)")
+        return {p: (0, "", "the bundled interpreter is not installed (a source checkout cannot load a model)")
                 for p in paths}
     try:
         completed = subprocess.run(
@@ -917,9 +937,9 @@ def _probe_model_scales(paths: list[str]) -> dict[str, tuple[int, str]]:
             capture_output=True, text=True, timeout=180 + 120 * len(paths),
         )
     except Exception as exc:
-        return {p: (0, f"the probe did not run ({type(exc).__name__}: {exc})") for p in paths}
+        return {p: (0, "", f"the probe did not run ({type(exc).__name__}: {exc})") for p in paths}
     tail = (completed.stderr or "").strip().splitlines()[-1:] or ["no output"]
-    answers: dict[str, tuple[int, str]] = {}
+    answers: dict[str, tuple[int, str, str]] = {}
     for line in (completed.stdout or "").splitlines():
         line = line.strip()
         if not line.startswith("{"):
@@ -935,11 +955,13 @@ def _probe_model_scales(paths: list[str]) -> dict[str, tuple[int, str]]:
             scale = int(answer.get("scale", 0) or 0)
         except (TypeError, ValueError):
             scale = 0
+        arch = str(answer.get("arch") or "")
         if scale <= 0:
-            answers[path] = (0, str(answer.get("error") or "the loader named no scale"))
+            answers[path] = (0, arch, str(answer.get("error") or "the loader named no scale"))
         else:
-            answers[path] = (scale if scale <= 8 else 0, "")
-    return {os.path.realpath(p): answers.get(os.path.realpath(p), (0, f"the probe answered nothing ({tail[0]})"))
+            answers[path] = (scale if scale <= 8 else 0, arch, "")
+    return {os.path.realpath(p): answers.get(os.path.realpath(p),
+                                             (0, "", f"the probe answered nothing ({tail[0]})"))
             for p in paths}
 
 
@@ -961,6 +983,9 @@ class ModelFacts:
     scale: int
     #: `"catalog"` (the tables state it), `"probe"` (the loader measured it) or `"unknown"` (nothing could).
     source: str = "catalog"
+    #: The loader's real architecture name for a custom model (e.g. "SPAN" / "RealESRGAN Compact"),
+    #: while `arch` keeps the "custom" path sentinel the render command reads.
+    architecture: str = ""
 
 
 #: Which table a kind of model comes from, per `getModels`'s order: (index, label).
@@ -998,6 +1023,13 @@ def model_facts(kind: str, name: str, backend: str | None = None) -> ModelFacts 
     if entry is None:
         return None
     file, download, scale, arch = (list(entry) + [None, None, 0, ""])[:4]
+    arch_text = str(arch or "")
+    path = os.path.join(CUSTOM_MODELS_PATH, str(file or name))
+    if arch_text == "custom":
+        cached_meta = _cached_model_meta(path)
+        architecture = cached_meta[1] if cached_meta is not None else ""
+    else:
+        architecture = arch_text
     try:
         declared = int(scale or 0)
     except (TypeError, ValueError):
@@ -1005,13 +1037,14 @@ def model_facts(kind: str, name: str, backend: str | None = None) -> ModelFacts 
     if declared > 0:
         # A CUSTOM entry's number was written by the scan, i.e. by the loader's measurement - the catalogue carries the
         # answer, not a claim. Every other entry's number is the table's own statement.
-        origin = "probe" if str(arch or "") == "custom" else "catalog"
+        origin = "probe" if arch_text == "custom" else "catalog"
         return ModelFacts(name=str(name), file=str(file or ""), download=download,
-                          arch=str(arch or ""), scale=declared, source=origin)
-    path = os.path.join(CUSTOM_MODELS_PATH, str(file or name))
+                          arch=arch_text, scale=declared, source=origin,
+                          architecture=architecture)
     measured = _custom_model_scale(str(name), path) if os.path.isfile(path) else 0
-    return ModelFacts(name=str(name), file=str(file or ""), download=download, arch=str(arch or ""),
-                      scale=measured, source="probe" if measured > 0 else "unknown")
+    return ModelFacts(name=str(name), file=str(file or ""), download=download, arch=arch_text,
+                      scale=measured, source="probe" if measured > 0 else "unknown",
+                      architecture=architecture)
 
 
 def _composeTotalModels() -> dict:
