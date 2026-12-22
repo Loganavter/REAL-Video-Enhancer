@@ -262,7 +262,8 @@ class SubprocessThread(QThread):
         for line in iter(self.process.stdout.readline, ""):
             totalOutput += line
             self.output.emit(line.strip())
-            log(line.strip())
+            if not line.lstrip().startswith("Progress "):
+                log(line.strip())
         self.fullOutput.emit(totalOutput)
         self.process.stdout.close()
         return_code = self.process.wait()
@@ -1015,6 +1016,14 @@ class DisplayCommandOutputPopup(ToolkitDialog):
             return self.return_code
         except Exception:
             return 1
+
+    def failure_summary(self) -> str:
+        """The last pip-level ERROR line from the captured console output, or ``""``."""
+        for line in reversed(self.totalCommandOutput.splitlines()):
+            text = line.strip()
+            if text.startswith("ERROR:"):
+                return text
+        return ""
 
     def setProgress(self, value) -> None:  # noqa: N802
         text = str(value).strip()

@@ -182,6 +182,53 @@ def test_torch_install_runs_torchvision_quietly(stand):
     assert "--no-deps" in quiet[0]
 
 
+def test_pip_hash_mismatch_is_retried_once_and_reported(monkeypatch):
+    calls = []
+
+    class RetryPopup:
+        def __init__(self, command, title="Running Command", progressBarLength=None, **_kwargs):
+            self.command = command
+            self.return_code = 1 if len(calls) == 0 else 0
+            self.totalCommandOutput = (
+                "ERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE.\n"
+                if self.return_code else "Successfully installed torch\n"
+            )
+            calls.append(self.command)
+
+        def get_return_code(self):
+            return self.return_code
+
+        def failure_summary(self):
+            return next(
+                (line for line in reversed(self.totalCommandOutput.splitlines())
+                 if line.startswith("ERROR:")),
+                "",
+            )
+
+    monkeypatch.setattr(DownloadDeps, "DisplayCommandOutputPopup", RetryPopup)
+    monkeypatch.setattr(DownloadDeps, "PYTHON_EXECUTABLE_PATH", "/nonexistent/python3")
+    deps = DownloadDeps.DownloadDependencies()
+    monkeypatch.setattr(deps, "_restore_pip_environment", lambda *_args: None)
+    monkeypatch.setattr(deps, "_prepare_pip_environment", lambda: None)
+
+    assert deps.pip(["torch==2.15.0+cu132"], True) == 0
+    assert len(calls) == 2, "a corrupt wheel download is retried once"
+    assert deps.last_error == ""
+
+    calls.clear()
+
+    def always_fails(command, title="Running Command", progressBarLength=None, **_kwargs):
+        popup = RetryPopup(command, title, progressBarLength)
+        popup.return_code = 1
+        popup.totalCommandOutput = "ERROR: network broke\n"
+        calls.append(command)
+        return popup
+
+    monkeypatch.setattr(DownloadDeps, "DisplayCommandOutputPopup", always_fails)
+    assert deps.pip(["torch==2.15.0+cu132"], True) == 1
+    assert deps.last_error == "ERROR: network broke"
+
+
 def test_torch_uninstall_removes_torchvision_and_does_not_purge_the_cache(stand):
     deps, popup, _ = stand
 

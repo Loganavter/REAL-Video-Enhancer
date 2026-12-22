@@ -154,6 +154,17 @@ def test_download_failure_popup_is_preserved(tab_factory):
     assert popups == ["Download Failed!\nPlease check logs for more info."]
 
 
+def test_download_failure_popup_surfaces_the_pip_error_line(tab_factory):
+    tab, deps, popups, _ = tab_factory(version="2.9.0", return_code=1)
+    deps.last_error = "ERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE."
+
+    tab.download("torch", True)
+
+    assert popups == [
+        "Download Failed!\nERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE."
+    ]
+
+
 def test_uninstall_popup_says_uninstall_complete_and_works_without_network(tab_factory):
     tab, deps, popups, network_calls = tab_factory(version="2.9.0", backend="CUDA")
     tab.skip_info_popup = False

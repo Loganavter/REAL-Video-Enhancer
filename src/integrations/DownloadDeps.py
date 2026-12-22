@@ -449,6 +449,7 @@ class DownloadDependencies:
     """
     def __init__(self, use_torch_nightly:bool = False):
         self.use_torch_nightly = use_torch_nightly
+        self.last_error = ""
 
     def _prepare_pip_environment(self) -> Optional[str]:
         if PLATFORM == "linux" and IS_STEAM:
@@ -490,13 +491,29 @@ class DownloadDependencies:
         log("Downloading Deps: " + str(command))
         log("Total Dependencies: " + str(total_deps))
 
-        d = DisplayCommandOutputPopup(
+        popup = DisplayCommandOutputPopup(
             command=command,
             title=title,
             progressBarLength=total_deps,
         )
-
-        return_code = d.get_return_code()
+        return_code = popup.get_return_code()
+        output = getattr(popup, "totalCommandOutput", "") or ""
+        if return_code != 0 and "DO NOT MATCH THE HASHES" in output:
+            # pip validated the wheel against the index hash and refused it: a corrupted transfer.
+            # Retry once with a fresh download; pip's cache already dropped the bad file.
+            log("pip reported a wheel hash mismatch (corrupt download); retrying once")
+            popup = DisplayCommandOutputPopup(
+                command=command,
+                title=title,
+                progressBarLength=total_deps,
+            )
+            return_code = popup.get_return_code()
+            output = getattr(popup, "totalCommandOutput", "") or output
+        self.last_error = ""
+        if return_code:
+            summary = getattr(popup, "failure_summary", None)
+            if callable(summary):
+                self.last_error = summary()
 
         if purge_cache:
             # Housekeeping only - never a second modal window after the install window. Old code opened a
