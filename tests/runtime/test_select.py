@@ -304,6 +304,68 @@ def test_no_min_compute_capability_allows_unknown_cc(tmp_path):
     assert select_channel(manifest, _probe(compute_capability=None)).channel_id == "cc"
 
 
+# --- committed manifest bounds and measured sizes ----------------------------------------
+
+
+def _committed_manifest():
+    return load_manifest(str(Path(__file__).resolve().parents[2] / "runtime" / "manifest.json"))
+
+
+def _committed_probe(**overrides):
+    data = {
+        "platform": "linux",
+        "arch": "x86_64",
+        "python_version": "3.12.9",
+        "gpu_vendors": frozenset({"nvidia"}),
+        "compute_capability": (7, 5),
+        "driver_version": "580.0",
+        "disk_free_bytes": 100_000_000_000,
+    }
+    data.update(overrides)
+    return HostProbe(**data)
+
+
+def test_committed_manifest_pytorch_bounds_refuse_below_and_unknown():
+    manifest = _committed_manifest()
+    channel = manifest.channel("pytorch-cuda-cu132")
+    assert channel is not None
+    assert channel.when.min_driver == "580.0"
+    assert channel.when.min_compute_capability == (7, 5)
+    assert channel.verified_size_bytes == 6_036_877_382
+
+    for driver in ("579.99", "550.54.15", None):
+        result = select_channel(manifest, _committed_probe(driver_version=driver), "pytorch")
+        assert result.channel_id is None, driver
+        assert result.required_bytes == 0
+        assert "driver" in result.reason.lower()
+
+    for cc in ((7, 4), (6, 1), None):
+        result = select_channel(manifest, _committed_probe(compute_capability=cc), "pytorch")
+        assert result.channel_id is None, cc
+        assert result.required_bytes == 0
+        assert "compute capability" in result.reason.lower()
+
+
+def test_committed_manifest_pytorch_bounds_allow_at_and_above_threshold():
+    manifest = _committed_manifest()
+    for driver in ("580.0", "580.0.0", "595.45.04", "620.85.02"):
+        result = select_channel(manifest, _committed_probe(driver_version=driver), "pytorch")
+        assert result.channel_id == "pytorch-cuda-cu132", driver
+        assert result.required_bytes == 6_036_877_382
+    for cc in ((7, 5), (7, 6), (8, 6), (10, 0)):
+        result = select_channel(manifest, _committed_probe(compute_capability=cc), "pytorch")
+        assert result.channel_id == "pytorch-cuda-cu132", cc
+        assert result.required_bytes == 6_036_877_382
+
+
+def test_committed_manifest_measured_verified_sizes():
+    manifest = _committed_manifest()
+    assert manifest.channel("ncnn").verified_size_bytes == 371_627_419
+    assert manifest.channel("pytorch-cuda-cu132").verified_size_bytes == 6_036_877_382
+    assert manifest.stack("trt-standard").verified_size_bytes == 4_675_263_611
+    assert manifest.stack("trt-rtx").verified_size_bytes == 261_096_703
+
+
 # --- priority / tie / disk --------------------------------------------------------------
 
 

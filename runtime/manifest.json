@@ -20,6 +20,11 @@
         "gpu_vendors": [
           "nvidia"
         ],
+        "min_driver": "580.0",
+        "min_compute_capability": [
+          7,
+          5
+        ],
         "priority": 20
       },
       "pins": [
@@ -51,7 +56,7 @@
       "locks": {
         "linux-x86_64-py312": "runtime/locks/pytorch-cuda-cu132/linux-x86_64-py312.txt"
       },
-      "verified_size_bytes": 10000000000,
+      "verified_size_bytes": 6036877382,
       "no_deps": true
     },
     {
@@ -93,7 +98,7 @@
       "locks": {
         "linux-x86_64-py312": "runtime/locks/ncnn/linux-x86_64-py312.txt"
       },
-      "verified_size_bytes": 300000000,
+      "verified_size_bytes": 371627419,
       "no_deps": true
     }
   ],
@@ -134,7 +139,7 @@
         "linux-x86_64-py312": "runtime/locks/trt-standard/linux-x86_64-py312.txt"
       },
       "no_deps": true,
-      "verified_size_bytes": 4000000000
+      "verified_size_bytes": 4675263611
     },
     {
       "id": "trt-rtx",
@@ -172,7 +177,7 @@
         "linux-x86_64-py312": "runtime/locks/trt-rtx/linux-x86_64-py312.txt"
       },
       "no_deps": true,
-      "verified_size_bytes": 3000000000
+      "verified_size_bytes": 261096703
     }
   ],
   "legacy_cleanup": [

@@ -149,8 +149,50 @@ def render_runtime_summary(summary: RuntimeSummary | None) -> str:
     return "\n".join(lines)
 
 
+def _query_nvml_driver_version() -> str | None:
+    """Best-effort NVIDIA driver version from NVML via ctypes (no torch, no subprocess).
+
+    ``nvidia-smi`` is the primary probe. NVML reports the actual NVIDIA driver
+    version (e.g. ``620.85.02``); do not substitute ``cuDriverGetVersion`` here,
+    which returns the CUDA API version (e.g. ``13050``) rather than the driver.
+    """
+    try:
+        import ctypes
+        import sys
+    except Exception:
+        return None
+    library_name = "nvml.dll" if sys.platform == "win32" else "libnvidia-ml.so.1"
+    try:
+        library = ctypes.CDLL(library_name)
+    except Exception:
+        return None
+    try:
+        init = getattr(library, "nvmlInit_v2", None)
+        if init is None:
+            init = library.nvmlInit
+        if init() != 0:
+            return None
+        buffer = ctypes.create_string_buffer(80)
+        get_version = library.nvmlSystemGetDriverVersion
+        if get_version(buffer, len(buffer)) != 0:
+            return None
+        version = buffer.value.decode("utf-8", errors="ignore").strip()
+        return version or None
+    except Exception:
+        return None
+    finally:
+        try:
+            library.nvmlShutdown()
+        except Exception:
+            pass
+
+
 def query_driver_version() -> str | None:
-    """Best-effort NVIDIA driver version without importing torch or touching the network."""
+    """Best-effort NVIDIA driver version without importing torch or touching the network.
+
+    Prefers ``nvidia-smi`` and falls back to the NVML library through ctypes when
+    ``nvidia-smi`` is missing, fails or prints nothing.
+    """
     try:
         output = subprocess.check_output(
             ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
@@ -158,10 +200,12 @@ def query_driver_version() -> str | None:
             timeout=5,
             stderr=subprocess.DEVNULL,
         )
+        first = next((line.strip() for line in output.splitlines() if line.strip()), "")
     except Exception:
-        return None
-    first = next((line.strip() for line in output.splitlines() if line.strip()), "")
-    return first or None
+        first = ""
+    if first:
+        return first
+    return _query_nvml_driver_version()
 
 
 def build_host_probe(

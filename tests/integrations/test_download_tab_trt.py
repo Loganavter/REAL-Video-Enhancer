@@ -38,6 +38,7 @@ from src.runtime.select import HostProbe  # noqa: E402
 from src.ui.pages.download_page import (  # noqa: E402
     RuntimeSummary,
     format_download_size,
+    query_driver_version,
     render_runtime_summary,
     summarize_runtime,
 )
@@ -63,7 +64,7 @@ def _probe(**overrides):
         "python_version": "3.12.9",
         "gpu_vendors": frozenset({"nvidia"}),
         "compute_capability": (8, 6),
-        "driver_version": "550.54.15",
+        "driver_version": "595.45.04",
         "disk_free_bytes": 20_000_000_000,
     }
     data.update(overrides)
@@ -262,13 +263,13 @@ def test_selector_to_label_rendering_uses_manifest_label_and_size():
     summary = summarize_runtime(manifest, _probe(), FakeStatus())
     assert summary.channel_id == "pytorch-cuda-cu132"
     assert summary.channel_label == "PyTorch 2.15.0 CUDA 13.2"
-    assert summary.required_bytes == 10_000_000_000
+    assert summary.required_bytes == 6_036_877_382
     assert summary.installed is False
 
     text = render_runtime_summary(summary)
     assert "Detected GPU: NVIDIA (cc 8.6)" in text
     assert "Selected runtime: PyTorch 2.15.0 CUDA 13.2" in text
-    assert "Download size: 10.0 GB" in text
+    assert "Download size: 6.0 GB" in text
 
     installed = summarize_runtime(
         manifest, _probe(), FakeStatus(channels=("pytorch-cuda-cu132",))
@@ -306,7 +307,7 @@ def test_download_page_renders_summary_and_retranslates_without_combos(qapp, tmp
         text = page.runtimeSummaryLabel.text()
         assert "Detected GPU: NVIDIA" in text
         assert "Selected runtime: PyTorch 2.15.0 CUDA 13.2" in text
-        assert "Download size: 10.0 GB" in text
+        assert "Download size: 6.0 GB" in text
 
         i18n.configure_i18n("ru")
         page.retranslate("ru")
@@ -646,3 +647,207 @@ def test_tensorrt_tooltip_uses_live_probe_for_non_nvidia_host(tab_env):
     assert "unavailable" in button.tooltip.lower()
     assert "nvidia" in button.tooltip.lower()
     assert label.tooltip == button.tooltip
+
+
+# -- driver probe: nvidia-smi primary, NVML ctypes fallback ------------------------------------
+
+
+class FakeNvmlLibrary:
+    def __init__(
+        self,
+        *,
+        init="v2",
+        init_rc=0,
+        version=b"620.85.02",
+        version_rc=0,
+        get_error=None,
+        shutdown_error=None,
+    ):
+        self.init_calls = 0
+        self.buffers: list[int] = []
+        self.shutdown_calls = 0
+        self._init_rc = init_rc
+        self._version = version
+        self._version_rc = version_rc
+        self._get_error = get_error
+        self._shutdown_error = shutdown_error
+        if init == "v2":
+            self.nvmlInit_v2 = self._init
+        elif init == "v1":
+            self.nvmlInit = self._init
+
+    def _init(self):
+        self.init_calls += 1
+        return self._init_rc
+
+    def nvmlSystemGetDriverVersion(self, buffer, length):
+        self.buffers.append(length)
+        if self._get_error is not None:
+            raise self._get_error
+        if self._version is not None:
+            buffer.value = self._version
+        return self._version_rc
+
+    def nvmlShutdown(self):
+        self.shutdown_calls += 1
+        if self._shutdown_error is not None:
+            raise self._shutdown_error
+        return 0
+
+
+def _patch_nvml(monkeypatch, library, *, loaded=None):
+    import ctypes
+
+    def fake_cdll(name):
+        if loaded is not None:
+            loaded.append(name)
+        if isinstance(library, Exception):
+            raise library
+        return library
+
+    monkeypatch.setattr(ctypes, "CDLL", fake_cdll)
+
+
+def test_query_driver_version_prefers_nvidia_smi(monkeypatch):
+    import ctypes
+    import subprocess
+
+    calls = []
+
+    def fake_check_output(argv, **kwargs):
+        calls.append((list(argv), kwargs))
+        return " 550.54.15 \n"
+
+    monkeypatch.setattr(subprocess, "check_output", fake_check_output)
+    monkeypatch.setattr(
+        ctypes,
+        "CDLL",
+        lambda name: pytest.fail("NVML must not be queried when nvidia-smi succeeds"),
+    )
+    assert query_driver_version() == "550.54.15"
+    assert calls == [
+        (
+            ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+            {"text": True, "timeout": 5, "stderr": subprocess.DEVNULL},
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("platform", "library_name"),
+    [("linux", "libnvidia-ml.so.1"), ("win32", "nvml.dll")],
+)
+def test_query_driver_version_falls_back_to_nvml_on_smi_failure(
+    monkeypatch, platform, library_name
+):
+    import subprocess
+
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(
+        subprocess,
+        "check_output",
+        lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError("nvidia-smi")),
+    )
+    library = FakeNvmlLibrary()
+    loaded: list[str] = []
+    _patch_nvml(monkeypatch, library, loaded=loaded)
+
+    assert query_driver_version() == "620.85.02"
+    assert loaded == [library_name]
+    assert library.init_calls == 1
+    assert library.buffers == [80]
+    assert library.shutdown_calls == 1
+
+
+def test_query_driver_version_falls_back_to_nvml_on_empty_smi_output(monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(subprocess, "check_output", lambda *args, **kwargs: " \n\n")
+    library = FakeNvmlLibrary()
+    _patch_nvml(monkeypatch, library)
+
+    assert query_driver_version() == "620.85.02"
+    assert library.init_calls == 1
+    assert library.shutdown_calls == 1
+
+
+def test_query_driver_version_nvml_init_failure_returns_none(monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(
+        subprocess, "check_output", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("no smi"))
+    )
+    library = FakeNvmlLibrary(init_rc=1)
+    _patch_nvml(monkeypatch, library)
+
+    assert query_driver_version() is None
+    assert library.init_calls == 1
+    assert library.buffers == []
+    assert library.shutdown_calls == 1
+
+
+def test_query_driver_version_nvml_get_failure_returns_none_and_shuts_down(monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(
+        subprocess, "check_output", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("no smi"))
+    )
+    library = FakeNvmlLibrary(version_rc=2)
+    _patch_nvml(monkeypatch, library)
+
+    assert query_driver_version() is None
+    assert library.init_calls == 1
+    assert library.shutdown_calls == 1
+
+    raising = FakeNvmlLibrary(get_error=RuntimeError("nvml get failed"))
+    _patch_nvml(monkeypatch, raising)
+    assert query_driver_version() is None
+    assert raising.shutdown_calls == 1
+
+
+def test_query_driver_version_missing_nvml_library_returns_none(monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(
+        subprocess, "check_output", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("no smi"))
+    )
+    _patch_nvml(monkeypatch, OSError("libnvidia-ml.so.1 not found"))
+
+    assert query_driver_version() is None
+
+
+def test_query_driver_version_nvml_init_v1_fallback_and_empty_version(monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(
+        subprocess, "check_output", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("no smi"))
+    )
+    v1 = FakeNvmlLibrary(init="v1", version=b"595.45.04")
+    _patch_nvml(monkeypatch, v1)
+    assert query_driver_version() == "595.45.04"
+    assert v1.init_calls == 1
+    assert v1.shutdown_calls == 1
+
+    empty = FakeNvmlLibrary(version=b"   ")
+    _patch_nvml(monkeypatch, empty)
+    assert query_driver_version() is None
+    assert empty.init_calls == 1
+    assert empty.shutdown_calls == 1
+
+    missing_init = FakeNvmlLibrary(init="none")
+    _patch_nvml(monkeypatch, missing_init)
+    assert query_driver_version() is None
+    assert missing_init.shutdown_calls == 1
+
+
+def test_query_driver_version_nvml_shutdown_error_keeps_driver_version(monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(
+        subprocess, "check_output", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("no smi"))
+    )
+    library = FakeNvmlLibrary(shutdown_error=RuntimeError("shutdown failed"))
+    _patch_nvml(monkeypatch, library)
+
+    assert query_driver_version() == "620.85.02"
+    assert library.shutdown_calls == 1
