@@ -67,7 +67,6 @@ from ..pair import CommittedPair, Half, PairWriter
 from ..source_register import ResultPicture, SourcePicture
 from ...ui.widgets.playback_strip import rgba, strip_colours
 from .preview_renderer import (
-    OverlayLayer,
     PreviewDrawn,
     PreviewFrame,
     PreviewRenderer,
@@ -195,9 +194,6 @@ class VideoPreviewSurface(QRhiWidget):
         #: the store, so a second writer is a SECOND NAME here rather than a spelling the source scan cannot see.
         self.write_registry = decision.WriteRegistry()
         self._frame: QImage | None = None
-        #: Raster layers (preview bars) the host composited through this pane's RHI pass instead of Qt's raster
-        #: backing store; each one is an offscreen widget image, uploaded when its generation changes.
-        self._overlay_layers: tuple[OverlayLayer, ...] = ()
         #: The size of a planes picture (`set_frame_planes`): a YUV frame has no QImage, and the geometry/HUD must
         #: read its size from somewhere - this is that somewhere, and `set_frame(image)` clears it.
         self._planes_size: tuple[int, int] | None = None
@@ -857,13 +853,11 @@ class VideoPreviewSurface(QRhiWidget):
         # never per paint. It names the three numbers that decide whether an LMB flash can paint - what moment is on
         # screen, what generation the pane holds, and what the producer offered - so "the flash did nothing" is
         # answered from the file instead of a one-off probe.
-        decision = (why, snap_generation, self._painted_generation, bool(self._pair.cleared))
+        decision = (why, snap_moment, snap_generation, self._painted_generation, self.shown_moment())
         if decision != getattr(self, "_source_decision", None):
             self._source_decision = decision
             # `pane_moment` is the picture the pane ACCEPTED (`shown_moment()`); `snap`/`snap_gen` name the offered one.
-            # The moments are printed, not keyed: a steady stream of accepted sources at one generation is ONE
-            # decision, not one line per frame.
-            telemetry.event("source decision", why=why, pane_moment=self.shown_moment(),
+            telemetry.event("source decision", why=why, pane_moment=decision[4],
                             pane_gen=int(self._painted_generation), snap=snap_moment,
                             snap_gen=snap_generation, cleared=bool(self._pair.cleared))
         self._apply_source_picture(snapshot)
@@ -1269,37 +1263,6 @@ class VideoPreviewSurface(QRhiWidget):
         self._progress = (float(rendered), float(total), float(playhead), float(duration))
         if float(playhead) != float(previous_playhead):
             self._request_standing_original()
-
-    def set_overlay_layers(self, layers) -> None:
-        """Compose offscreen-rendered raster layers (the preview bars) above the picture in the RHI pass.
-
-        Each entry is ``(key, image, rect_in_widget_px, generation)``; the host hands a new generation whenever it
-        re-rendered that layer, and the renderer uploads only when the number moves. Composable layers keep the bars
-        out of Qt's raster backing store over a ``QRhiWidget``, where any child update repaints every widget in the
-        pane's rectangle (measured 2026-12-21: 25 fps vs 60 fps with the bars composited here).
-        """
-        converted = []
-        for key, image, rect, generation in layers:
-            converted.append(OverlayLayer(
-                key=str(key),
-                image=image,
-                mvp=tuple(self._mvp_floats(rect)),
-                generation=int(generation),
-            ))
-        old = self._overlay_layers
-        changed = len(converted) != len(old)
-        if not changed:
-            for before, after in zip(old, converted):
-                if (before.key != after.key or before.generation != after.generation
-                        or before.mvp != after.mvp
-                        or before.image.width() != after.image.width()
-                        or before.image.height() != after.image.height()):
-                    changed = True
-                    break
-        if not changed:
-            return
-        self._overlay_layers = tuple(converted)
-        self.update()
 
     def set_background_colour(self, colour) -> None:
         """The opaque colour the pane shows where no frame is drawn (the theme's picture surface).
@@ -2220,7 +2183,6 @@ class VideoPreviewSurface(QRhiWidget):
             viewport=(float(self.width()), float(self.height())),
             dpr=float(self.devicePixelRatioF() or 1.0),
             clear=self._opaque_clear(),
-            overlays=self._overlay_layers,
         )
 
     def _on_rhi_draw(self, drawn: PreviewDrawn) -> None:

@@ -193,20 +193,6 @@ class PreviewFrame:
     color_range: str | None = None
 
 
-@dataclass(frozen=True, eq=False)
-class OverlayLayer:
-    """One offscreen-rendered raster layer (a preview bar) composited into the RHI pass.
-
-    ``image`` is straight-alpha RGBA8888 in device pixels; ``mvp`` maps the shared unit quad to the layer's rect in
-    widget coordinates; ``generation`` increments whenever the controls recompose the layer, so the renderer uploads
-    only real changes. ``eq=False`` keeps dataclass equality from deep-comparing QImage buffers on every frame.
-    """
-    key: str
-    image: QImage
-    mvp: tuple[float, ...]
-    generation: int
-
-
 @dataclass(frozen=True)
 class PreviewScene:
     """One frame's draw description, computed entirely by the widget.
@@ -248,7 +234,6 @@ class PreviewScene:
     viewport: tuple[float, float]
     dpr: float
     clear: QColor
-    overlays: tuple[OverlayLayer, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -328,18 +313,6 @@ class PreviewRenderer:
         self._hud_bindings = None
         self._hud_pipeline = None
         self._hud_capacity = 0
-        #: RHI-composited raster layers (the preview bars when the controls opt in). Each layer has its own texture,
-        #: uniform buffer and SRB; one shared pipeline draws all of them with the frame shader's textured quad.
-        self._overlay_sampler = None
-        self._overlay_pipeline = None
-        self._overlay_textures: dict[str, QRhiTexture] = {}
-        self._overlay_uniforms: dict[str, QRhiBuffer] = {}
-        self._overlay_srbs: dict[str, object] = {}
-        self._overlay_sizes: dict[str, QSize] = {}
-        self._overlay_generations: dict[str, int] = {}
-        #: The mvp last written into each layer's dynamic uniform buffer: an unchanged-token layer reuses its
-        #: previous uniform write instead of queueing an identical one every frame.
-        self._overlay_mvps: dict[str, tuple[float, ...]] = {}
         #: Bounded cache of the level-2 `original upload` pixel sample, keyed by picture identity (cache key + size +
         #: format): a mode switch re-uploads the same QImage and reuses its sample instead of probing again.
         self._probe_cache: dict[tuple[int, int, int, str], str] = {}
@@ -428,120 +401,6 @@ class PreviewRenderer:
             return frame.image.size()
         return QSize(int(frame.width), int(frame.height))
 
-    # -- overlay resources -----------------------------------------------
-
-    def _destroy_overlay_layer(self, key: str) -> None:
-        for mapping in ("_overlay_srbs", "_overlay_uniforms", "_overlay_textures"):
-            item = getattr(self, mapping, {}).pop(key, None)
-            if item is not None:
-                try:
-                    item.destroy()
-                except Exception:
-                    pass
-        self._overlay_generations.pop(key, None)
-        self._overlay_sizes.pop(key, None)
-        self._overlay_mvps.pop(key, None)
-
-    def _build_overlay_pipeline(self, bindings) -> None:
-        rhi = self._rhi
-        layout = QRhiVertexInputLayout()
-        layout.setBindings([QRhiVertexInputBinding(4 * 4)])
-        layout.setAttributes([
-            QRhiVertexInputAttribute(0, 0, QRhiVertexInputAttribute.Format.Float2, 0),
-            QRhiVertexInputAttribute(0, 1, QRhiVertexInputAttribute.Format.Float2, 2 * 4),
-        ])
-        pipeline = rhi.newGraphicsPipeline()
-        pipeline.setShaderStages([
-            QRhiShaderStage(QRhiShaderStage.Type.Vertex, _shader("frame.vert.qsb")),
-            QRhiShaderStage(QRhiShaderStage.Type.Fragment, _shader("frame.frag.qsb")),
-        ])
-        pipeline.setVertexInputLayout(layout)
-        pipeline.setShaderResourceBindings(bindings)
-        pipeline.setRenderPassDescriptor(self._target.renderPassDescriptor())
-        pipeline.setFlags(QRhiGraphicsPipeline.Flag.UsesScissor)
-        pipeline.setDepthTest(False)
-        pipeline.setDepthWrite(False)
-        blend = QRhiGraphicsPipeline.TargetBlend()
-        blend.enable = True
-        blend.srcColor = QRhiGraphicsPipeline.BlendFactor.SrcAlpha
-        blend.dstColor = QRhiGraphicsPipeline.BlendFactor.OneMinusSrcAlpha
-        blend.srcAlpha = QRhiGraphicsPipeline.BlendFactor.One
-        blend.dstAlpha = QRhiGraphicsPipeline.BlendFactor.OneMinusSrcAlpha
-        pipeline.setTargetBlends([blend])
-        pipeline.create()
-        self._overlay_pipeline = pipeline
-
-    def _prepare_overlays(self, scene: PreviewScene, updates) -> list:
-        """Ensure overlay textures/SRBs and queue this frame's uploads/uniforms into the pass batch."""
-        layers = tuple(getattr(scene, "overlays", ()) or ())
-        if not layers or self._rhi is None:
-            return []
-        rhi = self._rhi
-        if self._overlay_sampler is None:
-            self._overlay_sampler = rhi.newSampler(
-                QRhiSampler.Filter.Linear, QRhiSampler.Filter.Linear, QRhiSampler.Filter.None_,
-                QRhiSampler.AddressMode.ClampToEdge, QRhiSampler.AddressMode.ClampToEdge)
-            self._overlay_sampler.create()
-        flags = (QRhiShaderResourceBinding.StageFlag.VertexStage
-                 | QRhiShaderResourceBinding.StageFlag.FragmentStage)
-        frag = QRhiShaderResourceBinding.StageFlag.FragmentStage
-        prepared = []
-        for layer in layers:
-            image = layer.image
-            if image is None or image.isNull() or image.width() < 1 or image.height() < 1:
-                continue
-            size = image.size()
-            changed = False
-            texture = self._overlay_textures.get(layer.key)
-            if texture is None or self._overlay_sizes.get(layer.key) != size:
-                self._destroy_overlay_layer(layer.key)
-                texture = rhi.newTexture(QRhiTexture.Format.RGBA8, size, 1,
-                                         QRhiTexture.Flag.UsedAsTransferSource)
-                if not texture.create():
-                    raise RuntimeError(f"overlay texture {size.width()}x{size.height()} was refused by QRhi")
-                uniforms = rhi.newBuffer(QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer, 64 + 16)
-                uniforms.create()
-                bindings = rhi.newShaderResourceBindings()
-                bindings.setBindings([
-                    QRhiShaderResourceBinding.uniformBuffer(0, flags, uniforms),
-                    QRhiShaderResourceBinding.sampledTexture(1, frag, texture, self._overlay_sampler),
-                ])
-                bindings.create()
-                self._overlay_textures[layer.key] = texture
-                self._overlay_uniforms[layer.key] = uniforms
-                self._overlay_srbs[layer.key] = bindings
-                self._overlay_sizes[layer.key] = size
-                self._overlay_generations.pop(layer.key, None)
-                if self._overlay_pipeline is not None:
-                    self._overlay_pipeline.destroy()
-                    self._overlay_pipeline = None
-                changed = True
-            generation = int(layer.generation)
-            if changed or self._overlay_generations.get(layer.key) != generation:
-                updates.uploadTexture(texture, image)
-                self._overlay_generations[layer.key] = generation
-            mvp = tuple(float(value) for value in layer.mvp)
-            if len(mvp) != 16:
-                mvp = (1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
-            if changed or self._overlay_mvps.get(layer.key) != mvp:
-                updates.updateDynamicBuffer(self._overlay_uniforms[layer.key], 0, 64 + 16,
-                                            _floats(list(mvp) + [1.0, 1.0, 1.0, 1.0]))
-                self._overlay_mvps[layer.key] = mvp
-            prepared.append(self._overlay_srbs[layer.key])
-        if prepared and self._overlay_pipeline is None:
-            self._build_overlay_pipeline(prepared[0])
-        return prepared
-
-    def _draw_overlays(self, command_buffer, prepared, target) -> None:
-        if not prepared or self._overlay_pipeline is None:
-            return
-        command_buffer.setGraphicsPipeline(self._overlay_pipeline)
-        command_buffer.setScissor(QRhiScissor(0, 0, target.pixelSize().width(), target.pixelSize().height()))
-        command_buffer.setVertexInput(0, [(self._vertices, 0)])
-        for bindings in prepared:
-            command_buffer.setShaderResources(bindings)
-            command_buffer.draw(6)
-
     # -- lifetime --------------------------------------------------------
 
     def initialize(self, command_buffer, rhi, target: QRhiRenderTarget | None) -> bool:
@@ -574,18 +433,6 @@ class PreviewRenderer:
 
     def release(self) -> None:
         """Destroy every QRhi object. Idempotent: the names stay (as None) for the next `initialize`."""
-        for key in list(getattr(self, "_overlay_textures", {})):
-            self._destroy_overlay_layer(key)
-        for attr in ("_overlay_pipeline", "_overlay_sampler"):
-            item = getattr(self, attr, None)
-            if item is not None:
-                try:
-                    item.destroy()
-                except Exception:
-                    pass
-                setattr(self, attr, None)
-        for mapping in ("_overlay_generations", "_overlay_sizes", "_overlay_mvps"):
-            getattr(self, mapping, {}).clear()
         for attr in ("_plane_textures", "_original_plane_textures"):
             self._destroy_textures(getattr(self, attr, None))
             setattr(self, attr, None)
@@ -634,24 +481,6 @@ class PreviewRenderer:
             # Nothing to show yet: an OPAQUE clear on EVERY render, so the pane reads as an empty plate rather than a
             # hole. It used to clear once (`_cleared_empty`) - a latch that is false on the next paint, which leaves the
             # region undrawn after any repaint and shows the window behind it (the "transparent at any sneeze" half).
-            overlays = tuple(getattr(scene, "overlays", ()) or ())
-            if overlays:
-                if self._deferred or self._rhi is None:
-                    self._rhi = scene.rhi
-                    self.release()
-                    if self._rhi is None:
-                        return
-                    self._create_resources(command_buffer)
-                updates = self._rhi.nextResourceUpdateBatch()
-                prepared = self._prepare_overlays(scene, updates)
-                pass_started = time.perf_counter()
-                command_buffer.beginPass(target, scene.clear, QRhiDepthStencilClearValue(1.0, 0), updates)
-                command_buffer.setViewport(QRhiViewport(0, 0, target.pixelSize().width(), target.pixelSize().height()))
-                self._draw_overlays(command_buffer, prepared, target)
-                command_buffer.endPass()
-                telemetry.note_paint(pass_ms=(time.perf_counter() - pass_started) * 1000.0)
-                telemetry.maybe_stats()
-                return
             pass_started = time.perf_counter()
             command_buffer.beginPass(target, scene.clear, QRhiDepthStencilClearValue(1.0, 0))
             command_buffer.endPass()
@@ -723,7 +552,6 @@ class PreviewRenderer:
                                         _floats([float(scene.viewport[0]), float(scene.viewport[1]),
                                                  float(scene.dpr), 0.0]))
             updates.updateDynamicBuffer(self._hud_buffer, 0, len(hud_vertices) * 4, _floats(hud_vertices))
-        overlays = self._prepare_overlays(scene, updates)
         pass_started = time.perf_counter()
         command_buffer.beginPass(target, scene.clear, QRhiDepthStencilClearValue(1.0, 0), updates)
         command_buffer.setGraphicsPipeline(pipeline)
@@ -741,7 +569,6 @@ class PreviewRenderer:
             command_buffer.setShaderResources(self._hud_bindings)
             command_buffer.setVertexInput(0, [(self._hud_buffer, 0)])
             command_buffer.draw(len(hud_vertices) // 6)
-        self._draw_overlays(command_buffer, overlays, target)
         command_buffer.endPass()
         pass_ms = (time.perf_counter() - pass_started) * 1000.0
         # The LAST step, named: a press is one line (the original it put on screen, plus the result it stands over);
@@ -791,7 +618,6 @@ class PreviewRenderer:
                                         _floats([float(scene.viewport[0]), float(scene.viewport[1]),
                                                  float(scene.dpr), 0.0]))
             updates.updateDynamicBuffer(self._hud_buffer, 0, len(hud_vertices) * 4, _floats(hud_vertices))
-        overlays = self._prepare_overlays(scene, updates)
         pass_started = time.perf_counter()
         command_buffer.beginPass(target, scene.clear, QRhiDepthStencilClearValue(1.0, 0), updates)
         command_buffer.setViewport(QRhiViewport(0, 0, target.pixelSize().width(), target.pixelSize().height()))
@@ -810,7 +636,6 @@ class PreviewRenderer:
             command_buffer.setShaderResources(self._hud_bindings)
             command_buffer.setVertexInput(0, [(self._hud_buffer, 0)])
             command_buffer.draw(len(hud_vertices) // 6)
-        self._draw_overlays(command_buffer, overlays, target)
         command_buffer.endPass()
         pass_ms = (time.perf_counter() - pass_started) * 1000.0
         self._note_draw(PreviewDrawn(mode=self._mode, half="original", drew_original=True,
@@ -912,7 +737,6 @@ class PreviewRenderer:
                                         _floats([float(scene.viewport[0]), float(scene.viewport[1]),
                                                  float(scene.dpr), 0.0]))
             updates.updateDynamicBuffer(self._hud_buffer, 0, len(hud_vertices) * 4, _floats(hud_vertices))
-        overlays = self._prepare_overlays(scene, updates)
         pass_started = time.perf_counter()
         command_buffer.beginPass(target, scene.clear, QRhiDepthStencilClearValue(1.0, 0), updates)
         command_buffer.setViewport(QRhiViewport(0, 0, target.pixelSize().width(), target.pixelSize().height()))
@@ -946,7 +770,6 @@ class PreviewRenderer:
             command_buffer.setShaderResources(self._hud_bindings)
             command_buffer.setVertexInput(0, [(self._hud_buffer, 0)])
             command_buffer.draw(len(hud_vertices) // 6)
-        self._draw_overlays(command_buffer, overlays, target)
         command_buffer.endPass()
         pass_ms = (time.perf_counter() - pass_started) * 1000.0
         # Both halves in one pass: one line names both pictures (a new original always, every paint at level 2). The
@@ -1240,14 +1063,13 @@ class PreviewRenderer:
         upload possible at all (`uploadTexture(texture, QImage)` would have to invent a QImage format for a 16-bit
         single-channel picture). Three entries, one `uploadTexture` call each, all in the ONE batch the pass consumes.
 
-        An owned immutable `bytes` plane (directly, or through a full read-only `memoryview` over it) is handed to the
-        description WITHOUT a second copy - QRhi holds the immutable object until the pass runs. Any other buffer
-        (PyAV plane objects, bytearray, sliced/partial/writable views) keeps the existing single `bytes()` copy.
+        `bytes(plane)` is the batch's own copy - QRhi stores the data until the pass runs - and it is the ONLY copy in
+        this path: no numpy array, no QImage, no `convertToFormat`, no scaler pass.
         """
         if textures is None:
             return
         for texture, plane, stride in zip(textures, frame.planes, frame.strides):
-            description = QRhiTextureSubresourceUploadDescription(_plane_upload_bytes(plane))
+            description = QRhiTextureSubresourceUploadDescription(bytes(plane))
             description.setDataStride(int(stride))
             updates.uploadTexture(
                 texture, QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, description)))
@@ -1441,28 +1263,6 @@ class PreviewRenderer:
         bottom = min(float(pixels.height()), rect.bottom() * dpr)
         command_buffer.setScissor(QRhiScissor(int(left), int(top),
                                              max(0, int(right - left)), max(0, int(bottom - top))))
-
-
-def _plane_upload_bytes(plane):
-    """The buffer to hand QRhi for one plane: the owned `bytes` object itself when it already is one.
-
-    A `bytes` plane is immutable and owned by the caller, so no copy is needed. A `memoryview` is unwrapped to its
-    backing `bytes` only when it is a full, contiguous, read-only 1-D byte view of the ENTIRE backing object; PyAV
-    plane buffers, bytearray, writable views, casts/multi-dimensional views and sliced/partial views keep the single
-    `bytes()` copy the upload batch expects.
-    """
-    if isinstance(plane, bytes):
-        return plane
-    if isinstance(plane, memoryview):
-        backing = plane.obj
-        if (isinstance(backing, bytes)
-                and plane.readonly
-                and plane.ndim == 1
-                and plane.format == "B"
-                and plane.c_contiguous
-                and plane.nbytes == len(backing)):
-            return backing
-    return bytes(plane)
 
 
 def _null_picture(frame: PreviewFrame) -> bool:

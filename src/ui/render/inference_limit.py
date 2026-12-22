@@ -39,9 +39,6 @@ THREAD_ENV_KEYS = (
     "NUMEXPR_NUM_THREADS",
     "VECLIB_MAXIMUM_THREADS",
 )
-#: The CPU video encoder's thread budget (read by the backend's ffmpeg writer). `0` disables the cap; an unset,
-#: empty or unparseable value falls back to the computed default.
-ENCODER_THREADS_ENV = "RVE_ENCODER_THREADS"
 
 
 def cpu_percent() -> int:
@@ -71,60 +68,10 @@ def thread_cap(cpu_count: int | None = None, percent: int | None = None) -> int:
     return max(1, min(count - 1, round(count * share / 100)))
 
 
-def _parse_encoder_threads(raw) -> int | None:
-    """The explicit encoder thread value in *raw*, or None when unset, empty, invalid or negative.
-
-    `0` is a valid explicit value here: it disables the encoder cap.
-    """
-    if raw is None:
-        return None
-    text = str(raw).strip()
-    if not text:
-        return None
-    try:
-        value = int(text)
-    except (TypeError, ValueError):
-        return None
-    if value < 0:
-        return None
-    return value
-
-
-def _default_encoder_thread_cap(cpu_count: int) -> int:
-    count = max(1, int(cpu_count))
-    if count <= 1:
-        return 1
-    return max(1, min(count - 1, count // 2 + 1))
-
-
-def encoder_thread_cap(cpu_count: int | None = None) -> int:
-    """How many threads a CPU video encoder (ffmpeg) may use; `0` means the cap is disabled.
-
-    The default for N logical CPUs (N > 1) is `max(1, min(N - 1, N // 2 + 1))` - at least one logical CPU stays
-    free for the UI and the encoder is kept off the whole machine (12 -> 7, 8 -> 5, 4 -> 3, 2 -> 1, 1 -> 1).
-
-    `RVE_ENCODER_THREADS` overrides the default:
-    * unset, empty or unparseable => the computed default;
-    * a positive integer => that value, clamped to 1..N;
-    * `0` => the cap is disabled and the helper returns `0`; consumers then add no `-threads` option.
-    """
-    count = max(1, int(cpu_count if cpu_count is not None else (os.cpu_count() or 1)))
-    explicit = _parse_encoder_threads(os.environ.get(ENCODER_THREADS_ENV))
-    if explicit is None:
-        return _default_encoder_thread_cap(count)
-    if explicit == 0:
-        return 0
-    return max(1, min(count, explicit))
-
-
 def backend_environment(base: Mapping[str, str] | None = None, cap: int | None = None) -> dict[str, str]:
     """`os.environ` (or *base*) with the thread pools capped, keeping any value the user set LOWER than the cap.
 
     A user's `OMP_NUM_THREADS=4` must survive on a 32-core machine: the cap is a ceiling, not an assignment.
-
-    The CPU video encoder's `RVE_ENCODER_THREADS` budget is propagated too: a valid explicit value already in the
-    environment (a positive integer or `0` to disable the cap) is preserved, anything else is replaced by the
-    computed default as a decimal string. The backend passes this environment on to ffmpeg unchanged.
     """
     env = dict(os.environ if base is None else base)
     ceiling = thread_cap() if cap is None else max(1, int(cap))
@@ -133,8 +80,6 @@ def backend_environment(base: Mapping[str, str] | None = None, cap: int | None =
         if current.isdigit() and int(current) <= ceiling:
             continue
         env[key] = str(ceiling)
-    if _parse_encoder_threads(env.get(ENCODER_THREADS_ENV)) is None:
-        env[ENCODER_THREADS_ENV] = str(_default_encoder_thread_cap(os.cpu_count() or 1))
     return env
 
 
