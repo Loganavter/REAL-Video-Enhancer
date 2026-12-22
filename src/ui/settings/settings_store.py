@@ -295,8 +295,6 @@ class Settings:
             "auto_border_cropping": "False",
             "video_container": "mkv",
             "video_pixel_format": "yuv420p",
-            "pytorch_version": "2.9.0",
-            "pytorch_backend": "CUDA",
             "auto_hdr_mode": "True",
             "quality_preset": "best",
             # GPU air: pause after each frame for this share of its processing time (0 = off). Backend-side
@@ -416,8 +414,6 @@ class Settings:
             "auto_border_cropping": ("True", "False"),
             "video_container": ("mkv", "mp4", "mov", "webm", "avi"),
             "video_pixel_format": "ANY",
-            "pytorch_version": ("2.9.0", "2.8.0", "2.6.0", "2.15.0"),
-            "pytorch_backend": "ANY",
             "auto_hdr_mode": ("True", "False"),
             "quality_preset": ("best", "fast"),
             "gpu_yield_percent": ("0", "5", "10", "20"),

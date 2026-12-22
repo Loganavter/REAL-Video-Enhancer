@@ -66,8 +66,6 @@ SETTINGS_BYTES = ('precision,auto\n'
  'auto_border_cropping,False\n'
  'video_container,mkv\n'
  'video_pixel_format,yuv420p\n'
- 'pytorch_version,2.9.0\n'
- 'pytorch_backend,CUDA\n'
  'auto_hdr_mode,True\n'
  'quality_preset,best\n'
  'gpu_yield_percent,5\n'
@@ -213,11 +211,42 @@ def test_the_defaults_are_what_the_settings_page_expects(tmp_path):
         assert key in settings.allowedSettings
 
 
-def test_torch_2_15_is_an_allowed_pytorch_version(tmp_path):
-    """Torch2_15 is selectable and persists, while the golden default stays 2.9.0."""
+def test_retired_pytorch_selector_keys_are_gone_and_old_files_load_and_ignore_them(tmp_path):
+    """W3B contract #1: the selector keys leave the store; an old settings.txt still opens cleanly.
+
+    The old file carried `pytorch_version`/`pytorch_backend` next to the known rows. They are ignored
+    (never merged into `settings`, never written back) while every known value loads unchanged.
+    """
     settings = make(tmp_path)
-    assert "2.15.0" in settings.allowedSettings["pytorch_version"]
-    settings.writeSetting("pytorch_version", "2.15.0")
-    assert "pytorch_version,2.15.0\n" in read(tmp_path)
-    assert make(tmp_path).settings["pytorch_version"] == "2.15.0"
-    assert settings.defaultSettings["pytorch_version"] == "2.9.0"
+    assert "pytorch_version" not in settings.defaultSettings
+    assert "pytorch_backend" not in settings.defaultSettings
+    assert "pytorch_version" not in settings.allowedSettings
+    assert "pytorch_backend" not in settings.allowedSettings
+
+    legacy_path = tmp_path / "legacy_settings.txt"
+    legacy_path.write_text(
+        "precision,float16\n"
+        "video_container,mp4\n"
+        "pytorch_version,2.9.0\n"
+        "pytorch_backend,CUDA\n"
+        "language,ru\n",
+        encoding="utf-8",
+    )
+    loaded = Settings(settings_file=str(legacy_path), default_output_folder="/fixed/Videos")
+    assert loaded.readError is None
+    assert loaded.invalidValues == set()
+    assert loaded.settings["precision"] == "float16"
+    assert loaded.settings["video_container"] == "mp4"
+    assert loaded.settings["language"] == "ru"
+    assert "pytorch_version" not in loaded.settings
+    assert "pytorch_backend" not in loaded.settings
+    assert {"pytorch_version", "pytorch_backend"} <= loaded.ignoredKeys
+
+    # Writing the file back omits the retired keys and keeps the loaded known values.
+    loaded.writeOutCurrentSettings()
+    rewritten = legacy_path.read_text(encoding="utf-8")
+    assert "pytorch_version" not in rewritten
+    assert "pytorch_backend" not in rewritten
+    assert "precision,float16\n" in rewritten
+    assert "video_container,mp4\n" in rewritten
+    assert "language,ru\n" in rewritten

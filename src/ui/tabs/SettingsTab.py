@@ -1531,8 +1531,6 @@ class SettingsTab:
             ControlFact("auto_border_cropping", ph.output.auto_border_cropping, _checked),
             ControlFact("video_container", ph.encoder.video_container, _text),
             ControlFact("video_pixel_format", ph.encoder.video_pixel_format, _text),
-            ControlFact("pytorch_version", ph.download.pytorch_version, _text),
-            ControlFact("pytorch_backend", ph.download.pytorch_backend, _text),
             ControlFact("dynamic_tensorrt_engine", ph.render_settings.dynamic_tensorrt_engine, _checked),
             ControlFact("preflight", ph.render_settings.preflight, _data),
             ControlFact("auto_hdr_mode", ph.render_settings.auto_hdr_mode, _checked),
@@ -1670,12 +1668,6 @@ class SettingsTab:
         if depth_warning_switch is not None:
             depth_warning_switch.setChecked(
                 str(self.settings.settings.get("pixel_format_depth_warning", "True")) == "True")
-        self.page_handles.download.pytorch_version.setCurrentText(
-            self.settings.settings["pytorch_version"]
-        )
-        self.page_handles.download.pytorch_backend.setCurrentText(
-            self.settings.settings["pytorch_backend"]
-        )
         self.page_handles.render_settings.dynamic_tensorrt_engine.setChecked(
             self.settings.settings["dynamic_tensorrt_engine"] == "True"
         )
