@@ -1,7 +1,7 @@
 import json
 import os
 
-from .constants import BACKEND_PATH, PYTHON_EXECUTABLE_PATH
+from .constants import BACKEND_PATH, CWD, PYTHON_EXECUTABLE_PATH
 
 
 class BackendHandler:
@@ -74,22 +74,36 @@ class BackendHandler:
         return backends, output
 
     @staticmethod
+    def _path_stamp(path: str) -> str:
+        try:
+            stat = os.stat(path)
+            return f"{stat.st_mtime_ns}:{stat.st_size}"
+        except OSError:
+            return "missing"
+
+    @staticmethod
     def _backend_stamp() -> str:
         """What the cached backend list depends on: entry point, interpreter and installed packages.
 
         The portable interpreter's mtime/size do not change when `pip install torch` finishes, so a probe
         cached while the backend deps were still being installed used to stay "no backends" forever.
+
+        The interpreter lives at `<prefix>/bin/python3` on POSIX and `<prefix>/python.exe` on Windows,
+        so the packages sit under the PREFIX, not beside `bin`: the old `dirname(PYTHON_EXECUTABLE_PATH)`
+        made the site-packages entry `.../bin/lib/...` and the stamp recorded "missing" forever. That is
+        why an uninstall kept reading `backends.json` with the old PyTorch/TensorRT report and the UI kept
+        saying everything was installed (measured 2026-12-22). TensorRT stacks install with
+        `--target <app>/vendor`, outside site-packages, so the vendor roots are part of the stamp too.
         """
-        parts = []
-        for path in (os.path.join(BACKEND_PATH, "rve-backend.py"), PYTHON_EXECUTABLE_PATH):
-            try:
-                stat = os.stat(path)
-                parts.append(f"{stat.st_mtime_ns}:{stat.st_size}")
-            except OSError:
-                parts.append("missing")
-        root = os.path.dirname(PYTHON_EXECUTABLE_PATH)
-        site_packages = [os.path.join(root, "Lib", "site-packages")]
-        lib_dir = os.path.join(root, "lib")
+        parts = [
+            BackendHandler._path_stamp(os.path.join(BACKEND_PATH, "rve-backend.py")),
+            BackendHandler._path_stamp(PYTHON_EXECUTABLE_PATH),
+        ]
+        prefix = os.path.dirname(PYTHON_EXECUTABLE_PATH)
+        if os.path.basename(prefix).lower() in ("bin", "scripts"):
+            prefix = os.path.dirname(prefix)
+        site_packages = [os.path.join(prefix, "Lib", "site-packages")]
+        lib_dir = os.path.join(prefix, "lib")
         if os.path.isdir(lib_dir):
             try:
                 site_packages += [
@@ -100,11 +114,14 @@ class BackendHandler:
             except OSError:
                 pass
         for path in site_packages:
-            try:
-                stat = os.stat(path)
-                parts.append(f"{stat.st_mtime_ns}:{stat.st_size}")
-            except OSError:
-                parts.append("missing")
+            parts.append(BackendHandler._path_stamp(path))
+        vendor = os.path.join(CWD, "vendor")
+        parts.append(BackendHandler._path_stamp(vendor))
+        try:
+            for name in sorted(os.listdir(vendor)):
+                parts.append(f"{name}:{BackendHandler._path_stamp(os.path.join(vendor, name))}")
+        except OSError:
+            pass
         return "|".join(parts)
 
     @staticmethod

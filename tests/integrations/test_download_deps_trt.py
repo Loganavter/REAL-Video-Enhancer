@@ -137,22 +137,44 @@ def test_tensorrt_uninstall_removes_both_vendor_roots_and_never_shared_packages(
     deps, popup, _ = stand
 
     def fail_pip(*_args, **_kwargs):
-        pytest.fail("TensorRT uninstall must not call pip/uninstall shared packages")
+        pytest.fail("TensorRT uninstall must not call pip uninstall on shared packages")
 
     monkeypatch.setattr(deps, "pip", fail_pip)
 
     assert deps.downloadPythonDeps("tensorrt", "2.15.0", "0.29.1", "+cu132", False) == 0
 
+    all_commands = [command for _title, command, _ in popup.calls]
+    assert len(all_commands) == 3, all_commands
     commands = _commands(popup)
     assert len(commands) == 2, commands
     assert commands[0] == TrtStacks.uninstall_argv("standard", "/opt/rve/python/bin/python3", "/opt/rve")
     assert commands[1] == TrtStacks.uninstall_argv("rtx", "/opt/rve/python/bin/python3", "/opt/rve")
     assert commands[0][-1] == os.path.join("/opt/rve", "vendor", "trt-standard-2.15.0")
     assert commands[1][-1] == os.path.join("/opt/rve", "vendor", "trt-rtx-2.15.0")
-    joined = "\n".join(" ".join(command) for command in commands)
-    for shared in ("safetensors", "einops", "torch=="):
-        assert shared not in joined
-    assert not any(call_title == "Purging Cache" for call_title, _, _ in popup.calls)
+    legacy = all_commands[2]
+    assert legacy[:6] == ["/opt/rve/python/bin/python3", "-m", "pip", "uninstall", "-q", "-y"]
+    named = legacy[6:]
+    assert set(TrtStacks.LEGACY_SITE_PACKAGES) <= set(named), "legacy TensorRT packages must be removed"
+    for shared in ("torch", "safetensors", "einops"):
+        assert shared not in named, f"legacy TensorRT removal must not name shared {shared}"
+    assert not any(title == "Purging Cache" for title, _, _ in popup.calls)
+
+
+def test_torch_uninstall_removes_torchvision_and_does_not_purge_the_cache(stand):
+    deps, popup, _ = stand
+
+    assert deps.downloadPythonDeps("torch", "2.9.0", "0.24.0", "+cu130", False) == 0
+
+    commands = _commands(popup)
+    assert len(commands) == 1, commands
+    command = commands[0]
+    assert command[:5] == ["/opt/rve/python/bin/python3", "-m", "pip", "uninstall", "-y"]
+    for package in ("torch==2.9.0+cu130", "torchvision==0.24.0+cu130",
+                    "safetensors==0.5.3", "einops==0.8.1", "cupy-cuda12x==13.3.0"):
+        assert package in command, f"{package} missing from uninstall list"
+    assert not any(title == "Purging Cache" for title, _, _ in popup.calls), (
+        "a pip cache purge after uninstall just errors when the cache is disabled"
+    )
 
 
 def test_cupy_dependency_is_installed_for_cuda_torch_and_not_for_rocm_or_xpu(stand):
