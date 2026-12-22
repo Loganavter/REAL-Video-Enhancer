@@ -145,7 +145,7 @@ def models_tree(tmp_path, monkeypatch):
     import os as _os
 
     monkeypatch.setattr(ModelHandler, "_probe_model_scales",
-                        lambda paths: {_os.path.realpath(p): (0, "") for p in paths})
+                        lambda paths: {_os.path.realpath(p): (0, "", "") for p in paths})
     previous = dict(ModelHandler.totalModels)
     ModelHandler.rescanCustomModels()
     try:
@@ -478,10 +478,12 @@ def test_one_reader_answers_what_a_model_IS(models_tree, monkeypatch):
         handle.write(b"not a real model")
     monkeypatch.setattr(ModelHandler, "_probe_model_scale", lambda path: (2, ""))
     monkeypatch.setattr(ModelHandler, "_probe_model_scales",
-                        lambda paths: {os.path.realpath(p): (2, "") for p in paths})
+                        lambda paths: {os.path.realpath(p): (2, "RealESRGAN Compact", "") for p in paths})
     ModelHandler.rescanCustomModels()
     measured = ModelHandler.model_facts("upscale", "2x-Custom-Anime(1).pth", "pytorch (cuda)")
     assert measured is not None and measured.source == "probe" and measured.scale == 2
+    assert measured.arch == "custom", "the render path still needs the custom directory sentinel"
+    assert measured.architecture == "RealESRGAN Compact"
 
     # Nothing could measure it: `unknown`, never the historical 4.
     unknown_path = os.path.join(str(models_tree), "mystery.pth")
@@ -489,10 +491,11 @@ def test_one_reader_answers_what_a_model_IS(models_tree, monkeypatch):
         handle.write(b"not a model")
     monkeypatch.setattr(ModelHandler, "_probe_model_scale", lambda path: (0, "UnsupportedModelError: ?"))
     monkeypatch.setattr(ModelHandler, "_probe_model_scales",
-                        lambda paths: {os.path.realpath(p): (0, "UnsupportedModelError: ?") for p in paths})
+                        lambda paths: {os.path.realpath(p): (0, "", "UnsupportedModelError: ?") for p in paths})
     ModelHandler.rescanCustomModels()
     unknown = ModelHandler.model_facts("upscale", "mystery.pth", "pytorch (cuda)")
     assert unknown is not None and unknown.source == "unknown" and unknown.scale == 0
+    assert unknown.architecture == ""
 
     # A name no catalogue holds is None, not a made-up entry.
     assert ModelHandler.model_facts("upscale", "nothing-like-this.pth", "pytorch (cuda)") is None

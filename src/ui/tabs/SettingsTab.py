@@ -16,6 +16,11 @@ from ...media.video_probe import is_probeable_input, source_bit_depth
 from ..widgets.combo_depth_warning import ComboDepthWarning, depth_warning_state
 from ..pages.handles import WindowHandles
 from ..pages.encoder_options import populate_video_encoder_speed, populate_video_tune
+from ..quality_preset import (
+    QualityPresetAvailability,
+    quality_preset_applicability,
+    upscale_model_architecture,
+)
 from ..text import i18n
 from ..files import output_path
 
@@ -166,55 +171,122 @@ def applyQualityPresetTooltip(comboBox, extra: str = "") -> None:
     comboBox.setToolTip(text)
 
 
-def hide_int8_preset_if_unsupported(parent, settings) -> None:
-    """Remove Fast when this card cannot run the int8 body, and say why in the tooltip.
+def _quality_preset_card_availability(parent) -> tuple[bool, str]:
+    """Card/Triton probe cached per window: it shells out to nvidia-smi/torch and never changes mid-run."""
+    cached = getattr(parent, "_int8_card_availability", None)
+    if cached is None:
+        from ..system.GPUDetect import int8_body_available
 
-    Hiding beats disabling: a greyed-out option invites the user to hunt for a way to enable it, and there is none -
-    the kernels need int8 tensor cores (compute capability 7.5, Turing and later). The setting is clamped to Best
-    so a machine that moves between cards cannot keep a value the combo no longer offers.
+        cached = int8_body_available()
+        try:
+            setattr(parent, "_int8_card_availability", cached)
+        except Exception:
+            pass
+    return cached
+
+
+def _quality_preset_live_context(parent) -> tuple[str, bool] | None:
+    """(selected upscale model architecture, tiling enabled) from the live page controls when present."""
+    handles = getattr(parent, "page_handles", None)
+    general = getattr(handles, "general", None)
+    model_combo = getattr(general, "upscaleModelComboBox", None)
+    backend_combo = getattr(general, "backendComboBox", None)
+    if model_combo is None or backend_combo is None:
+        return None
+    advanced = getattr(handles, "advanced", None)
+    tiling = getattr(advanced, "tilingCheckBox", None)
+    backend = str(backend_combo.currentText() or "")
+    model_name = str(model_combo.currentText() or "")
+    architecture = upscale_model_architecture(model_name, backend)
+    tiling_enabled = bool(tiling.isChecked()) if tiling is not None else False
+    return architecture, tiling_enabled
+
+
+def apply_quality_preset_applicability(parent, settings) -> tuple[bool, str]:
+    """THE single applicability pass for the Fast/Best row: visibility, clamp, tooltip and log.
+
+    The row is hidden whenever the quality preset cannot change the render (card lacks int8 support,
+    non-PyTorch/TensorRT backend, tiling on, non-Compact/unknown model architecture), and ``fast`` is
+    clamped to ``best`` so the stored value the command reads never disagrees with the visible row.
+    On a card that cannot run the int8 body at all, the Fast item is also removed (existing contract).
     """
-    combo = parent.page_handles.general.qualityPresetComboBox
-    row = getattr(parent.page_handles.general, "qualityPresetRow", None)
-    from ..system.GPUDetect import int8_body_available
-    available, reason = int8_body_available()
-    if available:
-        # A card that CAN run int8 gets the picker back (a language or theme switch re-runs this pass, and a settings
-        # page rebuilt on the same window must not stay hidden from an earlier probe).
-        if row is not None:
-            row.setVisible(True)
-        log(f"quality preset: Fast (int8) available - {reason}")
-        return
-    # The key, never the label: the item's text is translated ("Быстрое" under `ru`), so `findText("Fast")` missed it
-    # on the one translated language - the int8 preset stayed offered, the log said it was hidden, and the stored key
-    # was rewritten to `best` while the combo still showed Fast (settings audit, 2026-11-27).
-    index = combo.findData("fast")
-    removed = index >= 0
-    if removed:
-        combo.removeItem(index)
-    # HYDE THE WHOLE ROW, not just the item. A picker left with one choice ("Best") is a control that cannot do
-    # anything: it invites the user to look for Fast and tells them nothing when they do not find it. The row carries
-    # the caption, the spacer and the combo, so hiding it leaves the settings page without a quality choice on a card
-    # where there is none - which is the honest state, and the reason lives in the log (measured 2026-12-08).
+    general = parent.page_handles.general
+    combo = general.qualityPresetComboBox
+    row = getattr(general, "qualityPresetRow", None)
+    card_available, card_reason = _quality_preset_card_availability(parent)
+
+    backend_combo = getattr(general, "backendComboBox", None)
+    backend = str(backend_combo.currentText() or "") if backend_combo is not None else ""
+    if card_available:
+        live = _quality_preset_live_context(parent)
+        if live is None:
+            availability = QualityPresetAvailability(True, "")
+        else:
+            architecture, tiling_enabled = live
+            availability = quality_preset_applicability(
+                card_available=True,
+                card_reason=card_reason,
+                backend=backend,
+                architecture=architecture,
+                tiling_enabled=tiling_enabled,
+            )
+    else:
+        availability = QualityPresetAvailability(False, card_reason)
+    available, reason = availability.available, availability.reason
+
+    removed = False
+    if not card_available:
+        # The key, never the label: the item's text is translated ("Быстрое" under `ru`), so `findText("Fast")` missed
+        # it on the one translated language (settings audit, 2026-11-27).
+        index = combo.findData("fast")
+        removed = index >= 0
+        if removed:
+            combo.removeItem(index)
     if row is not None:
-        row.setVisible(False)
-    # Say what happened, not what the branch intended: a card that never offered Fast has nothing to remove, and a log
-    # line that says "hidden" for it claims a removal that did not happen (the test that caught this existed before the
-    # row-hiding change and was red on the branch that added it).
-    if removed:
-        log(f"quality preset: Fast (int8) removed and the row is hidden on this card (int8 unavailable: {reason})")
+        row.setVisible(available)
+    if not available:
+        if settings.settings.get("quality_preset") == "fast":
+            settings.writeSetting("quality_preset", "best")
+        if combo.currentData() != "best":
+            best = combo.findData("best")
+            combo.setCurrentIndex(0 if best < 0 else best)
+        if not card_available:
+            if "Triton" in reason:
+                extra = ("Not offered: the Fast preset needs Triton in the backend Python. "
+                         "Install the PyTorch/CUDA dependencies on the Download page.")
+            else:
+                extra = ("Not offered on this card: it needs an NVIDIA card whose int8 tensor cores our kernels can "
+                         "target (Ampere / RTX 30-series or newer).")
+        else:
+            extra = f"Not offered: {reason}."
+        applyQualityPresetTooltip(combo, extra=extra)
     else:
-        log(f"quality preset: not offered on this card (int8 unavailable: {reason}); no preset was removed")
-    if settings.settings.get("quality_preset") == "fast":
-        settings.writeSetting("quality_preset", "best")
-        best = combo.findData("best")
-        combo.setCurrentIndex(0 if best < 0 else best)
-    if "Triton" in reason:
-        extra = ("Not offered: the Fast preset needs Triton in the backend Python. "
-                 "Install the PyTorch/CUDA dependencies on the Download page.")
-    else:
-        extra = ("Not offered on this card: it needs an NVIDIA card whose int8 tensor cores our kernels can target "
-                 "(Ampere / RTX 30-series or newer).")
-    applyQualityPresetTooltip(combo, extra=extra)
+        applyQualityPresetTooltip(combo)
+
+    state = (available, reason, bool(card_available), removed)
+    previous = getattr(parent, "_quality_preset_applicability_state", None)
+    if previous != state:
+        try:
+            setattr(parent, "_quality_preset_applicability_state", state)
+        except Exception:
+            pass
+        if not card_available:
+            if removed:
+                log(f"quality preset: Fast (int8) removed and the row is hidden on this card "
+                    f"(int8 unavailable: {reason})")
+            else:
+                log(f"quality preset: not offered on this card (int8 unavailable: {reason}); "
+                    f"no preset was removed")
+        elif not available:
+            log(f"quality preset: row hidden - {reason}")
+        elif previous is not None:
+            log("quality preset: row shown")
+    return available, reason
+
+
+def hide_int8_preset_if_unsupported(parent, settings) -> None:
+    """Compatibility entry point; the decision lives in :func:`apply_quality_preset_applicability`."""
+    apply_quality_preset_applicability(parent, settings)
 
 
 #: What the unsaved-changes prompt can answer. `stay` is the closed/escape case too: a dialog dismissed without a
@@ -643,6 +715,7 @@ class SettingsTab:
         self.connectSettingText()
         self._restore_output_path()
         self._restore_encoder_command()
+        self._refresh_quality_preset_applicability()
         self.updateFFMpegCommand()
         self._refresh_apply_state()
 
@@ -1224,6 +1297,9 @@ class SettingsTab:
         return self.parent.shell.procPage_page.generalSettings_page
          
 
+    def _refresh_quality_preset_applicability(self, *_args) -> None:
+        apply_quality_preset_applicability(self.parent, self.settings)
+
     def connectWriteSettings(self):
         """Wire the rows' BEHAVIOUR only - no row writes the store any more.
 
@@ -1241,7 +1317,16 @@ class SettingsTab:
         self.page_handles.settings.resetSettingsBtn.clicked.connect(self.resetSettings)
 
         applyQualityPresetTooltip(self.page_handles.general.qualityPresetComboBox)
-        hide_int8_preset_if_unsupported(self.parent, self.settings)
+        self._refresh_quality_preset_applicability()
+        general = self.page_handles.general
+        general.upscaleModelComboBox.currentTextChanged.connect(
+            self._refresh_quality_preset_applicability)
+        general.backendComboBox.currentTextChanged.connect(
+            self._refresh_quality_preset_applicability)
+        advanced = getattr(self.page_handles, "advanced", None)
+        tiling = getattr(advanced, "tilingCheckBox", None)
+        if tiling is not None:
+            tiling.stateChanged.connect(self._refresh_quality_preset_applicability)
         self._apply_encoder_applicability()
         # The two boxes' stored values are restored by `connectSettingText` (one restore, one owner); here they get
         # their behaviour.
@@ -1364,6 +1449,7 @@ class SettingsTab:
         # Pending widget edits are simply dropped: they were never in the store, so nothing has to be undone there.
         self.settings.writeDefaultSettings()   # 1. the file holds the defaults (and so does the dict), ONE write
         self.connectSettingText()              # 2. the controls are what the dict says (signals off)
+        self._refresh_quality_preset_applicability()
         # The reset dropped the stored path; the field must drop it too, or the page keeps showing a choice the
         # settings file no longer has and the next option change would be refused by a path nobody chose.
         self._restore_output_path()
