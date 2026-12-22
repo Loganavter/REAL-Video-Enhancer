@@ -352,6 +352,35 @@ def test_rtx_stack_probe_uses_rtx_flavor(env, monkeypatch):
     assert backends == ["tensorrt-rtx", "pytorch (cuda)"]
 
 
+def test_frozen_probe_passes_sanitized_env_and_keeps_stack_flavor(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    env.install_channel("pytorch-cuda")
+    env.install_stack("trt-standard")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", "/opt/rve/_internal", raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/rve/_internal:/usr/lib")
+    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/usr/local/lib")
+
+    def responder(argv, kwargs):
+        if (kwargs.get("env") or {}).get("RVE_TRT_FLAVOR") == "standard":
+            return 0, _report(["tensorrt", "pytorch (cuda)"]), ""
+        return 0, _report(["pytorch (cuda)"]), ""
+
+    calls = _install_fake_run(monkeypatch, responder)
+
+    backends, _output = Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert backends == ["pytorch (cuda)", "tensorrt"]
+    assert len(calls) == 2
+    channel_kwargs = calls[0][1]
+    stack_kwargs = calls[1][1]
+    for kwargs in (channel_kwargs, stack_kwargs):
+        assert kwargs["env"] is not None
+        assert kwargs["env"]["LD_LIBRARY_PATH"] == "/usr/local/lib"
+        assert "LD_LIBRARY_PATH_ORIG" not in kwargs["env"]
+    assert stack_kwargs["env"]["RVE_TRT_FLAVOR"] == "standard"
+
+
 def test_legacy_only_fallback_keeps_plain_command_and_legacy_output(env, monkeypatch):
     _popup_and_exit(monkeypatch)
     env.legacy_dist("torch", "2.9.0")

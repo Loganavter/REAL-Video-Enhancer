@@ -19,6 +19,8 @@ import json
 import os
 import subprocess
 
+from ..render.render_command import frozen_child_environment
+
 #: Where the backend lives is the APP's business, and it is passed in: the harness suite puts `backend/` first on
 #: sys.path, so the two `src` trees merge into one namespace package and an import of `src.constants` from here resolves
 #: to the backend's module (measured: ImportError on BACKEND_PATH). Keeping this file import-free makes it testable.
@@ -64,6 +66,7 @@ def probe_many(paths: list[str], *, python: str, backend: str, ffmpeg: str, on_r
         text=True,
         encoding="utf-8",
         errors="replace",
+        env=frozen_child_environment(),
     )
     records: list[dict] = []
     try:
