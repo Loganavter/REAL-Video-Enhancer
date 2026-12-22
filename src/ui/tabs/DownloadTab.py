@@ -252,13 +252,19 @@ class DownloadTab:
             pytorch_backend = pytorch_ver.mps_version
         
         
-        if NetworkCheckPopup(
-            "https://pypi.org/"
-        ):  # check for network before installing
+        if not install or NetworkCheckPopup("https://pypi.org/"):
             return_code = self.downloadDeps.downloadPythonDeps(dep, pytorch_ver.torch_version, torchvision_ver, pytorch_backend.lower(), install)
             if return_code == 0 and not self.skip_info_popup:
-                RegularQTPopup(
-                    "Download Complete\nPlease restart the application to apply changes."
-                )
+                if install:
+                    RegularQTPopup(
+                        "Download Complete\nPlease restart the application to apply changes."
+                    )
+                else:
+                    RegularQTPopup(
+                        "Uninstall Complete\nPlease restart the application to apply changes."
+                    )
             elif return_code != 0:
-                RegularQTPopup("Download Failed!\nPlease check logs for more info.")
+                if install:
+                    RegularQTPopup("Download Failed!\nPlease check logs for more info.")
+                else:
+                    RegularQTPopup("Uninstall Failed!\nPlease check logs for more info.")

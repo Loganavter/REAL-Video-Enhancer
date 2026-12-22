@@ -473,7 +473,7 @@ class DownloadDependencies:
         totalDeps = len(deps)
         origTemp = self._prepare_pip_environment()
         try:
-            return self._run_pip_command(command, totalDeps)
+            return self._run_pip_command(command, totalDeps, purge_cache=install)
         finally:
             self._restore_pip_environment(origTemp)
 
@@ -541,13 +541,28 @@ class DownloadDependencies:
 
     def _download_tensorrt(self, install: bool) -> int:
         if not install:
-            # Removing a stack removes ONLY its vendor root: shared torch/safetensors/einops stay in
-            # site-packages, and both stack roots are removed so neither is left orphaned.
+            # Removing a stack removes ONLY its vendor root and the legacy site-packages install:
+            # shared torch/safetensors/einops stay. Both stack roots are removed so neither is left orphaned.
             for flavor in TrtStacks.STACK_IDS:
                 argv = TrtStacks.uninstall_argv(flavor, PYTHON_EXECUTABLE_PATH, CWD)
                 orig_temp = self._prepare_pip_environment()
                 try:
                     return_code = self._run_pip_command(argv, 1, purge_cache=False)
+                finally:
+                    self._restore_pip_environment(orig_temp)
+                if return_code != 0:
+                    return return_code
+            # Upgraded installs kept TensorRT directly in the interpreter's site-packages; the backend
+            # still finds it when no vendor root exists (log: "using already-installed TensorRT runtime
+            # (no vendor root installed)"). Removing only vendor roots left TensorRT installed.
+            legacy = list(TrtStacks.LEGACY_SITE_PACKAGES)
+            if legacy:
+                argv = [PYTHON_EXECUTABLE_PATH, "-m", "pip", "uninstall", "-q", "-y", *legacy]
+                orig_temp = self._prepare_pip_environment()
+                try:
+                    return_code = self._run_pip_command(
+                        argv, 1, title="Removing legacy TensorRT", purge_cache=False
+                    )
                 finally:
                     self._restore_pip_environment(orig_temp)
                 if return_code != 0:
@@ -595,6 +610,10 @@ class DownloadDependencies:
                 return_codes.append(return_code)
             case "torch":
                 deps += self._shared_torch_deps(torch_version, torch_backend)
+                if not install:
+                    # torchvision is installed by its own pip invocation below, not as a torch
+                    # dependency; add it to the uninstall list or the package stays behind.
+                    deps.append(f"torchvision=={torchvision_version}{_wheel_suffix(torch_backend)}")
                 return_code = self.pip(deps, install)
                 return_codes.append(return_code)
 

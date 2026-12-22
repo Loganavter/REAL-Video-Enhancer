@@ -154,6 +154,26 @@ def test_download_failure_popup_is_preserved(tab_factory):
     assert popups == ["Download Failed!\nPlease check logs for more info."]
 
 
+def test_uninstall_popup_says_uninstall_complete_and_works_without_network(tab_factory):
+    tab, deps, popups, network_calls = tab_factory(version="2.9.0", backend="CUDA")
+    tab.skip_info_popup = False
+
+    tab.download("torch", False)
+
+    assert deps.calls == [("torch", "2.9.0", "0.24.0", "+cu130", False)]
+    assert popups == ["Uninstall Complete\nPlease restart the application to apply changes."]
+    assert network_calls == [], "removing a local package needs no network check"
+
+
+def test_uninstall_failure_popup_names_uninstall(tab_factory):
+    tab, _deps, popups, _ = tab_factory(version="2.9.0", return_code=1)
+    tab.skip_info_popup = False
+
+    tab.download("torch", False)
+
+    assert popups == ["Uninstall Failed!\nPlease check logs for more info."]
+
+
 def test_tensorrt_stack_status_text_names_versions_platform_limits_and_windows_condition():
     status_for = download_tab_module.tensorrt_stack_status_text
 
