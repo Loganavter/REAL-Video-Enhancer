@@ -15,6 +15,7 @@ paths are a `RenderPaths` and the settings are a mapping with the two attributes
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -25,7 +26,12 @@ import pytest
 
 from src.sidecar_paths import report_path_for_output, srcpts_path_for_output
 from src.ui.render.RenderQueue import RenderOptions
-from src.ui.render.render_command import RenderPaths, build_command, with_pending
+from src.ui.render.render_command import (
+    RenderPaths,
+    build_command,
+    frozen_child_environment,
+    with_pending,
+)
 
 
 PATHS = RenderPaths(
@@ -627,6 +633,75 @@ def test_runtime_manifest_path_injection_and_meipass_layout(tmp_path, monkeypatc
         options(backend="ncnn"), FakeSettings(), paths=_paths_at(app), notice=lambda _m: None
     )
     assert frozen[frozen.index("--runtime-channel") + 1] == "ncnn"
+
+
+def _clear_frozen(monkeypatch):
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+
+
+def _set_frozen(monkeypatch, meipass="/opt/rve/_internal"):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", meipass, raising=False)
+
+
+def test_frozen_child_environment_is_unchanged_outside_a_frozen_build(monkeypatch):
+    _clear_frozen(monkeypatch)
+    assert frozen_child_environment() is None
+    base = {"LD_LIBRARY_PATH": "/usr/lib:/opt/lib", "KEEP": "yes"}
+    copied = frozen_child_environment(base)
+    assert copied == base
+    assert copied is not base, "an explicit mapping must be copied, never mutated or shared"
+
+
+def test_frozen_child_environment_restores_original_library_path_and_drops_marker(monkeypatch):
+    _set_frozen(monkeypatch)
+    env = frozen_child_environment({
+        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH_ORIG": "/usr/local/lib",
+        "OMP_NUM_THREADS": "4",
+        "KEEP": "yes",
+    })
+    assert env["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    assert "LD_LIBRARY_PATH_ORIG" not in env
+    assert env["OMP_NUM_THREADS"] == "4"
+    assert env["KEEP"] == "yes"
+
+
+def test_frozen_child_environment_empty_original_deletes_library_path(monkeypatch):
+    _set_frozen(monkeypatch)
+    env = frozen_child_environment({
+        "LD_LIBRARY_PATH": "/opt/rve/_internal",
+        "LD_LIBRARY_PATH_ORIG": "",
+        "KEEP": "yes",
+    })
+    assert "LD_LIBRARY_PATH" not in env
+    assert "LD_LIBRARY_PATH_ORIG" not in env
+    assert env["KEEP"] == "yes"
+
+
+def test_frozen_child_environment_without_orig_strips_bundle_entries(monkeypatch):
+    _set_frozen(monkeypatch)
+    env = frozen_child_environment({
+        "LD_LIBRARY_PATH": "/usr/lib:/opt/rve/_internal:/opt/rve/_internal/lib:/opt/local/lib",
+        "KEEP": "yes",
+    })
+    assert env["LD_LIBRARY_PATH"] == f"/usr/lib{os.pathsep}/opt/local/lib"
+    only_bundle = frozen_child_environment({"LD_LIBRARY_PATH": "/opt/rve/_internal"})
+    assert "LD_LIBRARY_PATH" not in only_bundle
+
+
+def test_frozen_child_environment_covers_libpath_orig_and_bundle_stripping(monkeypatch):
+    _set_frozen(monkeypatch)
+    restored = frozen_child_environment({
+        "LIBPATH": "/opt/rve/_internal:/usr/lib",
+        "LIBPATH_ORIG": "/usr/original/lib",
+    })
+    assert restored["LIBPATH"] == "/usr/original/lib"
+    assert "LIBPATH_ORIG" not in restored
+
+    stripped = frozen_child_environment({"LIBPATH": "/opt/rve/_internal:/usr/lib"})
+    assert stripped["LIBPATH"] == "/usr/lib"
 
 
 def test_explicit_runtime_channel_wins_without_duplicating_the_flag(tmp_path):

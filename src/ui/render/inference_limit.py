@@ -72,8 +72,14 @@ def backend_environment(base: Mapping[str, str] | None = None, cap: int | None =
     """`os.environ` (or *base*) with the thread pools capped, keeping any value the user set LOWER than the cap.
 
     A user's `OMP_NUM_THREADS=4` must survive on a 32-core machine: the cap is a ceiling, not an assignment.
+    In a frozen PyInstaller build the library path is sanitized first (see `frozen_child_environment`) so the
+    external backend never inherits the app's bundled library directory; non-frozen output is unchanged.
     """
-    env = dict(os.environ if base is None else base)
+    from .render_command import frozen_child_environment
+
+    env = frozen_child_environment(base)
+    if env is None:
+        env = dict(os.environ)
     ceiling = thread_cap() if cap is None else max(1, int(cap))
     for key in THREAD_ENV_KEYS:
         current = env.get(key, "").strip()

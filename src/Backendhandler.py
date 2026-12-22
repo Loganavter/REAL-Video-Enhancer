@@ -2,6 +2,7 @@ import json
 import os
 
 from .constants import BACKEND_PATH, CWD, PYTHON_EXECUTABLE_PATH
+from .ui.render.render_command import frozen_child_environment
 
 
 class BackendHandler:
@@ -38,7 +39,7 @@ class BackendHandler:
                 capture_output=True,
                 text=True,
                 timeout=60,
-                env=probe.get("env"),
+                env=frozen_child_environment(probe.get("env")),
             )
             output = (process.stdout or "") + (process.stderr or "")
             return_code = str(process.returncode).strip()

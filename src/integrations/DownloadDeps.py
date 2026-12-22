@@ -21,6 +21,7 @@ from ..Util import (
     removeFolder,
     subprocess_popen_without_terminal
 )
+from ..ui.render.render_command import frozen_child_environment
 from ..ui.dialogs.QTcustom import (
     DownloadProgressPopup,
     RegularQTPopup,
@@ -93,7 +94,8 @@ class Backend(Dependency):
                 [PYTHON_EXECUTABLE_PATH, os.path.join(BACKEND_PATH, "rve-backend.py"), "--version"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                text=True
+                text=True,
+                env=frozen_child_environment(),
                 )
             stdout, stderr = process.communicate()
             if process.returncode != 0:
@@ -155,7 +157,13 @@ class Python(Dependency):
         )
     
     def get_version(self):
-        return subprocess.run([PYTHON_EXECUTABLE_PATH, "--version"], check=True, capture_output=True, text=True).stdout.strip().split(" ")[1] # this extracts the version number from the output
+        return subprocess.run(
+            [PYTHON_EXECUTABLE_PATH, "--version"],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=frozen_child_environment(),
+        ).stdout.strip().split(" ")[1] # this extracts the version number from the output
     
     def get_if_update_available(self) -> bool:
         try:

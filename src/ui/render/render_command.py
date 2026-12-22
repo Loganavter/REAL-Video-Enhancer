@@ -24,9 +24,86 @@ different render. Nothing here may add, drop or reorder a flag without a measure
 from __future__ import annotations
 
 import os
+import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ...sidecar_paths import report_path_for_output, srcpts_path_for_output
+
+#: Library search path variables PyInstaller rewrites for the frozen bootloader on Linux/AIX; on other platforms it
+#: uses DYLD_LIBRARY_PATH/LIBPATH or PATH-style variables, and the documented escape hatch is the matching `_ORIG`.
+_FROZEN_LIBRARY_VARS = ("LD_LIBRARY_PATH", "LIBPATH")
+
+
+def _is_frozen() -> bool:
+    """Whether this process is running from a PyInstaller bundle (no Qt/constants import; pure stdlib)."""
+    return bool(getattr(sys, "frozen", False)) or bool(getattr(sys, "_MEIPASS", None))
+
+
+def _bundle_library_roots() -> list[str]:
+    """Directories whose library paths a frozen bootloader may prepend (the _MEIPASS dir, or the app dir)."""
+    roots: list[str] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        roots.append(os.path.normpath(os.fspath(meipass)))
+    else:
+        executable = getattr(sys, "executable", "")
+        if executable:
+            roots.append(os.path.normpath(os.path.dirname(os.fspath(executable))))
+    return roots
+
+
+def _under_any_root(entry: str, roots: list[str]) -> bool:
+    normalized = os.path.normpath(entry)
+    for root in roots:
+        if normalized == root or normalized.startswith(root + os.sep):
+            return True
+    return False
+
+
+def frozen_child_environment(base: Mapping[str, str] | None = None) -> dict[str, str] | None:
+    """The environment to hand to an external child process, sanitized for a PyInstaller frozen parent.
+
+    PyInstaller's bootloader prepends its bundled library directory to ``LD_LIBRARY_PATH`` (Linux) / ``LIBPATH``
+    and saves the unmodified value in the matching ``_ORIG`` variable.  An external portable Python/backend child
+    must not inherit bundled libraries from the frozen app (they can shadow the child's own or the GPU stack's
+    libraries), so in a frozen build the original is restored and the marker dropped, or - when no marker exists -
+    the bundle directory entries are stripped from the path variable.  Unrelated variables (thread caps, user
+    settings) are untouched.
+
+    In a normal (non-frozen) checkout the environment is passed through unchanged: ``None`` for ``base=None`` so a
+    caller's ``Popen(env=None)`` keeps inheriting the parent environment, and a shallow copy for an explicit mapping.
+    """
+    if not _is_frozen():
+        return None if base is None else dict(base)
+
+    env = dict(os.environ if base is None else base)
+    roots = _bundle_library_roots()
+    for variable in _FROZEN_LIBRARY_VARS:
+        original_key = f"{variable}_ORIG"
+        if original_key in env:
+            original = env.pop(original_key)
+            if original == "":
+                env.pop(variable, None)
+            else:
+                env[variable] = original
+            continue
+        if variable not in env:
+            continue
+        value = env[variable]
+        if not value:
+            env.pop(variable, None)
+            continue
+        kept = [
+            entry
+            for entry in value.split(os.pathsep)
+            if entry and not _under_any_root(entry, roots)
+        ]
+        if kept:
+            env[variable] = os.pathsep.join(kept)
+        else:
+            env.pop(variable, None)
+    return env
 
 
 @dataclass(frozen=True)
