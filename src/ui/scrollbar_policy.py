@@ -11,14 +11,15 @@ from __future__ import annotations
 
 from sli_ui_toolkit.widgets import FADE_DEFAULT, ScrollbarPolicy, ScrollbarTrigger
 
-#: Browser-like policy for RVE: scroll activity and hovering/dragging the bar
-#: strip show the bar; hovering the widget content itself does NOT reveal or
-#: hold it, so a bar shown on scroll fades after the idle timeout while the
-#: pointer stays over the content. Hovering the bar strip reveals and holds it
-#: while the pointer remains there.
+#: Browser-like policy for RVE: scroll activity, hovering the widget content,
+#: or hovering/dragging the bar strip reveal the bar. Hovering the content
+#: shows it briefly and then lets the idle timeout fade it (content hover is
+#: a trigger, not a hold); hovering the bar strip and dragging hold it while
+#: active.
 RVE_SCROLLBAR_POLICY = ScrollbarPolicy(
     triggers=frozenset({
         ScrollbarTrigger.SCROLL,
+        ScrollbarTrigger.HOVER_WIDGET,
         ScrollbarTrigger.HOVER_BAR,
         ScrollbarTrigger.DRAG,
     }),

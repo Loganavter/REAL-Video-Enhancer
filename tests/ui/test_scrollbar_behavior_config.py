@@ -20,10 +20,11 @@ sys.modules.pop("src.constants", None)
 from src.ui.scrollbar_policy import RVE_SCROLLBAR_POLICY  # noqa: E402
 
 
-def test_the_rve_scrollbar_policy_shows_on_scroll_or_bar_hover_and_not_content_hover():
+def test_the_rve_scrollbar_policy_reveals_on_content_hover_but_only_bar_hover_holds():
     assert isinstance(RVE_SCROLLBAR_POLICY, ScrollbarPolicy)
     assert RVE_SCROLLBAR_POLICY.triggers == frozenset({
         ScrollbarTrigger.SCROLL,
+        ScrollbarTrigger.HOVER_WIDGET,
         ScrollbarTrigger.HOVER_BAR,
         ScrollbarTrigger.DRAG,
     })
@@ -31,7 +32,7 @@ def test_the_rve_scrollbar_policy_shows_on_scroll_or_bar_hover_and_not_content_h
         ScrollbarTrigger.HOVER_BAR,
         ScrollbarTrigger.DRAG,
     })
-    assert ScrollbarTrigger.HOVER_WIDGET not in RVE_SCROLLBAR_POLICY.triggers
+    assert ScrollbarTrigger.HOVER_WIDGET in RVE_SCROLLBAR_POLICY.triggers
     assert ScrollbarTrigger.HOVER_WIDGET not in RVE_SCROLLBAR_POLICY.holds
     assert RVE_SCROLLBAR_POLICY.fade_seconds is FADE_DEFAULT
 
