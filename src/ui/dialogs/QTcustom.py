@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QComboBox,
 )
-from ...constants import has_network
 from ...Util import networkCheck
 
 # W5: the seven popups are toolkit-backed. Their bodies live in `src/ui/dialogs/toolkit_dialogs.py`; this is the
@@ -161,7 +160,9 @@ def NetworkCheckPopup(hostname="https://raw.githubusercontent.com") -> bool:
     return True
 
 def needs_network_else_exit():
-    if not has_network():
+    # Ask fresh: `constants.has_network()` caches its first answer forever, so a single failed probe at launch
+    # (or a network that comes up later) would make every download action exit with "Network is required".
+    if not networkCheck():
         RegularQTPopup("Network is required for this action!\nPlease connect to a network.")
         os._exit(1)
 
