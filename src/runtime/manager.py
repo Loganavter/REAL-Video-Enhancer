@@ -11,19 +11,33 @@ and never runs the package remover against shared site-packages.
 
 from __future__ import annotations
 
+import errno
+import functools
 import hashlib
 import json
 import os
 import platform as _platform
 import re
 import shutil
+import stat
 import sys
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
+
+try:  # POSIX advisory file locking
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
+
+try:  # Windows byte-range file locking
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX
+    msvcrt = None  # type: ignore[assignment]
 
 from .manifest import (
     Channel,
@@ -58,6 +72,9 @@ from .verify import (
 MARKER_NAME = "runtime.json"
 MARKER_SCHEMA = 1
 PYPI_INDEX_URL = "https://pypi.org/simple"
+RUNTIME_LOCK_FILENAME = ".runtime.lock"
+DEFAULT_LOCK_TIMEOUT = 30.0
+_LOCK_POLL_INTERVAL = 0.05
 
 ALLOWED_SOURCE_DISTRIBUTIONS = frozenset({
     "tensorrt",
@@ -608,6 +625,36 @@ def _legacy_module_names(dist_name: str) -> tuple[str, ...]:
     return (fallback,) if fallback else ()
 
 
+def _is_lock_contention(exc: OSError) -> bool:
+    if isinstance(exc, BlockingIOError):
+        return True
+    if getattr(exc, "errno", None) in {
+        errno.EACCES,
+        errno.EAGAIN,
+        errno.EDEADLK,
+        errno.EWOULDBLOCK,
+    }:
+        return True
+    return getattr(exc, "winerror", None) in (32, 33, 36)
+
+
+def _mutation_locked(method: Callable[..., RuntimeAction]) -> Callable[..., RuntimeAction]:
+    """Guard a RuntimeManager mutation with the reentrant cross-process lock."""
+
+    @functools.wraps(method)
+    def wrapper(self: "RuntimeManager", *args: Any, **kwargs: Any) -> RuntimeAction:
+        try:
+            self._acquire_mutation_lock()
+        except _OperationError as exc:
+            return RuntimeAction(False, _normalize_error_kind(exc.kind), exc.message)
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            self._release_mutation_lock()
+
+    return wrapper
+
+
 class RuntimeManager:
     """Manifest-driven transactional manager for runtime channels and stacks."""
 
@@ -633,6 +680,7 @@ class RuntimeManager:
         lock_target: str | None = None,
         cancel_event: threading.Event | None = None,
         log: Callable[[str], None] | None = None,
+        lock_timeout: float | None = None,
     ) -> None:
         if manifest is not None and manifest_path is not None:
             raise ValueError("pass either manifest or manifest_path, not both")
@@ -656,6 +704,12 @@ class RuntimeManager:
         self._manifest_digest = manifest_digest(manifest)
         self.runtimes_dir = os.path.join(self.app_root, "runtimes")
         self.vendor_dir = os.path.join(self.app_root, "vendor")
+        self.runtime_lock_path = os.path.join(self.app_root, RUNTIME_LOCK_FILENAME)
+        if lock_timeout is None:
+            self.lock_timeout = DEFAULT_LOCK_TIMEOUT
+        else:
+            self.lock_timeout = max(0.0, float(lock_timeout))
+        self._lock_local = threading.local()
         self.cache_dir = os.path.abspath(
             os.fspath(cache_dir) if cache_dir is not None else os.path.join(self.app_root, ".runtime-cache", "pip")
         )
@@ -780,6 +834,131 @@ class RuntimeManager:
         if self._cancel_event is not None:
             return self._cancel_event
         return threading.Event()
+
+    # -- cross-process mutation lock ------------------------------------------------------
+
+    def _acquire_fd_lock(self, fd: int, deadline: float) -> bool:
+        use_windows = os.name == "nt"
+        while True:
+            try:
+                if use_windows:
+                    module = msvcrt
+                    if module is None:
+                        raise _OperationError(
+                            "installation_error", "Windows file locking (msvcrt) is unavailable"
+                        )
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    module.locking(fd, module.LK_NBLCK, 1)
+                else:
+                    module = fcntl
+                    if module is None:
+                        raise _OperationError(
+                            "installation_error", "POSIX file locking (fcntl) is unavailable"
+                        )
+                    module.flock(fd, module.LOCK_EX | module.LOCK_NB)
+                return True
+            except _OperationError:
+                raise
+            except OSError as exc:
+                if not _is_lock_contention(exc):
+                    raise _OperationError(
+                        "installation_error",
+                        f"cannot lock runtime lock file {self.runtime_lock_path}: {exc}",
+                    ) from exc
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                time.sleep(min(_LOCK_POLL_INTERVAL, remaining))
+
+    def _unlock_fd(self, fd: int) -> None:
+        try:
+            if os.name == "nt":
+                if msvcrt is not None:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            elif fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+
+    def _acquire_mutation_lock(self) -> None:
+        path = self.runtime_lock_path
+        state = self._lock_local
+        depth = getattr(state, "depth", 0)
+        held_path = getattr(state, "path", None)
+        if depth > 0:
+            if held_path != path:
+                raise _OperationError(
+                    "installation_error",
+                    f"runtime mutation lock already held for another path: {held_path}",
+                )
+            state.depth = depth + 1
+            return
+        try:
+            os.makedirs(self.app_root, exist_ok=True)
+        except OSError as exc:
+            raise _OperationError(
+                "installation_error", f"cannot create app root {self.app_root} for runtime lock: {exc}"
+            ) from exc
+        if os.path.islink(path):
+            raise _OperationError("installation_error", f"runtime lock path is a symlink: {path}")
+        if os.path.isdir(path):
+            raise _OperationError("installation_error", f"runtime lock path is a directory: {path}")
+        if os.path.abspath(os.path.dirname(path)) != os.path.abspath(self.app_root):
+            raise _OperationError("installation_error", f"runtime lock path escapes app root: {path}")
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        except OSError as exc:
+            raise _OperationError(
+                "installation_error", f"cannot open runtime lock file {path}: {exc}"
+            ) from exc
+        try:
+            try:
+                mode = os.fstat(fd).st_mode
+            except OSError as exc:
+                raise _OperationError("installation_error", f"cannot stat runtime lock file {path}: {exc}") from exc
+            if not stat.S_ISREG(mode):
+                raise _OperationError(
+                    "installation_error", f"runtime lock path is not a regular file: {path}"
+                )
+            deadline = time.monotonic() + self.lock_timeout
+            if not self._acquire_fd_lock(fd, deadline):
+                raise _OperationError(
+                    "installation_error",
+                    f"runtime busy: another RVE process holds the runtime mutation lock for "
+                    f"{self.app_root} (waited {self.lock_timeout:g}s); retry after the other "
+                    "install/uninstall finishes",
+                )
+        except BaseException:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+        state.depth = 1
+        state.fd = fd
+        state.path = path
+
+    def _release_mutation_lock(self) -> None:
+        state = self._lock_local
+        depth = getattr(state, "depth", 0)
+        if depth <= 0:
+            return
+        if depth > 1:
+            state.depth = depth - 1
+            return
+        fd = getattr(state, "fd", None)
+        state.depth = 0
+        state.fd = None
+        state.path = None
+        if fd is not None:
+            try:
+                self._unlock_fd(fd)
+            finally:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
 
     # -- manifest/entry lookup -----------------------------------------------------------
 
@@ -1696,6 +1875,7 @@ class RuntimeManager:
 
     # -- install channel -----------------------------------------------------------------
 
+    @_mutation_locked
     def install_channel(
         self,
         channel_id: str,
@@ -1756,6 +1936,7 @@ class RuntimeManager:
 
     # -- install stack -------------------------------------------------------------------
 
+    @_mutation_locked
     def install_stack(
         self,
         stack_id: str,
@@ -1831,6 +2012,7 @@ class RuntimeManager:
 
     # -- uninstall channel / stack -------------------------------------------------------
 
+    @_mutation_locked
     def uninstall_channel(self, channel_id: str) -> RuntimeAction:
         """Remove one validated channel root; refuse while an installed stack requires it."""
 
@@ -1882,6 +2064,7 @@ class RuntimeManager:
         except _OperationError as exc:
             return RuntimeAction(False, _normalize_error_kind(exc.kind), exc.message)
 
+    @_mutation_locked
     def uninstall_stack(self, stack_id: str) -> RuntimeAction:
         """Remove only the validated overlay root of one stack."""
 
@@ -1918,12 +2101,15 @@ class RuntimeManager:
 
     # -- explicit legacy cleanup ---------------------------------------------------------
 
+    @_mutation_locked
     def migrate_legacy_cleanup(self, channel_id: str, *, dry_run: bool = False) -> RuntimeAction:
         """Explicit migration: remove only manifest-declared legacy site-packages entries.
 
         Requires a structurally valid, current-manifest channel marker to exist first.
         Never deletes packages outside ``manifest.legacy_cleanup`` (so shared packages
-        such as numpy or OpenCV remain untouched).
+        such as numpy or OpenCV remain untouched).  ``dry_run=True`` is read-only for
+        site-packages but still takes the runtime mutation lock so its snapshot cannot
+        race an install/uninstall.
         """
 
         try:
@@ -2107,6 +2293,7 @@ def _dist_info_identity(path: str, dirname: str) -> tuple[str, str] | None:
 
 __all__ = [
     "ALLOWED_SOURCE_DISTRIBUTIONS",
+    "DEFAULT_LOCK_TIMEOUT",
     "ERROR_KINDS",
     "InstalledChannel",
     "InstalledStack",
@@ -2115,6 +2302,7 @@ __all__ = [
     "MARKER_NAME",
     "MARKER_SCHEMA",
     "PYPI_INDEX_URL",
+    "RUNTIME_LOCK_FILENAME",
     "RuntimeAction",
     "RuntimeEvent",
     "RuntimeManager",
