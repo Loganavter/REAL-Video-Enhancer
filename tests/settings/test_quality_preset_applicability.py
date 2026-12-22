@@ -177,6 +177,88 @@ def test_tiling_hides_preset_and_clamps_fast(qapp, card_ready, monkeypatch):
     assert settings.settings["quality_preset"] == "best"
 
 
+def test_signal_burst_coalesces_into_one_applicability_refresh(qapp, monkeypatch):
+    """Model/backend repopulation emits many signals in one turn; refresh only once after it settles."""
+    from src.ui.tabs import SettingsTab as settings_tab_module
+    from src.ui.tabs.SettingsTab import SettingsTab
+
+    calls: list[object] = []
+    monkeypatch.setattr(settings_tab_module, "apply_quality_preset_applicability",
+                        lambda parent, settings: calls.append((parent, settings)) or (True, ""))
+    tab = object.__new__(SettingsTab)
+    tab.parent = object()
+    tab.settings = object()
+    for _ in range(5):
+        tab._schedule_quality_preset_refresh()
+    assert calls == [], "scheduling must be deferred, not run synchronously per signal"
+    qapp.processEvents()
+    assert len(calls) == 1
+    tab._schedule_quality_preset_refresh()
+    qapp.processEvents()
+    assert len(calls) == 2, "a later burst must still refresh once"
+
+
+def test_repeated_refresh_does_not_retoggle_row_or_reset_tooltip(qapp, card_ready, monkeypatch):
+    from src.ui.tabs.SettingsTab import apply_quality_preset_applicability
+
+    class _RowWidget(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.visible_calls: list[bool] = []
+
+        def setVisible(self, value):  # noqa: N802 - Qt spelling
+            self.visible_calls.append(bool(value))
+            super().setVisible(value)
+
+    class _Combo(QComboBox):
+        def __init__(self):
+            super().__init__()
+            self.tooltip_calls = 0
+
+        def setToolTip(self, text):  # noqa: N802 - Qt spelling
+            self.tooltip_calls += 1
+            super().setToolTip(text)
+
+    monkeypatch.setattr(
+        "src.models.ModelHandler.model_facts",
+        lambda kind, name, b: types.SimpleNamespace(arch="SPAN", architecture=""),
+    )
+    combo = _Combo()
+    combo.addItem("Best quality")
+    combo.setItemData(0, "best")
+    combo.addItem("Fast")
+    combo.setItemData(1, "fast")
+    combo.setCurrentIndex(1)
+    row = _RowWidget()
+    row.setVisible(True)
+    row.visible_calls.clear()
+    model = QComboBox()
+    model.addItems(["SPAN model"])
+    backend = QComboBox()
+    backend.addItems(["pytorch (cuda)"])
+    general = types.SimpleNamespace(
+        qualityPresetComboBox=combo,
+        qualityPresetRow=row,
+        upscaleModelComboBox=model,
+        backendComboBox=backend,
+    )
+    parent = types.SimpleNamespace(
+        page_handles=types.SimpleNamespace(
+            general=general,
+            advanced=types.SimpleNamespace(tilingCheckBox=QCheckBox()),
+        )
+    )
+    settings = _Settings(quality_preset="fast")
+    apply_quality_preset_applicability(parent, settings)
+    assert row.visible_calls == [False]
+    assert combo.tooltip_calls == 1
+    tooltip = combo.toolTip()
+    apply_quality_preset_applicability(parent, settings)
+    assert row.visible_calls == [False], "same state re-issued setVisible -> layout churn"
+    assert combo.tooltip_calls == 1, "same tooltip re-issued -> repaint churn"
+    assert combo.toolTip() == tooltip
+
+
 def test_custom_model_architecture_comes_from_model_facts(qapp, card_ready, monkeypatch):
     from src.ui.tabs.SettingsTab import apply_quality_preset_applicability
 
