@@ -7,8 +7,33 @@ The lock files are pip requirements files with one pinned, hashed requirement pe
 
 ``--check`` is offline and validates the manifest plus every declared lock file:
 schema loading via :mod:`src.runtime.manifest`, path/target consistency, pinned and
-hashed requirement lines, manifest pin coverage, and top-level module ownership
-collisions inside each lock (for example two OpenCV distributions owning ``cv2``).
+hashed requirement lines, manifest pin coverage, source-distribution header
+consistency, and top-level module ownership collisions inside each lock (for example
+two OpenCV distributions owning ``cv2``).
+
+Source-distribution allowance (amended plan contract)
+----------------------------------------------------
+NVIDIA publishes the TensorRT Python frontends and their metapackages for the pinned
+versions only as pure-Python sdists (no wheels exist): ``tensorrt``,
+``tensorrt-cu13``, ``tensorrt-rtx`` and ``tensorrt-rtx-cu13``.  These four canonical
+names are the ONLY allowed source distributions, recorded in ``SOURCE_ONLY_ALLOWLIST``
+and in every lock header as::
+
+    # source-distributions: none
+
+or::
+
+    # source-distributions: tensorrt, tensorrt-cu13
+
+(sorted canonical comma-space separated names).  Any other sdist artifact is rejected
+by generation (never used as a silent fallback), and ``--check`` fails closed when a
+header declares a name outside the allowlist, declares a missing requirement, is
+absent/duplicated/malformed, or when a lock contains an allowlisted source name the
+header does not declare.  The installer adds ``--no-binary=<name>`` for each declared
+name after ``--only-binary=:all:`` together with ``--no-build-isolation`` and the
+channel's pinned ``setuptools``, so ``--require-hashes`` still covers every byte.
+Do not add a fifth name here without an explicit plan/contract change and evidence
+that no wheel exists at the pinned version.
 
 ``--generate --target <platform-arch-pyNNN>`` resolves the manifest pins for that
 target into metadata under a scratch directory inside the application root, fetches
@@ -65,6 +90,21 @@ EXPLICIT_ONLY_DISTRIBUTIONS: frozenset[str] = frozenset({
     "rife-ncnn-vulkan-python-tntwise",
 })
 
+#: The ONLY canonical distribution names allowed to be locked as source
+#: distributions (pure-Python sdists).  NVIDIA publishes these TensorRT frontends and
+#: metapackages only as sdists at the pinned versions; every other distribution must
+#: be a wheel (``--only-binary=:all:`` rejects it otherwise).  Adding a name here is
+#: a contract change, not a convenience.
+SOURCE_ONLY_ALLOWLIST: frozenset[str] = frozenset({
+    "tensorrt",
+    "tensorrt-cu13",
+    "tensorrt-rtx",
+    "tensorrt-rtx-cu13",
+})
+
+SOURCE_DISTRIBUTIONS_PREFIX = "# source-distributions:"
+SOURCE_NONE_VALUE = "none"
+
 #: Known top-level modules for distributions whose import name differs from the
 #: normalized distribution name (or which are meta/non-module packages).  Values
 #: are exact module/package paths; dotted namespace entries such as ``nvidia.cudnn``
@@ -107,11 +147,17 @@ class LockBuildError(Exception):
 
 @dataclass(frozen=True)
 class LockPackage:
-    """One pinned, hashed distribution entry in a lock file."""
+    """One pinned, hashed distribution entry in a lock file.
+
+    ``artifact_kind`` is generation metadata (not serialized on requirement lines);
+    parsed lock lines default to ``"wheel"``.  Only allowlisted distributions may be
+    marked ``"sdist"``.
+    """
 
     name: str
     version: str
     sha256: str
+    artifact_kind: str = "wheel"
 
     def __post_init__(self) -> None:
         if canonical_name(self.name) != self.name:
@@ -120,6 +166,10 @@ class LockPackage:
             raise LockCheckError(f"invalid pinned version for {self.name!r}: {self.version!r}")
         if not _SHA256_RE.match(self.sha256):
             raise LockCheckError(f"invalid sha256 for {self.name}=={self.version}: {self.sha256!r}")
+        if self.artifact_kind not in {"wheel", "sdist"}:
+            raise LockCheckError(
+                f"invalid artifact kind for {self.name}=={self.version}: {self.artifact_kind!r}"
+            )
 
 
 @dataclass(frozen=True)
@@ -150,6 +200,7 @@ class CheckSummary:
     entries: int
     locks: int
     packages: int
+    source_distributions: int = 0
 
 
 @dataclass(frozen=True)
@@ -233,12 +284,143 @@ def render_lock(packages: Iterable[LockPackage], *, header: Sequence[str] = ()) 
     lines: list[str] = []
     for raw in header:
         comment = str(raw).strip()
-        lines.append(f"# {comment}" if comment else "#")
+        if comment.startswith("#"):
+            lines.append(comment)
+        else:
+            lines.append(f"# {comment}" if comment else "#")
     if header:
         lines.append("")
     for pkg in ordered:
         lines.append(f"{pkg.name}=={pkg.version} --hash=sha256:{pkg.sha256}")
     return "\n".join(lines) + ("\n" if lines else "")
+
+
+def format_source_distributions_header(names: Iterable[str]) -> str:
+    """Return the deterministic ``# source-distributions:`` lock header line."""
+
+    canonical: list[str] = []
+    for raw in names:
+        name = canonical_name(raw)
+        if name not in SOURCE_ONLY_ALLOWLIST:
+            raise LockCheckError(
+                f"source distribution {name!r} is not in SOURCE_ONLY_ALLOWLIST "
+                f"({sorted(SOURCE_ONLY_ALLOWLIST)})"
+            )
+        if name in canonical:
+            raise LockCheckError(f"duplicate source distribution in header: {name!r}")
+        canonical.append(name)
+    if not canonical:
+        return f"{SOURCE_DISTRIBUTIONS_PREFIX} {SOURCE_NONE_VALUE}"
+    return f"{SOURCE_DISTRIBUTIONS_PREFIX} {', '.join(sorted(canonical))}"
+
+
+def parse_source_distributions_header(text: str, *, source: str = "<lock>") -> tuple[str, ...]:
+    """Parse the mandatory ``# source-distributions:`` header line of a lock."""
+
+    if not isinstance(text, str):
+        raise LockCheckError(f"{source}: lock content must be text")
+    found: list[tuple[int, str]] = []
+    for line_number, raw_line in enumerate(text.splitlines(), start=1):
+        stripped = raw_line.strip()
+        if stripped.startswith(SOURCE_DISTRIBUTIONS_PREFIX):
+            found.append((line_number, stripped))
+    if not found:
+        raise LockCheckError(
+            f"{source}: missing required '{SOURCE_DISTRIBUTIONS_PREFIX}' header line"
+        )
+    if len(found) > 1:
+        lines = ", ".join(str(line_number) for line_number, _ in found)
+        raise LockCheckError(
+            f"{source}: duplicate '{SOURCE_DISTRIBUTIONS_PREFIX}' header lines ({lines})"
+        )
+    line_number, line = found[0]
+    value = line[len(SOURCE_DISTRIBUTIONS_PREFIX):].strip()
+    if not value:
+        raise LockCheckError(
+            f"{source}:{line_number}: empty '{SOURCE_DISTRIBUTIONS_PREFIX}' header; "
+            f"use '{SOURCE_NONE_VALUE}' or canonical names"
+        )
+    if value == SOURCE_NONE_VALUE:
+        return ()
+    declared: list[str] = []
+    for part in value.split(","):
+        token = part.strip()
+        if not token:
+            raise LockCheckError(
+                f"{source}:{line_number}: malformed '{SOURCE_DISTRIBUTIONS_PREFIX}' list: {line!r}"
+            )
+        if token == SOURCE_NONE_VALUE:
+            raise LockCheckError(
+                f"{source}:{line_number}: '{SOURCE_NONE_VALUE}' cannot be combined with names: {line!r}"
+            )
+        try:
+            name = canonical_name(token)
+        except LockCheckError as exc:
+            raise LockCheckError(f"{source}:{line_number}: invalid source name {token!r}: {exc}") from exc
+        if token != name:
+            raise LockCheckError(
+                f"{source}:{line_number}: source distribution name must be canonical PEP 503: {token!r}"
+            )
+        if name in declared:
+            raise LockCheckError(
+                f"{source}:{line_number}: duplicate source distribution in header: {name!r}"
+            )
+        declared.append(name)
+    return tuple(sorted(declared))
+
+
+def source_distributions_for_packages(packages: Iterable[LockPackage]) -> tuple[str, ...]:
+    """Return sorted source distribution names in generated packages (allowlist only)."""
+
+    names: set[str] = set()
+    for package in packages:
+        if package.artifact_kind == "wheel":
+            continue
+        if package.artifact_kind != "sdist":
+            raise LockBuildError(
+                f"invalid artifact kind for {package.name!r}: {package.artifact_kind!r}"
+            )
+        if package.name not in SOURCE_ONLY_ALLOWLIST:
+            raise LockBuildError(
+                f"source distribution {package.name!r} is not in SOURCE_ONLY_ALLOWLIST "
+                f"({sorted(SOURCE_ONLY_ALLOWLIST)}); refusing sdist artifact"
+            )
+        names.add(package.name)
+    return tuple(sorted(names))
+
+
+def validate_lock_source_distributions(
+    text: str, packages: Iterable[LockPackage], *, source: str = "<lock>"
+) -> tuple[str, ...]:
+    """Check header-declared source distributions against allowlist and lock entries."""
+
+    declared = parse_source_distributions_header(text, source=source)
+    for name in declared:
+        if name not in SOURCE_ONLY_ALLOWLIST:
+            raise LockCheckError(
+                f"{source}: header declares source distribution {name!r} outside "
+                f"SOURCE_ONLY_ALLOWLIST ({sorted(SOURCE_ONLY_ALLOWLIST)})"
+            )
+    package_list = list(packages)
+    locked_names = {package.name for package in package_list}
+    for name in declared:
+        if name not in locked_names:
+            raise LockCheckError(
+                f"{source}: header declares source distribution {name!r} "
+                f"but the lock has no such requirement"
+            )
+    for package in package_list:
+        if package.artifact_kind == "sdist" and package.name not in SOURCE_ONLY_ALLOWLIST:
+            raise LockCheckError(
+                f"{source}: source distribution artifact {package.name!r} is outside "
+                f"SOURCE_ONLY_ALLOWLIST"
+            )
+        if package.name in SOURCE_ONLY_ALLOWLIST and package.name not in declared:
+            raise LockCheckError(
+                f"{source}: allowlisted source requirement {package.name!r} is not "
+                f"declared in the '{SOURCE_DISTRIBUTIONS_PREFIX}' header"
+            )
+    return declared
 
 
 def default_top_level_modules(dist_name: str) -> tuple[str, ...]:
@@ -324,6 +506,7 @@ def check_manifest_locks(
     errors: list[str] = []
     locks_checked = 0
     packages_checked = 0
+    source_distributions_checked = 0
 
     for kind, entry in entries:
         expected_targets = _expected_targets_for_when(entry.when)
@@ -385,6 +568,13 @@ def check_manifest_locks(
                         f"lock {package.version} in {relative}"
                     )
             try:
+                declared_sources = validate_lock_source_distributions(
+                    text, packages, source=str(relative)
+                )
+                source_distributions_checked += len(declared_sources)
+            except LockCheckError as exc:
+                errors.append(f"{kind} {entry.id!r}: {exc}")
+            try:
                 check_module_collisions(packages, owners=owners)
             except LockCheckError as exc:
                 errors.append(f"{kind} {entry.id!r} ({relative}): {exc}")
@@ -393,7 +583,12 @@ def check_manifest_locks(
 
     if errors:
         raise LockCheckError("\n".join(errors))
-    return CheckSummary(entries=len(entries), locks=locks_checked, packages=packages_checked)
+    return CheckSummary(
+        entries=len(entries),
+        locks=locks_checked,
+        packages=packages_checked,
+        source_distributions=source_distributions_checked,
+    )
 
 
 # --- generation --------------------------------------------------------------------------
@@ -636,7 +831,7 @@ def _platform_tag_compatible(tag: str, target: TargetSpec) -> bool:
 
 def _artifact_compatible(artifact: _Artifact, target: TargetSpec) -> bool:
     if artifact.kind == "sdist":
-        return True
+        return artifact.dist in SOURCE_ONLY_ALLOWLIST
     py_ok = any(_py_tag_compatible(tag, target) for tag in artifact.python_tags)
     if not py_ok:
         return False
@@ -704,6 +899,53 @@ def _artifact_from_filename(filename: str, sha256: str) -> _Artifact | None:
         abi_tags=abi_tags,
         platform_tags=platform_tags,
     )
+
+
+def artifact_from_filename(filename: str, sha256: str) -> _Artifact | None:
+    """Public parser for a wheel/sdist filename plus its real SHA-256 digest."""
+
+    return _artifact_from_filename(filename, sha256)
+
+
+def select_artifact(
+    candidates: Iterable[_Artifact],
+    target: TargetSpec,
+    *,
+    name: str,
+    version: str,
+) -> _Artifact:
+    """Select the best compatible artifact, rejecting non-allowlisted sdists.
+
+    Wheels are always preferred over sdists.  An sdist is accepted only for a name
+    in :data:`SOURCE_ONLY_ALLOWLIST`; every other sdist artifact is rejected rather
+    than used as a fallback.
+    """
+
+    canonical = canonical_name(name)
+    compatible: dict[tuple[str, str], _Artifact] = {}
+    rejected_sdists: list[str] = []
+    for artifact in candidates:
+        if artifact.dist != canonical:
+            continue
+        if artifact.version.lower() != version.lower():
+            continue
+        if artifact.kind == "sdist" and artifact.dist not in SOURCE_ONLY_ALLOWLIST:
+            rejected_sdists.append(artifact.filename)
+            continue
+        if not _artifact_compatible(artifact, target):
+            continue
+        compatible[(artifact.filename, artifact.sha256)] = artifact
+    if not compatible:
+        if rejected_sdists:
+            raise LockBuildError(
+                f"source distribution(s) for {canonical}=={version} rejected for {target.key}: "
+                f"{sorted(rejected_sdists)!r} (not in SOURCE_ONLY_ALLOWLIST "
+                f"{sorted(SOURCE_ONLY_ALLOWLIST)!r})"
+            )
+        raise LockBuildError(
+            f"no wheel artifact for {canonical}=={version} compatible with {target.key}"
+        )
+    return sorted(compatible.values(), key=lambda artifact: _artifact_sort_key(artifact, target))[0]
 
 
 def _hash_from_fragment(url: str) -> str | None:
@@ -786,23 +1028,20 @@ def _fetch_direct_package(
     for index_url in index_urls:
         candidates.extend(_candidates_from_simple_index(index_url, canonical, errors))
 
-    unique: dict[tuple[str, str], _Artifact] = {}
-    for artifact in candidates:
-        if artifact.dist != canonical:
-            continue
-        if artifact.version.lower() != version.lower():
-            continue
-        if not _artifact_compatible(artifact, target):
-            continue
-        unique[(artifact.filename, artifact.sha256)] = artifact
-    if not unique:
-        detail = "; ".join(errors) if errors else "no compatible artifact found"
+    try:
+        chosen = select_artifact(candidates, target, name=canonical, version=version)
+    except LockBuildError as exc:
+        detail = "; ".join([*errors, str(exc)]) if errors else str(exc)
         raise LockBuildError(
             f"cannot hash {canonical}=={version} for {target.key} from indexes "
             f"{['https://pypi.org', *index_urls]!r}: {detail}"
-        )
-    chosen = sorted(unique.values(), key=lambda artifact: _artifact_sort_key(artifact, target))[0]
-    return LockPackage(name=canonical, version=version, sha256=chosen.sha256)
+        ) from exc
+    return LockPackage(
+        name=canonical,
+        version=version,
+        sha256=chosen.sha256,
+        artifact_kind=chosen.kind,
+    )
 
 
 def fetch_direct_packages(
@@ -934,11 +1173,14 @@ def _render_entry_lock(
     kind: str,
     target_key: str,
     packages: Sequence[LockPackage],
+    *,
+    source_names: Sequence[str] = (),
 ) -> str:
     header = [
         "Generated by scripts/build_runtime_locks.py -- do not edit by hand.",
         f"entry: {entry.id} ({kind})",
         f"target: {target_key}",
+        format_source_distributions_header(source_names),
     ]
     return render_lock(packages, header=header)
 
@@ -975,7 +1217,11 @@ def generate_entry_lock(
         leaf_packages = list(fetch(tuple(leaf_pins), target, tuple(entry.index_urls)))
 
     packages = compose_lock_packages(entry.pins, resolved, leaf_packages)
-    return _render_entry_lock(entry, kind, target_key, packages), packages
+    source_names = source_distributions_for_packages(packages)
+    return (
+        _render_entry_lock(entry, kind, target_key, packages, source_names=source_names),
+        packages,
+    )
 
 
 _PLACEHOLDER_TEXT = "# Runtime lock missing; placeholder created during generation\n"
@@ -1139,7 +1385,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             summary = check_manifest_locks(args.manifest)
             print(
                 f"runtime locks OK: {summary.entries} entries, "
-                f"{summary.locks} lock files, {summary.packages} hashed requirements"
+                f"{summary.locks} lock files, {summary.packages} hashed requirements, "
+                f"{summary.source_distributions} allowed source distributions"
             )
             return 0
         result = generate_locks(

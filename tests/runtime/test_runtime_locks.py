@@ -98,16 +98,27 @@ def _fixture_manifest_data(channels=None, stacks=None, **overrides):
     return data
 
 
-def _default_lock_text(entry):
-    lines = [
+def _fixture_lock_text(requirement_lines=(), *, sources=()):
+    header = [
         "# fixture lock",
+        builder.format_source_distributions_header(sources),
         "",
     ]
-    for index, pin in enumerate(entry["pins"]):
+    return "\n".join([*header, *requirement_lines]) + "\n"
+
+
+def _default_lock_text(entry):
+    sources = sorted({
+        builder.parse_pin(pin)[0]
+        for pin in entry["pins"]
+        if builder.parse_pin(pin)[0] in builder.SOURCE_ONLY_ALLOWLIST
+    })
+    requirement_lines = []
+    for pin in entry["pins"]:
         name, version = pin.split("==", 1)
         digest = hashlib.sha256(f"{name}=={version}".encode()).hexdigest()
-        lines.append(f"{name}=={version} --hash=sha256:{digest}")
-    return "\n".join(lines) + "\n"
+        requirement_lines.append(f"{name}=={version} --hash=sha256:{digest}")
+    return _fixture_lock_text(requirement_lines, sources=sources)
 
 
 def _write_fixture(
@@ -215,19 +226,31 @@ def test_committed_locks_are_pinned_hashed_and_cover_manifest_pins():
     manifest = load_manifest(str(MANIFEST_PATH))
     entries = list(manifest.channels) + list(manifest.stacks)
     seen_packages: set[str] = set()
+    total_packages = 0
+    source_hashes: dict[str, str] = {}
     for entry in entries:
         relative = entry.locks[TARGET]
         text = (ROOT / relative).read_text(encoding="utf-8")
         packages = builder.parse_lock_text(text, source=relative)
         assert packages, relative
+        total_packages += len(packages)
         for package in packages:
             assert re.fullmatch(r"[0-9a-f]{64}", package.sha256)
             seen_packages.add(package.name)
+            if package.name in builder.SOURCE_ONLY_ALLOWLIST:
+                source_hashes[package.name] = package.sha256
         locked = {package.name: package.version for package in packages}
         for pin in entry.pins:
             name, version = builder.parse_pin(pin)
             assert locked.get(name) == version, f"{relative} missing pin {pin}"
 
+    assert total_packages == 85
+    assert source_hashes == {
+        "tensorrt": "5cba2c13470b578788ca4a344e53dc7a9fdfe7aba78673a8d4849e8af13b54f5",
+        "tensorrt-cu13": "ae8489f9e0b9593eaa67ced3422864f5d5d597bbcb2caafb58f8afb293977271",
+        "tensorrt-rtx": "6b6f691bd5c9e72da71d9a0b0b9f43862b33fba0171f159923186445a2e91642",
+        "tensorrt-rtx-cu13": "13bacfc07012960211c18428589563abf0f13f520a508079f062d1cc4081b86d",
+    }
     assert "torch" in seen_packages
     assert "torchvision" in seen_packages
     assert "triton" in seen_packages
@@ -242,15 +265,43 @@ def test_committed_locks_are_pinned_hashed_and_cover_manifest_pins():
     assert "tensorrt-rtx-cu13-libs" in seen_packages
 
 
+def test_committed_lock_headers_declare_expected_source_distributions():
+    assert builder.SOURCE_ONLY_ALLOWLIST == frozenset({
+        "tensorrt",
+        "tensorrt-cu13",
+        "tensorrt-rtx",
+        "tensorrt-rtx-cu13",
+    })
+    expected = {
+        PYTORCH_ID: (),
+        "ncnn": (),
+        "trt-standard": ("tensorrt", "tensorrt-cu13"),
+        "trt-rtx": ("tensorrt-rtx", "tensorrt-rtx-cu13"),
+    }
+    manifest = load_manifest(str(MANIFEST_PATH))
+    for entry in list(manifest.channels) + list(manifest.stacks):
+        relative = entry.locks[TARGET]
+        text = (ROOT / relative).read_text(encoding="utf-8")
+        packages = builder.parse_lock_text(text, source=relative)
+        declared = builder.parse_source_distributions_header(text, source=relative)
+        assert declared == expected[entry.id]
+        assert builder.format_source_distributions_header(declared) in text.splitlines()
+        builder.validate_lock_source_distributions(text, packages, source=relative)
+        header = [line for line in text.splitlines() if line.startswith("#")]
+        assert builder.render_lock(packages, header=header) == text
+
+
 def test_committed_lock_check_and_cli_pass():
     summary = builder.check_manifest_locks(MANIFEST_PATH)
     assert summary.entries == 4
     assert summary.locks == 4
-    assert summary.packages >= 80
+    assert summary.packages == 85
+    assert summary.source_distributions == 4
 
     result = _run_builder("--check")
     assert result.returncode == 0, result.stderr
     assert "runtime locks OK" in result.stdout
+    assert "4 allowed source distributions" in result.stdout
 
 
 def test_committed_locks_have_no_top_level_module_collisions():
@@ -385,7 +436,11 @@ def test_check_rejects_unpinned_and_unhashed_fixture_locks(tmp_path):
     unpinned = _write_fixture(
         tmp_path / "unpinned",
         manifest_data,
-        lock_texts={f"runtime/locks/pytorch-test/{TARGET}.txt": f"demo>=1.0.0 --hash=sha256:{HASH_A}\n"},
+        lock_texts={
+            f"runtime/locks/pytorch-test/{TARGET}.txt": _fixture_lock_text(
+                [f"demo>=1.0.0 --hash=sha256:{HASH_A}"]
+            )
+        },
     )
     with pytest.raises(builder.LockCheckError):
         builder.check_manifest_locks(unpinned)
@@ -393,7 +448,11 @@ def test_check_rejects_unpinned_and_unhashed_fixture_locks(tmp_path):
     unhashed = _write_fixture(
         tmp_path / "unhashed",
         manifest_data,
-        lock_texts={f"runtime/locks/pytorch-test/{TARGET}.txt": "demo==1.0.0\nhelper==0.2.0\n"},
+        lock_texts={
+            f"runtime/locks/pytorch-test/{TARGET}.txt": _fixture_lock_text(
+                ["demo==1.0.0", "helper==0.2.0"]
+            )
+        },
     )
     with pytest.raises(builder.LockCheckError):
         builder.check_manifest_locks(unhashed)
@@ -423,8 +482,10 @@ def test_check_rejects_lock_missing_manifest_pin_and_wrong_path(tmp_path):
         tmp_path / "missing-pin",
         _fixture_manifest_data(),
         lock_texts={
-            channel_lock: f"demo==1.0.0 --hash=sha256:{HASH_A}\n",
-            f"runtime/locks/demo-stack/{TARGET}.txt": f"overlay==3.0.0 --hash=sha256:{HASH_B}\n",
+            channel_lock: _fixture_lock_text([f"demo==1.0.0 --hash=sha256:{HASH_A}"]),
+            f"runtime/locks/demo-stack/{TARGET}.txt": _fixture_lock_text(
+                [f"overlay==3.0.0 --hash=sha256:{HASH_B}"]
+            ),
         },
     )
     with pytest.raises(builder.LockCheckError, match="helper"):
@@ -446,7 +507,9 @@ def test_cli_check_returns_nonzero_on_synthetic_failures(tmp_path):
     bad_lock = _write_fixture(
         tmp_path / "bad",
         domain,
-        lock_texts={f"runtime/locks/pytorch-test/{TARGET}.txt": "demo==1.0.0\n"},
+        lock_texts={
+            f"runtime/locks/pytorch-test/{TARGET}.txt": _fixture_lock_text(["demo==1.0.0"])
+        },
     )
     bad_result = _run_builder("--check", "--manifest", str(bad_lock))
     assert bad_result.returncode != 0
@@ -532,6 +595,8 @@ def test_generate_locks_on_synthetic_fixture_is_deterministic(tmp_path):
     assert first.packages == 3 + 1
     assert "dep-a==0.1.0 --hash=sha256:" in first_channel
     assert "overlay==3.0.0 --hash=sha256:" in first_stack
+    assert "# source-distributions: none" in first_channel.splitlines()
+    assert "# source-distributions: none" in first_stack.splitlines()
 
     builder.check_manifest_locks(manifest_path)
     second = builder.generate_locks(
@@ -559,6 +624,188 @@ def test_generate_locks_on_synthetic_fixture_is_deterministic(tmp_path):
     assert changed_channel != first_channel
     assert "demo==1.1.0 --hash=sha256:" in changed_channel
     assert "demo==1.0.0" not in changed_channel
+
+
+def test_artifact_selection_rejects_unlisted_sdist_and_accepts_allowlisted():
+    target = builder.parse_target(TARGET)
+    unlisted_sdist = builder.artifact_from_filename("demo_pkg-1.0.0.tar.gz", HASH_A)
+    assert unlisted_sdist is not None
+    assert unlisted_sdist.kind == "sdist"
+    with pytest.raises(builder.LockBuildError, match="SOURCE_ONLY_ALLOWLIST"):
+        builder.select_artifact([unlisted_sdist], target, name="demo-pkg", version="1.0.0")
+
+    allowed_sdist = builder.artifact_from_filename("tensorrt-11.4.0.106.tar.gz", HASH_B)
+    assert allowed_sdist is not None
+    chosen = builder.select_artifact([allowed_sdist], target, name="tensorrt", version="11.4.0.106")
+    assert chosen.kind == "sdist"
+    assert chosen.sha256 == HASH_B
+
+    tensorrt_wheel = builder.artifact_from_filename(
+        "tensorrt-11.4.0.106-py3-none-manylinux_2_28_x86_64.whl", HASH_C
+    )
+    assert tensorrt_wheel is not None
+    chosen_wheel = builder.select_artifact(
+        [allowed_sdist, tensorrt_wheel], target, name="tensorrt", version="11.4.0.106"
+    )
+    assert chosen_wheel.kind == "wheel"
+    assert chosen_wheel.sha256 == HASH_C
+
+    demo_wheel = builder.artifact_from_filename("demo_pkg-1.0.0-py3-none-any.whl", HASH_A)
+    assert demo_wheel is not None
+    chosen_demo = builder.select_artifact(
+        [unlisted_sdist, demo_wheel], target, name="demo-pkg", version="1.0.0"
+    )
+    assert chosen_demo.kind == "wheel"
+
+
+def test_generate_records_allowlisted_sdist_and_rejects_unlisted_sdist(tmp_path):
+    allowed_manifest = _fixture_manifest_data(
+        stacks=[_fixture_stack(pins=["tensorrt==11.4.0.106"])]
+    )
+    allowed_path = _write_fixture(
+        tmp_path / "allowed", allowed_manifest, materialize_locks=False
+    )
+
+    def fetch_allowed(pins, target, index_urls):
+        assert list(pins) == [("tensorrt", "11.4.0.106")]
+        return [
+            builder.LockPackage(
+                name="tensorrt",
+                version="11.4.0.106",
+                sha256=HASH_B,
+                artifact_kind="sdist",
+            )
+        ]
+
+    scratch = tmp_path / "allowed" / "scratch"
+    builder.generate_locks(
+        allowed_path,
+        [TARGET],
+        resolve=_fake_resolver,
+        fetch=fetch_allowed,
+        scratch_dir=scratch,
+    )
+    stack_lock = (
+        tmp_path / "allowed" / "runtime" / "locks" / "demo-stack" / f"{TARGET}.txt"
+    )
+    first_text = stack_lock.read_text(encoding="utf-8")
+    assert "# source-distributions: tensorrt" in first_text.splitlines()
+    assert builder.parse_source_distributions_header(first_text) == ("tensorrt",)
+    builder.check_manifest_locks(allowed_path)
+
+    builder.generate_locks(
+        allowed_path,
+        [TARGET],
+        resolve=_fake_resolver,
+        fetch=fetch_allowed,
+        scratch_dir=scratch,
+    )
+    assert stack_lock.read_text(encoding="utf-8") == first_text
+
+    unlisted_manifest = _fixture_manifest_data(
+        stacks=[_fixture_stack(pins=["unlisted==1.0.0"])]
+    )
+    unlisted_path = _write_fixture(
+        tmp_path / "unlisted", unlisted_manifest, materialize_locks=False
+    )
+
+    def fetch_unlisted(pins, target, index_urls):
+        assert list(pins) == [("unlisted", "1.0.0")]
+        return [
+            builder.LockPackage(
+                name="unlisted",
+                version="1.0.0",
+                sha256=HASH_A,
+                artifact_kind="sdist",
+            )
+        ]
+
+    with pytest.raises(builder.LockBuildError, match="SOURCE_ONLY_ALLOWLIST"):
+        builder.generate_locks(
+            unlisted_path,
+            [TARGET],
+            resolve=_fake_resolver,
+            fetch=fetch_unlisted,
+            scratch_dir=tmp_path / "unlisted" / "scratch",
+        )
+
+
+def test_check_enforces_source_distribution_header_gates(tmp_path):
+    assert builder.format_source_distributions_header([]) == "# source-distributions: none"
+    assert (
+        builder.format_source_distributions_header(["tensorrt-cu13", "tensorrt"])
+        == "# source-distributions: tensorrt, tensorrt-cu13"
+    )
+    with pytest.raises(builder.LockCheckError, match="SOURCE_ONLY_ALLOWLIST"):
+        builder.format_source_distributions_header(["demo-pkg"])
+
+    manifest_data = _fixture_manifest_data(
+        stacks=[_fixture_stack(pins=["tensorrt==11.4.0.106"])]
+    )
+    stack_rel = f"runtime/locks/demo-stack/{TARGET}.txt"
+    requirement = f"tensorrt==11.4.0.106 --hash=sha256:{HASH_B}"
+
+    valid_path = _write_fixture(
+        tmp_path / "valid-header",
+        manifest_data,
+        lock_texts={stack_rel: _fixture_lock_text([requirement], sources=("tensorrt",))},
+    )
+    summary = builder.check_manifest_locks(valid_path)
+    assert summary.source_distributions == 1
+
+    outside_path = _write_fixture(
+        tmp_path / "outside-allowed",
+        manifest_data,
+        lock_texts={
+            stack_rel: "# fixture lock\n# source-distributions: demo\n\n" + requirement + "\n"
+        },
+    )
+    with pytest.raises(builder.LockCheckError, match="outside SOURCE_ONLY_ALLOWLIST"):
+        builder.check_manifest_locks(outside_path)
+
+    missing_path = _write_fixture(
+        tmp_path / "declared-missing",
+        manifest_data,
+        lock_texts={
+            stack_rel: _fixture_lock_text(
+                [requirement], sources=("tensorrt", "tensorrt-cu13")
+            )
+        },
+    )
+    with pytest.raises(builder.LockCheckError, match="no such requirement"):
+        builder.check_manifest_locks(missing_path)
+
+    undeclared_path = _write_fixture(
+        tmp_path / "undeclared",
+        manifest_data,
+        lock_texts={stack_rel: _fixture_lock_text([requirement], sources=())},
+    )
+    with pytest.raises(builder.LockCheckError, match="is not declared"):
+        builder.check_manifest_locks(undeclared_path)
+
+    no_header_path = _write_fixture(
+        tmp_path / "no-header",
+        manifest_data,
+        lock_texts={stack_rel: "# fixture lock\n\n" + requirement + "\n"},
+    )
+    with pytest.raises(builder.LockCheckError, match="missing required"):
+        builder.check_manifest_locks(no_header_path)
+
+    duplicate_header_path = _write_fixture(
+        tmp_path / "duplicate-header",
+        manifest_data,
+        lock_texts={
+            stack_rel: (
+                "# fixture lock\n"
+                "# source-distributions: none\n"
+                "# source-distributions: tensorrt\n\n"
+                + requirement
+                + "\n"
+            )
+        },
+    )
+    with pytest.raises(builder.LockCheckError, match="duplicate"):
+        builder.check_manifest_locks(duplicate_header_path)
 
 
 # --- manifest-only pin invariant ---------------------------------------------------------
