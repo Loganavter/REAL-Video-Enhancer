@@ -137,22 +137,37 @@ def _read_indices(clip, indices, w, h):
     import torch
 
     wanted = set(int(i) for i in indices)
+    if not wanted:
+        return {}
+    last_needed = max(wanted)
     size = w * h * 3
+    # `-frames:v` makes ffmpeg stop after the last wanted frame. Before it, the probe closed
+    # stdout as soon as it had its frames; ffmpeg was still muxing rawvideo into that closed
+    # pipe and printed "Error submitting a packet to the muxer: Broken pipe" on every run
+    # (measured 2026-12-22 on the user's SPAN render).
     argv = [FF, "-hide_banner", "-loglevel", "error", "-i", clip, "-vf", f"scale={w}:{h}",
+            "-frames:v", str(last_needed + 1),
             "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE)
     out, index = {}, -1
-    while wanted:
-        raw = proc.stdout.read(size)
-        if len(raw) < size:
-            break
-        index += 1
-        if index in wanted:
-            img = np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 3).astype("float32") / 255.0
-            out[index] = torch.from_numpy(img).permute(2, 0, 1)[None]
-            wanted.discard(index)
-    proc.stdout.close()
-    proc.wait()
+    try:
+        while wanted and index < last_needed:
+            raw = proc.stdout.read(size)
+            if len(raw) < size:
+                break
+            index += 1
+            if index in wanted:
+                img = np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 3).astype("float32") / 255.0
+                out[index] = torch.from_numpy(img).permute(2, 0, 1)[None]
+                wanted.discard(index)
+    finally:
+        # Drain to EOF before closing: the process is ending on its own at -frames:v, and
+        # closing the pipe under a still-writing encoder is exactly the EPIPE noise above.
+        try:
+            proc.stdout.read()
+        finally:
+            proc.stdout.close()
+        proc.wait()
     return out
 
 
@@ -215,14 +230,28 @@ def compact_shape(state) -> tuple[int, int, int]:
     engine - so an A/B on an eight-hop model compared the engine with itself and read a byte-identical pair.
     That is how it was found (2026-11-20, 2x-sudo-UltraCompact, logs/ultra-pair): the pair's IDENTITY control,
     not the share.
+
+    Only ``body.<index>.weight`` tensors belong to the Compact body. Every 4D tensor in a SPAN checkpoint is
+    not one: ``conv_1.sk.weight`` made the old ``int(s.split(".")[1])`` raise ``invalid literal for int()``
+    before the real "not a Compact" refusal could be said (measured 2026-12-22 on ModernSpanimationV1).
     """
-    convs = [k for k in state if k.endswith(".weight") and getattr(state[k], "ndim", 0) == 4]
-    convs.sort(key=lambda s: int(s.split(".")[1]))
+    convs: list[tuple[int, str]] = []
+    for name in state:
+        if not (name.startswith("body.") and name.endswith(".weight")):
+            continue
+        if getattr(state[name], "ndim", 0) != 4:
+            continue
+        index = name[len("body."):-len(".weight")]
+        if not index.isdigit():
+            continue
+        convs.append((int(index), name))
+    convs.sort()
     if len(convs) < 3:
-        raise ValueError(f"not a Compact body: {len(convs)} convolutions")
-    feat = int(state[convs[0]].shape[0])
-    tail_out = int(state[convs[-1]].shape[0])
-    return feat, len(convs) - 2, int(round((tail_out / 3) ** 0.5))
+        raise ValueError(f"not a Compact body: {len(convs)} body convolutions")
+    names = [name for _, name in convs]
+    feat = int(state[names[0]].shape[0])
+    tail_out = int(state[names[-1]].shape[0])
+    return feat, len(names) - 2, int(round((tail_out / 3) ** 0.5))
 
 
 def _calibrate(model, frames):
@@ -307,6 +336,15 @@ def probe(clip: str, model_path: str, width: int, height: int, frames: int = 16,
         import torch
         from ..pytorch.spandrel.architectures.Compact.__arch.srvgg import SRVGGNetCompact
 
+        # Validate the checkpoint before decoding video: a non-Compact model must fail as
+        # "not a Compact body" without opening an ffmpeg stream it will abandon mid-pipe.
+        state = torch.load(model_path, map_location="cpu", weights_only=True)
+        state = state.get("params", state)
+        feat, inner, scale = compact_shape(state)
+        model = SRVGGNetCompact(num_in_ch=3, num_out_ch=3, num_feat=feat, num_conv=inner, upscale=scale)
+        model.load_state_dict(state)
+        model = model.eval().cuda().half()
+
         # SEQUENTIAL instead of spread (2026-11-20): sixteen seeks cost 4.69 s and the samples per frame fell
         # 32x when calibration moved to crops, so the spread may no longer be buying anything. This reads the
         # first `frames` triples in ONE pass - `_read_indices` stops as soon as it has them - and the 494-frame
@@ -334,13 +372,6 @@ def probe(clip: str, model_path: str, width: int, height: int, frames: int = 16,
             pairs = _read_pairs(clip, frames, width, height)
         if len(pairs) < 3:
             return Int8ProbeResult(False, 0.0, 0.0, 0.0, 0, bar, "not enough frames", error="too few pairs")
-
-        state = torch.load(model_path, map_location="cpu", weights_only=True)
-        state = state.get("params", state)
-        feat, inner, scale = compact_shape(state)
-        model = SRVGGNetCompact(num_in_ch=3, num_out_ch=3, num_feat=feat, num_conv=inner, upscale=scale)
-        model.load_state_dict(state)
-        model = model.eval().cuda().half()
 
         calib_idx = [i for i in range(len(pairs)) if i % 2 == 0]
         test_idx = [i for i in range(len(pairs)) if i % 2 == 1]

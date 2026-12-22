@@ -384,6 +384,7 @@ _BUILD_START = re.compile(
 _BUILD_DONE = re.compile(r"^(?:BACKEND:\s+)?TensorRT engine built in (?P<seconds>[\d.]+) seconds")
 #: The cache HIT: `Loading TensorRT engine from <engine>.engine.` / `Loading raw TensorRT plan from X.plan.`
 _BUILD_CACHED = re.compile(r"^(?:BACKEND:\s+)?Loading (?:raw )?TensorRT (?:engine|plan) ")
+_LOADED_FROM = re.compile(r"^Loading (?:raw )?TensorRT (?:engine|plan) from (?P<path>.+?)\.\s*$")
 _MODEL_IN_ENGINE = re.compile(r"^(?P<model>.+?\.(?:pth|pt|onnx|safetensors))(?:_|$)")
 _PRECISION_IN_ENGINE = re.compile(r"_(?P<precision>fp16|fp32|bf16|fp8)(?:_|$)")
 _GPU_IN_ENGINE = re.compile(r"_(?P<gpu>NVIDIA[^_]+?)_trt-")
@@ -551,6 +552,9 @@ class BuildHistory:
     #: Slots whose start line was seen and whose finished line has not arrived yet. Sequential by construction
     #: (one build at a time), a list so a nested build cannot lose its parent.
     _pending: list[tuple[str, float]] = field(default_factory=list)
+    #: The slot whose build just finished in this process. The backend saves that engine and then loads it back
+    #: (`load_or_rebuild`); that load is NOT a cache hit and must not say "loading cached engine".
+    _just_built_key: str | None = None
 
     @classmethod
     def load(cls, path: str | os.PathLike | None, *, cap: int = BUILD_HISTORY_CAP,
@@ -600,7 +604,15 @@ class BuildHistory:
                 if stale != key:
                     self.history.pop(stale, None)
         self.save()
+        self._just_built_key = key
         return duration
+
+    def take_just_built(self, key: str) -> bool:
+        """Consume whether ``key`` is the slot that just finished building in this process."""
+        if not key or self._just_built_key != key:
+            return False
+        self._just_built_key = None
+        return True
 
     def save(self) -> None:
         """Write the history atomically; a read-only tree keeps it in memory for this run."""
@@ -617,15 +629,28 @@ class BuildHistory:
             pass                                    # an estimate is a convenience; a read-only tree still renders
 
 
+def _loaded_slot_key(body: str, *, gpu: str = "") -> str:
+    """The history slot a ``Loading TensorRT engine/plan from <path>`` line names, or ``""``."""
+    match = _LOADED_FROM.match(body)
+    if match is None:
+        return ""
+    path = match.group("path").strip()
+    if path.endswith(".plan"):
+        path = path[:-len(".plan")]
+    return build_slot(os.path.basename(path), gpu=gpu).key
+
+
 def annotate_build_line(text: str, history: "BuildHistory | None", *, now: float, gpu: str = "",
                         fraction: float | None = None, elapsed: float | None = None) -> str:
     """The line to feed the filter: a build START gains the estimate, a build FINISH is recorded on the way through.
 
     The engine file name is a machine key (`..._trt-10.8.0.43_torch_tensorrt-2.9.0_opt-5.engine`) and the tab is for a
     person, so the start line keeps the model and the precision and drops the rest - the full name is still in
-    `logs-terminal.txt`. A `Loading TensorRT engine from ...` line is a CACHE HIT: the engine already exists, nothing
-    is built, and the line says so instead of inventing an ETA. ``fraction`` is the builder's own progress when a
-    caller can read it (see :func:`monitor_available`); without it the recorded median answers.
+    `logs-terminal.txt`. A `Loading TensorRT engine from ...` line is a CACHE HIT when no build for that slot just
+    finished in this process: the engine already existed, nothing is built, and the line says so instead of
+    inventing an ETA. A load of the engine this process just built and saved is left as printed. ``fraction`` is the
+    builder's own progress when a caller can read it (see :func:`monitor_available`); without it the recorded median
+    answers.
 
     Returns every other line unchanged. ``history`` may be None (a cell without a writable settings directory), in
     which case the line is still decorated with the honest "no estimate yet".
@@ -643,6 +668,8 @@ def annotate_build_line(text: str, history: "BuildHistory | None", *, now: float
         hint = build_hint(fraction=fraction, elapsed=elapsed, durations=runs)
         return f"{prefix}Building TensorRT engine {slot.label}{hint}"
     if _BUILD_CACHED.match(body):
+        if history is not None and history.take_just_built(_loaded_slot_key(body, gpu=gpu)):
+            return raw
         return raw + build_hint(cached=True)
     done = _BUILD_DONE.match(body)
     if done is not None and history is not None:

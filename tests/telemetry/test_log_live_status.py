@@ -376,6 +376,19 @@ def test_a_cache_hit_says_loading_cached_engine_instead_of_an_eta(tmp_path):
     assert annotate_build_line(plan, history, now=10.0).endswith("(loading cached engine - no build to wait for)")
 
 
+def test_a_load_of_the_engine_just_built_is_not_a_cache_hit(tmp_path):
+    """The backend saves the fresh engine and loads it back in the same process; that is not a cache hit."""
+    history = BuildHistory.load(tmp_path / "engine-build-times.json")
+    annotate_build_line(START_LINE, history, now=0.0, gpu=GPU)
+    annotate_build_line(DONE_LINE, history, now=250.0)
+    loading = f"BACKEND: Loading TensorRT engine from /models/{ENGINE}."
+    assert annotate_build_line(loading, history, now=250.1, gpu=GPU) == loading
+    # Once that load is consumed, a later load of the same file (a new render with the cached engine) is a hit.
+    assert annotate_build_line(loading, history, now=300.0, gpu=GPU) == (
+        loading + " (loading cached engine - no build to wait for)"
+    )
+
+
 def test_the_builder_progress_answers_with_its_own_fraction():
     """TensorRT's monitor reports 0..1; elapsed/p*(1-p) is the remaining time from the same clock the builder uses."""
     assert progress_eta(100.0, 0.25) == pytest.approx(300.0)
