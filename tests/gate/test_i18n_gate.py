@@ -524,7 +524,7 @@ def test_repository_baseline_holds_and_reports_meaningful_counts():
     assert report.to_dict()["stale_allow"] == []
     # D1 real raw dialog titles are in the findings.
     raw_pairs = {(f.path, f.line, f.subject) for f in report.findings if f.rule == scanner.RULE_RAW_SINK}
-    assert ("REAL-Video-Enhancer.py", 1795, "Instance Running") in raw_pairs
+    assert ("REAL-Video-Enhancer.py", 1794, "Instance Running") in raw_pairs
     assert ("src/Backendhandler.py", 48, "FATAL ERROR") in raw_pairs
     # D2 QFileDialog captions on the real tree (keyword captions + resolved file filters) are findings.
     caption_lines = {
@@ -535,7 +535,7 @@ def test_repository_baseline_holds_and_reports_meaningful_counts():
             "Select NCNN Param", "Select Output Directory",
         }
     }
-    assert {1520, 1530, 1547, 1576, 1585, 1636} <= caption_lines, caption_lines
+    assert {1519, 1529, 1546, 1575, 1584, 1635} <= caption_lines, caption_lines
     # D3 helper/table pools report findings (not silently absent).
     helper_files = {f.path for f in report.findings if f.rule == scanner.RULE_RAW_HELPER}
     assert {
