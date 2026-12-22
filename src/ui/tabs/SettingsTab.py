@@ -212,7 +212,7 @@ def apply_quality_preset_applicability(parent, settings) -> tuple[bool, str]:
     """
     general = parent.page_handles.general
     combo = general.qualityPresetComboBox
-    row = getattr(general, "qualityPresetRow", None)
+    row = general.qualityPresetRow
     card_available, card_reason = _quality_preset_card_availability(parent)
 
     backend_combo = getattr(general, "backendComboBox", None)

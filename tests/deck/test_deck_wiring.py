@@ -502,6 +502,40 @@ def test_the_reuse_block_lives_in_the_upscale_card(qapp):
     assert page.qualityPresetComboBox.parent() is page.qualityPresetRow
 
 
+def test_quality_preset_row_is_a_typed_handle_and_hides_in_the_real_page(qapp, monkeypatch):
+    """The applicability pass hides the REAL row (not a missing handle): SPAN hides, Compact returns."""
+    from src.ui.tabs.SettingsTab import apply_quality_preset_applicability
+
+    page = _build(qapp)
+    monkeypatch.setattr("src.models.ModelHandler.model_facts",
+                        lambda kind, name, backend: types.SimpleNamespace(
+                            arch="SPAN" if name == "SPAN model" else "Compact",
+                            architecture="SPAN" if name == "SPAN model" else ""))
+    monkeypatch.setattr("src.ui.system.GPUDetect.int8_body_available",
+                        lambda: (True, "compute capability 8.9"))
+    page.backendComboBox.clear()
+    page.backendComboBox.addItem("pytorch (cuda)")
+    page.upscaleModelComboBox.clear()
+    page.upscaleModelComboBox.addItem("SPAN model")
+    parent = types.SimpleNamespace(
+        page_handles=types.SimpleNamespace(
+            general=page._handles,
+            advanced=types.SimpleNamespace(
+                tilingCheckBox=types.SimpleNamespace(isChecked=lambda: False)
+            ),
+        )
+    )
+    settings = types.SimpleNamespace(settings={"quality_preset": "fast"},
+                                     writeSetting=lambda key, value: settings.settings.__setitem__(key, value))
+    apply_quality_preset_applicability(parent, settings)
+    assert page.qualityPresetRow.isHidden() is True
+    assert settings.settings["quality_preset"] == "best"
+    page.upscaleModelComboBox.clear()
+    page.upscaleModelComboBox.addItem("Compact model")
+    apply_quality_preset_applicability(parent, settings)
+    assert page.qualityPresetRow.isHidden() is False
+
+
 def test_the_row_under_the_deck_moves_with_it_in_the_same_turn(qapp):
     """The "Add to Render Queue" row must not stay where the GRID ended once the deck has changed height.
 
