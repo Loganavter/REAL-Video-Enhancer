@@ -7,6 +7,7 @@ import types
 from dataclasses import replace
 from pathlib import Path
 
+from PySide6.QtGui import QColor
 from sli_ui_toolkit.widgets import FADE_DEFAULT, ScrollbarPolicy, ScrollbarTrigger
 
 # The app and the backend both own a `src` namespace package; the suite's conftest puts the backend first. The app
@@ -80,3 +81,15 @@ def test_the_shell_applies_the_policy_object_before_installing_the_scrollbar_pol
         window.deleteLater()
         app.processEvents()
     assert calls[:2] == [("policy", RVE_SCROLLBAR_POLICY), ("install", None)]
+
+def test_rve_palette_owns_the_scrollbar_handle_tokens():
+    from src.ui.theme import toolkit_theme
+
+    for theme, idle, hover in (
+        ("dark", "#3cffffff", "#5affffff"),
+        ("light", "#46000000", "#64000000"),
+    ):
+        palette = toolkit_theme.palette(theme)
+        assert palette["scrollbar.handle"].name(QColor.NameFormat.HexArgb) == idle
+        assert palette["scrollbar.handle.hover"].name(QColor.NameFormat.HexArgb) == hover
+
