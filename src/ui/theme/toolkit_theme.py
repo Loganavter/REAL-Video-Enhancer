@@ -210,6 +210,11 @@ LOOK: dict[str, tuple[str, str]] = {
     "progress.fill (toolkit token)": ("progress.fill", "#ffffff"),
     # progress caption
     "progress.text (toolkit token)": ("progress.text", "#ffffff"),
+    # overlay scrollbar handle: RVE now owns these tokens (previously fell through to FLUENT's defaults). Kept at the
+    # toolkit's dark alpha ramp so the bar reads as an overlay over any surface; change here / ThemeManager.set_color
+    # to restyle dynamically.
+    "Overlay scrollbar handle{background-color}": ("scrollbar.handle", "#3cffffff"),
+    "Overlay scrollbar handle hover{background-color}": ("scrollbar.handle.hover", "#5affffff"),
     # tooltip plate edge
     "tooltip.border (toolkit token)": ("tooltip.border", "#676e7b"),
 
@@ -464,6 +469,11 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
     "progress.fill (toolkit token)": ("progress.fill", "#134b8f"),
     # progress caption
     "progress.text (toolkit token)": ("progress.text", "#1b1d21"),
+    # overlay scrollbar handle: RVE now owns these tokens (previously fell through to FLUENT's defaults). Kept at the
+    # toolkit's light alpha ramp so the bar reads as an overlay over any surface; change here / ThemeManager.set_color
+    # to restyle dynamically.
+    "Overlay scrollbar handle{background-color}": ("scrollbar.handle", "#46000000"),
+    "Overlay scrollbar handle hover{background-color}": ("scrollbar.handle.hover", "#64000000"),
     # tooltip plate edge
     "tooltip.border (toolkit token)": ("tooltip.border", "#cfc7b7"),
 
