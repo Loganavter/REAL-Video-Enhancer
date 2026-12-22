@@ -2,8 +2,8 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from PySide6.QtCore import QCoreApplication, QTimer
-from PySide6.QtWidgets import QMainWindow
+from PySide6.QtCore import QCoreApplication, QEvent, QTimer
+from PySide6.QtWidgets import QApplication, QMainWindow
 from ...constants import PLATFORM
 from ...Util import currentDirectory, open_folder, log
 # `settings.txt` has its own owner since P3 of the seam plan (`src/ui/settings/settings_store.py`). Re-exported because the
@@ -245,6 +245,13 @@ def apply_quality_preset_applicability(parent, settings) -> tuple[bool, str]:
             combo.removeItem(index)
     if row is not None and row.isHidden() == available:
         row.setVisible(available)
+        # The row lives inside the open Upscale stage panel; Qt posts the resulting LayoutRequests, and until they
+        # are delivered the panel keeps its old height while its layout has already squeezed the rows (measured
+        # 2026-12-22: Custom Import buttons dropped 33 -> 12 px for the transient frame before the deck re-placed).
+        # Deliver the layout chain NOW, inside this same callback, so the deck/panel settle before any paint.
+        if QApplication.instance() is not None:
+            for _ in range(4):
+                QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
     if not available:
         if settings.settings.get("quality_preset") == "fast":
             settings.writeSetting("quality_preset", "best")
