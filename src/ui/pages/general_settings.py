@@ -1492,6 +1492,7 @@ class GeneralSettingsPage:
             selectNCNNCustomModel=self.selectNCNNCustomModel,
             upscaleScaleSpinBox=self.upscaleScaleSpinBox,
             qualityPresetComboBox=self.qualityPresetComboBox,
+            qualityPresetRow=self.qualityPresetRow,
             frameReuse=self.frameReuse,
             celReuse=self.celReuse,
             addToRenderQueueButton=self.addToRenderQueueButton,

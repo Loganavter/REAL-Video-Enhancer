@@ -114,6 +114,7 @@ class GeneralSettingsHandles:
     selectNCNNCustomModel: "Button"
     upscaleScaleSpinBox: "DoubleSpinBox"
     qualityPresetComboBox: "ComboBox"
+    qualityPresetRow: "QWidget"
     frameReuse: "CheckBox"
     celReuse: "CheckBox"
     addToRenderQueueButton: "Button"
