@@ -20,7 +20,11 @@ import pytest
 from src.ui.pages import handles
 
 ROOT = Path(__file__).resolve().parents[2]
-GLUE = (ROOT / "src" / "ui" / "tabs" / "ProcessTab.py", ROOT / "src" / "ui" / "tabs" / "SettingsTab.py")
+GLUE = (
+    ROOT / "src" / "ui" / "tabs" / "ProcessTab.py",
+    ROOT / "src" / "ui" / "tabs" / "SettingsTab.py",
+    ROOT / "src" / "ui" / "tabs" / "DownloadTab.py",
+)
 PAGES = ROOT / "src" / "ui" / "pages"
 SHELL = ROOT / "src" / "ui" / "shell" / "window.py"
 
@@ -33,8 +37,6 @@ PRIORITY_NAMES = {
     "interpolateModelComboBox",
     "backendComboBox",
     "EncoderCommand",
-    "pytorch_backend",
-    "pytorch_version",
     "outputFileText",
     "frameReuse",
     "celReuse",

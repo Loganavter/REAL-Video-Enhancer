@@ -41,7 +41,9 @@ KNOWN_GENERATED_NAMES: dict[str, int] = {
     "advanced_settings.py": 24,
     # 31 -> 27 (2026-12-04): the custom-model import row moves to the upscale card (`widget_10`, `gridLayout_8`,
     # `gridLayout_10`, `encoderLabel_4`); the label is rebuilt there under a name that says what it is.
-    "download_page.py": 27,
+    # 27 -> 25 (2026-12-22, W3B): the retired PyTorch selector labels `label_65`/`label_53` are removed with the
+    # two combo boxes; the read-only `runtimeSummaryLabel` states a descriptive name and adds no generated name.
+    "download_page.py": 25,
     "general_settings.py": 55,
     "home_page.py": 10,
     "more_page.py": 1,

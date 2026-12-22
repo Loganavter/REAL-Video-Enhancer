@@ -114,9 +114,6 @@ def _glue(qapp, tmp_path, monkeypatch):
         encoder=tab6._handles,
         download=download._handles,
     )
-    # `DownloadTab` (outside this cell) fills these two from the build list; the page builds them empty.
-    handles.download.pytorch_version.addItems(["2.9.0", "2.8.0", "2.6.0"])
-    handles.download.pytorch_backend.addItems(["CUDA", "ROCm", "xpu"])
 
     store = Settings(settings_file=str(tmp_path / "settings.txt"), default_output_folder="/fixed/Videos")
 
