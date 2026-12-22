@@ -138,3 +138,35 @@ def test_display_popup_reports_the_last_error_line(qapp):
         assert popup.failure_summary() == "ERROR: THESE PACKAGES DO NOT MATCH THE HASHES"
     finally:
         popup.close()
+
+
+def test_runtime_progress_uses_the_toolkit_dialog_with_structured_stages(qapp):
+    from types import SimpleNamespace
+
+    from src.runtime.runner import RuntimeEvent, STAGE_DONE, STAGE_DOWNLOADING, STAGE_PREPARING
+    from src.ui.dialogs.toolkit_dialogs import DisplayCommandOutputPopup
+    from src.ui.tabs.DownloadTab import DownloadTab
+
+    tab = object.__new__(DownloadTab)
+    tab.manager = SimpleNamespace(cancel=lambda: None)
+    tab.progress_popup_factory = None
+    tab.skip_progress_popup = False
+    popup = tab._create_progress_popup("Installing runtime")
+    try:
+        assert isinstance(popup, DisplayCommandOutputPopup)
+        assert popup.title == "Installing runtime"
+        tab._update_progress_popup(popup, RuntimeEvent(STAGE_PREPARING, "raw internal text", 0, 0))
+        assert popup.statusLabel.text() == "Preparing runtime"
+        assert popup.plainTextEdit.toPlainText() == "Preparing runtime"
+        tab._update_progress_popup(
+            popup, RuntimeEvent(STAGE_DOWNLOADING, "Progress 500 of 1000", 500_000_000, 1_000_000_000)
+        )
+        assert popup.progressBar.value() == 50
+        assert "50%" in popup.statusLabel.text()
+        assert "500.0 MB / 1.0 GB" in popup.statusLabel.text()
+        assert "Progress 500 of 1000" not in popup.plainTextEdit.toPlainText()
+        tab._update_progress_popup(popup, RuntimeEvent(STAGE_DONE, "raw done", 1_000_000_000, 1_000_000_000))
+        assert popup.progressBar.value() == 100
+        assert popup.statusLabel.text() == "Runtime ready"
+    finally:
+        tab._close_progress_popup(popup)

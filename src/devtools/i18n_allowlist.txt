@@ -4,7 +4,7 @@
 # grows or a new file appears. [allow] entries exempt one concrete catalogue/dynamic finding with a
 # reason. Blanket entries (path '*', subject '*') are rejected by the loader.
 #
-# baseline-reason: follow-up D1-D3: corrected sink extraction (dialog titles/confirm labels, QFileDialog positional, drawText overloads), variable/.format/% resolution and audit A4 helper/table pools (raw-helper)
+# baseline-reason: W3B: remove retired PyTorch selector combos/labels and DownloadTab raw sink debt (DownloadTab 9 -> 0; retired catalogue keys removed)
 
 [baseline]
 raw-binding	REAL-Video-Enhancer.py	4
@@ -30,7 +30,6 @@ raw-sink	src/ui/dialogs/QTcustom.py	2
 raw-sink	src/ui/dialogs/queue_properties.py	78
 raw-sink	src/ui/dialogs/toolkit_dialogs.py	20
 raw-sink	src/ui/pages/home_page.py	1
-raw-sink	src/ui/tabs/DownloadTab.py	9
 raw-sink	src/ui/tabs/HomeTab.py	1
 raw-sink	src/ui/tabs/ProcessTab.py	9
 raw-sink	src/ui/tabs/SettingsTab.py	3

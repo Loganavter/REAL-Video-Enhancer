@@ -48,16 +48,8 @@ from sli_ui_toolkit.widgets import Button, ComboBox, Text  # noqa: E402
 # --------------------------------------------------------------------------------------------------------------------
 
 #: Channels whose English catalogue text is known to stay English after a switch (widget objectName, channel kind).
-KNOWN_STALE_CHANNELS: dict[tuple[str, str], str] = {
-    ("pytorch_backend", "tooltip"): (
-        "download_page.py:166 builds this i18n.tooltip document once in build(); retranslate() (408-445) only "
-        "rebuilds the TensorRT stack tooltip (audit A3 #5)"
-    ),
-    ("pytorch_version", "tooltip"): (
-        "download_page.py:179 builds this i18n.tooltip document once in build(); retranslate() (408-445) only "
-        "rebuilds the TensorRT stack tooltip (audit A3 #5)"
-    ),
-}
+#: W3B removed the two PyTorch selector combos and their un-retranslated tooltips, so this debt is empty.
+KNOWN_STALE_CHANNELS: dict[tuple[str, str], str] = {}
 
 #: Unchanged raw prose channels in the real shell (exact text -> reason).
 KNOWN_UNTRANSLATED_TEXTS: dict[str, str] = {
@@ -540,9 +532,8 @@ def test_real_shell_language_switch_scans_channels_with_known_debt_only(i18n_env
         assert not result["blanked"], (
             "the language switch blanked text channels: " + ", ".join(c.label for c in result["blanked"])
         )
-        # Known debt must actually be present and allowlisted (a silent empty scan would pass the assertions above).
-        stale_names = {(c.object_name, c.kind) for c, _key in result["stale_known"]}
-        assert {("pytorch_backend", "tooltip"), ("pytorch_version", "tooltip")} <= stale_names, stale_names
+        # The retired selector-combo tooltip debt is gone; any stale channel now fails above.
+        assert not result["stale_known"], result["stale_known"]
         raw_texts = {c.text for c in result["raw_known"]}
         assert "Idle" in raw_texts and "Tabs" in raw_texts, raw_texts
 

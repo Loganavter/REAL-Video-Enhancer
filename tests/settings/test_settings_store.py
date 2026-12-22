@@ -41,6 +41,9 @@ from src.ui.settings.settings_store import Settings
 #: Two more, appended the same way (2026-11-28): the preview splitter's per-mode splits, in DESIGN px
 #: (`src/ui/pages/proc_page.py` writes them on a drag, `preview_split` validates them). Empty means "never dragged" -
 #: the page then applies the design split: the policy's column in `side`, the 16:9 band above the column in `stack`.
+#: W3B (approved contract change #1): the retired `pytorch_version` and `pytorch_backend` lines are removed from
+#: the defaults (the old lines sat between `video_pixel_format` and `auto_hdr_mode`); an old file still loads them
+#: as ignored keys, pinned by `test_retired_pytorch_selector_keys_are_gone_and_old_files_load_and_ignore_them`.
 SETTINGS_BYTES = ('precision,auto\n'
  'tensorrt_optimization_level,auto\n'
  'dynamic_tensorrt_engine,False\n'

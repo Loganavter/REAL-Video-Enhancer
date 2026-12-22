@@ -1,4 +1,9 @@
-"""DownloadTab TensorRT/PyTorch dispatch with fake page handles and a fake downloader (no Qt/network/pip)."""
+"""DownloadTab manifest-runtime dispatch, structured progress/errors and button state (no network/pip).
+
+W3B migrated the old DownloadDependencies/TorchVersion dispatch cases to the RuntimeManager-backed
+coordinator: the selector-to-label summary, channel/stack install-uninstall routing, structured
+RuntimeEvent progress text, structured failure popups, live refresh and apply_backends visibility.
+"""
 
 from __future__ import annotations
 
@@ -17,214 +22,463 @@ if _ROOT in sys.path:
 sys.path.insert(0, _ROOT)
 sys.modules.pop("src.constants", None)
 
-from src.models.BuiltInTorchVersions import TorchVersion  # noqa: E402
+from src.runtime.manifest import load_manifest  # noqa: E402
+from src.runtime.manager import RuntimeAction  # noqa: E402
+from src.runtime.runner import (  # noqa: E402
+    RuntimeEvent,
+    STAGE_CANCELLED,
+    STAGE_DONE,
+    STAGE_DOWNLOADING,
+    STAGE_FAILED,
+    STAGE_INSTALLING,
+    STAGE_PREPARING,
+    STAGE_VERIFYING,
+)
+from src.runtime.select import HostProbe  # noqa: E402
+from src.ui.pages.download_page import (  # noqa: E402
+    RuntimeSummary,
+    format_download_size,
+    render_runtime_summary,
+    summarize_runtime,
+)
 from src.ui.tabs import DownloadTab as download_tab_module  # noqa: E402
-from src.ui.tabs.DownloadTab import DownloadTab  # noqa: E402
+from src.ui.tabs.DownloadTab import (  # noqa: E402
+    DownloadTab,
+    format_runtime_event,
+    runtime_failure_text,
+    tensorrt_stack_status_text,
+)
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 
 
-class FakeCombo:
-    def __init__(self, text: str):
-        self.text = text
-
-    def currentText(self) -> str:
-        return self.text
+def _manifest():
+    return load_manifest(str(Path(_ROOT) / "runtime" / "manifest.json"))
 
 
-class FakeDownloadDeps:
-    def __init__(self, return_code: int = 0):
-        self.return_code = return_code
+def _probe(**overrides):
+    data = {
+        "platform": "linux",
+        "arch": "x86_64",
+        "python_version": "3.12.9",
+        "gpu_vendors": frozenset({"nvidia"}),
+        "compute_capability": (8, 6),
+        "driver_version": "550.54.15",
+        "disk_free_bytes": 20_000_000_000,
+    }
+    data.update(overrides)
+    return HostProbe(**data)
+
+
+class FakeStatus:
+    def __init__(self, channels=(), stacks=()):
+        self.installed_channels = tuple(
+            SimpleNamespace(id=channel_id) for channel_id in channels
+        )
+        self.installed_stacks = tuple(
+            SimpleNamespace(id=stack_id) for stack_id in stacks
+        )
+        self._channels = set(channels)
+
+    def is_channel_installed(self, channel_id):
+        return channel_id in self._channels
+
+
+class FakeManager:
+    def __init__(self, manifest, *, status=None, action=None, events=()):
+        self.manifest = manifest
+        self.status_obj = status or FakeStatus()
+        self.action = action or RuntimeAction(True, "", "ok")
+        self.events = list(events)
         self.calls: list[tuple] = []
+        self.cancelled = 0
 
-    def downloadPythonDeps(self, dep, torch_version, torchvision_version, torch_backend, install):
-        self.calls.append((dep, torch_version, torchvision_version, torch_backend, install))
-        return self.return_code
+    def status(self):
+        return self.status_obj
+
+    def _emit(self, on_event):
+        if on_event is not None:
+            for event in self.events:
+                on_event(event)
+
+    def install_channel(self, channel_id, on_event=None):
+        self.calls.append(("install_channel", channel_id))
+        self._emit(on_event)
+        return self.action
+
+    def uninstall_channel(self, channel_id):
+        self.calls.append(("uninstall_channel", channel_id))
+        return self.action
+
+    def install_stack(self, stack_id, on_event=None):
+        self.calls.append(("install_stack", stack_id))
+        self._emit(on_event)
+        return self.action
+
+    def uninstall_stack(self, stack_id):
+        self.calls.append(("uninstall_stack", stack_id))
+        return self.action
+
+    def cancel(self):
+        self.cancelled += 1
+
+
+class FakeButton:
+    def __init__(self, visible=True, enabled=True):
+        self.visible = visible
+        self.enabled = enabled
+        self.tooltip = ""
+
+    def setVisible(self, value):  # noqa: N802
+        self.visible = bool(value)
+
+    def setEnabled(self, value):  # noqa: N802
+        self.enabled = bool(value)
+
+    def setToolTip(self, value):  # noqa: N802
+        self.tooltip = value
+
+
+class FakeLabel:
+    def __init__(self):
+        self.text = ""
+        self.tooltip = ""
+
+    def setText(self, value):  # noqa: N802
+        self.text = str(value)
+
+    def setToolTip(self, value):  # noqa: N802
+        self.tooltip = value
+
+
+class FakePopup:
+    def __init__(self, title="", **kwargs):
+        self.title = title
+        self.statusLabel = FakeLabel()
+        self.progressBar = SimpleNamespace(value=0, setValue=lambda v: setattr(self.progressBar, "value", int(v)))
+        self.console: list[str] = []
+        self.plainTextEdit = SimpleNamespace(append=self.console.append)
+        self.closed = False
+        self.kwargs = kwargs
+
+    def close(self):
+        self.closed = True
+
+
+def _download_handles(status=None, backends=None):
+    buttons = {
+        "downloadTorchBtn": FakeButton(),
+        "uninstallTorchBtn": FakeButton(visible=False),
+        "downloadNCNNBtn": FakeButton(),
+        "uninstallNCNNBtn": FakeButton(visible=False),
+        "downloadTensorRTBtn": FakeButton(),
+        "uninstallTensorRTBtn": FakeButton(visible=False),
+        "downloadDirectMLBtn": FakeButton(visible=False, enabled=False),
+        "uninstallDirectMLBtn": FakeButton(visible=False),
+    }
+    buttons["runtimeSummaryLabel"] = FakeLabel()
+    return SimpleNamespace(download=SimpleNamespace(**buttons))
 
 
 @pytest.fixture()
-def tab_factory(monkeypatch):
+def tab_env(monkeypatch):
     popups: list[str] = []
     network_calls: list[str] = []
+    logs: list[str] = []
+    manifest = _manifest()
     monkeypatch.setattr(download_tab_module, "RegularQTPopup", lambda message: popups.append(str(message)))
     monkeypatch.setattr(
         download_tab_module,
         "NetworkCheckPopup",
         lambda host=None: (network_calls.append(host), True)[1],
     )
+    monkeypatch.setattr(download_tab_module, "log", logs.append)
     monkeypatch.setattr(download_tab_module, "PLATFORM", "linux")
     monkeypatch.setattr(download_tab_module, "CPU_ARCH", "x86_64")
     monkeypatch.setattr(download_tab_module, "PYTHON_VERSION", "3.12.9")
 
-    def make(version="2.9.0", backend="CUDA", return_code=0):
-        deps = FakeDownloadDeps(return_code)
+    def make(*, manager=None, probe=None, status=None, skip_info_popup=True, popup_factory=None):
+        manager = manager or FakeManager(manifest, status=status)
         tab = object.__new__(DownloadTab)
-        tab.torch_versions = list(TorchVersion.__subclasses__())
-        tab.downloadDeps = deps
-        tab.skip_info_popup = True
-        tab.page_handles = SimpleNamespace(
-            download=SimpleNamespace(
-                pytorch_version=FakeCombo(version),
-                pytorch_backend=FakeCombo(backend),
-            )
-        )
-        return tab, deps, popups, network_calls
+        tab.parent = None
+        tab.page_handles = _download_handles(status)
+        tab.manifest = manifest
+        tab.manager = manager
+        tab._host_probe = probe or _probe()
+        tab.backends = []
+        tab.skip_info_popup = skip_info_popup
+        tab.skip_progress_popup = True
+        tab.progress_popup_factory = popup_factory
+        tab.on_dependencies_changed = None
+        tab.has_enough_space = True
+        return tab, manager, popups, network_calls, logs
 
     return make
 
 
-def test_tensorrt_install_uses_existing_button_semantics_and_forces_cu132_shared_stack(tab_factory):
-    tab, deps, popups, network_calls = tab_factory(version="2.9.0", backend="CUDA")
+# -- selector-to-label summary (approved contract #4: no hardcoded torch picker prose) --------------------
 
-    tab.download("tensorrt", True)
 
-    assert deps.calls == [("tensorrt", "2.9.0", "0.24.0", "+cu132", True)]
-    assert popups == []
+def test_selector_to_label_rendering_uses_manifest_label_and_size():
+    manifest = _manifest()
+    summary = summarize_runtime(manifest, _probe(), FakeStatus())
+    assert summary.channel_id == "pytorch-cuda-cu132"
+    assert summary.channel_label == "PyTorch 2.15.0 CUDA 13.2"
+    assert summary.required_bytes == 10_000_000_000
+    assert summary.installed is False
+
+    text = render_runtime_summary(summary)
+    assert "Detected GPU: NVIDIA (cc 8.6)" in text
+    assert "Selected runtime: PyTorch 2.15.0 CUDA 13.2" in text
+    assert "Download size: 10.0 GB" in text
+
+    installed = summarize_runtime(
+        manifest, _probe(), FakeStatus(channels=("pytorch-cuda-cu132",))
+    )
+    assert "(installed)" in render_runtime_summary(installed)
+    assert format_download_size(300_000_000) == "300.0 MB"
+
+
+def test_selector_refusal_renders_structured_reason_and_missing_gpu_text():
+    manifest = _manifest()
+    summary = summarize_runtime(manifest, _probe(gpu_vendors=frozenset()), FakeStatus())
+    assert summary.channel_id is None
+    text = render_runtime_summary(summary)
+    assert text.startswith("Detected GPU: none detected")
+    assert "Selected runtime: unavailable" in text
+    assert "Runtime selection refused:" in text
+
+
+def test_download_page_renders_summary_and_retranslates_without_combos(qapp, tmp_path):
+    from src.ui.text import i18n
+    from src.ui.pages.download_page import DownloadPagePage
+
+    language = i18n.current_language()
+    i18n.configure_i18n("en")
+    page = DownloadPagePage()
+    root = page.build()
+    try:
+        assert not hasattr(page, "pytorch_version")
+        assert not hasattr(page, "pytorch_backend")
+        assert not hasattr(page, "label_65")
+        assert not hasattr(page, "label_53")
+        assert page._handles.runtimeSummaryLabel is page.runtimeSummaryLabel
+        summary = summarize_runtime(_manifest(), _probe(), FakeStatus())
+        page.set_runtime_summary(summary)
+        text = page.runtimeSummaryLabel.text()
+        assert "Detected GPU: NVIDIA" in text
+        assert "Selected runtime: PyTorch 2.15.0 CUDA 13.2" in text
+        assert "Download size: 10.0 GB" in text
+
+        i18n.configure_i18n("ru")
+        page.retranslate("ru")
+        ru_text = page.runtimeSummaryLabel.text()
+        assert "Обнаруженный GPU" in ru_text
+        assert "Выбранная среда: PyTorch 2.15.0 CUDA 13.2" in ru_text
+        assert page.label_8.text() == (
+            "TensorRT: NVIDIA RTX 20 series and up, fastest inference, largest download"
+        ) or "TensorRT" in page.label_8.text()
+    finally:
+        root.deleteLater()
+        i18n.configure_i18n(language)
+
+
+# -- RuntimeManager channel/stack dispatch ---------------------------------------------------------------
+
+
+def test_install_recommended_uses_selected_manifest_channel(tab_env):
+    tab, manager, popups, network_calls, _logs = tab_env()
+    assert tab.installRecommended() is True
+    assert manager.calls == [("install_channel", "pytorch-cuda-cu132")]
     assert network_calls == ["https://pypi.org/"]
-
-
-def test_tensorrt_uninstall_is_dispatched_even_on_macos(tab_factory, monkeypatch):
-    monkeypatch.setattr(download_tab_module, "PLATFORM", "darwin")
-    monkeypatch.setattr(download_tab_module, "CPU_ARCH", "arm64")
-    tab, deps, popups, _ = tab_factory(version="2.15.0", backend="CUDA")
-
-    tab.download("tensorrt", False)
-
-    assert deps.calls == [("tensorrt", "2.15.0", "0.29.1", "+cu132", False)]
-    assert popups == [], "uninstall must be allowed to clean roots on an unsupported platform"
-
-
-def test_tensorrt_install_on_macos_shows_explicit_refusal_and_skips_downloader(tab_factory, monkeypatch):
-    monkeypatch.setattr(download_tab_module, "PLATFORM", "darwin")
-    monkeypatch.setattr(download_tab_module, "CPU_ARCH", "arm64")
-    tab, deps, popups, network_calls = tab_factory(version="2.15.0")
-
-    tab.download("tensorrt", True)
-
-    assert deps.calls == []
-    assert network_calls == []
-    assert len(popups) == 1
-    assert "macOS" in popups[0]
-    assert "TensorRT is unavailable" in popups[0]
-
-
-def test_tensorrt_install_on_wrong_python_shows_cp312_refusal(tab_factory, monkeypatch):
-    monkeypatch.setattr(download_tab_module, "PYTHON_VERSION", "3.11.9")
-    tab, deps, popups, _ = tab_factory(version="2.15.0")
-
-    tab.download("tensorrt", True)
-
-    assert deps.calls == []
-    assert len(popups) == 1
-    assert "CPython 3.12" in popups[0]
-
-
-def test_tensorrt_install_on_windows_still_calls_downloader_for_available_rtx(tab_factory, monkeypatch):
-    monkeypatch.setattr(download_tab_module, "PLATFORM", "win32")
-    tab, deps, popups, _ = tab_factory(version="2.15.0")
-
-    tab.download("tensorrt", True)
-
-    assert deps.calls == [("tensorrt", "2.15.0", "0.29.1", "+cu132", True)]
     assert popups == []
 
 
-def test_torch_2_15_selection_passes_cu132_and_torchvision(tab_factory):
-    tab, deps, popups, _ = tab_factory(version="2.15.0", backend="CUDA")
-
-    tab.download("torch", True)
-
-    assert deps.calls == [("torch", "2.15.0", "0.29.1", "+cu132", True)]
-    assert popups == []
+def test_install_recommended_falls_back_to_ncnn_when_no_pytorch_channel_matches(tab_env):
+    tab, manager, _popups, _network, _logs = tab_env(probe=_probe(gpu_vendors=frozenset()))
+    assert tab.installRecommended() is True
+    assert manager.calls == [("install_channel", "ncnn")]
 
 
-def test_torch_older_selection_is_unchanged(tab_factory):
-    tab, deps, _, _ = tab_factory(version="2.9.0", backend="CUDA")
-
-    tab.download("torch", True)
-
-    assert deps.calls == [("torch", "2.9.0", "0.24.0", "+cu130", True)]
-
-
-def test_download_failure_popup_is_preserved(tab_factory):
-    tab, _deps, popups, _ = tab_factory(version="2.9.0", return_code=1)
-
-    tab.download("torch", True)
-
-    assert popups == ["Download Failed!\nPlease check logs for more info."]
-
-
-def test_download_failure_popup_surfaces_the_pip_error_line(tab_factory):
-    tab, deps, popups, _ = tab_factory(version="2.9.0", return_code=1)
-    deps.last_error = "ERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE."
-
-    tab.download("torch", True)
-
-    assert popups == [
-        "Download Failed!\nERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE."
+def test_download_routes_buttons_to_channel_and_stack_operations(tab_env):
+    tab, manager, _popups, _network, _logs = tab_env()
+    assert tab.download("torch", True) is True
+    assert tab.download("ncnn", True) is True
+    assert tab.download("tensorrt", True) is True
+    assert manager.calls == [
+        ("install_channel", "pytorch-cuda-cu132"),
+        ("install_channel", "ncnn"),
+        ("install_stack", "trt-standard"),
+        ("install_stack", "trt-rtx"),
     ]
 
 
-def test_uninstall_popup_says_uninstall_complete_and_works_without_network(tab_factory):
-    tab, deps, popups, network_calls = tab_factory(version="2.9.0", backend="CUDA")
-    tab.skip_info_popup = False
+def test_uninstall_routes_to_installed_channel_and_stack_roots(tab_env):
+    status = FakeStatus(
+        channels=("pytorch-cuda-cu132", "ncnn"),
+        stacks=("trt-standard", "trt-rtx"),
+    )
+    tab, manager, popups, network_calls, _logs = tab_env(status=status, skip_info_popup=False)
+    assert tab.download("torch", False) is True
+    assert tab.download("ncnn", False) is True
+    assert tab.download("tensorrt", False) is True
+    assert manager.calls == [
+        ("uninstall_channel", "pytorch-cuda-cu132"),
+        ("uninstall_channel", "ncnn"),
+        ("uninstall_stack", "trt-standard"),
+        ("uninstall_stack", "trt-rtx"),
+    ]
+    assert network_calls == [], "removing local runtime roots needs no network check"
+    assert popups == ["Uninstall Complete"] * 3
 
-    tab.download("torch", False)
 
-    assert deps.calls == [("torch", "2.9.0", "0.24.0", "+cu130", False)]
-    assert popups == ["Uninstall Complete"]
-    assert network_calls == [], "removing a local package needs no network check"
+def test_tensorrt_install_on_macos_shows_structured_refusal_and_skips_manager(tab_env, monkeypatch):
+    monkeypatch.setattr(download_tab_module, "PLATFORM", "darwin")
+    monkeypatch.setattr(download_tab_module, "CPU_ARCH", "arm64")
+    tab, manager, popups, network_calls, _logs = tab_env(
+        probe=_probe(platform="darwin", arch="arm64", gpu_vendors=frozenset())
+    )
+    assert tab.download("tensorrt", True) is False
+    assert manager.calls == []
+    assert network_calls == []
+    assert len(popups) == 1
+    assert popups[0].startswith("Download Failed!")
+    assert "not supported" in popups[0]
+    assert "darwin" in popups[0] or "arm64" in popups[0]
 
 
-def test_uninstall_failure_popup_names_uninstall(tab_factory):
-    tab, _deps, popups, _ = tab_factory(version="2.9.0", return_code=1)
-    tab.skip_info_popup = False
+def test_tensorrt_install_refuses_before_network_when_no_stack_matches(tab_env, monkeypatch):
+    monkeypatch.setattr(download_tab_module, "PYTHON_VERSION", "3.11.9")
+    tab, manager, popups, network_calls, _logs = tab_env(
+        probe=_probe(python_version="3.11.9")
+    )
+    assert tab.download("tensorrt", True) is False
+    assert manager.calls == []
+    assert network_calls == []
+    assert "Python" in popups[0]
 
-    tab.download("torch", False)
 
-    assert popups == ["Uninstall Failed!\nPlease check logs for more info."]
+# -- structured error popup contract (approved contract #4) -----------------------------------------------
 
 
-def test_successful_change_refreshes_live_and_has_no_restart_message(tab_factory):
-    tab, _deps, popups, _ = tab_factory(version="2.9.0", backend="CUDA")
-    tab.skip_info_popup = False
-    refreshed = []
+def test_failure_popup_shows_structured_hash_error_and_never_raw_pip_lines(tab_env):
+    action = RuntimeAction(
+        False,
+        "hash_mismatch",
+        "wheel hash mismatch: pip refused a downloaded artifact whose hash did not match the lock",
+    )
+    tab, manager, popups, _network, logs = tab_env(
+        manager=FakeManager(_manifest(), action=action)
+    )
+    assert tab.download("torch", True) is False
+    assert len(popups) == 1
+    assert popups[0].startswith("Download Failed!\nDownloaded package failed hash verification")
+    assert "wheel hash mismatch" in popups[0]
+    assert "Progress " not in popups[0]
+    assert "THESE PACKAGES DO NOT MATCH THE HASHES" not in popups[0]
+    assert all("Progress " not in line for line in logs)
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        ("network", "Network error while downloading the runtime"),
+        ("hash_mismatch", "Downloaded package failed hash verification"),
+        ("unsupported_gpu", "This GPU or driver is not supported by the selected runtime"),
+        ("disk_space", "Not enough free disk space for the runtime"),
+        ("installation_error", "Runtime installation failed"),
+        ("cancelled", "Runtime operation cancelled"),
+    ],
+)
+def test_every_structured_error_kind_has_a_user_facing_line(kind, expected):
+    text = runtime_failure_text(RuntimeAction(False, kind, ""), install=True)
+    assert text == f"Download Failed!\n{expected}"
+
+
+def test_uninstall_failure_popup_names_uninstall_and_structured_reason(tab_env):
+    status = FakeStatus(channels=("pytorch-cuda-cu132",))
+    action = RuntimeAction(False, "installation_error", "cannot uninstall channel: stack requires it")
+    tab, _manager, popups, _network, _logs = tab_env(
+        manager=FakeManager(_manifest(), status=status, action=action),
+        status=status,
+        skip_info_popup=False,
+    )
+    assert tab.download("torch", False) is False
+    assert popups == [
+        "Uninstall Failed!\nRuntime installation failed\ncannot uninstall channel: stack requires it"
+    ]
+
+
+def test_successful_change_refreshes_live_and_shows_completion_popup(tab_env):
+    tab, _manager, popups, _network, _logs = tab_env(skip_info_popup=False)
+    refreshed: list[str] = []
     tab.on_dependencies_changed = lambda: refreshed.append("live")
-
-    tab.download("torch", True)
-
+    assert tab.installRecommended() is True
     assert refreshed == ["live"]
     assert popups == ["Installation Complete"]
 
 
-def test_apply_backends_switches_download_and_uninstall_icons():
-    class FakeButton:
-        def __init__(self, visible=True):
-            self.visible = visible
-            self.enabled = True
+# -- structured RuntimeEvent progress popup ---------------------------------------------------------------
 
-        def setVisible(self, value):  # noqa: N802
-            self.visible = bool(value)
 
-        def setEnabled(self, value):  # noqa: N802
-            self.enabled = bool(value)
-
-    download = SimpleNamespace(
-        pytorch_version=FakeCombo("2.9.0"),
-        pytorch_backend=FakeCombo("CUDA"),
-        downloadNCNNBtn=FakeButton(),
-        downloadTorchBtn=FakeButton(),
-        downloadTensorRTBtn=FakeButton(),
-        downloadDirectMLBtn=FakeButton(),
-        uninstallNCNNBtn=FakeButton(False),
-        uninstallTorchBtn=FakeButton(False),
-        uninstallTensorRTBtn=FakeButton(False),
-        uninstallDirectMLBtn=FakeButton(False),
+def test_progress_popup_shows_structured_stages_and_bytes(tab_env):
+    events = [
+        RuntimeEvent(STAGE_PREPARING, "Preparing channel pytorch-cuda-cu132", 0, 0),
+        RuntimeEvent(STAGE_DOWNLOADING, "Downloading 250 of 1000 bytes", 250_000_000, 1_000_000_000),
+        RuntimeEvent(STAGE_INSTALLING, "Installing runtime packages", 1_000_000_000, 1_000_000_000),
+        RuntimeEvent(STAGE_VERIFYING, "Verifying staged channel", 1_000_000_000, 1_000_000_000),
+        RuntimeEvent(STAGE_DONE, "Installed channel", 1_000_000_000, 1_000_000_000),
+    ]
+    popup = FakePopup()
+    titles: list[str] = []
+    tab, manager, _popups, _network, _logs = tab_env(
+        manager=FakeManager(_manifest(), events=events),
+        popup_factory=lambda title: (titles.append(title), popup)[1],
     )
-    tab = object.__new__(DownloadTab)
-    tab.page_handles = SimpleNamespace(download=download)
-    tab.backends = []
+    tab.skip_progress_popup = False
+    assert tab.installRecommended() is True
+    assert titles == ["Installing runtime"]
+    assert popup.statusLabel.text == "Runtime ready"
+    assert popup.progressBar.value == 100
+    assert popup.console == [
+        "Preparing runtime",
+        "Downloading runtime packages: 25% (250.0 MB / 1.0 GB)",
+        "Installing runtime packages",
+        "Verifying runtime",
+        "Runtime ready",
+    ]
+    assert popup.closed is True
+    assert manager.calls == [("install_channel", "pytorch-cuda-cu132")]
 
+
+def test_failed_and_cancelled_runtime_events_are_structured():
+    assert format_runtime_event(RuntimeEvent(STAGE_FAILED, "internal", 1, 2)) == "Runtime operation failed"
+    assert format_runtime_event(RuntimeEvent(STAGE_CANCELLED, "internal", 1, 2)) == "Runtime operation cancelled"
+    assert format_runtime_event(RuntimeEvent(STAGE_PREPARING, "internal", 0, 0)) == "Preparing runtime"
+    assert format_runtime_event(RuntimeEvent(STAGE_DOWNLOADING, "Downloading 5 of 10 bytes", 5, 10)) == (
+        "Downloading runtime packages: 50% (5 B / 10 B)"
+    )
+
+
+def test_cancelled_manager_result_shows_cancelled_structured_popup(tab_env):
+    action = RuntimeAction(False, "cancelled", "installation cancelled: pytorch-cuda-cu132")
+    tab, _manager, popups, _network, _logs = tab_env(
+        manager=FakeManager(_manifest(), action=action)
+    )
+    assert tab.installRecommended() is False
+    assert popups == [
+        "Download Failed!\nRuntime operation cancelled\ninstallation cancelled: pytorch-cuda-cu132"
+    ]
+
+
+# -- apply_backends / button state from RuntimeStatus and backend tokens ---------------------------------
+
+
+def test_apply_backends_switches_download_and_uninstall_icons(tab_env):
+    tab, manager, _popups, _network, _logs = tab_env(status=FakeStatus())
+    download = tab.page_handles.download
+
+    manager.status_obj = FakeStatus(channels=("pytorch-cuda-cu132",))
     tab.apply_backends(["pytorch (cuda)"])
     assert download.downloadTorchBtn.visible is False
     assert download.uninstallTorchBtn.visible is True
@@ -232,7 +486,16 @@ def test_apply_backends_switches_download_and_uninstall_icons():
     assert download.uninstallNCNNBtn.visible is False
     assert download.downloadTensorRTBtn.visible is True
     assert download.uninstallTensorRTBtn.visible is False
+    assert "Selected runtime: PyTorch 2.15.0 CUDA 13.2" in download.runtimeSummaryLabel.text
 
+    manager.status_obj = FakeStatus(channels=("pytorch-cuda-cu132", "ncnn"), stacks=("trt-standard",))
+    tab.apply_backends(["pytorch (cuda)", "ncnn", "tensorrt"])
+    assert download.downloadNCNNBtn.visible is False
+    assert download.uninstallNCNNBtn.visible is True
+    assert download.downloadTensorRTBtn.visible is False
+    assert download.uninstallTensorRTBtn.visible is True
+
+    manager.status_obj = FakeStatus()
     tab.apply_backends([])
     assert download.downloadTorchBtn.visible is True
     assert download.uninstallTorchBtn.visible is False
@@ -240,61 +503,92 @@ def test_apply_backends_switches_download_and_uninstall_icons():
     assert download.downloadTensorRTBtn.visible is True
 
 
-def test_tensorrt_stack_status_text_names_versions_platform_limits_and_windows_condition():
-    status_for = download_tab_module.tensorrt_stack_status_text
-
-    linux = status_for("linux", "x86_64", "3.12.9")
-    assert "standard TensorRT 11.4" in linux and "TensorRT-RTX 1.7.1" in linux
-    assert "verified" in linux
-
-    win = status_for("win32", "x86_64", "3.12.9")
-    assert "standard TensorRT 11.4" in win and "TensorRT-RTX 1.7.1" in win
-    assert "conditional" in win and "unverified" in win
-
-    mac = status_for("darwin", "arm64", "3.12.9")
-    assert "unavailable" in mac.lower() and "macOS" in mac
-
-    arm = status_for("linux", "aarch64", "3.12.9")
-    assert "unavailable" in arm.lower() and "x86_64" in arm
+def test_button_state_uses_backend_tokens_for_legacy_installs_too(tab_env):
+    tab, _manager, _popups, _network, _logs = tab_env(status=FakeStatus())
+    download = tab.page_handles.download
+    tab.apply_backends(["ncnn", "tensorrt"])
+    assert download.uninstallNCNNBtn.visible is True
+    assert download.uninstallTensorRTBtn.visible is True
+    assert download.uninstallTorchBtn.visible is False
 
 
-def test_download_tab_disables_tensorrt_and_sets_status_when_unsupported(monkeypatch):
-    class FakeButton:
-        def __init__(self):
-            self.enabled = True
-            self.tooltip = ""
+# -- manifest stack availability tooltip ----------------------------------------------------------------
 
-        def setEnabled(self, value):  # noqa: N802 - Qt spelling
-            self.enabled = bool(value)
 
-        def setToolTip(self, value):  # noqa: N802 - Qt spelling
-            self.tooltip = value
+def test_tensorrt_stack_status_text_uses_manifest_labels_and_host_limits():
+    manifest = _manifest()
+    linux = tensorrt_stack_status_text("linux", "x86_64", "3.12.9", manifest=manifest)
+    assert "TensorRT standard: available" in linux
+    assert "TensorRT RTX: available" in linux
+    assert "11.4" not in linux and "1.7.1" not in linux
 
-    class FakeLabel(FakeButton):
-        pass
+    mac = tensorrt_stack_status_text("darwin", "arm64", "3.12.9", manifest=manifest)
+    assert mac.startswith("TensorRT is unavailable on this system:")
+    assert "darwin" in mac
 
+    arm = tensorrt_stack_status_text("linux", "aarch64", "3.12.9", manifest=manifest)
+    assert "unavailable" in arm.lower() and "arm64" in arm
+
+
+def test_download_tab_builds_over_manifest_without_selector_combos(qapp, monkeypatch):
+    from src.ui.pages.download_page import DownloadPagePage
+
+    monkeypatch.setattr(download_tab_module.FileHandler, "getFreeSpace", staticmethod(lambda: 100))
+    manifest = _manifest()
+    page = DownloadPagePage()
+    root = page.build()
+    try:
+        manager = FakeManager(manifest, status=FakeStatus())
+        parent = SimpleNamespace(
+            page_handles=SimpleNamespace(download=page._handles),
+            shell=SimpleNamespace(downloadPage_page=page),
+        )
+        tab = DownloadTab(
+            parent=parent,
+            backends=[],
+            runtime_manager=manager,
+            manifest=manifest,
+            host_probe=_probe(),
+            skip_info_popup=True,
+        )
+        assert not hasattr(page, "pytorch_version")
+        assert not hasattr(page, "pytorch_backend")
+        text = page.runtimeSummaryLabel.text()
+        assert "Selected runtime: PyTorch 2.15.0 CUDA 13.2" in text
+        assert tab.page_handles.download.downloadTorchBtn.isHidden() is False
+        assert tab.page_handles.download.uninstallTorchBtn.isHidden() is True
+        assert tab.page_handles.download.downloadDirectMLBtn.isEnabled() is False
+    finally:
+        root.deleteLater()
+
+
+def test_download_tab_disables_tensorrt_and_sets_status_when_unsupported(tab_env, monkeypatch):
+    manifest = _manifest()
     monkeypatch.setattr(download_tab_module, "PLATFORM", "darwin")
     monkeypatch.setattr(download_tab_module, "CPU_ARCH", "arm64")
     monkeypatch.setattr(download_tab_module, "PYTHON_VERSION", "3.12.9")
-    tab = object.__new__(DownloadTab)
+    tab, _manager, _popups, _network, _logs = tab_env(
+        probe=_probe(platform="darwin", arch="arm64", gpu_vendors=frozenset())
+    )
     button = FakeButton()
     label = FakeLabel()
     tab.page_handles = SimpleNamespace(
-        download=SimpleNamespace(downloadTensorRTBtn=button, label_8=label)
+        download=SimpleNamespace(downloadTensorRTBtn=button, label_8=label, runtimeSummaryLabel=FakeLabel())
     )
     tab._apply_tensorrt_stack_availability()
     assert button.enabled is False
-    assert "unavailable" in button.tooltip.lower() and "macOS" in button.tooltip
+    assert "unavailable" in button.tooltip.lower()
     assert label.tooltip == button.tooltip
 
-    monkeypatch.setattr(download_tab_module, "PLATFORM", "win32")
+    monkeypatch.setattr(download_tab_module, "PLATFORM", "linux")
     monkeypatch.setattr(download_tab_module, "CPU_ARCH", "x86_64")
     button = FakeButton()
     label = FakeLabel()
     tab.page_handles = SimpleNamespace(
-        download=SimpleNamespace(downloadTensorRTBtn=button, label_8=label)
+        download=SimpleNamespace(downloadTensorRTBtn=button, label_8=label, runtimeSummaryLabel=FakeLabel())
     )
+    tab._host_probe = _probe()
     tab._apply_tensorrt_stack_availability()
     assert button.enabled is True
-    assert "conditional" in button.tooltip and "TensorRT-RTX 1.7.1" in button.tooltip
-    assert "standard TensorRT 11.4" in button.tooltip
+    assert "TensorRT standard: available" in button.tooltip
+    assert "TensorRT RTX: available" in button.tooltip

@@ -122,7 +122,7 @@ def _glue(qapp, tmp_path, monkeypatch, *, half_precision=True, stored_values=Non
     """The settings glue over the real pages, offscreen, with a windowless owner.
 
     The pages are the shipped ones (`SettingsPagePage` builds the Output/Render/RVE tabs, `EncoderOptionsPage` the encoder row,
-    `DownloadPagePage` the two combos); the fake window supplies exactly what `SettingsTab` reads from its parent -
+    `DownloadPagePage` the manifest runtime summary); the fake window supplies exactly what `SettingsTab` reads from its parent -
     the handle surface, the one settings object, the pane refresh and the page switch. `updateVideoGUIText` mirrors
     the window's real method: it re-reads the file and paints the pane, in that order.
     """
