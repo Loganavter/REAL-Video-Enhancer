@@ -1002,6 +1002,36 @@ class Render:
             log(f"tile probe failed ({error}); leaving tile reuse off")
             return None
 
+    def _int8_probe_skip_reason(self) -> str:
+        """Why the Compact-only int8 probe must not run for THIS render, or ``""``.
+
+        Two cases never needed the probe and used to pay for it anyway:
+        * the resolved verdict is forced ``fp16`` (the Best preset, or an explicit fp16 request):
+          the int8 body will not be built, so its calibration frames are unused;
+        * the selected model is not a Compact architecture (SPAN et al have no ``body`` module):
+          the probe decoded frames only to fail in ``compact_shape`` and closed ffmpeg's
+          rawvideo pipe early, which printed "Broken pipe" on the 2026-12-22 SPAN render.
+        """
+        forced = str(getattr(self, "int8Fit", "auto") or "auto").lower()
+        if forced == "fp16":
+            return "verdict forced fp16 (Best preset) - the int8 body will not run"
+        upscaler = getattr(self, "upscaleOption", None)
+        wrapper = getattr(upscaler, "upscale_model_wrapper", None)
+        if wrapper is not None:
+            try:
+                arch = str(wrapper.get_arch_name() or "")
+            except Exception:  # noqa: BLE001 - a probe guard must not cost the render
+                arch = ""
+            try:
+                model = wrapper.get_model()
+            except Exception:  # noqa: BLE001
+                model = None
+            if model is not None and not hasattr(model, "body"):
+                return f"{arch or 'this model'} is not a Compact int8-body model"
+            if arch and "compact" not in arch.lower():
+                return f"{arch} is not a Compact int8-body model"
+        return ""
+
     def _probe_int8_fit(self, certify: bool = True):
         """Ask the source for the body's calibration, and (opt-in) for a picture verdict.
 
@@ -2388,38 +2418,47 @@ class Render:
             # The render thread can build the body before this method finishes (observed: "int8: start
             # ... int8Fit=<unset>" logged before the probe's assignment), so a FORCED verdict has to
             # reach the option here, at creation, not after the probe.
-            if str(getattr(self, "int8Fit", "auto")).lower() in ("int8", "fp16"):
-                self.upscaleOption.int8Fit = str(self.int8Fit).lower()
-            # the int8 body's calibration is taken ONCE, here, before the first frame. It is not a
-            # runtime switch: an engine swapped mid-render would mix two error histories inside one gate
-            # window. ALWAYS run the probe: it is also what decodes the spread frames the body calibrates
-            # on. A forced verdict used to skip it, which silently left the body on a single-frame
-            # calibration (UpscaleTorch falls back to `frame` when int8Frames is None) - on sample that
-            # read 0.566% against the 0.050% the spread calibration gives, i.e. the flag was measuring
-            # itself.
-            #
-            # The verdict is certification, and certification is withdrawn from the evidence chain
-            # (2026-11-19): its pair set moved with the configuration, and in this path it never decided
-            # anything - a forced int8Fit overwrites it. So a forced caller asks for calibration only and
-            # skips the reference forwards; only `auto` still certifies.
             _forced = str(getattr(self, "int8Fit", "auto")).lower()
-            # a diagnostic override: certifying allocates the quantised twin (~2 GB) and that changes the
-            # process's memory state, which cudnn's algorithm choice can depend on. RVE_INT8_CERTIFY=1
-            # re-runs the certificate in a forced run precisely so that hypothesis can be tested.
-            _certify = _forced not in ("int8", "fp16") or \
-                str(os.environ.get("RVE_INT8_CERTIFY", "")).lower() in ("1", "true", "yes")
-            _probe_verdict = self._probe_int8_fit(certify=_certify)
-            log(f"int8 calibration frames handed to the body: "
-                f"{len(getattr(self, 'int8Frames', None) or [])} "
-                f"(forced verdict: {_forced})")
-            if _forced in ("int8", "fp16"):
-                # in calibration-only mode there is no verdict to quote - saying "the probe said int8"
-                # would invent one out of the "admitted by default" return value
-                log(f"int8 fit FORCED to {_forced}; " + (f"the probe said {_probe_verdict}"
-                                                          if _certify else "the probe calibrated only"))
-                self.int8Fit = _forced
+            _skip_probe = self._int8_probe_skip_reason()
+            if not _skip_probe and _forced in ("int8", "fp16"):
+                self.upscaleOption.int8Fit = _forced
+            if _skip_probe:
+                # Nothing in this render will build the int8 body. Probing a non-Compact model used to
+                # fail in compact_shape after decoding frames (and closing ffmpeg's rawvideo pipe early
+                # printed Broken pipe); a forced fp16 run decoded them for a body that never runs.
+                log(f"int8 probe skipped: {_skip_probe}; fp16 engine runs")
+                self.int8Frames = None
+                self.int8Fit = "fp16"
             else:
-                self.int8Fit = _probe_verdict
+                # the int8 body's calibration is taken ONCE, here, before the first frame. It is not a
+                # runtime switch: an engine swapped mid-render would mix two error histories inside one gate
+                # window. When the body will actually run, ALWAYS run the probe: it is also what decodes the
+                # spread frames the body calibrates on. A forced verdict used to skip it, which silently left
+                # the body on a single-frame calibration (UpscaleTorch falls back to `frame` when int8Frames
+                # is None) - on sample that read 0.566% against the 0.050% the spread calibration gives, i.e.
+                # the flag was measuring itself.
+                #
+                # The verdict is certification, and certification is withdrawn from the evidence chain
+                # (2026-11-19): its pair set moved with the configuration, and in this path it never decided
+                # anything - a forced int8Fit overwrites it. So a forced caller asks for calibration only and
+                # skips the reference forwards; only `auto` still certifies.
+                # a diagnostic override: certifying allocates the quantised twin (~2 GB) and that changes the
+                # process's memory state, which cudnn's algorithm choice can depend on. RVE_INT8_CERTIFY=1
+                # re-runs the certificate in a forced run precisely so that hypothesis can be tested.
+                _certify = _forced not in ("int8", "fp16") or \
+                    str(os.environ.get("RVE_INT8_CERTIFY", "")).lower() in ("1", "true", "yes")
+                _probe_verdict = self._probe_int8_fit(certify=_certify)
+                log(f"int8 calibration frames handed to the body: "
+                    f"{len(getattr(self, 'int8Frames', None) or [])} "
+                    f"(forced verdict: {_forced})")
+                if _forced in ("int8", "fp16"):
+                    # in calibration-only mode there is no verdict to quote - saying "the probe said int8"
+                    # would invent one out of the "admitted by default" return value
+                    log(f"int8 fit FORCED to {_forced}; " + (f"the probe said {_probe_verdict}"
+                                                              if _certify else "the probe calibrated only"))
+                    self.int8Fit = _forced
+                else:
+                    self.int8Fit = _probe_verdict
             # the verdict has to reach the object that runs frames: gen_render keeps it here, the hook
             # reads it from the upscale option, and until this line existed the body was never built.
             # It must run for a FORCED verdict too, not only for the probe's.
