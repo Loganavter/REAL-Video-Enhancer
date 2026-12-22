@@ -642,19 +642,25 @@ def test_runtime_sources_do_not_import_qt_subprocess_or_network():
     files = sorted(runtime_dir.glob("*.py"))
     assert files, "src/runtime has no Python sources"
     forbidden = {
-        "PySide6", "PyQt5", "PyQt6", "shiboken6", "subprocess", "requests",
+        "PySide6", "PyQt5", "PyQt6", "shiboken6", "requests",
         "socket", "http", "urllib.request", "aiohttp", "httpx",
     }
+    # Contract change 6: the process-execution modules runner.py/verify.py may
+    # import subprocess directly; every other runtime module stays subprocess-free.
+    subprocess_allowed = {"runner.py", "verify.py"}
     for source_file in files:
         tree = ast.parse(source_file.read_text(encoding="utf-8"), filename=str(source_file))
+        forbidden_for_file = set(forbidden)
+        if source_file.name not in subprocess_allowed:
+            forbidden_for_file.add("subprocess")
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     top = alias.name.split(".")[0]
-                    assert top not in forbidden, f"{source_file.name}: forbidden import {alias.name}"
+                    assert top not in forbidden_for_file, f"{source_file.name}: forbidden import {alias.name}"
                     assert alias.name != "urllib.request"
             elif isinstance(node, ast.ImportFrom):
                 module = node.module or ""
                 top = module.split(".")[0]
-                assert top not in forbidden, f"{source_file.name}: forbidden import from {module}"
+                assert top not in forbidden_for_file, f"{source_file.name}: forbidden import from {module}"
                 assert not module.startswith("urllib.request")

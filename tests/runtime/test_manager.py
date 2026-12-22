@@ -134,10 +134,7 @@ class FakeRunner:
     """Deterministic fake command runner: writes files into --target, never runs pip."""
 
     def __init__(self, *, files=None, behaviors=None, emit_events=False):
-        self.files = dict(files) if files is not None else {
-            "numpy.py": "VALUE = 1\n",
-            "tensorrt.py": "VALUE = 1\n",
-        }
+        self.files = dict(files) if files is not None else None
         self.behaviors = list(behaviors or [])
         self.emit_events = emit_events
         self.calls: list[tuple[str, ...]] = []
@@ -148,7 +145,13 @@ class FakeRunner:
         self.calls.append(command)
         self.envs.append(dict(env))
         target = command[command.index("--target") + 1]
-        for rel, content in self.files.items():
+        if self.files is not None:
+            entries = self.files.items()
+        elif "vendor" in Path(target).parts:
+            entries = {"tensorrt.py": "VALUE = 1\n"}.items()
+        else:
+            entries = {"numpy.py": "VALUE = 1\n"}.items()
+        for rel, content in entries:
             dest = os.path.join(target, *rel.split("/"))
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             with open(dest, "w", encoding="utf-8") as handle:
@@ -209,14 +212,18 @@ def _build_cell(
     behaviors=None,
     emit_events=False,
     site_packages_dir=None,
+    extra_channels=(),
     **manager_kwargs,
 ):
     channel = dict(channel) if channel is not None else _channel_data(pins=channel_pins)
     stack = dict(stack) if stack is not None else _stack_data(pins=stack_pins)
+    extra_channel_list = [dict(item) for item in extra_channels]
     locks: dict[str, str] = {
         channel["locks"][TARGET]: _lock_text(channel["pins"], channel_sources),
         stack["locks"][TARGET]: _lock_text(stack["pins"], stack_sources),
     }
+    for extra_channel in extra_channel_list:
+        locks[extra_channel["locks"][TARGET]] = _lock_text(extra_channel["pins"], ())
     for rel, content in locks.items():
         full = tmp_path / rel
         full.parent.mkdir(parents=True, exist_ok=True)
@@ -224,7 +231,7 @@ def _build_cell(
     manifest_data = {
         "schema": 1,
         "python": "3.12.9",
-        "channels": [channel],
+        "channels": [channel, *extra_channel_list],
         "stacks": [stack],
         "legacy_cleanup": list(legacy_cleanup),
     }
@@ -475,6 +482,97 @@ def test_install_stack_wheel_only_lock_has_no_source_flags(tmp_path):
     assert "--no-build-isolation" not in stack_argv
 
 
+def test_stack_verification_requires_channel_root_for_shared_dependency(tmp_path):
+    channel_root = tmp_path / "runtimes" / "demo-channel"
+    channel_root.mkdir(parents=True)
+    (channel_root / "ncnn.py").write_text("VALUE = 1\n", encoding="utf-8")
+    stack_staging = tmp_path / "vendor" / ".staging" / "trt-demo-1"
+    stack_staging.mkdir(parents=True)
+    (stack_staging / "einops.py").write_text("import ncnn\nVALUE = ncnn.VALUE + 1\n", encoding="utf-8")
+
+    without_root = verify_staging_root(sys.executable, stack_staging, ("einops",), timeout=30)
+    assert without_root.ok is False
+    with_root = verify_staging_root(
+        sys.executable,
+        stack_staging,
+        ("einops",),
+        extra_roots=(channel_root,),
+        timeout=30,
+    )
+    assert with_root.ok is True
+
+    # A critical stack module resolving into the channel root (outside staging) is rejected.
+    (channel_root / "einops.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (stack_staging / "einops.py").unlink()
+    leaked = verify_staging_root(
+        sys.executable,
+        stack_staging,
+        ("einops",),
+        extra_roots=(channel_root,),
+        timeout=30,
+    )
+    assert leaked.ok is False
+    assert "outside staging root" in leaked.message
+
+    # Shared interpreter/stdlib fallback can never satisfy a critical stack module.
+    shared_fallback = verify_staging_root(sys.executable, stack_staging, ("json",), timeout=30)
+    assert shared_fallback.ok is False
+
+
+def test_manager_stack_verify_imports_channel_dependency_via_channel_root(tmp_path):
+    def success():
+        return CommandResult(0, False, "", "", "runtime installation succeeded", 1, False)
+
+    def write_channel(target, _argv, _env, _cancel, _on_event):
+        path = os.path.join(target, "ncnn.py")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("VALUE = 1\n")
+        return success()
+
+    def write_stack(target, _argv, _env, _cancel, _on_event):
+        path = os.path.join(target, "einops.py")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("import ncnn\nVALUE = ncnn.VALUE + 1\n")
+        return success()
+
+    cell = _build_cell(
+        tmp_path,
+        channel_pins=("ncnn==1.0.20250916",),
+        stack_pins=("einops==0.8.1",),
+        stack_sources=(),
+        files={},
+        behaviors=[write_channel, write_stack],
+    )
+    action = cell.manager.install_stack("trt-demo")
+    assert action.ok is True, action
+    status = cell.manager.status()
+    assert status.channel_ids == ("demo-channel",)
+    assert status.stack_ids == ("trt-demo",)
+    assert (cell.channel_root / "ncnn.py").is_file()
+    assert (cell.stack_root / "einops.py").is_file()
+
+
+def test_install_stack_passes_ordered_channel_root_to_verify_hook(tmp_path):
+    seen = []
+
+    def hook(_python, _staging_root, modules, extra_roots=()):
+        seen.append((tuple(extra_roots), tuple(modules)))
+        return VerifyResult(True, "ok", tuple(modules), "")
+
+    cell = _build_cell(
+        tmp_path,
+        channel_pins=("ncnn==1.0.20250916",),
+        stack_pins=("einops==0.8.1",),
+        stack_sources=(),
+        verify_runner=hook,
+    )
+    action = cell.manager.install_stack("trt-demo")
+    assert action.ok is True, action
+    channel_root = str(tmp_path / "runtimes" / "demo-channel")
+    assert seen[0] == ((), ("ncnn",))
+    assert seen[1] == ((channel_root,), ("einops",))
+
+
 # --- failures, retry, cancellation, verification, rollback -----------------------------
 
 
@@ -595,7 +693,7 @@ def test_verification_failure_does_not_swap_and_removes_staging(tmp_path):
 def test_verification_hook_failure_is_structured(tmp_path):
     cell = _build_cell(
         tmp_path,
-        verify_runner=lambda _python, _root, modules: VerifyResult(
+        verify_runner=lambda _python, _root, modules, extra_roots=(): VerifyResult(
             False, f"blocked import of {modules}", tuple(modules), "installation_error"
         ),
     )
@@ -867,6 +965,43 @@ def test_stale_manifest_digest_marker_reports_not_matching(tmp_path):
     assert installed.matches_manifest is False
     assert status.problems == ()
     assert cell.manager.uninstall_channel("demo-channel").ok is True
+
+
+def test_marker_lock_mapping_must_match_manifest_entry_lock(tmp_path):
+    other = _channel_data("other-channel", pins=("helper==0.2.0",))
+    cell = _build_cell(tmp_path, extra_channels=(other,))
+    assert cell.manager.install_channel("demo-channel").ok is True
+    marker_path = cell.channel_root / MARKER_NAME
+    data = json.loads(marker_path.read_text(encoding="utf-8"))
+    other_lock_path = tmp_path / "runtime" / "locks" / "other-channel" / f"{TARGET}.txt"
+    other_raw = other_lock_path.read_bytes()
+    other_packages, _other_sources = parse_lock_text(other_raw.decode("utf-8"))
+    data["lock_target"] = TARGET
+    data["lock_path"] = f"runtime/locks/other-channel/{TARGET}.txt"
+    data["lock_sha256"] = hashlib.sha256(other_raw).hexdigest()
+    data["packages"] = [package.to_dict() for package in other_packages]
+    marker_path.write_text(json.dumps(data), encoding="utf-8")
+
+    status = cell.manager.status()
+    assert status.installed_channels == ()
+    assert status.channel("demo-channel") is None
+    assert status.problems
+    assert cell.manager.uninstall_channel("demo-channel").ok is False
+    assert cell.channel_root.is_dir()
+
+
+def test_marker_lock_target_must_be_declared_by_manifest_entry(tmp_path):
+    cell = _build_cell(tmp_path)
+    assert cell.manager.install_channel("demo-channel").ok is True
+    marker_path = cell.channel_root / MARKER_NAME
+    data = json.loads(marker_path.read_text(encoding="utf-8"))
+    data["lock_target"] = "linux-aarch64-py312"
+    marker_path.write_text(json.dumps(data), encoding="utf-8")
+    status = cell.manager.status()
+    assert status.installed_channels == ()
+    assert status.problems
+    assert cell.manager.uninstall_channel("demo-channel").ok is False
+    assert cell.channel_root.is_dir()
 
 
 # --- legacy detection and explicit migration -------------------------------------------

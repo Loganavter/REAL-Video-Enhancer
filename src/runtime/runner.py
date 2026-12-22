@@ -13,14 +13,12 @@ from __future__ import annotations
 import os
 import queue
 import re
+import signal
+import subprocess
+import threading
 import time
-import importlib
 from dataclasses import dataclass, replace
 from typing import Callable, Mapping, Sequence
-
-subprocess = importlib.import_module("subprocess")
-signal = importlib.import_module("signal")
-threading = importlib.import_module("threading")
 
 HASH_MISMATCH_MARKER = "DO NOT MATCH THE HASHES"
 MAX_HASH_MISMATCH_ATTEMPTS = 2

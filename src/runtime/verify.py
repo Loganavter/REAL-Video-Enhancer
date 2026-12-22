@@ -9,14 +9,12 @@ package mutation and no writes outside the caller's own temporary process.
 
 from __future__ import annotations
 
-import importlib
 import json
 import os
+import subprocess
 import sys
 from dataclasses import dataclass
 from typing import Iterable, Mapping, Sequence
-
-subprocess = importlib.import_module("subprocess")
 
 # Distribution (PEP 503 canonical) name -> importable top-level module name.
 # Only packages whose import is a safe, meaningful runtime probe are listed; meta
@@ -99,9 +97,16 @@ def is_within_root(root: str | os.PathLike, path: str | os.PathLike) -> bool:
 
 _VERIFY_SCRIPT = r"""
 import importlib, json, os, sys
-root = os.path.realpath(sys.argv[1])
+staging = os.path.realpath(sys.argv[1])
 modules = json.loads(sys.argv[2])
-sys.path.insert(0, root)
+extra_roots = [os.path.realpath(item) for item in json.loads(sys.argv[3])]
+for extra in extra_roots:
+    if not os.path.isdir(extra) or os.path.islink(extra):
+        sys.stderr.write("extra runtime root is not a plain directory: %r\n" % (extra,))
+        sys.exit(12)
+search_roots = list(extra_roots) + [staging]
+for root_entry in reversed(search_roots):
+    sys.path.insert(0, root_entry)
 for name in modules:
     try:
         mod = importlib.import_module(name)
@@ -116,7 +121,7 @@ for name in modules:
     inside = False
     if real:
         try:
-            inside = os.path.commonpath([root, real]) == root
+            inside = os.path.commonpath([staging, real]) == staging
         except ValueError:
             inside = False
     if not real or not inside:
@@ -127,17 +132,27 @@ sys.exit(0)
 
 
 def build_verify_argv(
-    python_executable: str | os.PathLike, staging_root: str | os.PathLike, modules: Iterable[str]
+    python_executable: str | os.PathLike,
+    staging_root: str | os.PathLike,
+    modules: Iterable[str],
+    extra_roots: Iterable[str | os.PathLike] = (),
 ) -> list[str]:
-    """Return the subprocess argv used for a staging import probe (shell-free list)."""
+    """Return the subprocess argv used for a staging import probe (shell-free list).
+
+    ``extra_roots`` are ordered search roots prepended before the staging root in
+    Phase 3 bootstrap order (selected channel root, then stack overlay).  Critical
+    modules are still required to resolve inside ``staging_root``.
+    """
 
     module_list = sorted({str(item) for item in modules if str(item)})
+    extra_list = [os.path.realpath(os.fspath(item)) for item in extra_roots if os.fspath(item)]
     return [
         os.fspath(python_executable),
         "-c",
         _VERIFY_SCRIPT,
         os.path.realpath(os.fspath(staging_root)),
         json.dumps(module_list),
+        json.dumps(extra_list),
     ]
 
 
@@ -145,23 +160,36 @@ def verify_staging_root(
     python_executable: str | os.PathLike,
     staging_root: str | os.PathLike,
     modules: Iterable[str] = (),
+    extra_roots: Iterable[str | os.PathLike] = (),
     *,
     timeout: float = 120.0,
     env: Mapping[str, str] | None = None,
     subprocess_runner=None,
 ) -> VerifyResult:
-    """Run a subprocess import probe with ``staging_root`` first on ``sys.path``.
+    """Run a subprocess import probe with ordered runtime roots on ``sys.path``.
 
-    ``modules`` empty still runs the probe (harmless) and returns success when the
-    interpreter starts; known critical modules must import and resolve inside the
-    staging root.  The function never writes into the base interpreter or app dirs.
+    Search order is ``[*extra_roots, staging_root]`` (Phase 3 bootstrap order: the
+    installed channel root first, then the stack staging root).  Every critical
+    module in ``modules`` must still resolve to a file inside ``staging_root``;
+    extra roots only satisfy imports of shared dependencies (for example a stack
+    module importing torch from its required channel root).  The probe never
+    writes into the base interpreter or app dirs.
     """
 
     module_tuple = tuple(sorted({str(item) for item in modules if str(item)}))
     root = os.fspath(staging_root)
     if not os.path.isdir(root) or os.path.islink(root):
         return VerifyResult(False, f"staging root is not a plain directory: {root}", module_tuple, "installation_error")
-    argv = build_verify_argv(python_executable, root, module_tuple)
+    extra_tuple = tuple(os.path.realpath(os.fspath(item)) for item in extra_roots if os.fspath(item))
+    for extra in extra_tuple:
+        if not os.path.isdir(extra) or os.path.islink(extra):
+            return VerifyResult(
+                False,
+                f"extra runtime root is not a plain directory: {extra}",
+                module_tuple,
+                "installation_error",
+            )
+    argv = build_verify_argv(python_executable, root, module_tuple, extra_roots=extra_tuple)
     probe_env = dict(os.environ if env is None else env)
     probe_env["PYTHONDONTWRITEBYTECODE"] = "1"
     probe_env["PYTHONNOUSERSITE"] = "1"

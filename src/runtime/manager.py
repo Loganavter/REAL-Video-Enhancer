@@ -895,6 +895,14 @@ class RuntimeManager:
             raise _MarkerError(f"marker kind must be 'channel' or 'stack', got {kind!r}")
         if kind != expected_kind:
             raise _MarkerError(f"marker kind {kind!r} does not match expected {expected_kind!r}")
+        if kind == "stack":
+            entry = self.manifest.stack(expected_id)
+            if entry is None:
+                raise _MarkerError(f"unknown stack id in marker: {expected_id!r}")
+        else:
+            entry = self.manifest.channel(expected_id)
+            if entry is None:
+                raise _MarkerError(f"unknown channel id in marker: {expected_id!r}")
         allowed = self._marker_keys(kind)
         unknown = sorted(set(data) - allowed)
         if unknown:
@@ -916,9 +924,19 @@ class RuntimeManager:
         lock_target = data.get("lock_target")
         if not isinstance(lock_target, str) or not _TARGET_RE.match(lock_target):
             raise _MarkerError(f"invalid marker lock_target: {lock_target!r}")
+        if lock_target not in entry.locks:
+            raise _MarkerError(
+                f"marker lock_target {lock_target!r} is not declared for {kind} {expected_id!r}"
+            )
         lock_path = data.get("lock_path")
         if not isinstance(lock_path, str) or not lock_path:
             raise _MarkerError("marker lock_path must be a non-empty relative path")
+        expected_lock_path = entry.locks[lock_target]
+        if lock_path != expected_lock_path:
+            raise _MarkerError(
+                f"marker lock_path {lock_path!r} does not match manifest lock "
+                f"{expected_lock_path!r} for {kind} {expected_id!r}"
+            )
         try:
             full_lock = _validate_relative_path(self.manifest.root_dir, lock_path)
         except _PathError as exc:
@@ -1000,18 +1018,12 @@ class RuntimeManager:
         requires_channel = None
         install_dir = None
         if kind == "stack":
-            entry = self.manifest.stack(expected_id)
-            if entry is None:
-                raise _MarkerError(f"unknown stack id in marker: {expected_id!r}")
             requires_channel = data.get("requires_channel")
             install_dir = data.get("install_dir")
             if requires_channel != entry.requires_channel:
                 raise _MarkerError("marker requires_channel does not match manifest")
             if install_dir != entry.install_dir:
                 raise _MarkerError("marker install_dir does not match manifest")
-        else:
-            if self.manifest.channel(expected_id) is None:
-                raise _MarkerError(f"unknown channel id in marker: {expected_id!r}")
 
         return RuntimeMarker(
             schema=MARKER_SCHEMA,
@@ -1372,10 +1384,32 @@ class RuntimeManager:
             )
         return result
 
-    def _run_verified(self, staging_root: str, modules: tuple[str, ...]) -> VerifyResult:
+    def _run_verified(
+        self,
+        staging_root: str,
+        modules: tuple[str, ...],
+        extra_roots: tuple[str, ...] = (),
+    ) -> VerifyResult:
+        extra_tuple = tuple(os.fspath(item) for item in extra_roots)
         if self._verify_runner is not None:
             try:
-                result = self._verify_runner(self.python_executable, staging_root, modules)
+                try:
+                    result = self._verify_runner(
+                        self.python_executable,
+                        staging_root,
+                        modules,
+                        extra_roots=extra_tuple,
+                    )
+                except TypeError:
+                    if extra_tuple:
+                        result = self._verify_runner(
+                            self.python_executable,
+                            staging_root,
+                            modules,
+                            extra_tuple,
+                        )
+                    else:
+                        result = self._verify_runner(self.python_executable, staging_root, modules)
             except Exception as exc:
                 return VerifyResult(
                     False,
@@ -1395,6 +1429,7 @@ class RuntimeManager:
             self.python_executable,
             staging_root,
             modules,
+            extra_roots=extra_tuple,
             timeout=180.0,
             env=self._env,
         )
@@ -1451,6 +1486,7 @@ class RuntimeManager:
         marker_factory: Callable[[], RuntimeMarker],
         on_event: Callable[[RuntimeEvent], None] | None,
         label: str,
+        extra_roots: tuple[str, ...] = (),
     ) -> RuntimeAction:
         last = [0, 0]
 
@@ -1555,7 +1591,11 @@ class RuntimeManager:
                     total_bytes=last[1],
                 )
             )
-            verify = self._run_verified(staging_root, critical_modules_for_entry(entry))
+            verify = self._run_verified(
+                staging_root,
+                critical_modules_for_entry(entry),
+                extra_roots=extra_roots,
+            )
             if not verify.ok:
                 try:
                     self._safe_remove_tree_or_file(staging_root, containment_root=staging_base)
@@ -1717,6 +1757,15 @@ class RuntimeManager:
                 channel_action = self.install_channel(stack.requires_channel, on_event=on_event)
                 if not channel_action.ok:
                     return channel_action
+            try:
+                channel_root = self._expected_channel_root(stack.requires_channel)
+            except _PathError as exc:
+                raise _OperationError("installation_error", f"required channel root refused: {exc}") from exc
+            if os.path.islink(channel_root) or not os.path.isdir(channel_root):
+                raise _OperationError(
+                    "installation_error",
+                    f"required channel root is not a plain directory: {channel_root}",
+                )
             lock_info = self._resolve_lock(stack)
             free = self._disk_free_bytes(self.app_root)
             if free is not None and free < stack.verified_size_bytes:
@@ -1759,6 +1808,7 @@ class RuntimeManager:
                 marker_factory=marker_factory,
                 on_event=on_event,
                 label="stack",
+                extra_roots=(channel_root,),
             )
         except _OperationError as exc:
             if on_event is not None:
