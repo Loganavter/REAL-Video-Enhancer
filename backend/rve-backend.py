@@ -4,7 +4,6 @@ import sys
 import threading
 import time
 from src.version import __version__
-from src.utils.util import log
 
 
 def parse_size(text: str | None) -> tuple[int, int] | None:
@@ -31,8 +30,14 @@ class HandleApplication:
         if self.args.version:
             print(f"{__version__}")
             sys.exit(0)
-        
+
+        # Manifest runtime roots must be on sys.path before ANY backend runtime
+        # import (torch/torchvision/torch_tensorrt/tensorrt), for both the
+        # --list_backends probe and render/preview paths.
+        self._activate_runtime_roots()
+
         if not self.args.list_backends:
+            from src.utils.util import log
             """from pyinstrument import Profiler
             profiler = Profiler()
             profiler.start()"""
@@ -134,6 +139,81 @@ class HandleApplication:
 
         else:
             self.listBackends()
+
+    def _activate_runtime_roots(self):
+        """Resolve and prepend the selected manifest runtime roots before imports.
+
+        The channel root comes first on sys.path, then a TensorRT stack overlay
+        when the startup pin/preflight resolves one.  With ``--runtime-channel``
+        omitted the call preserves the legacy layout (no channel root) and only
+        scrubs stale RVE roots.  A missing/invalid channel fails here with a
+        structured stderr line and nonzero exit instead of silently falling back
+        to shared site-packages.
+        """
+        from src.utils import runtime_roots
+
+        channel = getattr(self.args, "runtime_channel", None)
+        app_root = getattr(self.args, "cwd", None) or None
+        try:
+            stack_flavor = None
+            if channel:
+                stack_flavor = self._startup_stack_flavor(app_root)
+            self.runtime_roots = runtime_roots.activate_roots(
+                channel, stack_flavor=stack_flavor, app_root=app_root
+            )
+            return self.runtime_roots
+        except (runtime_roots.RuntimeRootError, ValueError) as error:
+            if channel:
+                print(
+                    f"ERROR: RVE runtime channel {channel!r} could not be activated: {error}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                raise SystemExit(2)
+            raise
+
+    def _startup_stack_flavor(self, app_root):
+        """Best-effort startup TensorRT stack pick (pure stdlib, no torch import).
+
+        Deferred ``--preflight auto`` (both stacks installed) returns None so the
+        model loader chooses the stack later via ``ensure_runtime_flavor`` while
+        keeping the channel root first.  Legacy marker-less vendor roots also
+        return None here and are handled by trt_flavor's compatibility path.
+        """
+        try:
+            from src.pytorch.trt_flavor import (
+                FLAVORS,
+                FLAVOR_AUTO,
+                TrtFlavorDecision,  # noqa: F401 - keep import surface explicit
+                available_flavors,
+                flavor_deferred,
+                normalize_flavor,
+                resolve_flavor,
+            )
+            from src.utils import runtime_roots
+
+            pin = normalize_flavor(os.environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
+            installed = available_flavors(app_root)
+            if pin in FLAVORS:
+                candidate = pin if pin in installed else None
+            else:
+                backend = getattr(self.args, "backend", "pytorch")
+                is_list = bool(getattr(self.args, "list_backends", False))
+                if backend != "tensorrt" and not is_list:
+                    return None
+                preflight = getattr(self.args, "preflight", "auto")
+                if flavor_deferred(preflight, app_root=app_root, env=os.environ):
+                    return None
+                decision = resolve_flavor(preflight=preflight, app_root=app_root, env=os.environ)
+                candidate = decision.resolved if decision.resolved in installed else None
+            if candidate is None:
+                return None
+            # Only pre-activate a manifest-marked stack; marker-less legacy vendor
+            # roots are overlaid later by trt_flavor's compatibility path.
+            runtime_roots.stack_root(candidate, app_root, require_marker=True)
+            return candidate
+        except Exception:
+            return None
 
     def _bootstrap_trt_flavor(self):
         """Select one TensorRT vendor root before any torch_tensorrt/tensorrt import.
@@ -467,6 +547,15 @@ class HandleApplication:
                  "tiling); added to the current clip's frame count by the auto preflight estimate. Default 0.",
             default=0,
             type=int,
+        )
+        parser.add_argument(
+            "--runtime-channel",
+            dest="runtime_channel",
+            help="Installed manifest runtime channel id under <app>/runtimes/<id>/ to place "
+                 "first on sys.path before any backend runtime import. Omit for the legacy "
+                 "embedded site-packages/vendor layout.",
+            default=None,
+            type=str,
         )
         parser.add_argument(
             "--scene_detect_method",
@@ -1000,6 +1089,8 @@ def watch_parent(names=(), interval: float = 1.0) -> None:
             pass
         # The parent changed (or the check itself failed): this process has no owner left.
         try:
+            from src.utils.util import log
+
             log(f"parent process {parent} is gone; exiting so the GPU is released")
         except Exception:
             pass

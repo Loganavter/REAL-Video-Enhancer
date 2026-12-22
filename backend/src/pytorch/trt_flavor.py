@@ -17,12 +17,13 @@ imported by the backend entry point before any of those, and exercised by pure t
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping
+from typing import Any, Mapping
 
 FLAVOR_AUTO = "auto"
 FLAVOR_STANDARD = "standard"
@@ -77,6 +78,81 @@ def _default_app_root() -> str:
     return os.getcwd()
 
 
+def _runtime_roots_module() -> Any | None:
+    """Locate ``backend/src/utils/runtime_roots.py`` without importing torch.
+
+    Relative import works in the backend process (``src.pytorch``/``backend.src``
+    packages); the plain test loader used by this suite executes the file
+    standalone, so we also look for an already-imported runtime_roots module by
+    its file path and finally load it from disk under a stable fallback name.
+    """
+
+    target = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "utils", "runtime_roots.py"))
+    for module in list(sys.modules.values()):
+        filename = getattr(module, "__file__", None)
+        if not filename:
+            continue
+        try:
+            if os.path.realpath(filename) == target and hasattr(module, "activate_stack_overlay"):
+                return module
+        except (OSError, ValueError):
+            continue
+    if __package__:
+        try:
+            from ..utils import runtime_roots as module  # type: ignore[import-not-found]
+
+            if hasattr(module, "activate_stack_overlay"):
+                return module
+        except Exception:
+            pass
+    try:
+        existing = sys.modules.get("rve_runtime_roots_fallback")
+        if existing is not None and hasattr(existing, "activate_stack_overlay"):
+            return existing
+        spec = importlib.util.spec_from_file_location("rve_runtime_roots_fallback", target)
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return module
+    except Exception:
+        return None
+
+
+def active_channel_context() -> dict[str, Any] | None:
+    """Recorded manifest channel/stack roots from ``runtime_roots``, if active."""
+
+    module = _runtime_roots_module()
+    if module is None:
+        return None
+    try:
+        channel_root = module.active_channel_root()
+        if not channel_root:
+            return None
+        return {
+            "app_root": module.active_app_root(),
+            "channel_id": module.active_channel_id(),
+            "channel_root": channel_root,
+            "stack_flavor": module.active_stack_flavor(),
+            "stack_root": module.active_stack_root(),
+            "roots": list(module.active_roots()),
+        }
+    except Exception:
+        return None
+
+
+def _effective_app_root(app_root: str | os.PathLike | None) -> str | os.PathLike | None:
+    """Explicit app_root wins; otherwise use the active channel's recorded app root."""
+
+    if app_root is not None:
+        return app_root
+    context = active_channel_context()
+    if context and context.get("app_root"):
+        return context["app_root"]
+    return None
+
+
 def normalize_flavor(value: object) -> str:
     """``auto`` | ``standard`` | ``rtx`` (case-insensitive); anything else raises."""
     text = str(value if value is not None else FLAVOR_AUTO).strip().lower() or FLAVOR_AUTO
@@ -94,10 +170,16 @@ def runtime_package_for(flavor: str) -> str:
 
 
 def vendor_root(flavor: str, app_root: str | os.PathLike | None = None) -> str:
-    """Absolute path of the vendor directory for ``flavor`` (not required to exist)."""
+    """Absolute path of the vendor directory for ``flavor`` (not required to exist).
+
+    When a manifest channel is active and ``app_root`` is omitted, the app root
+    recorded by ``runtime_roots`` is used so channel-aware resolution and the
+    stack overlay share one app tree.
+    """
     if flavor not in VENDOR_DIR_NAMES:
         raise ValueError(f"hybrid/auto flavor has no vendor root: {flavor!r}")
-    root = os.path.abspath(str(app_root) if app_root is not None else _default_app_root())
+    effective = _effective_app_root(app_root)
+    root = os.path.abspath(os.fspath(effective) if effective is not None else _default_app_root())
     return os.path.abspath(os.path.join(root, VENDOR_DIR, VENDOR_DIR_NAMES[flavor]))
 
 
@@ -411,9 +493,27 @@ def _path_key(path: str) -> str:
 
 
 def bootstrap_vendor_root(flavor: str, app_root: str | os.PathLike | None = None) -> str:
-    """Put exactly one vendor root first on ``sys.path`` (plus Windows DLL dir)."""
+    """Put exactly one vendor root on ``sys.path`` (plus Windows DLL dir).
+
+    With an activated manifest channel root the order is channel root first,
+    selected stack overlay second: we delegate to ``runtime_roots`` so the
+    channel root is never scrubbed or replaced and every other RVE vendor root
+    is removed.  Without a channel the legacy behavior puts the chosen vendor
+    root at ``sys.path[0]`` unchanged.
+    """
+    global _ACTIVE_ROOT
     if flavor not in FLAVORS:
         raise ValueError(f"bootstrap needs a concrete flavor, got {flavor!r}")
+    module = _runtime_roots_module()
+    if module is not None:
+        try:
+            channel_root = module.active_channel_root()
+        except Exception:
+            channel_root = None
+        if channel_root:
+            root = module.activate_stack_overlay(flavor, app_root)
+            _ACTIVE_ROOT = root
+            return root
     root = vendor_root(flavor, app_root)
     root_key = _path_key(root)
     # Drop every occurrence of the chosen root and any other RVE vendor root so the
@@ -436,7 +536,6 @@ def bootstrap_vendor_root(flavor: str, app_root: str | os.PathLike | None = None
             _DLL_DIRECTORY_HANDLES.append(os.add_dll_directory(root))
         except OSError:
             pass
-    global _ACTIVE_ROOT
     _ACTIVE_ROOT = root
     return root
 
@@ -499,6 +598,7 @@ __all__ = [
     "FlavorUnavailableError",
     "TrtFlavorDecision",
     "activate_flavor",
+    "active_channel_context",
     "active_decision",
     "active_flavor",
     "active_vendor_root",
