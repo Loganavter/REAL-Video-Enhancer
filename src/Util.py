@@ -7,7 +7,7 @@ import psutil
 import distro
 import sys
 
-from .constants import CWD, PLATFORM, HOME_PATH, CPU_ARCH
+from .constants import CWD, PLATFORM, HOME_PATH, CPU_ARCH, networkCheck as _tcp_network_check
 
 
 class FileHandler:
@@ -262,18 +262,19 @@ def getAvailableDiskSpace() -> float:
         return "Unknown"
 
 
-def networkCheck(hostname="https://raw.githubusercontent.com") -> bool:
-    """
-    checks network availability against a url, default url: raw.githubusercontent.com
-    """
-    try:
-        import requests
+def networkCheck(hostname="https://raw.githubusercontent.com", timeout: float = 3.0) -> bool:
+    """Is there a usable network right now? A TCP connect, not an HTTP HEAD.
 
-        _ = requests.head(hostname, timeout=1)
+    The old probe was ``requests.head(hostname, timeout=1)``: requests gives that budget to every socket step
+    (DNS, connect, TLS, response), and a healthy pypi.org answered slower than 1 s on this host (measured
+    2026-12-22: ``Read timed out. (read timeout=1)`` while a TCP connect to pypi.org:443 answered in 0.015 s),
+    so the Download page refused a working install with "No Network Connection". A connect answers the question
+    the caller asks ("can we reach the host") in at most ``timeout``; pip reports a real transfer error itself.
+    """
+    if _tcp_network_check(hostname, timeout=timeout):
         return True
-    except Exception as e:
-        log(str(e))
-        log("No internet connection available.")
+    log(f"Could not connect to {hostname}.")
+    log("No internet connection available.")
     return False
 
 
