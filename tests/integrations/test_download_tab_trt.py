@@ -1,6 +1,6 @@
 """DownloadTab manifest-runtime dispatch, structured progress/errors and button state (no network/pip).
 
-W3B migrated the old DownloadDependencies/TorchVersion dispatch cases to the RuntimeManager-backed
+W3B migrated the old runtime-dispatch cases to the RuntimeManager-backed
 coordinator: the selector-to-label summary, channel/stack install-uninstall routing, structured
 RuntimeEvent progress text, structured failure popups, live refresh and apply_backends visibility.
 """
@@ -592,3 +592,19 @@ def test_download_tab_disables_tensorrt_and_sets_status_when_unsupported(tab_env
     assert button.enabled is True
     assert "TensorRT standard: available" in button.tooltip
     assert "TensorRT RTX: available" in button.tooltip
+
+
+def test_tensorrt_tooltip_uses_live_probe_for_non_nvidia_host(tab_env):
+    tab, _manager, _popups, _network, _logs = tab_env(
+        probe=_probe(gpu_vendors=frozenset({"amd"}))
+    )
+    button = FakeButton()
+    label = FakeLabel()
+    tab.page_handles = SimpleNamespace(
+        download=SimpleNamespace(downloadTensorRTBtn=button, label_8=label, runtimeSummaryLabel=FakeLabel())
+    )
+    tab._apply_tensorrt_stack_availability()
+    assert button.enabled is False
+    assert "unavailable" in button.tooltip.lower()
+    assert "nvidia" in button.tooltip.lower()
+    assert label.tooltip == button.tooltip

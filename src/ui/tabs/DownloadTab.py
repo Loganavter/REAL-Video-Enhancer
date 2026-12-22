@@ -433,7 +433,13 @@ class DownloadTab:
         button = getattr(download, "downloadTensorRTBtn", None)
         if button is None:
             return
-        status = tensorrt_stack_status_text(PLATFORM, CPU_ARCH, PYTHON_VERSION, manifest=getattr(self, "manifest", None))
+        status = tensorrt_stack_status_text(
+            PLATFORM,
+            CPU_ARCH,
+            PYTHON_VERSION,
+            manifest=getattr(self, "manifest", None),
+            probe=self._current_probe(),
+        )
         if hasattr(button, "setToolTip"):
             button.setToolTip(status)
         label = getattr(download, "label_8", None)
