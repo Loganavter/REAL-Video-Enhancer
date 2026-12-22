@@ -14,7 +14,7 @@ from ...constants import (
 )
 from ...models.BuiltInTorchVersions import TorchVersion
 from ..system.GPUDetect import GPUDetect
-from ...Util import FileHandler
+from ...Util import FileHandler, log
 
 
 def _short_version(version: str, parts: int = 2) -> str:
@@ -47,6 +47,7 @@ class DownloadTab:
         parent: QMainWindow,
         backends: list,
         skip_info_popup: bool = False,
+        on_dependencies_changed=None,
     ):
         self.parent = parent
         #: The typed page surface (`window.page_handles`); the window no longer copies page widgets onto itself.
@@ -55,6 +56,7 @@ class DownloadTab:
         self.downloadDeps = DownloadDependencies()
         self.backends = backends
         self.skip_info_popup = skip_info_popup
+        self.on_dependencies_changed = on_dependencies_changed
 
         self.has_enough_space = True
         if IS_FLATPAK:
@@ -203,6 +205,17 @@ class DownloadTab:
         except Exception as e:
             print(e)
 
+    def apply_backends(self, backends):
+        """Refresh the Download page icons from a fresh backend probe - install/uninstall needs no restart."""
+        self.backends = list(backends)
+        download = self.page_handles.download
+        for name in ("downloadNCNNBtn", "downloadTorchBtn", "downloadTensorRTBtn"):
+            button = getattr(download, name, None)
+            if button is not None:
+                button.setVisible(True)
+        self.hideUninstallButtons()
+        self.showUninstallButton(self.backends)
+
     def installRecommended(self):
         pytorch_backend = GPUDetect().getPyTorchFeatures()
         if pytorch_backend and self.has_enough_space:
@@ -254,15 +267,18 @@ class DownloadTab:
         
         if not install or NetworkCheckPopup("https://pypi.org/"):
             return_code = self.downloadDeps.downloadPythonDeps(dep, pytorch_ver.torch_version, torchvision_ver, pytorch_backend.lower(), install)
-            if return_code == 0 and not self.skip_info_popup:
-                if install:
-                    RegularQTPopup(
-                        "Download Complete\nPlease restart the application to apply changes."
-                    )
-                else:
-                    RegularQTPopup(
-                        "Uninstall Complete\nPlease restart the application to apply changes."
-                    )
+            if return_code == 0:
+                refresh = getattr(self, "on_dependencies_changed", None)
+                if callable(refresh):
+                    try:
+                        refresh()
+                    except Exception as exc:  # noqa: BLE001 - a refresh failure must not undo the completed action
+                        log(f"dependency refresh failed: {exc}")
+                if not self.skip_info_popup:
+                    if install:
+                        RegularQTPopup("Installation Complete")
+                    else:
+                        RegularQTPopup("Uninstall Complete")
             elif return_code != 0:
                 if install:
                     RegularQTPopup("Download Failed!\nPlease check logs for more info.")

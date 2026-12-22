@@ -161,7 +161,7 @@ def test_uninstall_popup_says_uninstall_complete_and_works_without_network(tab_f
     tab.download("torch", False)
 
     assert deps.calls == [("torch", "2.9.0", "0.24.0", "+cu130", False)]
-    assert popups == ["Uninstall Complete\nPlease restart the application to apply changes."]
+    assert popups == ["Uninstall Complete"]
     assert network_calls == [], "removing a local package needs no network check"
 
 
@@ -172,6 +172,61 @@ def test_uninstall_failure_popup_names_uninstall(tab_factory):
     tab.download("torch", False)
 
     assert popups == ["Uninstall Failed!\nPlease check logs for more info."]
+
+
+def test_successful_change_refreshes_live_and_has_no_restart_message(tab_factory):
+    tab, _deps, popups, _ = tab_factory(version="2.9.0", backend="CUDA")
+    tab.skip_info_popup = False
+    refreshed = []
+    tab.on_dependencies_changed = lambda: refreshed.append("live")
+
+    tab.download("torch", True)
+
+    assert refreshed == ["live"]
+    assert popups == ["Installation Complete"]
+
+
+def test_apply_backends_switches_download_and_uninstall_icons():
+    class FakeButton:
+        def __init__(self, visible=True):
+            self.visible = visible
+            self.enabled = True
+
+        def setVisible(self, value):  # noqa: N802
+            self.visible = bool(value)
+
+        def setEnabled(self, value):  # noqa: N802
+            self.enabled = bool(value)
+
+    download = SimpleNamespace(
+        pytorch_version=FakeCombo("2.9.0"),
+        pytorch_backend=FakeCombo("CUDA"),
+        downloadNCNNBtn=FakeButton(),
+        downloadTorchBtn=FakeButton(),
+        downloadTensorRTBtn=FakeButton(),
+        downloadDirectMLBtn=FakeButton(),
+        uninstallNCNNBtn=FakeButton(False),
+        uninstallTorchBtn=FakeButton(False),
+        uninstallTensorRTBtn=FakeButton(False),
+        uninstallDirectMLBtn=FakeButton(False),
+    )
+    tab = object.__new__(DownloadTab)
+    tab.page_handles = SimpleNamespace(download=download)
+    tab.backends = []
+
+    tab.apply_backends(["pytorch (cuda)"])
+    assert download.downloadTorchBtn.visible is False
+    assert download.uninstallTorchBtn.visible is True
+    assert download.downloadNCNNBtn.visible is True
+    assert download.uninstallNCNNBtn.visible is False
+    assert download.downloadTensorRTBtn.visible is True
+    assert download.uninstallTensorRTBtn.visible is False
+
+    tab.apply_backends([])
+    assert download.downloadTorchBtn.visible is True
+    assert download.uninstallTorchBtn.visible is False
+    assert download.downloadNCNNBtn.visible is True
+    assert download.downloadTensorRTBtn.visible is True
 
 
 def test_tensorrt_stack_status_text_names_versions_platform_limits_and_windows_condition():

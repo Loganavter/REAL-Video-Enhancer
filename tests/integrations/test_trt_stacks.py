@@ -32,6 +32,8 @@ def _expected_install_argv(python, root, packages):
         "-m",
         "pip",
         "install",
+        "--progress-bar",
+        "raw",
         "--no-warn-script-location",
         "--isolated",
         "--extra-index-url",

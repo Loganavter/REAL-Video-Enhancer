@@ -49,6 +49,9 @@ def stand(monkeypatch):
     monkeypatch.setattr(DownloadDeps, "TEMP_DOWNLOAD_PATH", "/opt/rve/temp")
     monkeypatch.setattr(DownloadDeps, "IS_STEAM", False)
     monkeypatch.delenv("TMPDIR", raising=False)
+    monkeypatch.setattr(
+        DownloadDeps.DownloadDependencies, "_run_pip_quiet", lambda self, command: 0
+    )
     deps = DownloadDeps.DownloadDependencies()
     return deps, FakePopup, logs
 
@@ -140,24 +143,43 @@ def test_tensorrt_uninstall_removes_both_vendor_roots_and_never_shared_packages(
         pytest.fail("TensorRT uninstall must not call pip uninstall on shared packages")
 
     monkeypatch.setattr(deps, "pip", fail_pip)
+    quiet = []
+
+    def fake_quiet(command, *, label=""):
+        quiet.append((label, command))
+        return 0
+
+    monkeypatch.setattr(deps, "_run_quiet_command", fake_quiet)
 
     assert deps.downloadPythonDeps("tensorrt", "2.15.0", "0.29.1", "+cu132", False) == 0
 
-    all_commands = [command for _title, command, _ in popup.calls]
-    assert len(all_commands) == 3, all_commands
-    commands = _commands(popup)
-    assert len(commands) == 2, commands
-    assert commands[0] == TrtStacks.uninstall_argv("standard", "/opt/rve/python/bin/python3", "/opt/rve")
-    assert commands[1] == TrtStacks.uninstall_argv("rtx", "/opt/rve/python/bin/python3", "/opt/rve")
-    assert commands[0][-1] == os.path.join("/opt/rve", "vendor", "trt-standard-2.15.0")
-    assert commands[1][-1] == os.path.join("/opt/rve", "vendor", "trt-rtx-2.15.0")
-    legacy = all_commands[2]
+    assert popup.calls == [], "TensorRT uninstall must not flash modal console windows"
+    assert len(quiet) == 3, quiet
+    standard = quiet[0][1]
+    rtx = quiet[1][1]
+    assert standard == TrtStacks.uninstall_argv("standard", "/opt/rve/python/bin/python3", "/opt/rve")
+    assert rtx == TrtStacks.uninstall_argv("rtx", "/opt/rve/python/bin/python3", "/opt/rve")
+    assert standard[-1] == os.path.join("/opt/rve", "vendor", "trt-standard-2.15.0")
+    assert rtx[-1] == os.path.join("/opt/rve", "vendor", "trt-rtx-2.15.0")
+    legacy = quiet[2][1]
     assert legacy[:6] == ["/opt/rve/python/bin/python3", "-m", "pip", "uninstall", "-q", "-y"]
     named = legacy[6:]
     assert set(TrtStacks.LEGACY_SITE_PACKAGES) <= set(named), "legacy TensorRT packages must be removed"
     for shared in ("torch", "safetensors", "einops"):
         assert shared not in named, f"legacy TensorRT removal must not name shared {shared}"
-    assert not any(title == "Purging Cache" for title, _, _ in popup.calls)
+
+
+def test_torch_install_runs_torchvision_quietly(stand):
+    deps, popup, _ = stand
+    quiet = []
+    deps._run_pip_quiet = lambda command: quiet.append(command) or 0
+
+    assert deps.downloadPythonDeps("torch", "2.9.0", "0.24.0", "+cu130", True) == 0
+
+    commands = _commands(popup)
+    assert len(commands) == 1, "only the main torch install gets a modal progress window"
+    assert len(quiet) == 1 and "torchvision==0.24.0+cu130" in quiet[0]
+    assert "--no-deps" in quiet[0]
 
 
 def test_torch_uninstall_removes_torchvision_and_does_not_purge_the_cache(stand):
@@ -165,7 +187,7 @@ def test_torch_uninstall_removes_torchvision_and_does_not_purge_the_cache(stand)
 
     assert deps.downloadPythonDeps("torch", "2.9.0", "0.24.0", "+cu130", False) == 0
 
-    commands = _commands(popup)
+    commands = _commands(popup, title="Removing Dependencies")
     assert len(commands) == 1, commands
     command = commands[0]
     assert command[:5] == ["/opt/rve/python/bin/python3", "-m", "pip", "uninstall", "-y"]

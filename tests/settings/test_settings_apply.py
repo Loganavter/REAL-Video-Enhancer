@@ -130,6 +130,23 @@ def _tab(qapp, tmp_path, monkeypatch):
     return tab, store, settings_page, window
 
 
+def test_apply_backend_report_refreshes_precision_and_gpu_rows(qapp, tmp_path, monkeypatch):
+    tab, _store, settings_page, _window = _tab(qapp, tmp_path, monkeypatch)
+    precision = tab.page_handles.render_settings.precision
+
+    tab.apply_backend_report(
+        half_precision_support=False, pytorch_gpu_count=0, ncnn_gpu_count=0
+    )
+    assert precision.findText("float16") < 0
+    assert settings_page.render_settings_page._gpu_counts == (0, 0)
+
+    tab.apply_backend_report(
+        half_precision_support=True, pytorch_gpu_count=2, ncnn_gpu_count=1
+    )
+    assert precision.findText("float16") >= 0
+    assert settings_page.render_settings_page._gpu_counts == (1, 2)
+
+
 def _answers(monkeypatch, values):
     from src.ui.tabs import SettingsTab as settings_tab_module
 

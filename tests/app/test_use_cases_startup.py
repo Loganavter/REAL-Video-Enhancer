@@ -111,6 +111,29 @@ class Missing(Recording):
         return False
 
 
+def test_missing_dependencies_with_download_jobs_share_one_batch_window():
+    events = []
+
+    class Batched:
+        def is_installed(self):
+            return False
+
+        def download(self):
+            events.append("single")
+            raise AssertionError("a download_job dependency must not open its own window")
+
+        def download_job(self):
+            return ("Downloading X", "https://example.invalid/x", "/tmp/x", lambda: events.append("finish"))
+
+    def fake_batch(jobs):
+        events.append(("batch", len(jobs), jobs[0][0]))
+
+    names = startup.download_missing_dependencies([Batched], batch_runner=fake_batch)
+
+    assert names == ["Batched"]
+    assert events == [("batch", 1, "Downloading X")]
+
+
 def test_only_missing_dependencies_are_downloaded():
     """An existing install missing only ffprobe must not re-download the runtime or run the VC installer."""
     present, missing = Present(), Missing()
