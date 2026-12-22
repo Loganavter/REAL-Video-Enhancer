@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -1373,3 +1374,309 @@ def test_status_json_roundtrip_with_channel_and_stack(tmp_path):
     assert [item["id"] for item in payload["installed_stacks"]] == ["trt-demo"]
     assert payload["installed_stacks"][0]["marker"]["requires_channel"] == "demo-channel"
     assert payload["installed_channels"][0]["marker"]["source_distributions"] == []
+
+
+# --- cross-process runtime mutation lock ------------------------------------------------
+
+
+def _clone_manager(cell, *, runner=None, lock_timeout=0.2, **overrides):
+    kwargs = {
+        "app_root": cell.app_root,
+        "manifest_path": cell.manifest_path,
+        "python_executable": sys.executable,
+        "runner": runner if runner is not None else FakeRunner(),
+        "cache_dir": cell.tmp_path / "cache",
+        "staging_dir": cell.runtimes_dir / ".staging",
+        "scratch_dir": cell.tmp_path / "scratch",
+        "site_packages_dir": cell.tmp_path / "site-packages",
+        "clock": lambda: cell.clock_box["value"],
+        "pid": lambda: 4242,
+        "disk_free": lambda _path: 10**12,
+        "lock_timeout": lock_timeout,
+    }
+    kwargs.update(overrides)
+    return RuntimeManager(**kwargs)
+
+
+def _assert_mutation_lock_free(cell, *, timeout=0.2):
+    probe = _clone_manager(cell, lock_timeout=timeout)
+    probe._acquire_mutation_lock()
+    try:
+        assert getattr(probe._lock_local, "depth", 0) == 1
+    finally:
+        probe._release_mutation_lock()
+
+
+def test_mutation_lock_times_out_with_structured_busy_error(tmp_path):
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_runner(_target, _argv, _env, _cancel_event, _on_event):
+        entered.set()
+        assert release.wait(5)
+        return CommandResult(0, False, "", "", "runtime installation succeeded", 1, False)
+
+    cell = _build_cell(tmp_path, behaviors=[slow_runner])
+    first_action: list[RuntimeAction] = []
+
+    def run_first():
+        first_action.append(cell.manager.install_channel("demo-channel"))
+
+    thread = threading.Thread(target=run_first)
+    thread.start()
+    try:
+        assert entered.wait(5), "first install never reached runner"
+        assert Path(cell.manager.runtime_lock_path).is_file()
+        second_runner = FakeRunner()
+        second = _clone_manager(cell, runner=second_runner, lock_timeout=0.05)
+        action = second.install_channel("demo-channel")
+        assert isinstance(action, RuntimeAction)
+        assert action.ok is False
+        assert action.error_kind == "installation_error"
+        assert action.error_kind in manager_module.ERROR_KINDS
+        assert "busy" in action.message.lower()
+        assert "lock" in action.message.lower()
+        assert second_runner.calls == []
+        assert not cell.channel_root.exists()
+    finally:
+        release.set()
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert first_action and first_action[0].ok is True
+    _assert_mutation_lock_free(cell)
+
+
+def test_mutation_lock_waits_for_holder_then_succeeds(tmp_path):
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_runner(_target, _argv, _env, _cancel_event, _on_event):
+        entered.set()
+        assert release.wait(5)
+        return CommandResult(0, False, "", "", "runtime installation succeeded", 1, False)
+
+    cell = _build_cell(tmp_path, behaviors=[slow_runner])
+    results: list[RuntimeAction] = []
+
+    def run_first():
+        results.append(cell.manager.install_channel("demo-channel"))
+
+    first = threading.Thread(target=run_first)
+    first.start()
+    try:
+        assert entered.wait(5)
+        waiter = _clone_manager(cell, lock_timeout=5.0)
+        second_result: list[RuntimeAction] = []
+
+        def run_second():
+            second_result.append(waiter.install_channel("demo-channel"))
+
+        second = threading.Thread(target=run_second)
+        second.start()
+        try:
+            assert second.is_alive(), "second manager returned while lock holder was active"
+        finally:
+            release.set()
+            second.join(timeout=5)
+            first.join(timeout=5)
+        assert not second.is_alive() and not first.is_alive()
+        assert second_result and second_result[0].ok is True
+    finally:
+        release.set()
+        first.join(timeout=5)
+    assert results and results[0].ok is True
+    _assert_mutation_lock_free(cell)
+
+
+def test_install_stack_reentrant_lock_and_sequential_reuse(tmp_path):
+    cell = _build_cell(tmp_path, lock_timeout=0.1)
+    action = cell.manager.install_stack("trt-demo")
+    assert action.ok is True, action
+    assert cell.channel_root.is_dir()
+    assert cell.stack_root.is_dir()
+    assert len(cell.runner.calls) == 2
+    _assert_mutation_lock_free(cell)
+    # Repeated sequential mutations reuse the same lock cleanly.
+    assert cell.manager.uninstall_stack("trt-demo").ok is True
+    assert cell.manager.uninstall_channel("demo-channel").ok is True
+    _assert_mutation_lock_free(cell)
+    assert cell.manager.install_channel("demo-channel").ok is True
+    assert cell.manager.uninstall_channel("demo-channel").ok is True
+    _assert_mutation_lock_free(cell)
+
+
+def test_mutation_lock_released_after_success_error_and_cancel(tmp_path):
+    success_cell = _build_cell(tmp_path / "success")
+    assert success_cell.manager.install_channel("demo-channel").ok is True
+    _assert_mutation_lock_free(success_cell)
+
+    error_cell = _build_cell(
+        tmp_path / "error",
+        behaviors=[CommandResult(2, False, "", "installation_error", "pip failed", 1, False)],
+    )
+    assert error_cell.manager.install_channel("demo-channel").ok is False
+    _assert_mutation_lock_free(error_cell)
+
+    def cancel_me(_target, _argv, _env, cancel_event, _on_event):
+        cancel_event.set()
+        return CommandResult(-15, True, "", "cancelled", "runtime installation cancelled", 1, False)
+
+    cancel_cell = _build_cell(tmp_path / "cancel", behaviors=[cancel_me])
+    cancel_action = cancel_cell.manager.install_channel("demo-channel")
+    assert cancel_action.ok is False and cancel_action.error_kind == "cancelled"
+    _assert_mutation_lock_free(cancel_cell)
+
+
+def test_mutation_lock_released_after_verification_failure_and_unexpected_exception(tmp_path, monkeypatch):
+    verify_cell = _build_cell(
+        tmp_path / "verify",
+        verify_runner=lambda _python, _root, modules, extra_roots=(): VerifyResult(
+            False, "blocked import", tuple(modules), "installation_error"
+        ),
+    )
+    assert verify_cell.manager.install_channel("demo-channel").ok is False
+    _assert_mutation_lock_free(verify_cell)
+
+    boom_cell = _build_cell(tmp_path / "boom")
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(boom_cell.manager, "_run_entry_transaction", boom)
+    with pytest.raises(RuntimeError, match="boom"):
+        boom_cell.manager.install_channel("demo-channel")
+    _assert_mutation_lock_free(boom_cell)
+
+
+def test_mutation_lock_is_cross_process_flock(tmp_path):
+    cell = _build_cell(tmp_path)
+    script = (
+        "import sys\n"
+        "root, manifest_path = sys.argv[1], sys.argv[2]\n"
+        "sys.path.insert(0, root)\n"
+        "sys.modules.pop('src.constants', None)\n"
+        "from src.runtime.manager import RuntimeManager\n"
+        "m = RuntimeManager(app_root=root, manifest_path=manifest_path)\n"
+        "m._acquire_mutation_lock()\n"
+        "print('LOCKED', flush=True)\n"
+        "sys.stdin.readline()\n"
+        "m._release_mutation_lock()\n"
+    )
+    child = subprocess.Popen(
+        [sys.executable, "-c", script, str(cell.app_root), str(cell.manifest_path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=_ROOT,
+    )
+    try:
+        assert child.stdout is not None
+        line = child.stdout.readline().strip()
+        assert line == "LOCKED", child.stderr.read() if child.stderr else ""
+        second_runner = FakeRunner()
+        second = _clone_manager(cell, runner=second_runner, lock_timeout=0.05)
+        action = second.install_channel("demo-channel")
+        assert action.ok is False
+        assert action.error_kind == "installation_error"
+        assert "busy" in action.message.lower()
+        assert second_runner.calls == []
+        assert child.stdin is not None
+        child.stdin.write("\n")
+        child.stdin.flush()
+        assert child.wait(timeout=5) == 0
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+    assert cell.manager.install_channel("demo-channel").ok is True
+
+
+class _FakeMsvcrt:
+    LK_NBLCK = 2
+    LK_UNLCK = 0
+
+    def __init__(self):
+        self.calls: list[tuple[int, int, int]] = []
+        self.busy = False
+        self._guard = threading.Lock()
+
+    def locking(self, fd, mode, nbytes):
+        self.calls.append((fd, mode, nbytes))
+        with self._guard:
+            if mode == self.LK_NBLCK:
+                if self.busy:
+                    raise OSError(errno.EACCES, "lock violation")
+                self.busy = True
+            elif mode == self.LK_UNLCK:
+                self.busy = False
+
+
+def test_windows_lock_branch_with_mocked_msvcrt(tmp_path, monkeypatch):
+    cell = _build_cell(tmp_path, lock_timeout=0.05)
+    fake = _FakeMsvcrt()
+    monkeypatch.setattr(manager_module.os, "name", "nt")
+    monkeypatch.setattr(manager_module, "msvcrt", fake)
+    action = cell.manager.install_channel("demo-channel")
+    assert action.ok is True, action
+    assert [call[1] for call in fake.calls] == [fake.LK_NBLCK, fake.LK_UNLCK]
+    assert all(call[2] == 1 and isinstance(call[0], int) for call in fake.calls)
+    assert fake.busy is False
+
+    fake.calls.clear()
+    fake.busy = True
+    second_runner = FakeRunner()
+    second = _clone_manager(cell, runner=second_runner, lock_timeout=0.05)
+    busy = second.install_channel("demo-channel")
+    assert busy.ok is False
+    assert busy.error_kind == "installation_error"
+    assert "busy" in busy.message.lower()
+    assert any(call[1] == fake.LK_NBLCK for call in fake.calls)
+    assert not any(call[1] == fake.LK_UNLCK for call in fake.calls)
+    assert second_runner.calls == []
+
+    fake.busy = False
+    fake.calls.clear()
+    assert cell.manager.uninstall_channel("demo-channel").ok is True
+    assert [call[1] for call in fake.calls] == [fake.LK_NBLCK, fake.LK_UNLCK]
+
+
+def test_lock_file_confined_to_app_root_and_ignored_by_status(tmp_path):
+    cell = _build_cell(tmp_path)
+    lock_path = tmp_path / ".runtime.lock"
+    assert cell.manager.runtime_lock_path == str(lock_path)
+    assert cell.manager.status().problems == ()
+    assert cell.manager.install_channel("demo-channel").ok is True
+    assert lock_path.is_file() and not lock_path.is_symlink()
+    assert lock_path.parent == tmp_path
+    status = cell.manager.status()
+    assert status.problems == ()
+    assert status.channel_ids == ("demo-channel",)
+    assert status.stack_ids == ()
+    assert sorted(
+        item.name for item in cell.runtimes_dir.iterdir() if item.is_dir() and item.name != ".staging"
+    ) == ["demo-channel"]
+    assert lock_path.name not in {item.name for item in cell.runtimes_dir.iterdir()}
+
+
+def test_lock_file_refuses_symlink_or_directory_at_lock_path(tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("untouched", encoding="utf-8")
+    app_a = tmp_path / "symlink-app"
+    app_a.mkdir()
+    (app_a / ".runtime.lock").symlink_to(outside)
+    cell_a = _build_cell(app_a)
+    action = cell_a.manager.install_channel("demo-channel")
+    assert action.ok is False and action.error_kind == "installation_error"
+    assert "symlink" in action.message.lower()
+    assert outside.read_text(encoding="utf-8") == "untouched"
+    assert not cell_a.channel_root.exists()
+
+    app_b = tmp_path / "directory-app"
+    app_b.mkdir()
+    (app_b / ".runtime.lock").mkdir()
+    cell_b = _build_cell(app_b)
+    action = cell_b.manager.install_channel("demo-channel")
+    assert action.ok is False and action.error_kind == "installation_error"
+    assert "directory" in action.message.lower()
+    assert not cell_b.channel_root.exists()
