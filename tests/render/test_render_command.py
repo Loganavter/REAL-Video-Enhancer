@@ -324,3 +324,320 @@ def test_uhd_mode_is_noticed_exactly_once_and_only_over_1080p():
     notices.clear()
     build_command(options(videoWidth=1920), FakeSettings(), paths=PATHS, notice=notices.append)
     assert notices == []
+
+
+# --- manifest runtime channel commands (contract change #3: new golden rows, legacy rows identical) -----
+
+CHANNEL_MINIMAL = ['/opt/rve/python/bin/python',
+ '-W',
+ 'ignore',
+ '/opt/rve/backend/rve-backend.py',
+ '-i',
+ '/in/clip.mkv',
+ '-o',
+ '/out/clip.mkv',
+ '-b',
+ 'ncnn',
+ '--runtime-channel',
+ 'ncnn',
+ '--precision',
+ 'float16',
+ '--report',
+ report_path_for_output('/out/clip.mkv'),
+ '--srcpts',
+ srcpts_path_for_output('/out/clip.mkv'),
+ '--custom_encoder',
+ ' None ',
+ '--tensorrt_opt_profile',
+ '3',
+ '--pause_shared_memory_id',
+ 'paused_state_shm',
+ '--ncnn_gpu_id',
+ '0',
+ '--pytorch_gpu_id',
+ '1',
+ '--cwd',
+ '/opt/rve',
+ '--ffmpeg_path',
+ '/opt/rve/bin/ffmpeg',
+ '--quality_preset',
+ 'best',
+ '--scene_detect_method',
+ 'sudo_scene_detect',
+ '--scene_detect_threshold',
+ '3.5']
+
+
+def _runtime_when(**overrides):
+    data = {
+        "platforms": ["linux"],
+        "arches": ["x86_64"],
+        "python": "3.12",
+        "gpu_vendors": ["nvidia"],
+        "priority": 10,
+    }
+    data.update(overrides)
+    return data
+
+
+def _runtime_lock_text(pins):
+    import hashlib
+
+    lines = ["# fixture lock", "# source-distributions: none", ""]
+    packages = []
+    for pin in sorted(pins):
+        name, version = pin.split("==", 1)
+        canonical = name.replace("_", "-").lower()
+        sha = hashlib.sha256(f"{canonical}=={version}".encode("utf-8")).hexdigest()
+        lines.append(f"{canonical}=={version} --hash=sha256:{sha}")
+        packages.append({"name": canonical, "version": version, "sha256": sha})
+    return "\n".join(lines) + "\n", sorted(packages, key=lambda item: item["name"])
+
+
+def _write_runtime_app(root, *, install_channels=(), install_stacks=()):
+    """Create a minimal valid manifest/locks/runtime markers tree for render command tests."""
+    import hashlib
+    import json
+
+    app = Path(root)
+    target = "linux-x86_64-py312"
+    channels = [
+        {
+            "id": "pytorch-cuda",
+            "kind": "pytorch",
+            "label": "PyTorch CUDA",
+            "provides": ["pytorch (cuda)"],
+            "when": _runtime_when(priority=20),
+            "pins": ["torch==2.9.0+cu130"],
+            "index_urls": ["https://example.test/simple"],
+            "locks": {target: f"runtime/locks/pytorch-cuda/{target}.txt"},
+            "verified_size_bytes": 1000,
+            "no_deps": True,
+        },
+        {
+            "id": "ncnn",
+            "kind": "ncnn",
+            "label": "NCNN",
+            "provides": ["ncnn"],
+            "when": _runtime_when(priority=10, gpu_vendors=[]),
+            "pins": ["ncnn==1.0.20250916"],
+            "index_urls": ["https://example.test/simple"],
+            "locks": {target: f"runtime/locks/ncnn/{target}.txt"},
+            "verified_size_bytes": 1000,
+            "no_deps": True,
+        },
+    ]
+    stacks = [
+        {
+            "id": "trt-standard",
+            "label": "TensorRT standard",
+            "requires_channel": "pytorch-cuda",
+            "install_dir": "vendor/trt-standard-2.15.0",
+            "provides": ["tensorrt"],
+            "when": _runtime_when(priority=20),
+            "pins": ["overlay==1.0.0"],
+            "index_urls": ["https://example.test/simple"],
+            "locks": {target: f"runtime/locks/trt-standard/{target}.txt"},
+            "no_deps": True,
+            "verified_size_bytes": 1000,
+        },
+    ]
+    data = {
+        "schema": 1,
+        "python": "3.12.9",
+        "channels": channels,
+        "stacks": stacks,
+        "legacy_cleanup": ["tensorrt"],
+    }
+    packages_by_id = {}
+    for entry in [*channels, *stacks]:
+        text, packages = _runtime_lock_text(entry["pins"])
+        relative = entry["locks"][target]
+        full = app / relative
+        full.parent.mkdir(parents=True, exist_ok=True)
+        full.write_text(text, encoding="utf-8")
+        packages_by_id[entry["id"]] = (relative, hashlib.sha256(text.encode("utf-8")).hexdigest(), packages)
+    manifest_path = app / "runtime" / "manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    from src.runtime.manifest import load_manifest, manifest_digest
+
+    manifest = load_manifest(str(manifest_path))
+    digest = manifest_digest(manifest)
+    for channel_id in install_channels:
+        entry = manifest.channel(channel_id)
+        assert entry is not None
+        lock_path, lock_sha, packages = packages_by_id[channel_id]
+        marker = {
+            "schema": 1,
+            "kind": "channel",
+            "id": channel_id,
+            "manifest_digest": digest,
+            "lock_target": target,
+            "lock_path": lock_path,
+            "lock_sha256": lock_sha,
+            "packages": packages,
+            "installed_at": "2026-12-22T00:00:00+00:00",
+            "source_distributions": [],
+            "verified": True,
+        }
+        root_dir = app / "runtimes" / channel_id
+        root_dir.mkdir(parents=True, exist_ok=True)
+        (root_dir / "runtime.json").write_text(json.dumps(marker, indent=2), encoding="utf-8")
+    for stack_id in install_stacks:
+        entry = manifest.stack(stack_id)
+        assert entry is not None
+        lock_path, lock_sha, packages = packages_by_id[stack_id]
+        marker = {
+            "schema": 1,
+            "kind": "stack",
+            "id": stack_id,
+            "manifest_digest": digest,
+            "lock_target": target,
+            "lock_path": lock_path,
+            "lock_sha256": lock_sha,
+            "packages": packages,
+            "installed_at": "2026-12-22T00:00:00+00:00",
+            "source_distributions": [],
+            "verified": True,
+            "requires_channel": entry.requires_channel,
+            "install_dir": entry.install_dir,
+        }
+        root_dir = app / entry.install_dir
+        root_dir.mkdir(parents=True, exist_ok=True)
+        (root_dir / "runtime.json").write_text(json.dumps(marker, indent=2), encoding="utf-8")
+    return manifest
+
+
+def _paths_at(root, **overrides):
+    from dataclasses import replace
+
+    values = {"cwd": str(root), "runtime_manifest_path": None, "runtime_channel": None}
+    values.update(overrides)
+    return replace(PATHS, **values)
+
+
+def _legacy_minimal_at(root):
+    """MINIMAL with only the injected `--cwd` path replaced (everything else byte-identical)."""
+    return [str(root) if item == "/opt/rve" else item for item in MINIMAL]
+
+
+def test_channel_command_matches_new_golden_and_legacy_rows_stay_identical(tmp_path):
+    explicit_kwarg = build_command(
+        options(), FakeSettings(), paths=PATHS, notice=lambda _m: None, runtime_channel="ncnn"
+    )
+    assert explicit_kwarg == CHANNEL_MINIMAL
+    assert explicit_kwarg != MINIMAL
+
+    explicit_paths = build_command(
+        options(), FakeSettings(), paths=_paths_at("/opt/rve", runtime_channel="ncnn"),
+        notice=lambda _m: None,
+    )
+    assert explicit_paths == CHANNEL_MINIMAL
+
+    # Manifest present but no installed root -> legacy byte-identical command (no flag).
+    app = tmp_path / "app"
+    _write_runtime_app(app)
+    legacy = build_command(
+        options(), FakeSettings(), paths=_paths_at(app), notice=lambda _m: None
+    )
+    assert legacy == _legacy_minimal_at(app)
+    assert "--runtime-channel" not in legacy
+
+
+def test_channel_is_selected_by_backend_from_installed_markers(tmp_path):
+    app = tmp_path / "app"
+    _write_runtime_app(app, install_channels=("pytorch-cuda", "ncnn"))
+
+    pytorch_command = build_command(
+        options(backend="pytorch (cuda)"),
+        FakeSettings(),
+        paths=_paths_at(app),
+        notice=lambda _m: None,
+    )
+    flag = pytorch_command.index("--runtime-channel")
+    assert pytorch_command[flag + 1] == "pytorch-cuda"
+    assert pytorch_command[flag - 2:flag] == ["-b", "pytorch"]
+    assert pytorch_command.count("--runtime-channel") == 1
+
+    ncnn_command = build_command(
+        options(backend="ncnn"), FakeSettings(), paths=_paths_at(app), notice=lambda _m: None
+    )
+    assert ncnn_command[ncnn_command.index("--runtime-channel") + 1] == "ncnn"
+    assert ncnn_command.count("--runtime-channel") == 1
+
+
+def test_tensorrt_backend_resolves_required_channel_only_with_installed_stack(tmp_path):
+    app_with_stack = tmp_path / "with_stack"
+    _write_runtime_app(
+        app_with_stack, install_channels=("pytorch-cuda",), install_stacks=("trt-standard",)
+    )
+    command = build_command(
+        options(backend="tensorrt"),
+        FakeSettings(),
+        paths=_paths_at(app_with_stack),
+        notice=lambda _m: None,
+    )
+    assert command[command.index("--runtime-channel") + 1] == "pytorch-cuda"
+    assert command.count("--runtime-channel") == 1
+
+    app_without_stack = tmp_path / "without_stack"
+    _write_runtime_app(app_without_stack, install_channels=("pytorch-cuda",))
+    legacy = build_command(
+        options(backend="tensorrt"),
+        FakeSettings(),
+        paths=_paths_at(app_without_stack),
+        notice=lambda _m: None,
+    )
+    assert "--runtime-channel" not in legacy
+
+
+def test_installed_marker_is_required_and_corrupt_marker_falls_back_to_legacy(tmp_path):
+    app = tmp_path / "app"
+    _write_runtime_app(app, install_channels=("ncnn",))
+    marker = app / "runtimes" / "ncnn" / "runtime.json"
+    marker.write_text("{not valid json", encoding="utf-8")
+    command = build_command(
+        options(backend="ncnn"), FakeSettings(), paths=_paths_at(app), notice=lambda _m: None
+    )
+    assert command == _legacy_minimal_at(app)
+
+
+def test_runtime_manifest_path_injection_and_meipass_layout(tmp_path, monkeypatch):
+    import shutil
+    import sys
+
+    app = tmp_path / "app"
+    _write_runtime_app(app, install_channels=("ncnn",))
+    explicit = build_command(
+        options(backend="ncnn"),
+        FakeSettings(),
+        paths=_paths_at(app, runtime_manifest_path=str(app / "runtime" / "manifest.json")),
+        notice=lambda _m: None,
+    )
+    assert explicit[explicit.index("--runtime-channel") + 1] == "ncnn"
+
+    # Frozen layout: manifest/locks under _MEIPASS/runtime while runtimes live next to the executable.
+    meipass = tmp_path / "meipass"
+    meipass.mkdir()
+    shutil.move(str(app / "runtime"), str(meipass / "runtime"))
+    monkeypatch.setattr(sys, "_MEIPASS", str(meipass), raising=False)
+    frozen = build_command(
+        options(backend="ncnn"), FakeSettings(), paths=_paths_at(app), notice=lambda _m: None
+    )
+    assert frozen[frozen.index("--runtime-channel") + 1] == "ncnn"
+
+
+def test_explicit_runtime_channel_wins_without_duplicating_the_flag(tmp_path):
+    app = tmp_path / "app"
+    _write_runtime_app(app, install_channels=("pytorch-cuda", "ncnn"))
+    command = build_command(
+        options(backend="pytorch"),
+        FakeSettings(),
+        paths=_paths_at(app, runtime_channel="ncnn"),
+        notice=lambda _m: None,
+        runtime_channel="pytorch-cuda",
+    )
+    assert command.count("--runtime-channel") == 1
+    assert command[command.index("--runtime-channel") + 1] == "pytorch-cuda"

@@ -1,0 +1,587 @@
+"""Hermetic tests for BackendHandler's manifest-driven probe loop and cache stamp.
+
+The handler is exercised with a temporary app tree (manifest + lock files + runtime
+markers + fake embedded interpreter/site-packages) and a fake ``subprocess.run`` so
+no real backend, GPU or package install is touched.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+# The app and backend both own a `src` namespace package; keep the app root first like
+# the runtime tests and drop a cached backend constants module if collection order loaded it.
+_ROOT = str(Path(__file__).resolve().parents[2])
+if _ROOT in sys.path:
+    sys.path.remove(_ROOT)
+sys.path.insert(0, _ROOT)
+sys.modules.pop("src.constants", None)
+
+from src import Backendhandler  # noqa: E402
+from src.runtime.manifest import load_manifest, manifest_digest  # noqa: E402
+
+TARGET = "linux-x86_64-py312"
+STAMP_TIME = "2026-12-22T00:00:00+00:00"
+
+
+def _when(**overrides):
+    data = {
+        "platforms": ["linux"],
+        "arches": ["x86_64"],
+        "python": "3.12",
+        "gpu_vendors": ["nvidia"],
+        "priority": 10,
+    }
+    data.update(overrides)
+    return data
+
+
+def _channel(channel_id, kind, provides, *, pins, priority=10, gpu_vendors=("nvidia",)):
+    lock_path = f"runtime/locks/{channel_id}/{TARGET}.txt"
+    return {
+        "id": channel_id,
+        "kind": kind,
+        "label": f"Channel {channel_id}",
+        "provides": list(provides),
+        "when": _when(priority=priority, gpu_vendors=list(gpu_vendors)),
+        "pins": list(pins),
+        "index_urls": ["https://example.test/simple"],
+        "locks": {TARGET: lock_path},
+        "verified_size_bytes": 1000,
+        "no_deps": True,
+    }
+
+
+def _stack(stack_id, requires_channel, install_dir, provides, *, pins, priority=10):
+    return {
+        "id": stack_id,
+        "label": f"Stack {stack_id}",
+        "requires_channel": requires_channel,
+        "install_dir": install_dir,
+        "provides": list(provides),
+        "when": _when(priority=priority),
+        "pins": list(pins),
+        "index_urls": ["https://example.test/simple"],
+        "locks": {TARGET: f"runtime/locks/{stack_id}/{TARGET}.txt"},
+        "no_deps": True,
+        "verified_size_bytes": 1000,
+    }
+
+
+def _lock_text(pins):
+    lines = ["# fixture lock", "# source-distributions: none", ""]
+    packages = []
+    for pin in sorted(pins):
+        name, version = pin.split("==", 1)
+        canonical = name.replace("_", "-").lower()
+        sha = hashlib.sha256(f"{canonical}=={version}".encode("utf-8")).hexdigest()
+        lines.append(f"{canonical}=={version} --hash=sha256:{sha}")
+        packages.append({"name": canonical, "version": version, "sha256": sha})
+    return "\n".join(lines) + "\n", sorted(packages, key=lambda item: item["name"])
+
+
+class AppEnv:
+    def __init__(self, monkeypatch, tmp_path):
+        self.monkeypatch = monkeypatch
+        self.tmp_path = tmp_path
+        self.app = tmp_path / "app"
+        self.backend = self.app / "backend"
+        self.backend.mkdir(parents=True)
+        (self.backend / "rve-backend.py").write_text("# backend\n", encoding="utf-8")
+        self.python = self.app / "python" / "python" / "bin" / "python3"
+        self.python.parent.mkdir(parents=True)
+        self.python.write_text("", encoding="utf-8")
+        self.site_packages = (
+            self.app / "python" / "python" / "lib" / "python3.12" / "site-packages"
+        )
+        self.site_packages.mkdir(parents=True)
+        self.cache_path = tmp_path / "cache" / "backends.json"
+
+        self.channels = [
+            _channel(
+                "pytorch-cuda",
+                "pytorch",
+                ["pytorch (cuda)"],
+                pins=["torch==2.9.0+cu130"],
+                priority=20,
+            ),
+            _channel(
+                "ncnn",
+                "ncnn",
+                ["ncnn"],
+                pins=["ncnn==1.0.20250916"],
+                priority=10,
+                gpu_vendors=(),
+            ),
+        ]
+        self.stacks = [
+            _stack(
+                "trt-standard",
+                "pytorch-cuda",
+                "vendor/trt-standard-2.15.0",
+                ["tensorrt"],
+                pins=["overlay==1.0.0"],
+                priority=20,
+            ),
+            _stack(
+                "trt-rtx",
+                "pytorch-cuda",
+                "vendor/trt-rtx-2.15.0",
+                ["tensorrt-rtx"],
+                pins=["overlay-rtx==1.0.0"],
+                priority=10,
+            ),
+        ]
+        self.lock_packages = {}
+        self._write_manifest()
+        self.configure()
+
+    def _write_manifest(self):
+        data = {
+            "schema": 1,
+            "python": "3.12.9",
+            "channels": self.channels,
+            "stacks": self.stacks,
+            "legacy_cleanup": ["tensorrt"],
+        }
+        for entry in [*self.channels, *self.stacks]:
+            lock_path = entry["locks"][TARGET]
+            text, packages = _lock_text(entry["pins"])
+            full = self.app / lock_path
+            full.parent.mkdir(parents=True, exist_ok=True)
+            full.write_text(text, encoding="utf-8")
+            self.lock_packages[entry["id"]] = (lock_path, text, packages)
+        self.manifest_path = self.app / "runtime" / "manifest.json"
+        self.manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        self.manifest_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        self.manifest = load_manifest(str(self.manifest_path))
+
+    def configure(self):
+        self.monkeypatch.setattr(Backendhandler, "CWD", str(self.app))
+        self.monkeypatch.setattr(Backendhandler, "BACKEND_PATH", str(self.backend))
+        self.monkeypatch.setattr(Backendhandler, "PYTHON_EXECUTABLE_PATH", str(self.python))
+        self.monkeypatch.setattr(
+            Backendhandler.BackendHandler,
+            "_cache_path",
+            staticmethod(lambda: str(self.cache_path)),
+        )
+
+    def _base_marker(self, kind, entry):
+        lock_path, text, packages = self.lock_packages[entry.id]
+        marker = {
+            "schema": 1,
+            "kind": kind,
+            "id": entry.id,
+            "manifest_digest": manifest_digest(self.manifest),
+            "lock_target": TARGET,
+            "lock_path": lock_path,
+            "lock_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "packages": packages,
+            "installed_at": STAMP_TIME,
+            "source_distributions": [],
+            "verified": True,
+        }
+        if kind == "stack":
+            marker["requires_channel"] = entry.requires_channel
+            marker["install_dir"] = entry.install_dir
+        return marker
+
+    def install_channel(self, channel_id):
+        entry = self.manifest.channel(channel_id)
+        assert entry is not None
+        root = self.app / "runtimes" / channel_id
+        root.mkdir(parents=True, exist_ok=True)
+        marker = self._base_marker("channel", entry)
+        marker_path = root / "runtime.json"
+        marker_path.write_text(json.dumps(marker, indent=2), encoding="utf-8")
+        return root, marker_path
+
+    def install_stack(self, stack_id):
+        entry = self.manifest.stack(stack_id)
+        assert entry is not None
+        root = self.app / entry.install_dir
+        root.mkdir(parents=True, exist_ok=True)
+        marker = self._base_marker("stack", entry)
+        marker_path = root / "runtime.json"
+        marker_path.write_text(json.dumps(marker, indent=2), encoding="utf-8")
+        return root, marker_path
+
+    def legacy_dist(self, name, version):
+        meta = self.site_packages / f"{name}-{version}.dist-info"
+        meta.mkdir(parents=True)
+        (meta / "METADATA").write_text(
+            f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
+            encoding="utf-8",
+        )
+        return meta
+
+
+@pytest.fixture
+def env(monkeypatch, tmp_path):
+    return AppEnv(monkeypatch, tmp_path)
+
+
+def _popup_and_exit(monkeypatch):
+    from src.ui.dialogs import QTcustom
+
+    popups = []
+    exits = []
+
+    def fake_popup(message, title=None):
+        popups.append((message, title))
+
+    def fake_exit(code=0):
+        exits.append(code)
+        raise SystemExit(code)
+
+    monkeypatch.setattr(QTcustom, "TextOutputPopup", fake_popup, raising=False)
+    monkeypatch.setattr(Backendhandler, "exit", fake_exit, raising=False)
+    return popups, exits
+
+
+def _install_fake_run(monkeypatch, responder):
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append((list(argv), kwargs))
+        returncode, stdout, stderr = responder(argv, kwargs)
+        return subprocess.CompletedProcess(argv, returncode, stdout=stdout, stderr=stderr)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    return calls
+
+
+def _report(backends, *, gpu="NVIDIA RTX 4090", extra_lines=()):
+    lines = ["RVE Backend Version: 1.0"]
+    lines.extend(extra_lines)
+    if gpu:
+        lines.append(f"PyTorch GPU 0: {gpu}")
+    lines.append("Half precision support: True")
+    lines.append("Available Backends: " + str(list(backends)))
+    return "\n".join(lines)
+
+
+def test_channel_probe_uses_runtime_channel_and_app_root(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    env.install_channel("pytorch-cuda")
+    calls = _install_fake_run(
+        monkeypatch,
+        lambda argv, kwargs: (0, _report(["pytorch (cuda)"]), ""),
+    )
+
+    backends, output = Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert backends == ["pytorch (cuda)"]
+    assert "Available Backends: ['pytorch (cuda)']" in output
+    assert len(calls) == 1
+    argv, kwargs = calls[0]
+    assert argv == [
+        str(env.python),
+        "-W",
+        "ignore",
+        str(env.backend / "rve-backend.py"),
+        "--list_backends",
+        "--runtime-channel",
+        "pytorch-cuda",
+        "--cwd",
+        str(env.app),
+    ]
+    assert kwargs["env"] is None
+    assert kwargs["timeout"] == 60
+
+
+def test_stack_overlay_probe_sets_flavor_env_and_aggregates_without_duplicates(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    env.install_channel("pytorch-cuda")
+    env.install_stack("trt-standard")
+
+    def responder(argv, kwargs):
+        if (kwargs.get("env") or {}).get("RVE_TRT_FLAVOR") == "standard":
+            return (
+                0,
+                _report(
+                    ["tensorrt", "pytorch (cuda)"],
+                    extra_lines=("TensorRT Version: 11.4.0.106", "TensorRT Flavor: standard"),
+                ),
+                "",
+            )
+        return 0, _report(["pytorch (cuda)"]), ""
+
+    calls = _install_fake_run(monkeypatch, responder)
+
+    backends, output = Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert backends == ["pytorch (cuda)", "tensorrt"]
+    assert len(calls) == 2
+    channel_argv, channel_kwargs = calls[0]
+    stack_argv, stack_kwargs = calls[1]
+    assert "--runtime-channel" in channel_argv
+    assert channel_argv[channel_argv.index("--runtime-channel") + 1] == "pytorch-cuda"
+    assert channel_kwargs["env"] is None
+    assert stack_argv[stack_argv.index("--runtime-channel") + 1] == "pytorch-cuda"
+    assert stack_kwargs["env"]["RVE_TRT_FLAVOR"] == "standard"
+    # Deduped report lines/tokens: one GPU line, one combined Available Backends line.
+    lowered = output.lower()
+    assert lowered.count("pytorch gpu 0:") == 1
+    assert output.count("Available Backends:") == 1
+    assert output.rstrip().endswith("Available Backends: ['pytorch (cuda)', 'tensorrt']")
+    assert backends.count("pytorch (cuda)") == 1
+
+
+def test_rtx_stack_probe_uses_rtx_flavor(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    env.install_channel("pytorch-cuda")
+    env.install_stack("trt-rtx")
+    flavors = []
+
+    def responder(argv, kwargs):
+        flavors.append((kwargs.get("env") or {}).get("RVE_TRT_FLAVOR"))
+        return 0, _report(["tensorrt-rtx", "pytorch (cuda)"]), ""
+
+    _install_fake_run(monkeypatch, responder)
+
+    backends, _output = Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert "rtx" in flavors
+    assert backends == ["tensorrt-rtx", "pytorch (cuda)"]
+
+
+def test_legacy_only_fallback_keeps_plain_command_and_legacy_output(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    env.legacy_dist("torch", "2.9.0")
+    raw = "RVE Backend Version: 1.0\nPyTorch GPU 0: NVIDIA\nAvailable Backends: ['pytorch (cuda)']\n"
+    calls = _install_fake_run(monkeypatch, lambda argv, kwargs: (0, raw, ""))
+
+    backends, output = Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert backends == ["pytorch (cuda)"]
+    assert len(calls) == 1
+    argv, kwargs = calls[0]
+    assert argv == [
+        str(env.python),
+        "-W",
+        "ignore",
+        str(env.backend / "rve-backend.py"),
+        "--list_backends",
+    ]
+    assert kwargs["env"] is None
+    # Legacy path returns the same word-filtered text as before.
+    assert output == " ".join(raw.split(" ")) + " "
+
+
+def test_mixed_manifest_and_uncovered_legacy_probe_both(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    env.install_channel("pytorch-cuda")
+    env.legacy_dist("ncnn", "1.0.20250916")
+
+    def responder(argv, kwargs):
+        if "--runtime-channel" in argv:
+            return 0, _report(["pytorch (cuda)"]), ""
+        return 0, _report(["ncnn"], gpu=None), ""
+
+    calls = _install_fake_run(monkeypatch, responder)
+
+    backends, _output = Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert backends == ["pytorch (cuda)", "ncnn"]
+    assert len(calls) == 2
+    assert "--runtime-channel" in calls[0][0]
+    assert "--runtime-channel" not in calls[1][0]
+
+
+def test_matching_manifest_root_suppresses_covered_legacy_probe(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    env.install_channel("pytorch-cuda")
+    env.legacy_dist("torch", "2.9.0")
+    calls = _install_fake_run(
+        monkeypatch,
+        lambda argv, kwargs: (0, _report(["pytorch (cuda)"]), ""),
+    )
+
+    backends, _output = Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert backends == ["pytorch (cuda)"]
+    assert len(calls) == 1
+    assert "--runtime-channel" in calls[0][0]
+
+
+def test_no_installed_runtime_probes_nothing(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    calls = _install_fake_run(monkeypatch, lambda argv, kwargs: (0, "", ""))
+
+    backends, output = Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert (backends, output) == ([], "")
+    assert calls == []
+
+
+def test_cache_hit_skips_probe_and_empty_results_are_not_final(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    responses = [
+        (0, _report(["pytorch (cuda)"]), ""),
+        (0, _report(["pytorch (cuda)"]), ""),
+    ]
+    state = {"calls": 0}
+
+    def responder(argv, kwargs):
+        response = responses[min(state["calls"], len(responses) - 1)]
+        state["calls"] += 1
+        return response
+
+    calls = _install_fake_run(monkeypatch, responder)
+    env.install_channel("pytorch-cuda")
+
+    first = Backendhandler.BackendHandler(None).getAvailableBackends()
+    second = Backendhandler.BackendHandler(None).getAvailableBackends()
+    assert first == second == (["pytorch (cuda)"], _report(["pytorch (cuda)"]) + " ")
+    assert len(calls) == 1
+    assert env.cache_path.is_file()
+
+    # An empty probe result (malformed/no backends) must not satisfy the next call from cache.
+    empty_env = AppEnv(env.monkeypatch, env.tmp_path / "empty")
+    _install_fake_run(monkeypatch, lambda argv, kwargs: (0, "garbage", ""))
+    empty_env.install_channel("pytorch-cuda")
+    first_empty = Backendhandler.BackendHandler(None).getAvailableBackends()
+    second_empty = Backendhandler.BackendHandler(None).getAvailableBackends()
+    assert first_empty == ([], "garbage ")
+    assert second_empty == ([], "garbage ")
+
+
+def test_stamp_invalidates_on_manifest_marker_and_root_changes(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    base = Backendhandler.BackendHandler._backend_stamp()
+
+    # Manifest content change.
+    env.manifest_path.write_text(
+        env.manifest_path.read_text(encoding="utf-8").replace("Channel pytorch-cuda", "Channel changed"),
+        encoding="utf-8",
+    )
+    changed_manifest = Backendhandler.BackendHandler._backend_stamp()
+    assert changed_manifest != base
+
+    # Installed marker/root addition and marker content change.
+    _root, marker_path = env.install_channel("pytorch-cuda")
+    installed = Backendhandler.BackendHandler._backend_stamp()
+    assert installed != changed_manifest
+    data = json.loads(marker_path.read_text(encoding="utf-8"))
+    data["installed_at"] = "2026-12-22T01:00:00+00:00"
+    marker_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    marker_changed = Backendhandler.BackendHandler._backend_stamp()
+    assert marker_changed != installed
+
+    # Stack/vendor root addition and marker change.
+    _stack_root, stack_marker = env.install_stack("trt-standard")
+    stack_installed = Backendhandler.BackendHandler._backend_stamp()
+    assert stack_installed != marker_changed
+    stack_marker.unlink()
+    stack_removed = Backendhandler.BackendHandler._backend_stamp()
+    assert stack_removed != stack_installed
+
+
+def test_manifest_change_invalidates_backends_cache(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    env.install_channel("pytorch-cuda")
+    calls = _install_fake_run(
+        monkeypatch,
+        lambda argv, kwargs: (0, _report(["pytorch (cuda)"]), ""),
+    )
+    Backendhandler.BackendHandler(None).getAvailableBackends()
+    assert len(calls) == 1
+    assert Backendhandler.BackendHandler(None).getAvailableBackends()[0] == ["pytorch (cuda)"]
+    assert len(calls) == 1
+
+    env.manifest_path.write_text(
+        env.manifest_path.read_text(encoding="utf-8").replace("Channel ncnn", "Channel ncnn 2"),
+        encoding="utf-8",
+    )
+    Backendhandler.BackendHandler(None).getAvailableBackends()
+    assert len(calls) == 2
+
+
+def test_malformed_output_is_handled_without_eval(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    env.install_channel("pytorch-cuda")
+    marker = env.tmp_path / "pwned"
+    malicious = (
+        "Available Backends: [__import__('pathlib').Path(%r).write_text('x')]" % str(marker)
+    )
+    _install_fake_run(monkeypatch, lambda argv, kwargs: (0, malicious, ""))
+
+    backends, output = Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert backends == []
+    assert "Available Backends:" in output
+    assert not marker.exists(), "malformed backend text must not execute"
+
+
+def test_one_malformed_probe_does_not_hide_other_probes(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    env.install_channel("pytorch-cuda")
+    env.install_stack("trt-standard")
+
+    def responder(argv, kwargs):
+        if (kwargs.get("env") or {}).get("RVE_TRT_FLAVOR"):
+            return 0, _report(["tensorrt", "pytorch (cuda)"]), ""
+        return 0, "Available Backends: [not-a-list", ""
+
+    _install_fake_run(monkeypatch, responder)
+
+    backends, output = Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert backends == ["tensorrt", "pytorch (cuda)"]
+    assert output.rstrip().endswith("Available Backends: ['tensorrt', 'pytorch (cuda)']")
+
+
+def test_error_output_triggers_popup_and_exit_without_cache(env, monkeypatch):
+    popups, exits = _popup_and_exit(monkeypatch)
+    env.install_channel("pytorch-cuda")
+    raw = "some setup\nERROR: boom\n"
+    _install_fake_run(monkeypatch, lambda argv, kwargs: (0, raw, ""))
+
+    with pytest.raises(SystemExit) as caught:
+        Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert caught.value.code == 1
+    assert exits == [1]
+    assert popups == [("ERROR DETECTED IN BACKEND SETUP!\n" + raw, "FATAL ERROR")]
+    assert not env.cache_path.exists()
+
+
+def test_error_return_code_one_triggers_failure_contract(env, monkeypatch):
+    popups, exits = _popup_and_exit(monkeypatch)
+    env.install_channel("pytorch-cuda")
+    _install_fake_run(monkeypatch, lambda argv, kwargs: (1, "failed\n", ""))
+
+    with pytest.raises(SystemExit):
+        Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert exits == [1]
+    assert popups and "failed" in popups[0][0]
+
+
+def test_missing_manifest_falls_back_to_legacy_probe(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    env.manifest_path.unlink()
+    calls = _install_fake_run(monkeypatch, lambda argv, kwargs: (0, _report([]), ""))
+
+    Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert len(calls) == 1
+    assert "--runtime-channel" not in calls[0][0]
+
+
+def test_stack_without_required_channel_is_not_probed(env, monkeypatch):
+    _popup_and_exit(monkeypatch)
+    # Stack marker is installed but its required channel root is absent.
+    env.install_stack("trt-standard")
+    calls = _install_fake_run(monkeypatch, lambda argv, kwargs: (0, _report([]), ""))
+
+    Backendhandler.BackendHandler(None).getAvailableBackends()
+
+    assert calls == []

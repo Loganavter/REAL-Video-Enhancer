@@ -51,6 +51,11 @@ class RenderPaths:
     #: The render-status block (`/status_state<pid>`): the numbers the pane used to scrape out of stdout.
     #: Optional like the three above, so a caller that models a job with no pane gets the command it always had.
     status_state_id: str | None = None
+    #: Optional manifest override: a test/host may point at a manifest outside `cwd` (a frozen bundle keeps it
+    #: under `_MEIPASS/runtime/manifest.json` while `cwd` is the installed app root with `runtimes/`).
+    runtime_manifest_path: str | None = None
+    #: Explicit manifest channel id for the command; `None` resolves the installed channel for the backend.
+    runtime_channel: str | None = None
 
 
 def app_paths() -> RenderPaths:
@@ -103,13 +108,120 @@ def with_pending(settings, changes: dict[str, str] | None):
     return SettingsWithPending(settings, changes) if changes else settings
 
 
+def _manifest_path_for(app_root: str | None, explicit: str | None = None) -> str:
+    from ...runtime.manifest import resolve_manifest_path
+
+    if explicit:
+        return os.fspath(explicit)
+    root = app_root or os.getcwd()
+    candidate = resolve_manifest_path(root)
+    if os.path.isfile(candidate):
+        return candidate
+    import sys
+
+    if getattr(sys, "_MEIPASS", None):
+        fallback = resolve_manifest_path()
+        if os.path.isfile(fallback):
+            return fallback
+    return candidate
+
+
+def _channel_matches_backend(channel, backend: str) -> bool:
+    normalized = str(backend or "").strip().lower()
+    if not normalized:
+        return False
+    if normalized in ("pytorch", "torch"):
+        if channel.kind != "pytorch":
+            return False
+        return any(token == "pytorch" or token.startswith("pytorch (") for token in channel.provides)
+    if normalized == "ncnn":
+        if channel.kind != "ncnn":
+            return False
+        return any(
+            token == "ncnn" or token.startswith("ncnn (") or token == backend
+            for token in channel.provides
+        )
+    return backend in channel.provides
+
+
+def _stack_matches_backend(stack, backend: str) -> bool:
+    normalized = str(backend or "").strip().lower()
+    if not normalized:
+        return False
+    tokens = [str(token).strip().lower() for token in stack.provides]
+    if normalized == "tensorrt":
+        return any(token == "tensorrt" or token.startswith("tensorrt-") for token in tokens)
+    if normalized in ("tensorrt-rtx", "trt-rtx"):
+        return any("rtx" in token or token == normalized for token in tokens)
+    return normalized in tokens
+
+
+def resolve_runtime_channel(backend: str, app_root: str | None = None, *,
+                            manifest_path: str | None = None,
+                            python_executable: str | None = None) -> str | None:
+    """The installed manifest runtime channel id for `backend`, or ``None`` for the legacy command.
+
+    Reads the manifest plus the installed `RuntimeManager` status (markers under `<app_root>/runtimes/` and
+    stack overlays under `vendor/`).  Missing manifest, malformed state or no installed channel matching the
+    backend returns ``None`` so legacy runs keep the byte-identical command.
+    """
+    from ...runtime.manifest import ManifestError, load_manifest
+    from ...runtime.manager import RuntimeManager
+
+    if not backend or not str(backend).strip():
+        return None
+    root = app_root or os.getcwd()
+    resolved_manifest = _manifest_path_for(app_root, manifest_path)
+    if not os.path.isfile(resolved_manifest):
+        return None
+    try:
+        manifest = load_manifest(resolved_manifest)
+        if python_executable:
+            manager = RuntimeManager(
+                app_root=root, manifest=manifest, python_executable=python_executable
+            )
+        else:
+            manager = RuntimeManager(app_root=root, manifest=manifest)
+        status = manager.status()
+    except (ManifestError, OSError, ValueError, TypeError):
+        return None
+
+    matching_channels = []
+    for installed in status.installed_channels:
+        channel = manifest.channel(installed.id)
+        if channel is not None and _channel_matches_backend(channel, backend):
+            matching_channels.append(channel)
+    if matching_channels:
+        matching_channels.sort(key=lambda channel: (-channel.when.priority, channel.id))
+        return matching_channels[0].id
+
+    installed_channel_ids = set(status.channel_ids)
+    matching_stacks = []
+    for installed in status.installed_stacks:
+        stack = manifest.stack(installed.id)
+        if stack is None or not _stack_matches_backend(stack, backend):
+            continue
+        if stack.requires_channel not in installed_channel_ids:
+            continue
+        matching_stacks.append(stack)
+    if matching_stacks:
+        matching_stacks.sort(key=lambda stack: (-stack.when.priority, stack.id))
+        return matching_stacks[0].requires_channel
+    return None
+
+
 def build_command(render_options, settings, is_overwrite: bool = False, paths: RenderPaths | None = None,
-                  notice=None, preflight_extra_frames: int = 0) -> list[str]:
+                  notice=None, preflight_extra_frames: int = 0, runtime_channel: str | None = None) -> list[str]:
     """The backend invocation for one render job, in the order the backend parses it.
 
     `render_options` is the tab's `RenderOptions` (nothing is imported from it: the fields are read by name);
     `settings` is the settings store; `is_overwrite` is the tab's answer to "the output file already exists, replace
     it"; `paths` defaults to `app_paths()` and `notice` to `src.Util.log`.
+
+    `runtime_channel` (or `RenderPaths.runtime_channel`) injects an explicit manifest channel id; when left
+    out the installed manifest channel for the requested backend is resolved from `paths.cwd`/manifest state.
+    Only a resolved/injected channel appends ``--runtime-channel <id>``; without one the command stays
+    byte-identical to the legacy layout.
 
     One mutation is kept from the original, on purpose: the four pytorch collection variants are folded to
     ``"pytorch"`` ON the options object, because the tab's own state and the queue rows read it back afterwards.
@@ -129,6 +241,19 @@ def build_command(render_options, settings, is_overwrite: bool = False, paths: R
             "pytorch"  # pytorch is the same for both cuda and rocm
         )
 
+    resolved_channel = runtime_channel or paths.runtime_channel
+    if isinstance(resolved_channel, str):
+        resolved_channel = resolved_channel.strip() or None
+    else:
+        resolved_channel = None
+    if resolved_channel is None:
+        resolved_channel = resolve_runtime_channel(
+            render_options.backend,
+            paths.cwd,
+            manifest_path=paths.runtime_manifest_path,
+            python_executable=paths.python,
+        )
+
     command = [
         f"{paths.python}",
         "-W",
@@ -140,6 +265,11 @@ def build_command(render_options, settings, is_overwrite: bool = False, paths: R
         render_options.outputPath,
         "-b",
         f"{render_options.backend}",
+        *(
+            ["--runtime-channel", str(resolved_channel)]
+            if resolved_channel
+            else []
+        ),
         "--precision",
         f"{settings.settings['precision']}",
         # the run report + source-PTS sidecar live in the service reports folder, not beside the

@@ -15,7 +15,8 @@ class BackendHandler:
         This runs during startup. It used to open `SettingUpBackendPopup`, a modal dialog with an icon, a label and a
         worker thread, for a command that answers in 0.12 s: measured 2026-11-22, the dialog cost 3.08 s of window time
         (and flashed a "Setting Up Backend" window on every launch). The dialog stays for the real setup, where there is
-        something to watch.
+        something to watch. Manifest-backed runtimes are probed once per channel/stack root; the legacy plain probe
+        runs only when legacy site-packages installs are not covered by an installed manifest root.
         """
         import subprocess
 
@@ -23,55 +24,218 @@ class BackendHandler:
 
         # NOT under TEMP_DOWNLOAD_PATH: the app wipes that folder on startup (REAL-Video-Enhancer.py), which made the
         # cache cold on every launch - measured as a 3.3 s window for a list that had not changed.
-        cache_dir = os.path.join(os.path.expanduser("~"), ".cache", "REAL-Video-Enhancer")
-        cache_path = os.path.join(cache_dir, "backends.json")
+        cache_path = BackendHandler._cache_path()
         stamp = self._backend_stamp()
         cached = self._read_backends_cache(cache_path, stamp)
         if cached is not None:
             return cached
 
-        process = subprocess.run(
-            [
-                PYTHON_EXECUTABLE_PATH,
-                "-W",
-                "ignore",
-                os.path.join(BACKEND_PATH, "rve-backend.py"),
-                "--list_backends",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        return_code = str(process.returncode).strip()
-        output: str = (process.stdout or "") + (process.stderr or "")
-        if "ERROR" in output or "TRACEBACK" in output or return_code == "1":
-            TextOutputPopup(f"ERROR DETECTED IN BACKEND SETUP!\n{output}", title="FATAL ERROR")
-            exit(1)
-        
-        output = output.split(" ")
+        probes = self._probe_plan()
+        raw_outputs = []
+        for probe in probes:
+            process = subprocess.run(
+                probe["argv"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                env=probe.get("env"),
+            )
+            output = (process.stdout or "") + (process.stderr or "")
+            return_code = str(process.returncode).strip()
+            if "ERROR" in output or "TRACEBACK" in output or return_code == "1":
+                # Preserve the existing fatal-error contract: popup with the probe output, then exit.
+                # The manifest probe loop reports its failure the same way the legacy probe did.
+                TextOutputPopup(f"ERROR DETECTED IN BACKEND SETUP!\n{output}", title="FATAL ERROR")
+                exit(1)
+            raw_outputs.append(output)
+
+        if len(raw_outputs) <= 1:
+            output = self._filter_output(raw_outputs[0]) if raw_outputs else ""
+            backends = self._parse_backends(output)
+        else:
+            backends, output = self._aggregate_outputs(raw_outputs)
+
+        self._write_backends_cache(cache_path, stamp, backends, output)
+        return backends, output
+
+    @staticmethod
+    def _cache_path() -> str:
+        cache_dir = os.path.join(os.path.expanduser("~"), ".cache", "REAL-Video-Enhancer")
+        return os.path.join(cache_dir, "backends.json")
+
+    @staticmethod
+    def _filter_output(output: str) -> str:
         # hack to filter out bad find
         new_out = ""
-        for word in output:
+        for word in output.split(" "):
             if "objc" in word:
                 continue
             if "[Torch-TensorRT]" in word:
                 continue
             new_out += word + " "
+        return new_out
 
-        # Find the part of the output containing the backends list
-        output = new_out
-        start = output.find("[")
-        end = output.find("]") + 1
-        backends_str = output[start:end]
+    @staticmethod
+    def _parse_backends(filtered_output: str):
+        import ast
 
-        # Convert the string representation of the list to an actual list
+        marker = "Available Backends:"
+        marker_index = filtered_output.rfind(marker)
+        tail = filtered_output[marker_index + len(marker):] if marker_index >= 0 else filtered_output
+        start = tail.find("[")
+        end = tail.find("]", start + 1) + 1 if start >= 0 else 0
+        if start < 0 or end <= start:
+            return []
+        # literal_eval keeps the old list-parsing compatibility without executing backend text.
         try:
-            backends = eval(backends_str)
-        except Exception:
-            backends = []
+            parsed = ast.literal_eval(tail[start:end])
+        except (ValueError, SyntaxError, TypeError):
+            return []
+        if not isinstance(parsed, (list, tuple)):
+            return []
+        return [item for item in parsed if isinstance(item, str)]
 
-        self._write_backends_cache(cache_path, stamp, backends, output)
-        return backends, output
+    @staticmethod
+    def _aggregate_outputs(raw_outputs):
+        """Merge per-root probe reports into one UI-compatible report and deduplicated token list."""
+        combined_backends = []
+        seen_backends = set()
+        lines = []
+        seen_lines = set()
+        half_precision = []
+        for raw in raw_outputs:
+            filtered = BackendHandler._filter_output(raw)
+            for token in BackendHandler._parse_backends(filtered):
+                if token not in seen_backends:
+                    seen_backends.add(token)
+                    combined_backends.append(token)
+            for raw_line in filtered.splitlines():
+                line = raw_line.strip()
+                if not line:
+                    continue
+                lowered = line.lower()
+                if lowered.startswith("available backends:"):
+                    continue
+                if lowered.startswith("half precision support:"):
+                    half_precision.append(line.split(":", 1)[1].strip().lower() == "true")
+                    continue
+                if line in seen_lines:
+                    continue
+                seen_lines.add(line)
+                lines.append(line)
+        if half_precision:
+            lines.append(f"Half precision support: {'True' if any(half_precision) else 'False'}")
+        lines.append("Available Backends: " + str(combined_backends))
+        return combined_backends, "\n".join(lines)
+
+    @staticmethod
+    def _manifest_path(app_root=None) -> str:
+        import sys
+
+        from .runtime.manifest import resolve_manifest_path
+
+        root = app_root if app_root is not None else CWD
+        candidate = resolve_manifest_path(root)
+        if os.path.isfile(candidate):
+            return candidate
+        if getattr(sys, "_MEIPASS", None):
+            fallback = resolve_manifest_path()
+            if os.path.isfile(fallback):
+                return fallback
+        return candidate
+
+    @staticmethod
+    def _load_runtime_state(app_root, manifest_path, python_executable):
+        from .runtime.manifest import ManifestError, load_manifest
+        from .runtime.manager import RuntimeManager
+
+        try:
+            manifest = load_manifest(manifest_path)
+            manager = RuntimeManager(
+                app_root=app_root,
+                manifest=manifest,
+                python_executable=python_executable,
+            )
+            status = manager.status()
+        except (ManifestError, OSError, ValueError, TypeError):
+            return None, None
+        return manifest, status
+
+    @staticmethod
+    def _has_uncovered_legacy_installs(manifest, status) -> bool:
+        if status is None or not status.legacy_installs:
+            return False
+        from .runtime.verify import distribution_name_from_pin
+
+        installed_channel_ids = set(status.channel_ids)
+        installed_stack_ids = set(status.stack_ids)
+        covered = set()
+        for channel in manifest.channels:
+            if channel.id in installed_channel_ids:
+                covered.update(distribution_name_from_pin(pin) for pin in channel.pins)
+        for stack in manifest.stacks:
+            if stack.id in installed_stack_ids:
+                covered.update(distribution_name_from_pin(pin) for pin in stack.pins)
+        return any(install.name not in covered for install in status.legacy_installs)
+
+    @staticmethod
+    def _stack_flavor(entry, installed):
+        parts = []
+        if entry is not None:
+            parts.extend([entry.id, entry.install_dir, *entry.provides])
+        parts.extend([installed.id, installed.install_dir])
+        text = " ".join(str(part).lower() for part in parts if part)
+        if "rtx" in text:
+            return "rtx"
+        if "standard" in text:
+            return "standard"
+        return None
+
+    @staticmethod
+    def _probe_plan():
+        app_root = CWD
+        backend_script = os.path.join(BACKEND_PATH, "rve-backend.py")
+        base_argv = [
+            PYTHON_EXECUTABLE_PATH,
+            "-W",
+            "ignore",
+            backend_script,
+            "--list_backends",
+        ]
+        manifest_path = BackendHandler._manifest_path(app_root)
+        manifest, status = BackendHandler._load_runtime_state(
+            app_root, manifest_path, PYTHON_EXECUTABLE_PATH
+        )
+        if manifest is None or status is None:
+            return [{"kind": "legacy", "id": "legacy", "argv": base_argv, "env": None}]
+
+        probes = []
+        installed_channel_ids = set(status.channel_ids)
+        for installed in status.installed_channels:
+            probes.append({
+                "kind": "channel",
+                "id": installed.id,
+                "argv": [*base_argv, "--runtime-channel", installed.id, "--cwd", app_root],
+                "env": None,
+            })
+        for installed in status.installed_stacks:
+            required = installed.requires_channel
+            if not required or required not in installed_channel_ids:
+                continue
+            flavor = BackendHandler._stack_flavor(manifest.stack(installed.id), installed)
+            env = None
+            if flavor is not None:
+                env = dict(os.environ)
+                env["RVE_TRT_FLAVOR"] = flavor
+            probes.append({
+                "kind": "stack",
+                "id": installed.id,
+                "argv": [*base_argv, "--runtime-channel", required, "--cwd", app_root],
+                "env": env,
+            })
+        if BackendHandler._has_uncovered_legacy_installs(manifest, status):
+            probes.append({"kind": "legacy", "id": "legacy", "argv": base_argv, "env": None})
+        return probes
 
     @staticmethod
     def _path_stamp(path: str) -> str:
@@ -82,8 +246,44 @@ class BackendHandler:
             return "missing"
 
     @staticmethod
+    def _file_content_digest(path: str) -> str:
+        try:
+            import hashlib
+
+            with open(path, "rb") as handle:
+                return hashlib.sha256(handle.read()).hexdigest()
+        except OSError:
+            return "missing"
+
+    @staticmethod
+    def _manifest_stamp(app_root=None) -> str:
+        from .runtime.manifest import ManifestError, load_manifest, manifest_digest
+
+        path = BackendHandler._manifest_path(app_root)
+        digest = "invalid"
+        lock_parts = []
+        try:
+            manifest = load_manifest(path)
+            digest = manifest_digest(manifest)
+            lock_paths = set()
+            for entry in (*manifest.channels, *manifest.stacks):
+                lock_paths.update(entry.locks.values())
+            for relative in sorted(lock_paths):
+                full = os.path.join(manifest.root_dir, *relative.split("/"))
+                lock_parts.append(f"{relative}:{BackendHandler._path_stamp(full)}")
+        except (ManifestError, OSError, ValueError, TypeError):
+            digest = "missing" if not os.path.isfile(path) else "invalid"
+        parts = [
+            BackendHandler._path_stamp(path),
+            BackendHandler._file_content_digest(path),
+            digest,
+            *lock_parts,
+        ]
+        return "|".join(parts)
+
+    @staticmethod
     def _backend_stamp() -> str:
-        """What the cached backend list depends on: entry point, interpreter and installed packages.
+        """What the cached backend list depends on: entry point, interpreter, manifest and installed roots.
 
         The portable interpreter's mtime/size do not change when `pip install torch` finishes, so a probe
         cached while the backend deps were still being installed used to stay "no backends" forever.
@@ -94,10 +294,12 @@ class BackendHandler:
         why an uninstall kept reading `backends.json` with the old PyTorch/TensorRT report and the UI kept
         saying everything was installed (measured 2026-12-22). TensorRT stacks install with
         `--target <app>/vendor`, outside site-packages, so the vendor roots are part of the stamp too.
+        Manifest-backed roots add the manifest content/digest and every `runtime.json` marker/root stamp.
         """
         parts = [
             BackendHandler._path_stamp(os.path.join(BACKEND_PATH, "rve-backend.py")),
             BackendHandler._path_stamp(PYTHON_EXECUTABLE_PATH),
+            BackendHandler._manifest_stamp(),
         ]
         prefix = os.path.dirname(PYTHON_EXECUTABLE_PATH)
         if os.path.basename(prefix).lower() in ("bin", "scripts"):
@@ -119,7 +321,22 @@ class BackendHandler:
         parts.append(BackendHandler._path_stamp(vendor))
         try:
             for name in sorted(os.listdir(vendor)):
-                parts.append(f"{name}:{BackendHandler._path_stamp(os.path.join(vendor, name))}")
+                path = os.path.join(vendor, name)
+                parts.append(
+                    f"{name}:{BackendHandler._path_stamp(path)}:"
+                    f"{BackendHandler._path_stamp(os.path.join(path, 'runtime.json'))}"
+                )
+        except OSError:
+            pass
+        runtimes = os.path.join(CWD, "runtimes")
+        parts.append(BackendHandler._path_stamp(runtimes))
+        try:
+            for name in sorted(os.listdir(runtimes)):
+                path = os.path.join(runtimes, name)
+                parts.append(
+                    f"runtime:{name}:{BackendHandler._path_stamp(path)}:"
+                    f"{BackendHandler._path_stamp(os.path.join(path, 'runtime.json'))}"
+                )
         except OSError:
             pass
         return "|".join(parts)

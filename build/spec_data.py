@@ -38,6 +38,11 @@ SHADERS_SOURCE = "src/preview/widgets/shaders"
 FONTS_SOURCE = "src/ui/text/fonts"
 TILES_SOURCE = "assets/tiles"
 I18N_PACKS_SOURCE = "src/ui/text/i18n_packs"
+#: Manifest + hashed lock files: frozen builds resolve `<sys._MEIPASS>/runtime/manifest.json`
+#: and `<sys._MEIPASS>/runtime/locks/...` via `resolve_manifest_path`.
+RUNTIME_SOURCE = "runtime"
+RUNTIME_MANIFEST_SOURCE = "runtime/manifest.json"
+RUNTIME_LOCKS_SOURCE = "runtime/locks"
 
 #: Data at the bundle root (destinated into ``_internal`` by the spec and
 #: copied next to the frozen executable by ``build_app.py``).
@@ -126,6 +131,24 @@ def collect_file(path, dest_dir):
     return [(str(source_path), Path(dest_dir).as_posix())]
 
 
+def collect_runtime_data(repo_root):
+    """Collect ``runtime/manifest.json`` and every file under ``runtime/locks/**``.
+
+    Destinations mirror the repository layout (``runtime/...``), so a frozen
+    PyInstaller bundle resolves ``_MEIPASS/runtime/manifest.json`` and the
+    declared lock paths relative to the bundle root.
+    """
+    repo = Path(repo_root)
+    collected = []
+    collected.extend(
+        collect_file(repo / RUNTIME_MANIFEST_SOURCE, Path(RUNTIME_MANIFEST_SOURCE).parent.as_posix())
+    )
+    collected.extend(
+        collect_tree(repo / RUNTIME_LOCKS_SOURCE, RUNTIME_LOCKS_SOURCE)
+    )
+    return collected
+
+
 def collect_app_data(repo_root):
     """Return the RVE runtime data list for the PyInstaller spec."""
     repo = Path(repo_root)
@@ -162,6 +185,7 @@ def collect_app_data(repo_root):
         collected.extend(collect_file(repo / name, "."))
     collected.extend(collect_file(repo / "icons" / "logo-v2.ico", "icons"))
     collected.extend(collect_file(repo / "build" / "qt.conf", "."))
+    collected.extend(collect_runtime_data(repo))
     return collected
 
 
@@ -292,11 +316,15 @@ def required_app_data(repo_root):
     root_files = [
         repo / name for name in ROOT_FILES if (repo / name).is_file()
     ]
+    runtime = [
+        source for source, _dest in collect_runtime_data(repo)
+    ]
     return {
         "shaders": _relative(shaders),
         "fonts": _relative(fonts),
         "tiles": _relative(tiles),
         "i18n_packs": _relative(i18n_packs),
+        "runtime": _relative(runtime),
         "changelog": ("CHANGELOG.md",) if (repo / "CHANGELOG.md").is_file() else (),
         "license": ("LICENSE",) if (repo / "LICENSE").is_file() else (),
         "root_files": _relative(root_files),
