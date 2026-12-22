@@ -4,7 +4,7 @@
 # grows or a new file appears. [allow] entries exempt one concrete catalogue/dynamic finding with a
 # reason. Blanket entries (path '*', subject '*') are rejected by the loader.
 #
-# baseline-reason: W3B: remove retired PyTorch selector combos/labels and DownloadTab raw sink debt (DownloadTab 9 -> 0; retired catalogue keys removed)
+# baseline-reason: W3B: remove retired PyTorch selector combos/labels and DownloadTab raw sink debt (DownloadTab 9 -> 0; retired catalogue keys removed); W4: retire legacy DownloadDeps installer raw sink in DownloadDeps.py (DownloadDeps 10 -> 9)
 
 [baseline]
 raw-binding	REAL-Video-Enhancer.py	4
@@ -20,7 +20,7 @@ raw-helper	src/ui/render/render_jobs.py	2
 raw-helper	src/ui/use_cases/startup.py	17
 raw-sink	REAL-Video-Enhancer.py	47
 raw-sink	src/Backendhandler.py	2
-raw-sink	src/integrations/DownloadDeps.py	10
+raw-sink	src/integrations/DownloadDeps.py	9
 raw-sink	src/integrations/DownloadModels.py	1
 raw-sink	src/models/ModelHandler.py	1
 raw-sink	src/preview/actions.py	11

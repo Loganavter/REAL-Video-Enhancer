@@ -812,11 +812,6 @@ def test_check_enforces_source_distribution_header_gates(tmp_path):
 
 
 def test_no_new_bare_torch_or_numpy_pins_in_app_code():
-    legacy_allowlist = {
-        "src/integrations/DownloadDeps.py",
-        "src/integrations/TrtStacks.py",
-        "src/models/BuiltInTorchVersions.py",
-    }
     pattern = re.compile(r"\b(?:torch|numpy)\s*==\s*[0-9]")
     matches: list[str] = []
     for base in (ROOT / "src", ROOT / "backend" / "src"):
@@ -829,8 +824,5 @@ def test_no_new_bare_torch_or_numpy_pins_in_app_code():
             for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
                 if pattern.search(line):
                     matches.append(f"{relative}:{line_number}:{line.strip()}")
-    unexpected = [
-        item for item in matches if item.split(":", 1)[0] not in legacy_allowlist
-    ]
-    assert not unexpected, f"bare torch/numpy pins added to app code: {unexpected}"
-    assert not [item for item in unexpected if item.startswith("src/runtime/")]
+    assert not matches, f"bare torch/numpy pins added to app code: {matches}"
+    assert not [item for item in matches if item.startswith("src/runtime/")]

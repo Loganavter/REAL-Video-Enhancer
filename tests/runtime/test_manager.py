@@ -385,6 +385,24 @@ def test_install_channel_stages_verifies_marks_and_swaps(tmp_path):
     assert json.loads(json.dumps(status.to_dict()))["installed_channels"][0]["id"] == "demo-channel"
 
 
+def test_torchvision_installs_in_one_quiet_locked_channel_pip_call(tmp_path):
+    cell = _build_cell(
+        tmp_path,
+        channel_pins=("torch==2.15.0+cu132", "torchvision==0.29.1+cu132"),
+        files={"torch.py": "VALUE = 1\n", "torchvision.py": "VALUE = 1\n"},
+        emit_events=True,
+    )
+    events = []
+    action = cell.manager.install_channel("demo-channel", on_event=events.append)
+    assert action.ok is True, action
+    assert len(cell.runner.calls) == 1, "torchvision is part of the single locked install, not a second pip run"
+    argv = cell.runner.calls[0]
+    assert "--no-deps" in argv and "--require-hashes" in argv
+    assert not any("torchvision==" in part for part in argv), "pins come from the lock file, not argv"
+    assert all("Progress " not in event.message for event in events)
+    assert [event.stage for event in events] == ["Preparing", "Downloading", "Installing", "Verifying", "Done"]
+
+
 def test_install_channel_rejects_source_distributions_in_channel_lock(tmp_path):
     cell = _build_cell(tmp_path, channel_sources=("tensorrt",))
     action = cell.manager.install_channel("demo-channel")
