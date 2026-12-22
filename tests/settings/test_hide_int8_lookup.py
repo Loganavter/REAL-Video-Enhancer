@@ -36,6 +36,7 @@ class _Settings:
 class _General:
     def __init__(self, combo):
         self.qualityPresetComboBox = combo
+        self.qualityPresetRow = None
 
 
 class _Handles:
