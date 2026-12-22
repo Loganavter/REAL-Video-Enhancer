@@ -334,6 +334,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_app_navigation_rail.py": "nav",
     "test_app_navigation_switch.py": "nav",
     "test_auto_gate.py": "inference",
+    "test_backend_handler.py": "app",
     "test_backend_undefined_names.py": "contracts",
     "test_app_undefined_names.py": "gate",
     "test_bare_variant.py": "ui",
