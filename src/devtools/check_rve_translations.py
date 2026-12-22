@@ -24,6 +24,12 @@ Exit codes: 0 = gate passed / report printed; 1 = gate violations; 2 = CLI/allow
 
 Suppression comments: ``# i18n-ok: <reason>`` on the sink/literal line, or ``# i18n-ignore-next-line: <reason>`` on
 the line before it. The reason must be non-empty; an empty reason is itself a finding.
+
+Coverage boundary (documented and pinned by tests): the scanner resolves statically known string expressions through
+module/local simple assignments, tuple unpacking, tuple/list/dict literal subscripts, f-string expressions,
+``.format(...)``/``%`` arguments and conditional ``or`` defaults. It does NOT resolve arbitrary runtime data, loops
+over dynamic containers, attribute state written in another method, or helper returns outside the explicit semantic
+helper/table registry above; those are covered by the runtime switch test where they surface on the real shell.
 """
 
 from __future__ import annotations
@@ -45,6 +51,7 @@ from typing import Iterable, Sequence
 
 RULE_RAW_SINK = "raw-sink"
 RULE_RAW_BINDING = "raw-binding"
+RULE_RAW_HELPER = "raw-helper"
 RULE_MISSING_KEY = "missing-key"
 RULE_DOMAIN_KEY = "domain-key"
 RULE_DOMAIN_RAW = "domain-raw"
@@ -54,12 +61,36 @@ RULE_DUPLICATE_KEY = "duplicate-key"
 RULE_MARKUP = "markup"
 RULE_SUPPRESSION_NO_REASON = "suppression-no-reason"
 
-BASELINE_RULES = frozenset({RULE_RAW_SINK, RULE_RAW_BINDING})
+BASELINE_RULES = frozenset({RULE_RAW_SINK, RULE_RAW_BINDING, RULE_RAW_HELPER})
 ALL_RULES = frozenset({
-    RULE_RAW_SINK, RULE_RAW_BINDING, RULE_MISSING_KEY, RULE_DOMAIN_KEY, RULE_DOMAIN_RAW,
+    RULE_RAW_SINK, RULE_RAW_BINDING, RULE_RAW_HELPER, RULE_MISSING_KEY, RULE_DOMAIN_KEY, RULE_DOMAIN_RAW,
     RULE_PLACEHOLDER_MISMATCH, RULE_EMPTY_TRANSLATION, RULE_DUPLICATE_KEY, RULE_MARKUP,
     RULE_SUPPRESSION_NO_REASON,
 })
+
+#: Semantic annotation for user-visible string helpers (audit A4): these functions build UI sentences/return values
+#: that flow into widgets/toasts/popups through variables or helper calls, so their bodies are scanned for raw prose.
+#: Other helpers in the same files return commands, paths, numbers or log text and are deliberately NOT in this table.
+HELPER_FUNCTIONS: dict[str, tuple[str, ...]] = {
+    "src/render_jobs.py": ("failure_reason", "state_text"),
+    "src/ui/render/render_jobs.py": ("missing_input", "queue_tooltip"),
+    "src/ui/render/render_failure.py": ("describe_exit", "describe_failure"),
+    "src/ui/use_cases/startup.py": ("_format_yes_no", "format_system_report"),
+}
+#: Prefix-matched helper families in a file (queue_properties' format_* helpers return UI row values; the numeric/unit
+#: ones are filtered by the same prose shape classifier, e.g. format_boolean's Yes/No is prose while "bit"/"Hz" is not).
+HELPER_FUNCTION_PREFIXES: dict[str, tuple[str, ...]] = {
+    "src/ui/dialogs/queue_properties.py": ("format_",),
+}
+#: Module-level text tables whose string values are rendered in the UI (signal explanations, hover phrases, headings).
+HELPER_TEXT_TABLES: dict[str, tuple[str, ...]] = {
+    "src/render_jobs.py": ("_SIGNAL_HOVER", "_KILLED_HEAD", "_CODE_HEAD"),
+    "src/ui/render/render_failure.py": ("_SIGNAL_WHY",),
+}
+#: Model display-name catalogue dicts: their KEYS are the combo labels shown to the user (audit A2/A4 ModelHandler).
+MODEL_LABEL_TABLE_SUFFIXES: dict[str, tuple[str, ...]] = {
+    "src/models/ModelHandler.py": ("Models",),
+}
 
 #: Product name and endonyms are proper names, not prose to translate.
 PROPER_NAMES = frozenset({
@@ -89,11 +120,12 @@ _PATH_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|/|\.\.?/|~/|qrc:|:/|https?://|www\.|m
 _FILE_NAME_RE = re.compile(r"^[A-Za-z0-9_.+-]+\.(?:svg|png|ico|qss|json|txt|py|exe|bin|param|pth|onnx|mp4|mkv|avi|mov|webm|safetensors)$")
 _URL_RE = re.compile(r"^(?:https?://|www\.|mailto:)\S+$")
 _FLAG_RE = re.compile(r"^--?[A-Za-z0-9][A-Za-z0-9_-]*$")
-_ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{2,}$")
+_ENV_RE = re.compile(r"^[A-Z][A-Z0-9]*_[A-Z0-9_]+$")
 _IDENT_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _TECH_TOKEN_RE = re.compile(r"^[A-Za-z0-9_.+:/#-]*[0-9_.+:/#-][A-Za-z0-9_.+:/#-]*$")
 _MARKUP_RE = re.compile(r"</?[A-Za-z][^>]*>")
 _NUMERIC_RE = re.compile(r"^[\d\s.,:%+\-×/()]*$")
+_PERCENT_FORMAT_RE = re.compile(r"^(?:%[sdifrxXeEgGc%]|[\s.,:;!?()\-])+$")
 
 
 def _strip_punct(token: str) -> str:
@@ -108,6 +140,8 @@ def _is_prose_text(text: str) -> bool:
     if stripped in PROPER_NAMES:
         return False
     if _NUMERIC_RE.match(stripped):
+        return False
+    if _PERCENT_FORMAT_RE.match(stripped):
         return False
     if _URL_RE.match(stripped) or _PATH_RE.match(stripped) or _FILE_NAME_RE.match(stripped):
         return False
@@ -124,11 +158,17 @@ def _is_prose_text(text: str) -> bool:
         token = _strip_punct(tokens[0])
         if not token:
             return False
-        if token in TECHNICAL_TOKENS or token in _UNIT_WORDS:
+        if token in TECHNICAL_TOKENS or token.lower() in _UNIT_WORDS:
             return False
-        if _IDENT_RE.match(token) or _TECH_TOKEN_RE.match(token):
+        if _IDENT_RE.match(token):
+            # A lowercase single word is a settings key/identifier, UNLESS it carries surrounding whitespace:
+            # fragments like " ago", " at ", " elapsed" are UI prose parts, not keys.
+            if text != stripped:
+                return True
             return False
-        if _FLAG_RE.match(token) or _ENV_RE.match(token):
+        if _TECH_TOKEN_RE.match(token):
+            return False
+        if _FLAG_RE.match(token):
             return False
         return True
     # Multiple tokens: drop tokens that are numbers, units, technical identifiers, or punctuation-only.
@@ -142,9 +182,13 @@ def _is_prose_text(text: str) -> bool:
             continue
         if _TECH_TOKEN_RE.match(token):
             continue
-        if _FLAG_RE.match(token) or _ENV_RE.match(token):
+        if _FLAG_RE.match(token):
             continue
         # An alphabetic word remains: prose.
+        return True
+    # A padded, colon-terminated label ("  TensorRT:", "  Python:") is a UI label even when its word is a
+    # technical name; bare tokens ("TensorRT") remain data.
+    if text != stripped and stripped.endswith(":") and re.search(r"[A-Za-z]", stripped):
         return True
     return False
 
@@ -366,6 +410,7 @@ _DIALOG_TITLE_KW = {
     "SetupDownloadPopup", "SettingUpBackendPopup", "DisplayCommandOutputPopup",
 }
 _QFILEDIALOG_METHODS = {"getOpenFileName", "getSaveFileName", "getExistingDirectory", "getOpenFileNames"}
+_QFILEDIALOG_FILTER_METHODS = {"getOpenFileName", "getSaveFileName", "getOpenFileNames"}
 _QMESSAGEBOX_METHODS = {"information", "warning", "critical", "question", "about", "aboutQt"}
 _DEFAULT_TEXT_PARAMS = {"title", "message", "caption", "yes_text", "no_text"}
 
@@ -503,127 +548,139 @@ def _snippet(lines: Sequence[str], line: int, max_len: int = 140) -> str:
     return ""
 
 
+def _stringish(node: ast.AST) -> bool:
+    """True for expressions that are syntactically text-like (used only to disambiguate Qt drawText overloads)."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return True
+    if isinstance(node, ast.JoinedStr):
+        return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
+        return True
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
+        return True
+    return False
+
+
+def _draw_text_args(call: ast.Call) -> list[ast.AST]:
+    """The text argument(s) of QPainter.drawText/drawStaticText across Qt overloads.
+
+    Overloads: (point, text); (x, y, text); (rect, flags, text); (rect, text, option);
+    (rect, flags, text, boundingRect). The trailing bounding rect/flags must never be read as text.
+    """
+    keyword_text = _keyword(call, "text")
+    if keyword_text is not None:
+        return [keyword_text]
+    args = call.args
+    if len(args) < 2:
+        return []
+    if len(args) == 2:
+        return [args[1]]
+    if len(args) == 3:
+        if _stringish(args[1]) and not _stringish(args[2]):
+            return [args[1]]           # (rect, text, option)
+        if _stringish(args[2]):
+            return [args[2]]           # (rect, flags, text) / (x, y, text)
+        # Neither is syntactically a literal: include both candidates (a bound variable may resolve to prose;
+        # a flags/option argument resolves to nothing and is ignored downstream).
+        return [args[1], args[2]]
+    # 4+ args: (rect, flags, text, boundingRect) - text is the third argument, not the trailing rect.
+    candidates: list[ast.AST] = [args[2]]
+    if _stringish(args[1]):
+        candidates.append(args[1])
+    return candidates
+
+
 def _sink_nodes(call: ast.Call, chain: Sequence[str]) -> list[ast.AST]:
-    """Visible text arguments for one semantic sink call."""
+    """Visible text arguments for one semantic sink call.
+
+    Every matching category contributes independently (no elif chain), so a call that carries both a message and a
+    title/button label - RegularQTPopup(message, title=...), ConfirmPopup(message, yes_text=..., no_text=...) - has
+    every visible argument inspected.
+    """
     name = chain[-1] if chain else ""
     nodes: list[ast.AST] = []
+
+    def add(node: ast.AST | None) -> None:
+        if node is not None:
+            nodes.append(node)
+
+    # Widget text setters.
     if name in _SETTER_ARG0:
-        node = _arg_or_kw(call, 0, "text")
-        if node is not None:
-            nodes.append(node)
-    elif name in _SETTER_ARG1:
-        node = _arg_or_kw(call, 1, "text")
-        if node is not None:
-            nodes.append(node)
-    elif name == "addItem":
-        node = _arg_or_kw(call, 0, "text")
-        if node is not None:
-            nodes.append(node)
-    elif name == "addItems":
+        add(_arg_or_kw(call, 0, "text"))
+    if name in _SETTER_ARG1:
+        add(_arg_or_kw(call, 1, "text"))
+    # Combo items.
+    if name == "addItem":
+        add(_arg_or_kw(call, 0, "text"))
+    if name == "addItems":
         node = _arg_or_kw(call, 0, "texts")
         if isinstance(node, (ast.List, ast.Tuple)):
             nodes.extend(node.elts)
-        elif node is not None:
-            nodes.append(node)
-    elif name in ("drawText", "drawStaticText"):
-        node = _keyword(call, "text")
-        if node is None and call.args:
-            node = call.args[-1]
-        if node is not None:
-            nodes.append(node)
-    elif name == "_tk_button":
-        node = _arg_or_kw(call, 0, "text")
-        if node is not None:
-            nodes.append(node)
-    elif name == "Text":
-        node = _arg_or_kw(call, 0, "text")
-        if node is not None:
-            nodes.append(node)
-    elif name == "Button":
+        else:
+            add(node)
+    # Painted text.
+    if name in ("drawText", "drawStaticText"):
+        nodes.extend(_draw_text_args(call))
+    # App helper/constructors.
+    if name == "_tk_button":
+        add(_arg_or_kw(call, 0, "text"))
+    if name == "Text":
+        add(_arg_or_kw(call, 0, "text"))
+    if name == "Button":
         node = _keyword(call, "text")
         if node is None and call.args and isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, str):
             node = call.args[0]
-        if node is not None:
-            nodes.append(node)
-    elif name == "ButtonRow":
-        node = _arg_or_kw(call, 0, "text")
-        if node is not None:
-            nodes.append(node)
-    elif name in ("QLabel", "QPushButton", "QCheckBox", "QAction"):
-        node = _arg_or_kw(call, 0, "text")
-        if node is not None:
-            nodes.append(node)
-    elif name == "ContextMenuAction":
-        node = _arg_or_kw(call, 1, "text")
-        if node is None:
-            node = _keyword(call, "label")
-        if node is not None:
-            nodes.append(node)
-    elif name == "HeadingBlock":
-        node = _arg_or_kw(call, 0, "text")
-        if node is not None:
-            nodes.append(node)
-    elif name == "InlineSpan":
-        node = _arg_or_kw(call, 1, "text")
-        if node is not None:
-            nodes.append(node)
-    elif name == "PropertyRow":
-        node = _arg_or_kw(call, 0, "label")
-        if node is not None:
-            nodes.append(node)
-    elif name == "PropertySection":
-        node = _arg_or_kw(call, 0, "title")
-        if node is not None:
-            nodes.append(node)
-    elif name == "PropertiesTab":
-        node = _arg_or_kw(call, 0, "title")
-        if node is not None:
-            nodes.append(node)
-    elif name == "QueueProperties":
+        add(node)
+    if name == "ButtonRow":
+        add(_arg_or_kw(call, 0, "text"))
+    if name in ("QLabel", "QPushButton", "QCheckBox", "QAction"):
+        add(_arg_or_kw(call, 0, "text"))
+    if name == "ContextMenuAction":
+        add(_arg_or_kw(call, 1, "text"))
+        add(_keyword(call, "label"))
+    if name == "HeadingBlock":
+        add(_arg_or_kw(call, 0, "text"))
+    if name == "InlineSpan":
+        add(_arg_or_kw(call, 1, "text"))
+    if name == "PropertyRow":
+        add(_arg_or_kw(call, 0, "label"))
+    if name == "PropertySection":
+        add(_arg_or_kw(call, 0, "title"))
+    if name == "PropertiesTab":
+        add(_arg_or_kw(call, 0, "title"))
+    if name == "QueueProperties":
         for kw_name in ("name", "subtitle", "probe_caption"):
-            node = _keyword(call, kw_name)
-            if node is not None:
-                nodes.append(node)
-    elif name == "ActionSpec":
+            add(_keyword(call, kw_name))
+    if name == "ActionSpec":
         for kw_name in ("text", "tip"):
-            node = _keyword(call, kw_name)
-            if node is not None:
-                nodes.append(node)
-    elif name in _DIALOG_ARG0:
-        node = _arg_or_kw(call, 0, "message")
-        if node is not None:
-            nodes.append(node)
-    elif name == "confirm":
-        node = _arg_or_kw(call, 1, "message")
-        if node is not None:
-            nodes.append(node)
-    elif name == "warn":
-        node = _arg_or_kw(call, 1, "message")
-        if node is not None:
-            nodes.append(node)
-    elif name in _DIALOG_TITLE_KW:
-        node = _keyword(call, "title")
-        if node is not None:
-            nodes.append(node)
-    elif name == "ConfirmPopup" or name == "confirm" or name == "warn":
+            add(_keyword(call, kw_name))
+    # App dialogs/toasts/popups: message, title and confirm button labels are independent visible channels.
+    if name in _DIALOG_ARG0:
+        add(_arg_or_kw(call, 0, "message"))
+    if name == "confirm":
+        add(_arg_or_kw(call, 1, "message"))
+    if name == "warn":
+        add(_arg_or_kw(call, 1, "message"))
+    if name in _DIALOG_TITLE_KW:
+        add(_keyword(call, "title"))
+    if name in ("ConfirmPopup", "confirm", "warn"):
         for kw_name in ("yes_text", "no_text"):
-            node = _keyword(call, kw_name)
-            if node is not None:
-                nodes.append(node)
-    elif name in _QFILEDIALOG_METHODS and len(chain) >= 2 and chain[-2] in ("QFileDialog", "QFileDialogStatic"):
-        for kw_name in ("caption", "filter"):
-            node = _keyword(call, kw_name)
-            if node is not None:
-                nodes.append(node)
-    elif name in _QMESSAGEBOX_METHODS and any(p == "QMessageBox" for p in chain[:-1]):
+            add(_keyword(call, kw_name))
+    # QFileDialog captions/filters: keywords and PySide6 positional indices
+    # (parent, caption, dir, filter, ...) / getExistingDirectory(parent, caption, dir, options).
+    if name in _QFILEDIALOG_METHODS and len(chain) >= 2 and chain[-2] in ("QFileDialog", "QFileDialogStatic"):
+        add(_keyword(call, "caption"))
+        if len(call.args) > 1:
+            add(call.args[1])
+        if name in _QFILEDIALOG_FILTER_METHODS:
+            add(_keyword(call, "filter"))
+            if len(call.args) > 3:
+                add(call.args[3])
+    if name in _QMESSAGEBOX_METHODS and any(p == "QMessageBox" for p in chain[:-1]):
         for idx in (1, 2):
-            node = _arg_or_kw(call, idx)
-            if node is not None:
-                nodes.append(node)
+            add(_arg_or_kw(call, idx))
     if name == "__init__" and len(chain) >= 2 and chain[-2] == "super()":
-        node = _keyword(call, "title")
-        if node is not None:
-            nodes.append(node)
+        add(_keyword(call, "title"))
     return nodes
 
 
@@ -751,6 +808,19 @@ def _classify_finding_subject(template: Template) -> str:
 
 
 class _FileScanner:
+    #: Parser/format plumbing calls whose string arguments are delimiters, regexes or lookup keys, not UI prose.
+    _NON_UI_STRING_CALLS = frozenset({
+        "split", "rsplit", "partition", "rpartition", "startswith", "endswith", "replace", "strip", "lstrip",
+        "rstrip", "lower", "upper", "find", "rfind", "index", "join", "encode", "decode", "format_map",
+        "compile", "match", "search", "fullmatch", "sub", "subn", "strftime", "strptime",
+        "getattr", "setattr", "hasattr", "delattr",
+    })
+    _LOG_CALL_NAMES = frozenset({"log", "print", "telemetry", "errorAndLog", "debug", "warning", "info"})
+    _PARSER_BINDING_NAMES = frozenset({
+        "marker", "pattern", "regex", "sep", "separator", "prefix", "suffix", "token", "key", "keys",
+        "field", "fields", "delimiter",
+    })
+
     def __init__(self, root: Path, path: Path, catalogue: Catalogue, i18n_names: set[str],
                  local_sink_params: dict[str, dict[int, str]]):
         self.root = root
@@ -763,10 +833,17 @@ class _FileScanner:
         self.lines = self.source.splitlines()
         self.findings: list[Finding] = []
         self.sinks_seen = 0
+        #: Lexical binding scopes: name -> list of value AST nodes assigned to it in that scope.
+        self.scopes: list[dict[str, list[ast.AST]]] = [{}]
+        self._seen_finding_keys: set[tuple] = set()
 
     def _add(self, rule: str, node: ast.AST, subject: str, call_line: int = 0, detail: str = "") -> None:
         line = getattr(node, "lineno", 1)
         col = getattr(node, "col_offset", 0)
+        dedupe_key = (rule, line, col, subject, detail)
+        if dedupe_key in self._seen_finding_keys:
+            return
+        self._seen_finding_keys.add(dedupe_key)
         self.findings.append(Finding(
             rule=rule, path=self.rel, line=line, col=col, subject=subject,
             snippet=_snippet(self.lines, line), call_line=call_line, detail=detail,
@@ -774,17 +851,86 @@ class _FileScanner:
 
     def scan(self) -> None:
         tree = ast.parse(self.source, filename=str(self.path))
-        self._scan_catalogue_refs(tree)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                self._visit_call(node)
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                self._visit_function_defaults(node)
-            elif isinstance(node, ast.Assign):
-                self._visit_text_binding(node)
+        # Pre-populate module-level bindings so functions can reference constants declared later in the module.
+        for stmt in tree.body:
+            if isinstance(stmt, ast.Assign):
+                for target in stmt.targets:
+                    self._record_binding(target, stmt.value)
+            elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
+                self._record_binding(stmt.target, stmt.value)
+        self._walk(tree)
+        self._scan_helpers(tree)
+
+    # -- scopes / simple constant assignments ------------------------------------------------------------
+    def _record_binding(self, target: ast.AST, value: ast.AST) -> None:
+        if isinstance(target, ast.Name):
+            bucket = self.scopes[-1].setdefault(target.id, [])
+            if not any(id(existing) == id(value) for existing in bucket):
+                bucket.append(value)
+        elif (isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List))
+              and len(target.elts) == len(value.elts)):
+            for sub_target, sub_value in zip(target.elts, value.elts):
+                self._record_binding(sub_target, sub_value)
+
+    def _lookup_bindings(self, name: str) -> list[ast.AST]:
+        for scope in reversed(self.scopes):
+            if name in scope:
+                return scope[name]
+        return []
+
+    def _walk(self, node: ast.AST) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            self._visit_function_defaults(node)
+            self.scopes.append({})
+            for stmt in node.body:
+                self._walk(stmt)
+            self.scopes.pop()
+            return
+        if isinstance(node, ast.ClassDef):
+            self.scopes.append({})
+            for stmt in node.body:
+                self._walk(stmt)
+            self.scopes.pop()
+            return
+        if isinstance(node, ast.Assign):
+            if node.value is not None:
+                self._walk(node.value)
+            for target in node.targets:
+                self._walk(target)
+                self._record_binding(target, node.value)
+                self._visit_text_binding(target, node.value, getattr(node, "lineno", 1))
+            return
+        if isinstance(node, ast.AnnAssign):
+            if node.value is not None:
+                self._walk(node.value)
+            self._walk(node.target)
+            if node.value is not None:
+                self._record_binding(node.target, node.value)
+                self._visit_text_binding(node.target, node.value, getattr(node, "lineno", 1))
+            return
+        if isinstance(node, ast.Call):
+            self._visit_catalogue_call(node)
+            self._visit_call(node)
+            for child in ast.iter_child_nodes(node):
+                self._walk(child)
+            return
+        for child in ast.iter_child_nodes(node):
+            self._walk(child)
 
     # -- catalogue / translation wrappers ----------------------------------------------------------------
-    def _check_key(self, node: ast.AST, call_line: int, *, allow_data: bool = True, rule: str = RULE_MISSING_KEY) -> None:
+    def _check_key(self, node: ast.AST, call_line: int, *, allow_data: bool = True, rule: str = RULE_MISSING_KEY,
+                   _seen: set[int] | None = None) -> None:
+        if isinstance(node, ast.Name):
+            seen = _seen if _seen is not None else set()
+            if id(node) in seen:
+                return
+            seen.add(id(node))
+            for binding in self._lookup_bindings(node.id):
+                if id(binding) in seen:
+                    continue
+                seen.add(id(binding))
+                self._check_key(binding, call_line, allow_data=allow_data, rule=rule, _seen=seen)
+            return
         template = _template_of(node)
         if template is None:
             return
@@ -797,31 +943,26 @@ class _FileScanner:
             return
         self._add(rule, node, template_text, call_line)
 
-    def _scan_catalogue_refs(self, tree: ast.AST) -> None:
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            chain = _attr_chain(node.func)
-            kind = _translation_wrapper_kind(node, chain, self.i18n_names)
-            if kind is None:
-                continue
-            if kind == "qca":
-                key_node = _arg_or_kw(node, 1)
-                if key_node is not None:
-                    self._check_key(key_node, node.lineno)
-            elif kind == "tooltip":
-                # Every positional argument (title and each line) is a catalogue part.
-                for arg in node.args:
-                    self._check_key(arg, node.lineno)
-                for kw in node.keywords:
-                    if kw.arg not in ("parent",):
-                        self._check_key(kw.value, node.lineno)
-            elif kind in ("translate", "tr", "trf", "translatable"):
-                key_node = _arg_or_kw(node, 0, "text")
-                if key_node is not None:
-                    self._check_key(key_node, node.lineno)
-            elif kind in ("QCA",):
-                pass
+    def _visit_catalogue_call(self, node: ast.Call) -> None:
+        chain = _attr_chain(node.func)
+        kind = _translation_wrapper_kind(node, chain, self.i18n_names)
+        if kind is None:
+            return
+        if kind == "qca":
+            key_node = _arg_or_kw(node, 1)
+            if key_node is not None:
+                self._check_key(key_node, node.lineno)
+        elif kind == "tooltip":
+            # Every positional argument (title and each line) is a catalogue part.
+            for arg in node.args:
+                self._check_key(arg, node.lineno)
+            for kw in node.keywords:
+                if kw.arg not in ("parent",):
+                    self._check_key(kw.value, node.lineno)
+        elif kind in ("translate", "tr", "trf", "translatable"):
+            key_node = _arg_or_kw(node, 0, "text")
+            if key_node is not None:
+                self._check_key(key_node, node.lineno)
 
     # -- semantic sinks -----------------------------------------------------------------------------------
     def _visit_call(self, node: ast.Call) -> None:
@@ -846,67 +987,110 @@ class _FileScanner:
             if id(arg) in seen_nodes:
                 continue
             seen_nodes.add(id(arg))
-            self._analyze_raw_expression(arg, node.lineno)
+            self._analyze_raw_expression(arg, node.lineno, rule=RULE_RAW_SINK)
 
-    def _analyze_raw_expression(self, node: ast.AST, call_line: int) -> None:
+    def _analyze_raw_expression(self, node: ast.AST, call_line: int, *, rule: str = RULE_RAW_SINK,
+                                seen_nodes: set[int] | None = None, detail: str = "") -> None:
         # A translation wrapper call is checked by the catalogue pass; its result is not raw.
         if _is_translation_call(node, self.i18n_names):
+            return
+        if seen_nodes is None:
+            seen_nodes = set()
+        if isinstance(node, ast.Name):
+            if id(node) in seen_nodes:
+                return
+            seen_nodes.add(id(node))
+            for binding in self._lookup_bindings(node.id):
+                if id(binding) in seen_nodes:
+                    continue
+                seen_nodes.add(id(binding))
+                self._analyze_raw_expression(binding, call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
             return
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             text = node.value
             if _has_prose(text):
-                self._add(RULE_RAW_SINK, node, text, call_line)
+                self._add(rule, node, text, call_line, detail)
             return
         if isinstance(node, ast.JoinedStr):
             template = _template_of(node)
             if template is not None:
                 # Prose in literal parts, or a literal prose fallback inside a formatted expression.
                 if _has_prose(template.literal_text):
-                    self._add(RULE_RAW_SINK, node, template.template, call_line)
+                    self._add(rule, node, template.template, call_line, detail)
                 else:
                     for formatted in _iter_formatted_values(node):
-                        self._analyze_raw_expression(formatted, call_line)
+                        self._analyze_raw_expression(
+                            formatted, call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
             return
         if isinstance(node, ast.BinOp):
             if isinstance(node.op, ast.Add):
                 combined = _template_of(node)
                 if combined is not None:
                     if _has_prose(combined.literal_text):
-                        self._add(RULE_RAW_SINK, node, combined.template, call_line)
+                        self._add(rule, node, combined.template, call_line, detail)
                     else:
                         for formatted in _iter_formatted_values(node):
-                            self._analyze_raw_expression(formatted, call_line)
+                            self._analyze_raw_expression(
+                                formatted, call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
                     return
-                self._analyze_raw_expression(node.left, call_line)
-                self._analyze_raw_expression(node.right, call_line)
+                self._analyze_raw_expression(node.left, call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
+                self._analyze_raw_expression(node.right, call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
                 return
             if isinstance(node.op, ast.Mod):
                 template = _template_of(node)
                 if template is not None and _has_prose(template.literal_text):
-                    self._add(RULE_RAW_SINK, node, template.template, call_line)
+                    self._add(rule, node, template.template, call_line, detail)
+                else:
+                    # "%s" % "Hello": the format string has no prose but the substituted argument does.
+                    self._analyze_raw_expression(node.right, call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
                 return
             return
         if isinstance(node, ast.Call):
-            # `"text {}".format(...)` or `%` handled by _template_of above; other calls (variables/helpers) are not
-            # statically resolvable.
             if isinstance(node.func, ast.Attribute) and node.func.attr == "format":
                 template = _template_of(node)
                 if template is not None and _has_prose(template.literal_text):
-                    self._add(RULE_RAW_SINK, node, template.template, call_line)
+                    self._add(rule, node, template.template, call_line, detail)
+                else:
+                    # "{}".format("Hello"): inspect the arguments substituted into the user-visible template.
+                    for arg in node.args:
+                        self._analyze_raw_expression(arg, call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
+                    for kw in node.keywords:
+                        self._analyze_raw_expression(
+                            kw.value, call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
             return
         if isinstance(node, ast.BoolOp):
             for value in node.values:
-                self._analyze_raw_expression(value, call_line)
+                self._analyze_raw_expression(value, call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
             return
         if isinstance(node, ast.IfExp):
-            self._analyze_raw_expression(node.body, call_line)
-            self._analyze_raw_expression(node.orelse, call_line)
+            self._analyze_raw_expression(node.body, call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
+            self._analyze_raw_expression(node.orelse, call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
             return
         if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
             for elt in node.elts:
-                self._analyze_raw_expression(elt, call_line)
+                self._analyze_raw_expression(elt, call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
             return
-        # Name/Attribute/Subscript/etc: flow-insensitive scanner cannot prove it raw.
+        if isinstance(node, ast.Subscript):
+            # Constant tuple/list/dict literal subscript: values = ("a", "Hello"); Text(values[1]).
+            base_nodes: list[ast.AST] = []
+            if isinstance(node.value, ast.Name):
+                base_nodes = self._lookup_bindings(node.value.id)
+            elif isinstance(node.value, (ast.Tuple, ast.List, ast.Dict)):
+                base_nodes = [node.value]
+            if isinstance(node.slice, ast.Constant):
+                index = node.slice.value
+                for base in base_nodes:
+                    if isinstance(base, (ast.Tuple, ast.List)) and isinstance(index, int):
+                        if -len(base.elts) <= index < len(base.elts):
+                            self._analyze_raw_expression(
+                                base.elts[index], call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
+                    elif isinstance(base, ast.Dict):
+                        for key_node, value_node in zip(base.keys, base.values):
+                            if isinstance(key_node, ast.Constant) and key_node.value == index:
+                                self._analyze_raw_expression(
+                                    value_node, call_line, rule=rule, seen_nodes=seen_nodes, detail=detail)
+            return
+        # Attribute state written in another method, dynamic calls etc: documented flow-insensitive boundary.
 
     # -- defaults and bindings ----------------------------------------------------------------------------
     def _visit_function_defaults(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
@@ -920,21 +1104,122 @@ class _FileScanner:
             if default is not None and arg.arg in _DEFAULT_TEXT_PARAMS:
                 self._analyze_raw_expression(default, node.lineno)
 
-    def _visit_text_binding(self, node: ast.Assign) -> None:
-        for target in node.targets:
-            if not isinstance(target, ast.Name):
-                continue
-            name = target.id.lower()
-            if not re.search(r"(tooltip|question|note|caption|message|filter|placeholder|title)$", name):
-                continue
-            if _is_translation_call(node.value, self.i18n_names):
-                continue
-            # Only flag prose literals/f-strings, not numeric/technical/data constants.
-            template = _template_of(node.value)
-            if template is None:
-                continue
-            if _has_prose(template.literal_text):
-                self._add(RULE_RAW_BINDING, node.value, template.template, node.lineno)
+    def _visit_text_binding(self, target: ast.AST, value: ast.AST, line: int) -> None:
+        if not isinstance(target, ast.Name):
+            return
+        name = target.id.lower()
+        if not re.search(r"(tooltip|question|note|caption|message|filter|placeholder|title)$", name):
+            return
+        if _is_translation_call(value, self.i18n_names):
+            return
+        # Only flag prose literals/f-strings, not numeric/technical/data constants.
+        template = _template_of(value)
+        if template is None:
+            return
+        if _has_prose(template.literal_text):
+            self._add(RULE_RAW_BINDING, value, template.template, line)
+
+    # -- semantic helper/table registry (audit A4 pools) -------------------------------------------------
+    def _scan_helpers(self, tree: ast.Module) -> None:
+        rel = self.rel
+        exact = set(HELPER_FUNCTIONS.get(rel, ()))
+        prefixes = HELPER_FUNCTION_PREFIXES.get(rel, ())
+        if exact or prefixes:
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if node.name in exact or any(node.name.startswith(p) for p in prefixes):
+                        self._scan_helper_function(node)
+        tables = set(HELPER_TEXT_TABLES.get(rel, ()))
+        suffixes = MODEL_LABEL_TABLE_SUFFIXES.get(rel, ())
+        if tables or suffixes:
+            for node in tree.body:
+                if not isinstance(node, ast.Assign):
+                    continue
+                for target in node.targets:
+                    if not isinstance(target, ast.Name):
+                        continue
+                    if target.id in tables:
+                        self._scan_helper_table_values(node.value, f"table:{target.id}")
+                    elif any(target.id.endswith(sfx) for sfx in suffixes) and isinstance(node.value, ast.Dict):
+                        for key_node in node.value.keys:
+                            if isinstance(key_node, ast.Constant) and isinstance(key_node.value, str):
+                                self._analyze_raw_expression(
+                                    key_node, key_node.lineno, rule=RULE_RAW_HELPER,
+                                    detail=f"model-catalogue:{target.id}")
+
+    def _scan_helper_table_values(self, value: ast.AST, detail: str) -> None:
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            self._analyze_raw_expression(value, value.lineno, rule=RULE_RAW_HELPER, detail=detail)
+        elif isinstance(value, ast.Dict):
+            for item in value.values:
+                self._scan_helper_table_values(item, detail)
+        elif isinstance(value, (ast.Tuple, ast.List, ast.Set)):
+            for item in value.elts:
+                self._scan_helper_table_values(item, detail)
+
+    def _iter_helper_string_exprs(self, node: ast.AST, docstring_ids: set[int],
+                                  in_compare: bool = False) -> Iterable[ast.AST]:
+        """Top-level string expressions inside a registered UI helper body (docstrings/logs/keys skipped)."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if id(node) not in docstring_ids and not in_compare:
+                yield node
+            return
+        if isinstance(node, ast.JoinedStr):
+            if not in_compare:
+                yield node
+            return
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
+            if not in_compare and (_stringish(node.left) or _stringish(node.right)):
+                yield node
+                return
+        if isinstance(node, ast.Call):
+            chain = _attr_chain(node.func)
+            name = chain[-1] if chain else ""
+            if name in self._LOG_CALL_NAMES:
+                return
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "format" and _stringish(node.func.value):
+                if not in_compare:
+                    yield node
+                return
+            if name in self._NON_UI_STRING_CALLS:
+                # Still inspect the receiver (e.g. `f"...".split(...)` has no prose receiver, but a bound receiver
+                # may be a Name); arguments are delimiters/lookup keys, not UI text.
+                if isinstance(node.func, ast.Attribute):
+                    yield from self._iter_helper_string_exprs(node.func.value, docstring_ids, in_compare)
+                return
+        if isinstance(node, ast.Compare):
+            for child in ast.iter_child_nodes(node):
+                yield from self._iter_helper_string_exprs(child, docstring_ids, True)
+            return
+        if isinstance(node, ast.Subscript):
+            yield from self._iter_helper_string_exprs(node.value, docstring_ids, in_compare)
+            return
+        if isinstance(node, ast.Dict):
+            # Dict keys are identifiers/keys; values may be UI prose.
+            for value_node in node.values:
+                yield from self._iter_helper_string_exprs(value_node, docstring_ids, in_compare)
+            return
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(t, ast.Name) and t.id.lower() in self._PARSER_BINDING_NAMES for t in targets):
+                return
+            if node.value is not None:
+                yield from self._iter_helper_string_exprs(node.value, docstring_ids, in_compare)
+            return
+        if isinstance(node, (ast.Raise, ast.Assert)):
+            return
+        for child in ast.iter_child_nodes(node):
+            yield from self._iter_helper_string_exprs(child, docstring_ids, in_compare)
+
+    def _scan_helper_function(self, func: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        docstring_ids: set[int] = set()
+        if (func.body and isinstance(func.body[0], ast.Expr)
+                and isinstance(func.body[0].value, ast.Constant) and isinstance(func.body[0].value.value, str)):
+            docstring_ids.add(id(func.body[0].value))
+        detail = f"helper:{func.name}"
+        for stmt in func.body:
+            for expr in self._iter_helper_string_exprs(stmt, docstring_ids):
+                self._analyze_raw_expression(expr, expr.lineno, rule=RULE_RAW_HELPER, detail=detail)
 
 
 def _is_key_candidate(text: str) -> bool:
@@ -1117,6 +1402,12 @@ class ScanReport:
                 {"rule": rule, "path": path, "baseline": count,
                  "actual": self.baseline_counts.get((rule, path), 0)}
                 for (rule, path), count in sorted(self.allowlist.baseline.items())
+            ],
+            "baseline_mismatch": [
+                {"rule": rule, "path": path, "baseline": self.allowlist.baseline.get((rule, path), 0),
+                 "actual": self.baseline_counts.get((rule, path), 0)}
+                for rule, path in sorted(set(self.allowlist.baseline) | set(self.baseline_counts))
+                if self.allowlist.baseline.get((rule, path), 0) != self.baseline_counts.get((rule, path), 0)
             ],
             "allowed": [
                 {"rule": f.rule, "path": f.path, "line": f.line, "subject": f.subject, "reason": e.reason}

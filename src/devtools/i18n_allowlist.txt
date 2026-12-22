@@ -4,7 +4,7 @@
 # grows or a new file appears. [allow] entries exempt one concrete catalogue/dynamic finding with a
 # reason. Blanket entries (path '*', subject '*') are rejected by the loader.
 #
-# baseline-reason: initial baseline: current RVE raw UI strings (audit research-rve-ui-text-popup-audit-2026-12-22 A2/A3)
+# baseline-reason: follow-up D1-D3: corrected sink extraction (dialog titles/confirm labels, QFileDialog positional, drawText overloads), variable/.format/% resolution and audit A4 helper/table pools (raw-helper)
 
 [baseline]
 raw-binding	REAL-Video-Enhancer.py	4
@@ -12,21 +12,28 @@ raw-binding	src/preview/controls.py	2
 raw-binding	src/ui/dialogs/queue_properties.py	1
 raw-binding	src/ui/tabs/ProcessTab.py	1
 raw-binding	src/ui/tabs/SettingsTab.py	1
-raw-sink	REAL-Video-Enhancer.py	42
-raw-sink	src/Backendhandler.py	1
-raw-sink	src/integrations/DownloadDeps.py	9
+raw-helper	src/models/ModelHandler.py	99
+raw-helper	src/render_jobs.py	16
+raw-helper	src/ui/dialogs/queue_properties.py	2
+raw-helper	src/ui/render/render_failure.py	7
+raw-helper	src/ui/render/render_jobs.py	2
+raw-helper	src/ui/use_cases/startup.py	17
+raw-sink	REAL-Video-Enhancer.py	47
+raw-sink	src/Backendhandler.py	2
+raw-sink	src/integrations/DownloadDeps.py	10
+raw-sink	src/integrations/DownloadModels.py	1
 raw-sink	src/models/ModelHandler.py	1
 raw-sink	src/preview/actions.py	11
-raw-sink	src/preview/controls.py	4
+raw-sink	src/preview/controls.py	6
 raw-sink	src/preview/timeline.py	1
 raw-sink	src/ui/dialogs/QTcustom.py	2
-raw-sink	src/ui/dialogs/queue_properties.py	75
+raw-sink	src/ui/dialogs/queue_properties.py	78
 raw-sink	src/ui/dialogs/toolkit_dialogs.py	20
 raw-sink	src/ui/pages/home_page.py	1
-raw-sink	src/ui/tabs/DownloadTab.py	7
+raw-sink	src/ui/tabs/DownloadTab.py	9
 raw-sink	src/ui/tabs/HomeTab.py	1
-raw-sink	src/ui/tabs/ProcessTab.py	6
-raw-sink	src/ui/tabs/SettingsTab.py	2
+raw-sink	src/ui/tabs/ProcessTab.py	9
+raw-sink	src/ui/tabs/SettingsTab.py	3
 
 [allow]
 domain-key	src/models/VideoEncoderCatalog.py	"balanced"	encoder speed rung label translated via QCoreApplication.translate(label); missing from ru (audit A3 #2)
@@ -66,6 +73,7 @@ missing-key	REAL-Video-Enhancer.py	"No videos could be read - {count} refused: {
 missing-key	src/ui/pages/render_settings.py	"Sets what GPU is used for {backend}"	f-string template resolves to catalogued 'Sets what GPU is used for NCNN'/'Sets what GPU is used for PyTorch' (audit A3 #1)
 missing-key	src/ui/pages/render_settings.py	"This backend reports no GPU: {backend} was not detected, so there is no id to choose."	known GPU tooltip reason line missing from ru (audit A3 #2)
 missing-key	src/ui/pages/render_settings.py	"This backend reports one GPU (id 0): there is nothing to choose."	known GPU tooltip reason line missing from ru (audit A3 #2)
+missing-key	src/ui/pages/render_settings.py	"{backend} GPU ID -"	f-string template resolves to catalogued 'NCNN GPU ID -'/'PyTorch GPU ID -' (passed through i18n.tooltip(title))
 raw-binding	src/ui/pages/general_settings.py	"Open the Render Queue tab"	catalogue key constant passed through i18n.tooltip(INFO_QUEUE_PIN_TOOLTIP) at the use site
 raw-binding	src/ui/pages/render_settings.py	"{backend} GPU ID -"	f-string template resolves to catalogued 'NCNN GPU ID -'/'PyTorch GPU ID -'
 raw-sink	src/ui/dialogs/QTcustom.py	"Downloading Python"	demo-only call in QTcustom.__main__ example, not production UI

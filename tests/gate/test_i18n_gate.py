@@ -143,6 +143,187 @@ def test_raw_fstring_prose_is_flagged_and_numeric_fstrings_are_not(tmp_path):
     assert not any("px" in s and "width" in s for s in subjects), "unit-only f-string must be data"
 
 
+def test_dialog_titles_and_confirmation_labels_are_all_sinks(tmp_path):
+    source = (
+        'RegularQTPopup("Body", title="Instance Running")\n'
+        'TextOutputPopup("Text", title="FATAL ERROR")\n'
+        'ConfirmPopup("Sure?", title="Confirm Title", yes_text="Yep", no_text="Nope")\n'
+        'confirm(self, "Again?", title="Confirm Title 2", yes_text="Yes!", no_text="No!")\n'
+        'warn(self, "Careful", title="Warn Title")\n'
+        'title = "Bound Title"\n'
+        'RegularQTPopup("Bound body", title=title)\n'
+    )
+    root = _make_repo(tmp_path, source)
+    report = _scan(root)
+    raw_subjects = {f.subject for f in report.findings if f.rule == scanner.RULE_RAW_SINK}
+    expected = {
+        "Body", "Instance Running", "Text", "FATAL ERROR",
+        "Sure?", "Confirm Title", "Yep", "Nope",
+        "Again?", "Confirm Title 2", "Yes!", "No!",
+        "Careful", "Warn Title", "Bound body", "Bound Title",
+    }
+    assert expected <= raw_subjects, expected - raw_subjects
+
+
+def test_qfiledialog_positional_captions_and_filters_are_sinks(tmp_path):
+    source = (
+        'QFileDialog.getOpenFileName(self, "Select File", start, "Video files (*.mp4)")\n'
+        'QFileDialog.getSaveFileName(self, "Save File", start, "Video (*.mp4)")\n'
+        'QFileDialog.getOpenFileNames(self, "Select Files", start, "Images (*.png)")\n'
+        'QFileDialog.getExistingDirectory(self, "Pick Folder", "directory data")\n'
+    )
+    root = _make_repo(tmp_path, source)
+    report = _scan(root)
+    raw = {f.subject for f in report.findings if f.rule == scanner.RULE_RAW_SINK}
+    expected = {
+        "Select File", "Video files (*.mp4)", "Save File", "Video (*.mp4)",
+        "Select Files", "Images (*.png)", "Pick Folder",
+    }
+    assert expected <= raw, expected - raw
+    assert "directory data" not in raw, "getExistingDirectory's directory argument is data, not a caption/filter"
+
+
+def test_drawtext_overloads_select_text_not_trailing_rect_or_flags(tmp_path):
+    source = (
+        'text_var = "Hello 7"\n'
+        'trailing = "Not Text"\n'
+        'painter.drawText(point, "Hello 1")\n'
+        'painter.drawText(10, 20, "Hello 2")\n'
+        'painter.drawText(rect, flags, "Hello 3")\n'
+        'painter.drawText(rect, flags, "Hello 4", boundingRect)\n'
+        'painter.drawText(rect, "Hello 5", option)\n'
+        'painter.drawStaticText(point, "Hello 6")\n'
+        'painter.drawText(rect, flags, text_var, trailing)\n'
+    )
+    root = _make_repo(tmp_path, source)
+    report = _scan(root)
+    raw = {f.subject for f in report.findings if f.rule == scanner.RULE_RAW_SINK}
+    assert {f"Hello {index}" for index in range(1, 8)} <= raw, raw
+    assert "Not Text" not in raw, "the trailing bounding rect/flag argument was misread as text"
+
+
+def test_variable_bindings_constants_tuples_and_subscripts_are_resolved(tmp_path):
+    source = (
+        'module_msg = "Module Hello"\n'
+        'def run():\n'
+        '    msg = "Hello"\n'
+        '    NotificationOverlay(msg, self)\n'
+        '    widget.setText(msg)\n'
+        '    a, b = "First", "World"\n'
+        '    widget.setToolTip(b)\n'
+        '    values = ("Tuple Hello", "Tuple World")\n'
+        '    NotificationOverlay(values[1], self)\n'
+        '    table = {"k": "Dict Hello"}\n'
+        '    widget.setPlaceholderText(table["k"])\n'
+        '    widget.setText(module_msg)\n'
+        '    translated = i18n.translate("Known")\n'
+        '    widget.setText(translated)\n'
+    )
+    root = _make_repo(tmp_path, source, ru={"Known": "Известно"})
+    report = _scan(root)
+    raw = {f.subject for f in report.findings if f.rule == scanner.RULE_RAW_SINK}
+    assert {"Hello", "World", "Tuple World", "Dict Hello", "Module Hello"} <= raw, raw
+    assert "Known" not in raw, "a variable bound to a translated call must not be flagged raw"
+
+
+def test_format_and_percent_arguments_are_checked(tmp_path):
+    source = (
+        'NotificationOverlay("{}".format("Hello"), self)\n'
+        'widget.setText("Hello {}".format(name))\n'
+        'widget.setText("%s" % "World")\n'
+        'widget.setText("%s %s" % ("First", "Second"))\n'
+        'msg = "Bound"\n'
+        'widget.setText("{}".format(msg))\n'
+        'widget.setText("{}".format(i18n.translate("Known")))\n'
+    )
+    root = _make_repo(tmp_path, source, ru={"Known": "Известно"})
+    report = _scan(root)
+    raw = {f.subject for f in report.findings if f.rule == scanner.RULE_RAW_SINK}
+    assert {"Hello", "Hello {}", "World", "First", "Second", "Bound"} <= raw, raw
+    assert "Known" not in raw
+
+
+def test_helper_registry_scans_audit_a4_pools(tmp_path):
+    root = _make_repo(
+        tmp_path,
+        'widget.setText(i18n.translate("Known"))\n',
+        ru={"Known": "Известно"},
+        extra_files={
+            "src/render_jobs.py": (
+                'def failure_reason(error):\n'
+                '    return f"{error} failed; retry"\n'
+                'def state_text(state):\n'
+                '    return "Not yet started"\n'
+                '_SIGNAL_HOVER = {"SIGTERM": "stopped from outside the app"}\n'
+            ),
+            "src/ui/render/render_jobs.py": (
+                'def missing_input(jobs):\n'
+                '    return "a job has no input file"\n'
+            ),
+            "src/ui/render/render_failure.py": (
+                'def describe_exit(code):\n'
+                '    return f"the backend exited with code {code}"\n'
+                'def describe_failure(codes):\n'
+                '    return f"{codes} render processes failed"\n'
+                '_SIGNAL_WHY = {9: "the backend crashed"}\n'
+            ),
+            "src/ui/use_cases/startup.py": (
+                'def _format_yes_no(value):\n'
+                '    return "Yes" if value else "No"\n'
+                'def format_system_report():\n'
+                '    return ["System Information:", f"  OS: {value}"]\n'
+            ),
+            "src/models/ModelHandler.py": (
+                'ncnnInterpolateModels = {\n'
+                '    "RIFE 4.6 (Fastest Model)": ("rife",),\n'
+                '    "sudo_scene_detect": ("x",),\n'
+                '}\n'
+            ),
+            "src/ui/dialogs/queue_properties.py": (
+                'def format_boolean(value):\n'
+                '    return "Yes" if bool(value) else "No"\n'
+                'def format_duration(seconds):\n'
+                '    return f"{seconds:.2f}"\n'
+            ),
+        },
+    )
+    report = _scan(root)
+    helpers = [f for f in report.findings if f.rule == scanner.RULE_RAW_HELPER]
+    pairs = {(f.path, f.subject) for f in helpers}
+    expected = {
+        ("src/render_jobs.py", "{error} failed; retry"),
+        ("src/render_jobs.py", "Not yet started"),
+        ("src/render_jobs.py", "stopped from outside the app"),
+        ("src/ui/render/render_jobs.py", "a job has no input file"),
+        ("src/ui/render/render_failure.py", "the backend exited with code {code}"),
+        ("src/ui/render/render_failure.py", "{codes} render processes failed"),
+        ("src/ui/render/render_failure.py", "the backend crashed"),
+        ("src/ui/use_cases/startup.py", "Yes"),
+        ("src/ui/use_cases/startup.py", "No"),
+        ("src/ui/use_cases/startup.py", "System Information:"),
+        ("src/ui/use_cases/startup.py", "  OS: {value}"),
+        ("src/models/ModelHandler.py", "RIFE 4.6 (Fastest Model)"),
+        ("src/ui/dialogs/queue_properties.py", "Yes"),
+        ("src/ui/dialogs/queue_properties.py", "No"),
+    }
+    assert expected <= pairs, expected - pairs
+    assert ("src/models/ModelHandler.py", "sudo_scene_detect") not in pairs
+    assert ("src/ui/dialogs/queue_properties.py", "{seconds:.2f}") not in pairs
+
+
+def test_unregistered_helper_return_is_documented_boundary(tmp_path):
+    root = _make_repo(
+        tmp_path,
+        'widget.setText(i18n.translate("Known"))\n',
+        ru={"Known": "Известно"},
+        extra_files={"src/ui/other_helper.py": 'def other():\n    return "Raw prose"\n'},
+    )
+    report = _scan(root)
+    assert not [f for f in report.findings if f.path == "src/ui/other_helper.py"]
+    assert "does NOT resolve" in (scanner.__doc__ or "")
+    assert "helper/table registry" in (scanner.__doc__ or "")
+
+
 def test_data_shapes_logs_and_non_text_setters_are_not_flagged(tmp_path):
     source = (
         'Text(text="")\n'
@@ -334,11 +515,34 @@ def test_repository_baseline_holds_and_reports_meaningful_counts():
         f.rule == scanner.RULE_RAW_SINK and "NotificationOverlay" in f.snippet
         for f in report.findings
     ), "the scanner no longer sees raw NotificationOverlay toast sites"
-    # The checked-in baseline is real (not an empty pass) and every file is within its count.
+    # The checked-in baseline is real (not an empty pass) and every file's baseline count equals actual.
     assert report.allowlist.baseline, "the repository baseline is empty"
     assert sum(report.allowlist.baseline.values()) > 0
     for (rule, path), count in report.allowlist.baseline.items():
-        assert report.baseline_counts.get((rule, path), 0) <= count, (rule, path, count)
+        assert report.baseline_counts.get((rule, path), 0) == count, (rule, path, count)
+    assert report.to_dict()["baseline_mismatch"] == []
+    assert report.to_dict()["stale_allow"] == []
+    # D1 real raw dialog titles are in the findings.
+    raw_pairs = {(f.path, f.line, f.subject) for f in report.findings if f.rule == scanner.RULE_RAW_SINK}
+    assert ("REAL-Video-Enhancer.py", 1795, "Instance Running") in raw_pairs
+    assert ("src/Backendhandler.py", 48, "FATAL ERROR") in raw_pairs
+    # D2 QFileDialog captions on the real tree (keyword captions + resolved file filters) are findings.
+    caption_lines = {
+        f.line for f in report.findings
+        if f.path == "REAL-Video-Enhancer.py" and f.rule == scanner.RULE_RAW_SINK
+        and f.subject in {
+            "Select File", "Select Input Directory", "Select PyTorch Model", "Select NCNN Bin",
+            "Select NCNN Param", "Select Output Directory",
+        }
+    }
+    assert {1520, 1530, 1547, 1576, 1585, 1636} <= caption_lines, caption_lines
+    # D3 helper/table pools report findings (not silently absent).
+    helper_files = {f.path for f in report.findings if f.rule == scanner.RULE_RAW_HELPER}
+    assert {
+        "src/models/ModelHandler.py", "src/render_jobs.py", "src/ui/render/render_failure.py",
+        "src/ui/render/render_jobs.py", "src/ui/use_cases/startup.py",
+        "src/ui/dialogs/queue_properties.py",
+    } <= helper_files, helper_files
     # The known audit misses are present in the allowlist with reasons, not silently absent.
     allowed = {(f.rule, f.path, f.subject) for f, _entry in report.allowed_findings}
     assert (scanner.RULE_MISSING_KEY, "REAL-Video-Enhancer.py",
@@ -352,6 +556,10 @@ def test_repository_cli_check_and_json_report():
     report = _scan(ROOT)
     payload = report.to_dict()
     assert payload["ok"] is True
+    assert payload["baseline_mismatch"] == []
+    assert payload["stale_allow"] == []
+    assert payload["violations"] == []
     assert payload["files_scanned"] == report.files_scanned
     assert payload["counts_by_rule"]["raw-sink"] > 0
+    assert payload["counts_by_rule"]["raw-helper"] > 0
     json.dumps(payload)
