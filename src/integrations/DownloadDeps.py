@@ -559,6 +559,7 @@ class DownloadDependencies:
         install: bool = True,
         *,
         quiet: bool = False,
+        no_deps: bool = False,
     ):  # going to have to make this into a qt module pop up
         command = [
             PYTHON_EXECUTABLE_PATH,
@@ -579,6 +580,8 @@ class DownloadDependencies:
                 "--trusted-host",
                 "download.pytorch.org",
             ]
+            if no_deps:
+                command += ["--no-deps"]
         else:
             command += ["-y"]
         command += deps
@@ -722,13 +725,23 @@ class DownloadDependencies:
         return_codes = []
         match backend:
             case "ncnn":
-                deps += [
+                ncnn_packages = [
                     "rife-ncnn-vulkan-python-tntwise==1.4.5",
                     "upscale_ncnn_py==1.2.0",
                     "ncnn==1.0.20250916",
-                    "numpy==2.2.2",
                 ]
-                return_code = self.pip(deps, install)
+                if install:
+                    deps += ncnn_packages
+                    # `upscale_ncnn_py` and `ncnn` declare `opencv-python`, which overwrites the platform's
+                    # `opencv-python-headless` cv2 with a second OpenCV build (measured 2026-12-22: cv2 5.1
+                    # replaced 4.11 headless). The platform-independent list already provides cv2 (headless),
+                    # numpy and pillow, so resolve nothing extra here.
+                    return_code = self.pip(deps, True, no_deps=True)
+                else:
+                    # Uninstall only the ncnn packages. `numpy==2.2.2` is a platform-independent dependency
+                    # shared by every backend; removing it during ncnn uninstall broke numpy (and cv2/torch)
+                    # for the whole runtime (measured 2026-12-22).
+                    return_code = self.pip(ncnn_packages, False)
                 return_codes.append(return_code)
             case "torch":
                 deps += self._shared_torch_deps(torch_version, torch_backend)
