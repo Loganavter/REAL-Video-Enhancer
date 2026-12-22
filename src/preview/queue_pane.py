@@ -771,26 +771,16 @@ class QueuePaneController(QObject):
         return max(0.0, float(remembered))
 
     def _shutdown_decoder(self, decoder) -> None:
-        """Stop a queue decoder's worker loop, then close it on the GUI thread."""
+        """Stop a queue decoder's worker loop and close it safely.
+
+        Close on the decoder's own event loop FIRST, then quit and join that loop: the reverse order (`quit()` before
+        `close()`) left `VideoDecoder.close()` waiting on an event loop already told to exit whenever the pump took
+        longer than the join timeout - a GUI-thread deadlock (the preview decoder thread refactor, 2026-12-21).
+        """
         if decoder is None:
             return
         thread = getattr(decoder, "_rve_queue_thread", None)
         relay = getattr(decoder, "_rve_queue_relay", None)
-        if thread is not None:
-            # Stop the loop BEFORE close(): closing the PyAV container under a running pump is unsafe.
-            try:
-                thread.quit()
-            except Exception:
-                pass
-            try:
-                thread.wait(2000)
-            except Exception:
-                pass
-            try:
-                decoder._rve_queue_thread = None
-                decoder._rve_queue_relay = None
-            except Exception:
-                pass
         if relay is not None:
             try:
                 decoder.frame_ready.disconnect(relay.deliver)
@@ -804,6 +794,20 @@ class QueuePaneController(QObject):
             decoder.close()
         except Exception:
             pass
+        if thread is not None:
+            try:
+                thread.quit()
+            except Exception:
+                pass
+            try:
+                thread.wait(2000)
+            except Exception:
+                pass
+            try:
+                decoder._rve_queue_thread = None
+                decoder._rve_queue_relay = None
+            except Exception:
+                pass
 
     def _stop_queue_decoder(self) -> None:
         """Release the queue decoder: nothing decodes while the queue does not own the pane."""

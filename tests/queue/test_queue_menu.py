@@ -137,3 +137,16 @@ def test_no_entry_is_painted_red():
     assert red == [], f"rows painted red: {red}"
     assert entries["queue.cancel"].enabled is True
     assert entries["queue.remove"].enabled is False, "the rendering row is anchored: cancel it, do not remove it"
+
+
+def test_a_kebab_menu_entries_describe_the_explicit_row_not_the_selection():
+    """A "..." menu addresses the row it was opened for, even when another row is selected."""
+    from src.ui.tabs.ProcessTab import queue_menu_entries, queue_properties_target
+
+    queue = _Queue(["pending", "rendering"], selected=[0])
+    entries = queue_menu_entries(queue, row=1)
+    by_id = {entry.action_id: entry for entry in entries if getattr(entry, "action_id", None)}
+    assert by_id["queue.pause"].enabled is True, "the explicit rendering row is pausable"
+    assert by_id["queue.cancel"].enabled is True
+    assert by_id["queue.remove"].enabled is False, "the explicit rendering row is anchored"
+    assert queue_properties_target(queue, row=1)[1] == 1

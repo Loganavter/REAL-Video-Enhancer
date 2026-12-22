@@ -300,3 +300,57 @@ def test_a_refused_overwrite_question_leaves_the_tab_alone(qapp, monkeypatch):
         wired.host.deleteLater()
         for _ in range(4):
             qapp.processEvents()
+
+
+def test_run_uses_the_non_blocking_preview_stops(qapp):
+    """The render start must not park the GUI behind a tail/decoder `QThread.wait()`."""
+    module = _process_tab_module()
+    tab = object.__new__(module.ProcessTab)
+    calls: list[str] = []
+
+    class _Bridge:
+        def stop(self) -> None:
+            calls.append("sync")
+
+        def request_stop(self) -> None:
+            calls.append("async")
+
+    tab._tail_bridge = _Bridge()
+    tab._file_bridge = _Bridge()
+
+    class _Job:
+        def start(self, queue, *, confirm_overwrite: bool = True) -> None:
+            tab._stop_live_tail()
+            tab._stop_preview_playback()
+
+    tab._ensure_job = lambda: _Job()
+    tab.run(object(), confirm_overwrite=False)
+
+    assert calls == ["async", "async"], f"the start blocked on the joining stops: {calls}"
+    assert getattr(tab, "_preview_stops_async", False) is False
+
+
+def test_starting_discord_presence_runs_off_the_gui_thread(qapp, monkeypatch):
+    """The presence/network probe can block for seconds; the render start hands it to a daemon thread."""
+    import threading
+
+    module = _process_tab_module()
+    started = threading.Event()
+    threads: list[threading.Thread] = []
+    errors: list[str] = []
+
+    class _FakeRPC:
+        def start_discordRPC(self):
+            threads.append(threading.current_thread())
+            if threading.current_thread() is threading.main_thread():
+                errors.append("started on GUI thread")
+            started.set()
+
+    monkeypatch.setattr(module, "DiscordRPC", _FakeRPC)
+    tab = object.__new__(module.ProcessTab)
+    tab.settings = SimpleNamespace(settings={"discord_rich_presence": "True"})
+    tab.startDiscordRPC()
+
+    assert started.wait(2), "the presence thread never ran"
+    assert not errors, errors
+    assert threads and threads[0] is not threading.main_thread()

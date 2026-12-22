@@ -357,3 +357,47 @@ def test_a_window_that_moved_abandons_the_decode_it_queued(qapp):
         "a decode queued for a row that had scrolled away still spent a provider call")
     assert "D:/videos/arrived.mkv" in asked, "the row that arrived was never asked about"
     assert cache.cached("D:/videos/arrived.mkv")
+
+
+def test_the_preview_key_is_resolved_off_the_gui_thread(qapp, monkeypatch):
+    """The row's content key is two `stat` calls; add/refresh must never run them on the GUI thread.
+
+    A stalled stat on a mounted/network input froze the window during the add/refresh pass and again when the queue
+    tab was revealed on start. The key lookup runs on the preview pool and reports back through `key_resolved`; the
+    first paint carries the provider's frame unchanged.
+    """
+    from src.ui.queue.queue_previews import PREVIEW_PRIORITY_VISIBLE
+
+    gui_thread = threading.current_thread()
+    seen: list[threading.Thread] = []
+    done = threading.Event()
+    image = _image(0x22)
+
+    def provider(path):
+        if str(path) == "/videos/slow_key.mkv":
+            done.set()
+            return image
+        return None
+
+    original_preview_key = queue_previews.preview_key
+
+    def preview_key_on_pool(path, *, width, height):
+        # Record the thread that computes the key (and therefore runs the two os.stat calls) without replacing
+        # process-wide os.stat: pytest/PySide/linecache call it on the GUI thread too and would trip the assertion
+        # during reporting instead of testing queue_previews.
+        seen.append(threading.current_thread())
+        if threading.current_thread() is gui_thread:
+            raise AssertionError("preview_key ran on the GUI thread")
+        return original_preview_key(path, width=width, height=height)
+
+    monkeypatch.setattr(queue_previews, "preview_key", preview_key_on_pool)
+    table = _table(qapp)
+    table.set_thumb_provider(provider)
+    table.set_rows(["/videos/slow_key.mkv"])
+    assert done.wait(3), "the key task never asked for the frame off the GUI thread"
+    _drain(table, qapp)
+    assert seen, "the content key was never stat'ed"
+    assert all(thread is not gui_thread for thread in seen), "the preview key stat ran on the GUI thread"
+    row = table.row_at(0)
+    assert row is not None and row.thumbnail_frame() is image
+    assert table.thumbnail_cache().known_key("/videos/slow_key.mkv") is not None

@@ -4,6 +4,8 @@ import re
 import sys
 import platform
 from PySide6.QtCore import QDir
+
+
 def networkCheck(hostname="https://raw.githubusercontent.com", timeout: float = 1.0) -> bool:
     """Is there a usable network right now? A TCP connect, not an HTTP request.
 

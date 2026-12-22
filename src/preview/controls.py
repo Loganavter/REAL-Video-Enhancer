@@ -279,13 +279,12 @@ def glyph_ink(spec_id: str, parent: QWidget | None = None, *, variant: str | Non
     else:
         plate = _member_plate(variant) or behind
     ink = QColor(INK_ON_LIGHT) if plate.lightness() > 140 else QColor(INK_ON_DARK)
-    if variant == SOFT_BAR_MEMBER_VARIANT:
-        # The soft capsule's glyph is softer too: the same ink pulled a third of the way into its own plate, so the rest
-        # state reads calm instead of printing a black mark on a calm tile (user asked for softer colours at rest,
-        # measured 2026-12-09). The interaction states darken the plate under this ink, not the ink itself.
-        ink = QColor(round(ink.red() + (plate.red() - ink.red()) * 0.35),
-                     round(ink.green() + (plate.green() - ink.green()) * 0.35),
-                     round(ink.blue() + (plate.blue() - ink.blue()) * 0.35))
+    # The SOFT capsule's PLATE at rest is the calm one (`SOFT_BAR_MEMBER_VARIANT` in `actions`); its glyph is NOT
+    # softened. Pulling this ink 35% toward the plate made the view-mode glyphs paint #b2 on dark / #666 on light
+    # while the right capsule's zoom glyphs painted #fff / #1b1d21, and on the checked mode's lighter plate the grey
+    # stopped reading at all - the owner's 2026-12-22 "left controls half-blurry, right group crisp" screenshot
+    # (`.agent/reference/preview-left-controls-blur.png`). The full ink keeps identical stroke contrast on both
+    # capsules; the rest plate still carries the softness.
     return ink
 
 

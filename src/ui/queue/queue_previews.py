@@ -23,11 +23,12 @@ here. A widget module that imported ffmpeg at import time would drag it into eve
 from __future__ import annotations
 
 import os
+import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
+from PySide6.QtCore import QObject, QRunnable, QThread, QThreadPool, Signal
 
 from . import queue_trace
 
@@ -78,6 +79,8 @@ class _PreviewSignals(QObject):
     """The worker's hop back to the GUI thread: one signal, carrying the KEY it was asked about."""
 
     finished = Signal(object, object)
+    #: `(path, PreviewKey, frame)` from a key lookup task: the `stat` runs on the pool, never on the GUI thread.
+    key_finished = Signal(str, object, object)
 
 
 class _PreviewTask(QRunnable):
@@ -104,6 +107,60 @@ class _PreviewTask(QRunnable):
         cache.deliver(self._key, frame, self._generation)
 
 
+class _KeyTask(QRunnable):
+    """Resolve one path's content key (two `stat` calls) on the cache's pool, never on the GUI thread.
+
+    The queue's add/refresh path binds rows and asks for their content keys. `preview_key` touches the file system,
+    and on a mounted/network share that `stat` can block for seconds; running it here keeps the GUI event loop live
+    while the key and, for a row currently on screen, its frame are fetched on the worker.
+    """
+
+    def __init__(self, path: str, cache: "QueuePreviewCache", generation: int, priority: int):
+        super().__init__()
+        self._path = str(path)
+        self._cache = cache
+        self._generation = int(generation)
+        self._priority = int(priority)
+        self.setAutoDelete(True)
+
+    def run(self) -> None:
+        cache = self._cache
+        width, height = cache.size()
+        try:
+            key = preview_key(self._path, width=width, height=height)
+        except Exception:  # pragma: no cover - preview_key never raises, a hostile path double might
+            key = preview_key("", width=width, height=height)
+        with cache._lock:
+            if key in cache._frames:
+                frame = cache._frames[key]
+                cached = True
+            else:
+                frame = None
+                cached = False
+        if cached:
+            cache.deliver_key(self._path, key, frame)
+            return
+        if not cache.wants_path(self._path, self._generation):
+            cache.deliver_key(self._path, key, _ABANDONED)
+            return
+        if self._priority < PREVIEW_PRIORITY_VISIBLE:
+            # An overscan row: its key is worth resolving without spending a decode on a picture nobody sees yet.
+            frame = _KEY_ONLY
+        else:
+            frame = cache.frame_for(key, priority=self._priority)
+        cache.deliver_key(self._path, key, frame)
+
+
+class _KeyOnly:
+    """The sentinel a key-only lookup delivers: the key resolved, no provider call was made."""
+
+    def __repr__(self) -> str:  # pragma: no cover - debug spelling
+        return "<key-only>"
+
+
+_KEY_ONLY = _KeyOnly()
+
+
 class QueuePreviewCache(QObject):
     """Frames for the queue rows: content-keyed, bounded, decoded on this object's own pool.
 
@@ -118,6 +175,8 @@ class QueuePreviewCache(QObject):
     #: `(PreviewKey, frame)` - the KEY spelling. A row must compare it with `key(path)` before painting, so a late
     #: arrival for a recycled row (or for a file replaced on disk) is dropped instead of painted over another file.
     key_ready = Signal(object, object)
+    #: `(PreviewKey)` - a path's content key was resolved off the GUI thread; the table may now ask for its frame.
+    key_resolved = Signal(object)
 
     def __init__(self, capacity: int = PREVIEW_CACHE_CAPACITY, *, threads: int = PREVIEW_POOL_THREADS,
                  size: tuple[int, int] = (64, 36), parent: QObject | None = None):
@@ -128,11 +187,19 @@ class QueuePreviewCache(QObject):
         self._frames: "OrderedDict[PreviewKey, Any]" = OrderedDict()
         self._pending: set[PreviewKey] = set()
         self._window: set[PreviewKey] = set()
+        #: Paths whose content key is known (`stat` already done off the GUI), and paths with a key lookup in flight.
+        self._known: dict[str, PreviewKey] = {}
+        self._pending_paths: set[str] = set()
+        #: The window's PATHS: a key lookup in flight is still wanted while its path is on screen.
+        self._window_paths: set[str] = set()
         self._generation = 0
+        # The pool reads the key/frame state from its workers while the GUI writes it; one lock covers both.
+        self._lock = threading.RLock()
         self._signals = _PreviewSignals()
         # Emitted from a pool thread; the receiver lives on the GUI thread, so Qt queues the call there and no widget
         # is ever touched by the decoder.
         self._signals.finished.connect(self._on_finished)
+        self._signals.key_finished.connect(self._on_key_finished)
         # The cache's OWN pool, never the process-wide one: a folder's previews must not take the app's workers.
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(max(1, int(threads)))
@@ -162,9 +229,16 @@ class QueuePreviewCache(QObject):
 
     def cached(self, path: Any) -> bool:
         """Whether this path's CURRENT content has an answer already (a frame, or a recorded miss)."""
-        return self.key(path) in self._frames
+        with self._lock:
+            return self.key(path) in self._frames
 
     # -- the window ---------------------------------------------------------------------------------
+
+    def _gui_thread(self) -> bool:
+        try:
+            return QThread.currentThread() is self.thread()
+        except Exception:  # pragma: no cover - a torn-down cache
+            return False
 
     def begin_window(self, paths: Iterable[Any], *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> None:
         """Declare the rows on screen: decodes queued for anything else are abandoned before they run.
@@ -177,26 +251,78 @@ class QueuePreviewCache(QObject):
         otherwise be asked for twice, and the task's own completion (a frame or an abandon) is what clears it.
         """
         keys = {self.key(path) for path in paths if str(path or "")}
-        self._window = keys
-        self._generation += 1
+        with self._lock:
+            self._window = keys
+            self._window_paths = {str(path or "") for path in paths if str(path or "")}
+            self._generation += 1
 
-    def begin_window_keys(self, keys: Iterable[Any], *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> None:
+    def begin_window_keys(self, keys: Iterable[Any], *, priority: int = PREVIEW_PRIORITY_VISIBLE,
+                          paths: Iterable[Any] | None = None) -> None:
         """`begin_window` for a caller that has the KEYS already.
 
         The window is built from keys by whoever just looked each row up once; re-deriving them from paths here would
         stat every visible file a second time for the same answer (measured 2026-12-10: a 24-row window asked 232
-        content keys per scroll event, most of them repeats).
+        content keys per scroll event, most of them repeats). `paths` carries the rows whose key is still resolving on
+        the pool; a key lookup is wanted while its path is in this window.
         """
-        self._window = {key for key in keys if key is not None}
-        self._generation += 1
+        result = {key for key in keys if key is not None}
+        if paths is None:
+            window_paths = {key.path for key in result if getattr(key, "path", "")}
+        else:
+            window_paths = {str(path or "") for path in paths if str(path or "")}
+        with self._lock:
+            self._window = result
+            self._window_paths = window_paths
+            self._generation += 1
+
+    def known_key(self, path: Any) -> Any:
+        """The already-resolved content key for `path`, or `None` (never touches the file system)."""
+        with self._lock:
+            return self._known.get(str(path or ""))
+
+    def request_key_for_path(self, path: Any, *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> Any:
+        """Resolve `path`'s content key on the pool; answer a known key immediately, else `None` without blocking.
+
+        The GUI thread never calls `stat`: a new path starts a `_KeyTask` on the cache's own pool and the table is
+        told through `key_resolved` when it lands. A second ask while the first is in flight is a no-op.
+        """
+        name = str(path or "")
+        if not name:
+            return None
+        with self._lock:
+            known = self._known.get(name)
+            if known is not None:
+                return known
+            if self._provider is None:
+                return None
+            if name in self._pending_paths:
+                return None
+            self._pending_paths.add(name)
+            generation = self._generation
+        self._pool.start(_KeyTask(name, self, generation, int(priority)), int(priority))
+        return None
+
+    def wants_path(self, path: str, generation: int) -> bool:
+        """Whether a key lookup for `path` is still worth running (its own window is current or it is in the new one)."""
+        with self._lock:
+            return int(generation) == self._generation or str(path or "") in self._window_paths
 
     def frame_for(self, key: Any, *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> Any:
         """The cached frame for an already-computed key; asks the provider once when this content is unknown."""
         if key is None or self._provider is None:
             return None
-        if key in self._frames:
-            self._frames.move_to_end(key)
-            return self._frames[key]
+        with self._lock:
+            if key in self._frames:
+                self._frames.move_to_end(key)
+                return self._frames[key]
+        if not self._gui_thread():
+            # Called from the key lookup worker: decode inline and hand the result back through `key_finished`, so a
+            # row's first look still asks the provider exactly once and the GUI never waits for either call.
+            provider = self._provider
+            try:
+                return provider(key.path)
+            except Exception:  # pragma: no cover - a provider double that raises is a miss, not a broken queue
+                return None
         self.request_key(key, priority=priority)
         return None
 
@@ -210,30 +336,35 @@ class QueuePreviewCache(QObject):
         """
         if key is None:
             return None
-        if key in self._frames:
-            self._frames.move_to_end(key)
-            return self._frames[key]
+        with self._lock:
+            if key in self._frames:
+                self._frames.move_to_end(key)
+                return self._frames[key]
         return None
 
     def request_key(self, key: Any, *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> None:
         """Start one decode for an already-computed key (no lookup, no stat)."""
         if key is None or self._provider is None:
             return
-        if key in self._frames or key in self._pending:
-            return
-        self._pending.add(key)
+        with self._lock:
+            if key in self._frames or key in self._pending:
+                return
+            self._pending.add(key)
+            generation = self._generation
         queue_trace.count("decodes")
-        self._pool.start(_PreviewTask(key, self._provider, self, self._generation), int(priority))
+        self._pool.start(_PreviewTask(key, self._provider, self, generation), int(priority))
 
     def wants(self, key: PreviewKey, generation: int) -> bool:
         """Whether a queued decode is still worth running (its own window is current, or it is in the new one)."""
-        if key in self._frames:
-            return False
-        return int(generation) == self._generation or key in self._window
+        with self._lock:
+            if key in self._frames:
+                return False
+            return int(generation) == self._generation or key in self._window
 
     def window(self) -> set[PreviewKey]:
         """The keys of the rows the last `begin_window` declared (a test reads this)."""
-        return set(self._window)
+        with self._lock:
+            return set(self._window)
 
     # -- the frames ---------------------------------------------------------------------------------
 
@@ -242,6 +373,12 @@ class QueuePreviewCache(QObject):
         name = str(path or "")
         if not name or self._provider is None:
             return None
+        with self._lock:
+            if name in self._pending_paths:
+                return None                  # a key+frame lookup for this path is already in flight
+            known = self._known.get(name)
+        if known is not None:
+            return self.frame_for(known, priority=priority)
         return self.frame_for(self.key(name), priority=priority)
 
     def request(self, path: Any, *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> None:
@@ -254,13 +391,19 @@ class QueuePreviewCache(QObject):
     def forget(self, path: Any) -> None:
         """Drop this path's cached answer (its next look asks again)."""
         key = self.key(path)
-        self._frames.pop(key, None)
+        with self._lock:
+            self._frames.pop(key, None)
+            self._known.pop(str(path or ""), None)
 
     def clear(self) -> None:
         """Drop every cached frame and every in-flight marker (a queue cleared, a provider replaced)."""
-        self._frames.clear()
-        self._pending.clear()
-        self._generation += 1
+        with self._lock:
+            self._frames.clear()
+            self._pending.clear()
+            self._known.clear()
+            self._pending_paths.clear()
+            self._window_paths.clear()
+            self._generation += 1
 
     # -- the pool thread's side ---------------------------------------------------------------------
 
@@ -272,19 +415,48 @@ class QueuePreviewCache(QObject):
         """A queued decode was dropped: say so on the GUI thread, so the key can be asked about again later."""
         self._signals.finished.emit(key, _ABANDONED)
 
+    def deliver_key(self, path: str, key: PreviewKey, frame: Any) -> None:
+        """Hand a resolved key (and its visible-lane frame, or a key-only marker) to the GUI thread."""
+        self._signals.key_finished.emit(str(path), key, frame)
+
+    def _on_key_finished(self, path: str, key: Any, frame: Any) -> None:
+        if not isinstance(key, PreviewKey):  # pragma: no cover - the signal is typed by construction
+            return
+        with self._lock:
+            self._pending_paths.discard(str(path))
+            self._known[str(path)] = key
+            if frame is _ABANDONED:
+                queue_trace.count("dropped")
+                return
+            if frame is not _KEY_ONLY:
+                self._frames[key] = frame
+                queue_trace.count("landed")
+                self._frames.move_to_end(key)
+                while len(self._frames) > self._capacity:
+                    self._frames.popitem(last=False)
+                emit_frame = True
+            else:
+                emit_frame = False
+        if emit_frame:
+            # A key task has no entry in `_pending`; dropping it here keeps the old in-flight bookkeeping honest.
+            self.frame_ready.emit(key.path, frame)
+            self.key_ready.emit(key, frame)
+        self.key_resolved.emit(key)
+
     def _on_finished(self, key: Any, frame: Any) -> None:
         if not isinstance(key, PreviewKey):  # pragma: no cover - the signal is typed by construction
             return
-        self._pending.discard(key)
-        if frame is _ABANDONED:
-            # A decode whose row left the window before it started: free, and the trace says so.
-            queue_trace.count("dropped")
-            return
-        self._frames[key] = frame
-        queue_trace.count("landed")
-        self._frames.move_to_end(key)
-        while len(self._frames) > self._capacity:
-            self._frames.popitem(last=False)
+        with self._lock:
+            self._pending.discard(key)
+            if frame is _ABANDONED:
+                # A decode whose row left the window before it started: free, and the trace says so.
+                queue_trace.count("dropped")
+                return
+            self._frames[key] = frame
+            queue_trace.count("landed")
+            self._frames.move_to_end(key)
+            while len(self._frames) > self._capacity:
+                self._frames.popitem(last=False)
         self.frame_ready.emit(key.path, frame)
         self.key_ready.emit(key, frame)
 

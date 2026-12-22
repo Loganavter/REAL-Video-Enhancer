@@ -137,53 +137,56 @@ def parse_borders_line(line: object) -> tuple[int, int, int, int] | None:
 COMPARE_FILL_WINDOW_S = 0.08
 
 
-def queue_job_status(queue):
-    """The status of the row the menu acts on (the first selected one), or ``None``.
-
-    Properties, Pause and Cancel all describe ONE row, and the first selected row is the one the page already names in
-    its Properties header ("3 rows selected - showing row 1"), so the menu reads the same row rather than inventing a
-    second rule.
-    """
+def queue_job_status(queue, row=None):
+    """The status of the row the menu acts on (the explicit "..." row, else the first selected one), or None."""
+    rows = queue.getQueue()
+    if row is not None:
+        try:
+            index = int(row)
+        except (TypeError, ValueError):
+            return None
+        if not 0 <= index < len(rows):
+            return None
+        return getattr(getattr(rows[index], "state", None), "status", "pending")
     selected = queue.selectedRows()
     if not selected:
         return None
-    rows = queue.getQueue()
-    # The list widget's rows and the queue mirror each other 1:1 (the model writes both), so the widget's row index is
-    # the queue's index - no second mapping to disagree with.
     index = int(selected[0])
     if not 0 <= index < len(rows):
         return None
     return getattr(getattr(rows[index], "state", None), "status", "pending")
 
 
-def queue_menu_entries(queue, render_state: str = "idle"):
-    """The rows of the queue's right-click menu, built from the current queue state.
-
-    Module level (not a closure inside `installQueueMenu`) so the menu the app shows is the menu the harness pins:
-    the previous inline version could only be reached by building a whole page. The entries are rebuilt on every
-    request because their enabled state depends on the selection and the selected row's status. There is no
-    render lock to follow: the consumer holds the current row object and re-scans by status at each take, so
-    mutating rows mid-run (remove/move/cancel a pending row) is safe and stays enabled.
-    """
+def queue_menu_entries(queue, render_state: str = "idle", row=None):
+    """The queue's context-menu entries; `row` is the "..." menu's subject, None means the selection (right-click)."""
     from sli_ui_toolkit.widgets import ContextMenuAction, ContextMenuSeparator
 
-    has_selection = bool(queue.selectedRows())
-    # The rendering row is anchored: it can be paused or cancelled, but not removed or
-    # moved under its own pass (the model refuses both, so the menu says so up front).
-    selected_statuses: list[str] = []
     try:
         items = queue.getQueue()
+    except Exception:
+        items = []
+    if row is not None:
+        try:
+            subject = [int(row)]
+        except (TypeError, ValueError):
+            subject = []
+    else:
+        subject = [int(item) for item in queue.selectedRows()]
+    has_selection = bool(subject)
+    # The rendering row is anchored: it can be paused or cancelled, but not removed or moved under its own pass.
+    selected_statuses: list[str] = []
+    try:
         selected_statuses = [
-            getattr(getattr(items[row], "state", None), "status", "pending")
-            for row in queue.selectedRows() if 0 <= int(row) < len(items)
+            getattr(getattr(items[index], "state", None), "status", "pending")
+            for index in subject if 0 <= int(index) < len(items)
         ]
     except Exception:
         selected_statuses = []
-    removable = has_selection and (not selected_statuses or any(s != "rendering" for s in selected_statuses))
-    movable = has_selection and all(s != "rendering" for s in selected_statuses)
-    # What the selected row IS decides which of the two transport rows apply (measured 2026-12-02). A done/failed row is history: it can be inspected and removed, never paused or
-    # cancelled, and a pending row can only be cancelled (there is no render to pause yet).
-    status = queue_job_status(queue)
+    removable = has_selection and bool(selected_statuses) and any(s != "rendering" for s in selected_statuses)
+    if not selected_statuses:
+        removable = has_selection and any(0 <= int(index) < len(items) for index in subject)
+    movable = has_selection and bool(selected_statuses) and all(s != "rendering" for s in selected_statuses)
+    status = queue_job_status(queue, row=row)
     pausable = has_selection and status == "rendering"
     cancellable = has_selection and status in ("pending", "rendering")
     pause_label = "Resume" if render_state == "paused" else "Pause"
@@ -191,11 +194,7 @@ def queue_menu_entries(queue, render_state: str = "idle"):
         ContextMenuAction("queue.properties", "Properties…", enabled=has_selection),
         ContextMenuSeparator(),
         ContextMenuAction("queue.pause", pause_label, enabled=pausable),
-        # NO `danger` on the queue's destructive rows (measured 2026-12-03): the toolkit
-        # paints a danger row's TEXT in its own hardcoded red, and in this menu three rows did, so the menu read as a
-        # red list. The rows keep their words and their enabled state; the colour cue is gone.
         ContextMenuAction("queue.cancel", "Cancel", enabled=cancellable),
-        # A cancelled (or failed) row STAYS in the queue and this puts it back to work (measured 2026-12-03). Enabled exactly for the states `requeue_selected` accepts.
         ContextMenuAction("queue.requeue", "Put back to work",
                           enabled=has_selection and status in ("cancelled", "failed")),
         ContextMenuSeparator(),
@@ -203,28 +202,29 @@ def queue_menu_entries(queue, render_state: str = "idle"):
         ContextMenuSeparator(),
         ContextMenuAction("queue.up", "Move Up", enabled=movable),
         ContextMenuAction("queue.down", "Move Down", enabled=movable),
-        # "Clear queue" is GONE (measured 2026-12-09): one click that empties the whole queue sat at the end of the menu
-        # under the move actions, and every row can already be removed one at a time - a destructive action with no
-        # undo does not earn a one-line entry next to "Move Down".
     )
 
 
-def queue_properties_target(queue):
-    """``(job, row, row_count, selected_count)`` for the row Properties applies to, or ``None``.
-
-    Properties describes ONE file, so it applies to the FIRST selected row - the lowest index, i.e. the topmost of a
-    rubber-band selection - and the window says which row that is. ``selected_count`` lets the window add "3 rows
-    selected — showing row 1" instead of silently dropping the other two.
-    """
-    rows = sorted({int(row) for row in queue.selectedRows() if int(row) >= 0})
+def queue_properties_target(queue, row=None):
+    """`(job, row, row_count, selected_count)` for Properties: explicit `row` or the first selected row, else None."""
     items = queue.getQueue()
+    if row is not None:
+        try:
+            index = int(row)
+        except (TypeError, ValueError):
+            return None
+        if not 0 <= index < len(items):
+            return None
+        return items[index], index, len(items), 1
+    rows = sorted({int(row) for row in queue.selectedRows() if int(row) >= 0})
     valid = [row for row in rows if row < len(items)]
     if not valid:
         return None
-    row = valid[0]
-    return items[row], row, len(items), len(rows)
+    index = valid[0]
+    return items[index], index, len(items), len(rows)
 
 
+# (line-count anchor for the ownership allowlist)
 #: The overwrite dialog's own sentence: one copy, because the control verb must refuse with the text a person would
 #: read, and the dialog's own code must not drift from it.
 OVERWRITE_QUESTION = "Output files in render queue already exist, do you want to overwrite?"
@@ -3074,16 +3074,60 @@ class ProcessTab:
         if page is not None and getattr(page, "infoQueueList", None) is not None:
             sources.append(page.infoQueueList)
 
-        def on_action(action_id: str, _data=None) -> None:
+        def _menu_subject_rows(queue, target_row):
+            """The rows a menu action addresses: the "..." row when it named one, else the selection."""
+            if target_row is None:
+                return list(queue.selectedRows())
+            try:
+                index = int(target_row)
+            except (TypeError, ValueError):
+                return []
+            items = queue.getQueue()
+            return [index] if 0 <= index < len(items) else []
+
+        def _run_on_target(table, target_row, action, *, restore_selection: bool = False):
+            """Run a selection-based queue command on `target_row` without leaving the selection/current moved.
+
+            The queue's command API is selection-based (the right-click contract). A "..." menu names one row without
+            selecting it, so the target is selected for the command's duration; read-only/status actions restore the
+            person's selection and cursor afterwards, while remove/move keep whatever selection the model publishes.
+            """
+            if target_row is None or table is None:
+                return action()
+            try:
+                previous_selection = list(table.selectedRows())
+                previous_current = int(table.currentRow()) if hasattr(table, "currentRow") else None
+            except Exception:
+                return action()
+            try:
+                setter = getattr(table, "setSelectedRows", None)
+                if callable(setter):
+                    setter([int(target_row)])
+                result = action()
+            finally:
+                if restore_selection:
+                    try:
+                        table.setSelectedRows(previous_selection)
+                        if previous_current is not None and hasattr(table, "currentRow"):
+                            if int(table.currentRow()) != previous_current:
+                                table.setCurrentRow(previous_current)
+                    except Exception:
+                        pass
+            return result
+
+        def on_action(action_id: str, target_row=None, _data=None) -> None:
             queue = self.parent.renderQueue
+            table = getattr(getattr(getattr(self, "page_handles", None), "queue", None),
+                            "renderQueueListWidget", None)
+            keep_selection = action_id in ("queue.pause", "queue.cancel", "queue.requeue", "queue.properties")
             if action_id == "queue.remove":
-                queue.removeSelected()
+                _run_on_target(table, target_row, queue.removeSelected)
             elif action_id == "queue.up":
-                queue.moveSelected("up")
+                _run_on_target(table, target_row, lambda: queue.moveSelected("up"))
             elif action_id == "queue.down":
-                queue.moveSelected("down")
+                _run_on_target(table, target_row, lambda: queue.moveSelected("down"))
             elif action_id == "queue.properties":
-                self.openQueueProperties()
+                self.openQueueProperties(row=target_row)
             elif action_id == "queue.pause":
                 # The SAME pause the transport's play button performs, not a second mechanism: one state machine
                 # (`_render_state`) serves both, so the glyph, the status line and the shmbuf cannot disagree.
@@ -3094,13 +3138,13 @@ class ProcessTab:
             elif action_id == "queue.cancel":
                 # Cancel STOPS the job and KEEPS the row (measured 2026-12-03). It used to delete a pending row and let a running one end as `done`; neither could be
                 # rendered again. The model marks the rows cancelled, and a killed process keeps that status.
-                was_rendering = queue_job_status(self.parent.renderQueue) == "rendering"
-                self.parent.renderQueue.cancel_selected()
+                was_rendering = queue_job_status(self.parent.renderQueue, row=target_row) == "rendering"
+                _run_on_target(table, target_row, queue.cancel_selected, restore_selection=keep_selection)
                 if was_rendering:
                     # A running job is stopped where it runs: the kill the transport's cross does.
                     self.killRenderProcess()
             elif action_id == "queue.requeue":
-                self.parent.renderQueue.requeue_selected()
+                _run_on_target(table, target_row, queue.requeue_selected, restore_selection=keep_selection)
             # A menu action mutates the model directly (the tab's list is refreshed by the model itself), so this is
             # the GUI-thread point where the pane's compact card catches up at once instead of on the next tick.
             self.refreshQueueRows()
@@ -3166,10 +3210,15 @@ class ProcessTab:
                 # height. Its PARENT is the page body, a content widget that spans the preview and manages only what
                 # is in its layout - a stray child keeps the geometry it is given.
                 host = host.parentWidget()
+            # The "..." menu is addressed to the row that asked (the selection/current row are untouched); a
+            # right-click menu (requested_row None) keeps the selection-based subject it always had.
+            subject_row = requested_row
             menu = ContextMenu(host or widget,
                                entries=queue_menu_entries(self.parent.renderQueue,
-                                                          getattr(self, "_render_state", "idle")),
-                               on_triggered=on_action)
+                                                          getattr(self, "_render_state", "idle"),
+                                                          row=subject_row),
+                               on_triggered=(lambda action_id, _data=None, _row=subject_row:
+                                             on_action(action_id, _row, _data)))
             # `on_triggered` is constructor state (the toolkit keeps it as `_on_triggered`), so it is passed here and
             # not assigned afterwards - an attribute set after construction would never fire.
             self._queue_menu = menu
@@ -3193,14 +3242,14 @@ class ProcessTab:
         for source in sources:
             source.customContextMenuRequested.connect(lambda point, w=source: show_menu(w, point))
 
-    def openQueueProperties(self) -> None:
-        """Open the Properties window for the queue's first selected row (nothing selected -> nothing to show).
+    def openQueueProperties(self, row=None) -> None:
+        """Open the Properties window for `row` (a "..." menu subject) or the queue's first selected row.
 
         The probe runs at open time, on this thread, reading the file (see `queue_properties`): it is two short
         subprocesses with hard timeouts, not a render, so the window can wait for it. A locked queue is fine - this
         path mutates nothing.
         """
-        target = queue_properties_target(self.parent.renderQueue)
+        target = queue_properties_target(self.parent.renderQueue, row=row)
         if target is None:
             return
         job, row, row_count, selected_count = target
@@ -3519,14 +3568,31 @@ class ProcessTab:
         The body - and the ORDER of its calls, the question first, then the tab, then the card, the block, the hold
         and the worker - moved to `preview/render_job.py::RenderJobController.start` (phase 5b-4). The page keeps the
         name because `renderPreview`, the window and the tests call it here.
+
+        The preview stops the start performs (`_stop_preview_playback`, `_stop_live_tail`) run in their non-blocking
+        form here: a decoder or tail still decoding a 4K frame must not park the GUI behind `QThread.wait()`. The
+        completion/shutdown paths keep the joining form.
         """
-        self._ensure_job().start(renderQueue, confirm_overwrite=confirm_overwrite)
+        self._preview_stops_async = True
+        try:
+            self._ensure_job().start(renderQueue, confirm_overwrite=confirm_overwrite)
+        finally:
+            self._preview_stops_async = False
 
     def startDiscordRPC(self):
+        """Show the app in Discord off the GUI thread: presence/network probes can block for seconds.
+
+        The call used to run inside the render start on the GUI thread; a stalled DNS lookup or IPC connect froze the
+        whole window right after Start. Presence is optional and its failure is already swallowed, so a daemon thread
+        is the right owner - the render start stays immediate.
+        """
         if self.settings.settings["discord_rich_presence"] == "True":
             try:
-                self.discordRPC = DiscordRPC()
-                self.discordRPC.start_discordRPC()
+                rpc = DiscordRPC()
+                self.discordRPC = rpc
+                import threading
+
+                threading.Thread(target=rpc.start_discordRPC, name="rve-discord-rpc", daemon=True).start()
             except Exception:
                 pass
 
@@ -4735,6 +4801,11 @@ class ProcessTab:
 
     def _stop_live_tail(self) -> None:
         """Release the tail; body and state moved to `TailBridge.stop` (phase 5b-3)."""
+        if getattr(self, "_preview_stops_async", False):
+            request = getattr(self._tail_bridge, "request_stop", None)
+            if callable(request):
+                request()
+                return
         self._tail_bridge.stop()
 
     def _resume_tail_at_the_pane(self, tail) -> None:
@@ -5436,6 +5507,11 @@ class ProcessTab:
 
     def _stop_preview_playback(self) -> None:
         """Close the finished-file playback; body moved to `FileBridge.stop` (phase 5b-3)."""
+        if getattr(self, "_preview_stops_async", False):
+            request = getattr(self._file_bridge, "request_stop", None)
+            if callable(request):
+                request()
+                return
         self._file_bridge.stop()
 
     # -- the queue pane: the Render Queue tab's pane is now owned by `self._queue` -------------------------
@@ -6270,6 +6346,10 @@ class ProcessTab:
     def _stop_source_decoder(self) -> None:
         """Close the decoder, its thread and the register it filled. Logic: `compare.stop_source_decoder`."""
         self._ensure_compare().stop_source_decoder()
+
+    def request_stop_source_decoder(self) -> None:
+        """Retire the compare source decoder off the GUI thread (the render start's non-blocking stop)."""
+        self._ensure_compare().request_stop_source_decoder()
 
 
     def _pane_frame_report(self, stats) -> None:

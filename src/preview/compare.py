@@ -544,6 +544,63 @@ class CompareController(QObject):
         except Exception:
             pass                # a harness double may not carry the field
 
+    def request_stop_source_decoder(self) -> None:
+        """Retire the source decoder WITHOUT waiting on its thread (render start / refresh non-blocking path).
+
+        The GUI state (register, fill marker, path, decoder field) is settled at once, the decoder's signal path is
+        disconnected here, and the blocking close/quit/join runs on a background daemon. The close is ordered BEFORE
+        `quit()` there: `VideoDecoder.close()` hops onto the decoder's event loop, which a quit-first order has
+        already told to exit - the old order could block the GUI forever.
+        """
+        register = self._source_register
+        if register is not None:
+            register.clear()
+        self._source_fill_pending = None
+        self._source_decoder_path = None
+        thread = self._source_thread
+        self._source_thread = None
+        decoder = self._source_decoder
+        self._source_decoder = None
+        if decoder is not None:
+            try:
+                decoder.frame_ready.disconnect()
+            except Exception:
+                pass
+            try:
+                decoder.error.disconnect()
+            except Exception:
+                pass
+        self._compare_relay = None
+        if thread is None and decoder is None:
+            return
+        import threading
+
+        def retire() -> None:
+            if decoder is not None:
+                try:
+                    decoder.close()
+                except Exception:
+                    pass
+            elif thread is not None:
+                pass
+            if thread is not None:
+                try:
+                    thread.quit()
+                    thread.wait(2000)
+                except Exception:
+                    pass
+        retained = getattr(self, "_retired_source_workers", None)
+        if retained is None:
+            retained = self._retired_source_workers = []
+        if thread is not None:
+            retained.append(thread)
+        if decoder is not None:
+            retained.append(decoder)
+        try:
+            threading.Thread(target=retire, name="rve-compare-stop", daemon=True).start()
+        except Exception:  # pragma: no cover
+            retire()
+
     def stop_source_decoder(self) -> None:
         """Close the decoder, its thread and the pictures it produced; safe twice, and safe before the first open."""
         # The register belongs to that decoder: keeping pictures from it after it is closed would show a frame of a file
@@ -553,12 +610,6 @@ class CompareController(QObject):
             register.clear()
         self._source_fill_pending = None
         self._source_decoder_path = None
-        thread = self._source_thread
-        if thread is not None:
-            # Stop the loop FIRST: `close()` under a running pump would pull the container out from under a decode.
-            thread.quit()
-            thread.wait(2000)
-            self._source_thread = None
         decoder = self._source_decoder
         if decoder is not None:
             try:
@@ -567,10 +618,17 @@ class CompareController(QObject):
                 pass
             self._compare_relay = None
             try:
+                # Close BEFORE quitting the loop: `VideoDecoder.close()` invokes onto that loop and would wait forever
+                # behind a `quit()` whose event loop has already been told to exit.
                 decoder.close()
             except Exception:
                 pass
             self._source_decoder = None
+        thread = self._source_thread
+        if thread is not None:
+            thread.quit()
+            thread.wait(2000)
+            self._source_thread = None
 
     # -- the press ticket: one record per press, cleared when the job or the answer closes it -------------
 
