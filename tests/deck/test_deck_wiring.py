@@ -536,6 +536,57 @@ def test_quality_preset_row_is_a_typed_handle_and_hides_in_the_real_page(qapp, m
     assert page.qualityPresetRow.isHidden() is False
 
 
+def test_quality_preset_visibility_change_settles_open_panel_before_paint(qapp, monkeypatch):
+    """Switching SPAN -> Compact must not leave a squeezed frame: the open panel/deck settle in the same call."""
+    from src.ui.tabs.SettingsTab import apply_quality_preset_applicability
+
+    page = _build(qapp)
+    _show(page, qapp)
+    page.pipelineDeck.set_animated(False)
+    monkeypatch.setattr("src.models.ModelHandler.model_facts",
+                        lambda kind, name, backend: types.SimpleNamespace(
+                            arch="SPAN" if name == "SPAN model" else "Compact",
+                            architecture="SPAN" if name == "SPAN model" else ""))
+    monkeypatch.setattr("src.ui.system.GPUDetect.int8_body_available",
+                        lambda: (True, "compute capability 8.9"))
+    page.backendComboBox.clear()
+    page.backendComboBox.addItem("pytorch (cuda)")
+    page.upscaleModelComboBox.clear()
+    page.upscaleModelComboBox.addItem("Compact model")
+    page.upscaleCheckBox.setChecked(True)
+    page.pipelineDeck.open("upscale")
+    for _ in range(8):
+        qapp.processEvents()
+    tile = page.pipelineDeck.tile("upscale")
+    panel = tile.panel()
+    import_w = page.selectPytorchCustomModel
+    settled_height = import_w.height()
+    assert settled_height >= 24, settled_height
+    parent = types.SimpleNamespace(
+        page_handles=types.SimpleNamespace(
+            general=page._handles,
+            advanced=types.SimpleNamespace(
+                tilingCheckBox=types.SimpleNamespace(isChecked=lambda: False)
+            ),
+        )
+    )
+    settings = types.SimpleNamespace(settings={"quality_preset": "best"},
+                                     writeSetting=lambda key, value: settings.settings.__setitem__(key, value))
+
+    page.upscaleModelComboBox.clear()
+    page.upscaleModelComboBox.addItem("SPAN model")
+    apply_quality_preset_applicability(parent, settings)
+    assert page.qualityPresetRow.isHidden() is True
+    assert panel.height() == panel.sizeHint().height()
+
+    page.upscaleModelComboBox.clear()
+    page.upscaleModelComboBox.addItem("Compact model")
+    apply_quality_preset_applicability(parent, settings)
+    assert page.qualityPresetRow.isHidden() is False
+    assert panel.height() == panel.sizeHint().height(), "panel kept its old (hidden-row) height for a frame"
+    assert import_w.height() == settled_height, "the card rows stayed squeezed until the next event turn"
+
+
 def test_the_row_under_the_deck_moves_with_it_in_the_same_turn(qapp):
     """The "Add to Render Queue" row must not stay where the GRID ended once the deck has changed height.
 
