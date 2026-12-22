@@ -110,6 +110,19 @@ def test_the_probe_reads_width_depth_and_scale_from_the_weights(feat, inner, sca
     assert compact_shape(_state(feat, inner, scale)) == (feat, inner, scale)
 
 
+def test_a_non_compact_state_is_refused_as_not_compact_not_as_a_bad_index():
+    """SPAN's 4D tensors are not Compact body weights; the old int(part) raised on 'sk' first."""
+    from src.utils.Int8Probe import compact_shape
+
+    span_state = {
+        "conv_1.sk.weight": torch.zeros(64, 3, 1, 1),
+        "conv_1.eval_conv.weight": torch.zeros(64, 3, 3, 3),
+        "block_1.c1_r.sk.weight": torch.zeros(64, 64, 1, 1),
+    }
+    with pytest.raises(ValueError, match="not a Compact body"):
+        compact_shape(span_state)
+
+
 # ======================================================================================
 # padding a non-power-of-two width
 #
