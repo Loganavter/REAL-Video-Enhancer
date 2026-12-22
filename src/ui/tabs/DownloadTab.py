@@ -280,7 +280,13 @@ class DownloadTab:
                     else:
                         RegularQTPopup("Uninstall Complete")
             elif return_code != 0:
-                if install:
+                detail = str(getattr(self.downloadDeps, "last_error", "") or "").strip()
+                if detail:
+                    if len(detail) > 240:
+                        detail = detail[:237] + "..."
+                    message = f"Download Failed!\n{detail}" if install else f"Uninstall Failed!\n{detail}"
+                    RegularQTPopup(message)
+                elif install:
                     RegularQTPopup("Download Failed!\nPlease check logs for more info.")
                 else:
                     RegularQTPopup("Uninstall Failed!\nPlease check logs for more info.")
