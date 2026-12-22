@@ -8,6 +8,7 @@ on. There is no Qt and no network here.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -319,3 +320,39 @@ def test_a_downloader_that_raises_propagates():
 
     with pytest.raises(OSError):
         ensure_models([("a.pth", "a-dl.pth")], factory)
+
+
+def test_the_backend_stamp_tracks_the_real_site_packages_and_vendor_roots(tmp_path, monkeypatch):
+    """An uninstall edits site-packages or vendor/, not bin/python; both must invalidate the cache."""
+    from src import Backendhandler
+
+    app = tmp_path / "app"
+    backend = app / "backend"
+    backend.mkdir(parents=True)
+    backend_file = backend / "rve-backend.py"
+    backend_file.write_text("# backend\n", encoding="utf-8")
+    runtime = tmp_path / "python"
+    bin_dir = runtime / "bin"
+    bin_dir.mkdir(parents=True)
+    python = bin_dir / "python3"
+    python.write_text("", encoding="utf-8")
+    site_packages = runtime / "lib" / "python3.12" / "site-packages"
+    site_packages.mkdir(parents=True)
+    vendor = app / "vendor"
+    vendor.mkdir()
+
+    monkeypatch.setattr(Backendhandler, "PYTHON_EXECUTABLE_PATH", str(python))
+    monkeypatch.setattr(Backendhandler, "BACKEND_PATH", str(backend))
+    monkeypatch.setattr(Backendhandler, "CWD", str(app))
+    old = (1_000_000_000_000_000_000, 1_000_000_000_000_000_000)
+    for path in (backend_file, python, site_packages, vendor):
+        os.utime(path, ns=old)
+
+    first = Backendhandler.BackendHandler._backend_stamp()
+    assert "1000000000000000000" in first
+    os.utime(site_packages, ns=(2_000_000_000_000_000_000, 2_000_000_000_000_000_000))
+    second = Backendhandler.BackendHandler._backend_stamp()
+    assert second != first, "install/uninstall changes site-packages; the probe cache must miss"
+    os.utime(vendor, ns=(3_000_000_000_000_000_000, 3_000_000_000_000_000_000))
+    third = Backendhandler.BackendHandler._backend_stamp()
+    assert third != second, "TensorRT vendor-root install/uninstall must invalidate the cache too"

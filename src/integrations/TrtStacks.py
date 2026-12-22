@@ -41,6 +41,26 @@ SHARED_TENSORRT_DEPS: tuple[str, ...] = ("dllist==2.0.0", "psutil==7.2.2", "file
 TENSORRT_VERSION = "11.4.0.106"
 TENSORRT_RTX_VERSION = "1.7.1.116"
 
+#: Packages of the pre-vendor layout: installed directly into the interpreter's site-packages instead of
+#: ``<app>/vendor/trt-*``. Uninstall removes these from the shared environment too - removing only the
+#: (absent) vendor roots leaves a legacy TensorRT runtime importable, so the backend keeps reporting
+#: TensorRT installed after an uninstall that said it succeeded (measured 2026-12-22).
+LEGACY_SITE_PACKAGES: tuple[str, ...] = (
+    "torch_tensorrt",
+    "torch-tensorrt-rtx",
+    "tensorrt",
+    "tensorrt_rtx",
+    "tensorrt_cu12",
+    "tensorrt_cu12_libs",
+    "tensorrt_cu12_bindings",
+    "tensorrt_cu13",
+    "tensorrt_cu13_libs",
+    "tensorrt_cu13_bindings",
+    "tensorrt_rtx_cu13",
+    "tensorrt_rtx_cu13_libs",
+    "tensorrt_rtx_cu13_bindings",
+)
+
 PYTORCH_TEST_INDEX_URL = "https://download.pytorch.org/whl/test/"
 PYTORCH_INDEX_URL = "https://download.pytorch.org/whl/"
 NVIDIA_INDEX_URL = "https://pypi.nvidia.com"
