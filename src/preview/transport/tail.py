@@ -479,8 +479,7 @@ class TailReader(QObject):
             self.frame_ready.emit(pack_frame(decoded, index, self._pixel_format, pts=shown_pts,
                                              size=self._target_size,
                                              color_space=self._color_space,
-                                             color_range=self._color_range,
-                                             materialize_buffer=False))
+                                             color_range=self._color_range))
             emitted += 1
         else:
             # The cap stopped the read, not the file: there is more written data behind the playhead.

@@ -598,8 +598,7 @@ class VideoDecoder(QObject):
         # measured 2026-11-27 on the user's 1440p source, 38.8 ms of every 66.7 ms frame was the pack against
         # 27.8 ms of decode. `size` keeps the aspect and never upscales, the same rules `_fit` applied.
         return pack_frame(decoded, index, self._pixel_format, pts=pts, size=self._max_size,
-                          color_space=self._color_space, color_range=self._color_range,
-                          materialize_buffer=False)
+                          color_space=self._color_space, color_range=self._color_range)
 
     def _fit(self, frame):
         """The frame at the decoder's size cap, aspect kept, or the frame itself when it already fits.

@@ -190,31 +190,6 @@ def test_yuv420p_packing_stacks_luma_then_both_chroma_planes():
         bytes([30]) * (chroma_w * chroma_h)
 
 
-def test_a_gpu_planar_caller_can_skip_the_stacked_buffer():
-    """The GPU uploads the three planes; materializing the legacy stacked buffer is two full-frame copies it drops."""
-    numpy = pytest.importorskip("numpy")
-    width, height = 4, 4
-    chroma_w, chroma_h = width // 2, height // 2
-    plane = numpy.zeros((height + 2 * chroma_h, width), dtype=numpy.uint8)
-    plane[:height, :width] = 10
-    plane[height:height + chroma_h, :chroma_w] = 20
-    plane[height + chroma_h:, :chroma_w] = 30
-
-    class _YuvFrame(_StubFrame):
-        def to_ndarray(self, format: str):  # noqa: A002
-            self.formats.append(format)
-            return plane
-
-    packed = pack_frame(_YuvFrame(width, height, 0.5, b""), index=2, pixel_format="yuv420p",
-                        materialize_buffer=False)
-
-    assert packed.buffer is None, "materialize_buffer=False must not build the stacked copy"
-    assert packed.planes is not None and len(packed.planes) == 3
-    assert bytes(packed.planes[0]) == bytes([10]) * (width * height)
-    assert bytes(packed.planes[1]) == bytes([20]) * (chroma_w * chroma_h)
-    assert bytes(packed.planes[2]) == bytes([30]) * (chroma_w * chroma_h)
-
-
 def test_an_unknown_format_is_refused_loudly():
     with pytest.raises(ValueError):
         pack_frame(_StubFrame(1, 1, 0.0, b""), index=0, pixel_format="nv12")

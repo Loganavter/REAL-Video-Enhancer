@@ -254,6 +254,8 @@ def on_original_frame(tab, frame) -> None:
             telemetry.event("source frame", w=int(width), h=int(height), fmt=planar_format,
                             planes=len(planes), color_space=getattr(frame, "color_space", None),
                             color_range=getattr(frame, "color_range", None))
+        else:
+            telemetry.event("source frame", w=int(width), h=int(height), fmt=planar_format)
     else:
         from PySide6.QtGui import QImage
 
@@ -307,6 +309,8 @@ def on_original_frame(tab, frame) -> None:
                 _samples.append(f"{_c.red()},{_c.green()},{_c.blue()}")
             telemetry.event("source frame", w=image.width(), h=image.height(), fmt=image.format().name,
                             px="/".join(_samples))
+        else:
+            telemetry.event("source frame", w=image.width(), h=image.height(), fmt=image.format().name)
     watched = getattr(tab, "_compare_watch", None)
     pts = float(getattr(frame, "pts", 0.0) or 0.0)
     index = getattr(frame, "index", None)

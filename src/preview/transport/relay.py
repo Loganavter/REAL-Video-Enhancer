@@ -32,8 +32,7 @@ class FrameRelay(QObject):
         try:
             from . import telemetry
 
-            if telemetry.level() >= 2:
-                telemetry.event(self._report_event, what=str(text))
+            telemetry.event(self._report_event, what=str(text))
         except Exception:
             pass
 
