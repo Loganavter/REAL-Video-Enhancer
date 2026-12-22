@@ -131,6 +131,37 @@ sys.exit(0)
 """
 
 
+def _validate_extra_root(raw: str | os.PathLike) -> str:
+    """Validate one raw extra runtime root without resolving symlinks.
+
+    Returns the normalized absolute path only after proving the raw path exists,
+    is a directory, and neither it nor any existing ancestor is a symlink.
+    """
+
+    raw_text = os.fspath(raw)
+    if not raw_text:
+        raise ValueError("extra runtime root path is empty")
+    if any(part == ".." for part in raw_text.replace("\\", "/").split("/")):
+        raise ValueError(f"extra runtime root contains traversal: {raw_text}")
+    abs_path = os.path.abspath(raw_text)
+    chain: list[str] = []
+    current = abs_path
+    while True:
+        chain.append(current)
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    for prefix in reversed(chain):
+        if os.path.islink(prefix):
+            raise ValueError(f"extra runtime root has a symlink path component: {raw_text}")
+    if not os.path.exists(abs_path):
+        raise ValueError(f"extra runtime root is missing: {raw_text}")
+    if not os.path.isdir(abs_path):
+        raise ValueError(f"extra runtime root is not a directory: {raw_text}")
+    return abs_path
+
+
 def build_verify_argv(
     python_executable: str | os.PathLike,
     staging_root: str | os.PathLike,
@@ -141,11 +172,13 @@ def build_verify_argv(
 
     ``extra_roots`` are ordered search roots prepended before the staging root in
     Phase 3 bootstrap order (selected channel root, then stack overlay).  Critical
-    modules are still required to resolve inside ``staging_root``.
+    modules are still required to resolve inside ``staging_root``.  Every extra root
+    is validated raw before use; symlinked/missing/non-directory roots raise
+    ``ValueError`` instead of being silently resolved.
     """
 
     module_list = sorted({str(item) for item in modules if str(item)})
-    extra_list = [os.path.realpath(os.fspath(item)) for item in extra_roots if os.fspath(item)]
+    extra_list = [_validate_extra_root(item) for item in extra_roots]
     return [
         os.fspath(python_executable),
         "-c",
@@ -180,16 +213,28 @@ def verify_staging_root(
     root = os.fspath(staging_root)
     if not os.path.isdir(root) or os.path.islink(root):
         return VerifyResult(False, f"staging root is not a plain directory: {root}", module_tuple, "installation_error")
-    extra_tuple = tuple(os.path.realpath(os.fspath(item)) for item in extra_roots if os.fspath(item))
-    for extra in extra_tuple:
-        if not os.path.isdir(extra) or os.path.islink(extra):
+    extra_paths: list[str] = []
+    for item in extra_roots:
+        raw = os.fspath(item)
+        try:
+            extra_paths.append(_validate_extra_root(raw))
+        except ValueError:
             return VerifyResult(
                 False,
-                f"extra runtime root is not a plain directory: {extra}",
+                f"extra runtime root is not a plain directory: {raw}",
                 module_tuple,
                 "installation_error",
             )
-    argv = build_verify_argv(python_executable, root, module_tuple, extra_roots=extra_tuple)
+    extra_tuple = tuple(extra_paths)
+    try:
+        argv = build_verify_argv(python_executable, root, module_tuple, extra_roots=extra_tuple)
+    except ValueError:
+        return VerifyResult(
+            False,
+            f"extra runtime root is not a plain directory: {extra_tuple!r}",
+            module_tuple,
+            "installation_error",
+        )
     probe_env = dict(os.environ if env is None else env)
     probe_env["PYTHONDONTWRITEBYTECODE"] = "1"
     probe_env["PYTHONNOUSERSITE"] = "1"

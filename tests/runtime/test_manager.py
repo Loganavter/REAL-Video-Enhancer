@@ -37,6 +37,7 @@ from src.runtime.manager import (  # noqa: E402
 from src.runtime.runner import CommandResult  # noqa: E402
 from src.runtime.verify import (  # noqa: E402
     VerifyResult,
+    build_verify_argv,
     critical_modules_for_entry,
     is_within_root,
     verify_staging_root,
@@ -1088,6 +1089,48 @@ def test_verify_staging_root_proves_module_containment(tmp_path):
     assert failed.ok is False
     assert failed.error_kind == "installation_error"
     assert not os.path.exists(empty / "numpy.py")
+
+
+def test_verify_staging_root_rejects_symlink_extra_root(tmp_path):
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    channel = tmp_path / "channel"
+    channel.mkdir()
+    (channel / "ncnn.py").write_text("VALUE = 1\n", encoding="utf-8")
+    link = tmp_path / "channel-link"
+    os.symlink(channel, link)
+
+    result = verify_staging_root(sys.executable, staging, (), extra_roots=(link,), timeout=30)
+    assert result.ok is False
+    assert result.error_kind == "installation_error"
+    assert "extra runtime root is not a plain directory" in result.message
+
+    real_parent = tmp_path / "real-parent"
+    (real_parent / "channel").mkdir(parents=True)
+    parent_link = tmp_path / "parent-link"
+    os.symlink(real_parent, parent_link)
+    nested = parent_link / "channel"
+    nested_result = verify_staging_root(
+        sys.executable, staging, (), extra_roots=(nested,), timeout=30
+    )
+    assert nested_result.ok is False
+    assert nested_result.error_kind == "installation_error"
+    assert "extra runtime root is not a plain directory" in nested_result.message
+
+
+def test_build_verify_argv_refuses_symlink_extra_root_and_keeps_plain_root(tmp_path):
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    channel = tmp_path / "channel"
+    channel.mkdir()
+    link = tmp_path / "channel-link"
+    os.symlink(channel, link)
+
+    with pytest.raises(ValueError):
+        build_verify_argv(sys.executable, staging, ("einops",), extra_roots=(link,))
+
+    argv = build_verify_argv(sys.executable, staging, ("einops",), extra_roots=(channel,))
+    assert json.loads(argv[-1]) == [str(channel)]
 
 
 def test_verify_staging_root_handles_timeout_and_missing_root(tmp_path):
