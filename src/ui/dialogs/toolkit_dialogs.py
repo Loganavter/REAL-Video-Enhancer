@@ -102,6 +102,11 @@ def _require_toolkit() -> None:
 # still want the string form, and is unchanged from the original implementation.
 # --------------------------------------------------------------------------------------------------------------------
 _ANSI_SGR_RE = re.compile(r"\x1b\[([0-9;]*)m")
+#: ``pip install --progress-bar raw`` prints one line per throttled update (every 0.25 s):
+#: ``Progress 123 of 456``. Parsing it gives a real byte-based percentage instead of counting
+#: the word "satisfied" in pip's log (which filled the bar before the 612 MB torch wheel even
+#: started downloading, measured 2026-12-22).
+_PIP_PROGRESS_LINE = re.compile(r"^Progress\s+(?P<done>\d+)\s+of\s+(?P<total>\d+)\s*$")
 
 _ANSI_COLORS = {
     30: "black",
@@ -207,24 +212,26 @@ class DownloadAndReportToQTThread(QThread):
             import requests
 
             response = requests.get(self.link, stream=True)
+            response.raise_for_status()
             log("Downloading: " + self.link)
-            if "Content-Length" in response.headers:
-                totalByteSize = int(response.headers["Content-Length"])
-            else:
-                print(
-                    "Warning: missing key 'Content-Length' in request headers; "
-                    "taking default length of 100 for progress bar."
-                )
-                totalByteSize = 10000000
+            header = response.headers.get("Content-Length")
+            try:
+                totalByteSize = int(header) if header is not None else 0
+            except (TypeError, ValueError):
+                totalByteSize = 0
+            if not totalByteSize:
+                log("Warning: missing key 'Content-Length' in request headers; progress shown as percent only when known.")
 
             totalSize = 0
             with open(self.downloadLocation, "wb") as f:
-                chunk_size = 1024
-                for chunk in response.iter_content(chunk_size=chunk_size):
+                for chunk in response.iter_content(chunk_size=64 * 1024):
+                    if not chunk:
+                        continue
                     f.write(chunk)
-                    totalSize += chunk_size
-                    size = totalSize / totalByteSize * 100
-                    self.progress.emit(size)
+                    totalSize += len(chunk)
+                    if totalByteSize:
+                        size = min(100, int(totalSize * 100 / totalByteSize))
+                        self.progress.emit(size)
         except Exception as exc:  # a dead link must close the popup, not leave it on screen forever
             log(f"Download failed: {exc}")
         finally:
@@ -722,7 +729,9 @@ class DownloadProgressPopup(ToolkitDialog):
     def setProgress(self, value) -> None:  # noqa: N802 - public name the old class exposed
         if self.wasCanceled():
             sys.exit()
-        self.setValue(value + 10)
+        percent = max(0, min(100, int(value)))
+        self.setValue(percent)
+        self.label.setText(f"{self.title or 'Downloading'} — {percent}%")
 
     # -- QProgressDialog-shaped surface the old class inherited --------------------------------------------------
     def setValue(self, value) -> None:  # noqa: N802
@@ -739,6 +748,118 @@ class DownloadProgressPopup(ToolkitDialog):
 
     def wasCanceled(self) -> bool:  # noqa: N802
         return self._canceled
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# 2b. SetupDownloadPopup - one modal window for a sequence of setup downloads
+# --------------------------------------------------------------------------------------------------------------------
+class _SetupDownloadThread(QThread):
+    progress = Signal(int)
+    step = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, jobs):
+        super().__init__()
+        self.jobs = list(jobs)
+        self._canceled = False
+
+    def cancel(self) -> None:
+        self._canceled = True
+
+    def run(self) -> None:
+        import requests
+
+        total_jobs = len(self.jobs)
+        for index, (title, link, location, finish) in enumerate(self.jobs, 1):
+            if self._canceled:
+                return
+            self.step.emit(f"Step {index}/{total_jobs} — {title}")
+            self.progress.emit(0)
+            try:
+                log("Downloading: " + str(link))
+                response = requests.get(link, stream=True)
+                response.raise_for_status()
+                header = response.headers.get("Content-Length")
+                try:
+                    total = int(header) if header is not None else 0
+                except (TypeError, ValueError):
+                    total = 0
+                done = 0
+                with open(location, "wb") as handle:
+                    for chunk in response.iter_content(chunk_size=64 * 1024):
+                        if self._canceled:
+                            return
+                        if not chunk:
+                            continue
+                        handle.write(chunk)
+                        done += len(chunk)
+                        if total:
+                            self.progress.emit(min(100, int(done * 100 / total)))
+                if callable(finish):
+                    self.step.emit(f"Step {index}/{total_jobs} — {title} (finishing)")
+                    finish()
+                self.progress.emit(100)
+            except Exception as exc:  # noqa: BLE001 - report it instead of leaving a window frozen
+                log(f"Download failed: {exc}")
+                self.failed.emit(f"{title}: {exc}")
+                return
+
+
+class SetupDownloadPopup(ToolkitDialog):
+    """One first-run window for all missing runtime downloads, with real byte progress and step text."""
+
+    def __init__(self, jobs, title: str = "Setting up REAL Video Enhancer", *, blocking: bool = True):
+        super().__init__(title=title, min_width=420, min_height=210, modal=True)
+        self.jobs = list(jobs)
+        self.title = title
+        self.error = ""
+        self.workerThread = None
+        self._canceled = False
+        self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, True)
+        self.label = Text(title, self, word_wrap=True)
+        self.label.setObjectName("setup-title")
+        self.root_layout.addWidget(self.label)
+        self.step_label = Text("Preparing downloads...", self, word_wrap=True)
+        self.step_label.setObjectName("setup-step")
+        self.root_layout.addWidget(self.step_label, 1)
+        self.progressBar = ToastProgressBar(self, height=8)
+        self.progressBar.setRange(0, 100)
+        self.root_layout.addWidget(self.progressBar)
+        row = _action_row()
+        self.cancel_button = _tk_button("Cancel", self)
+        self.cancel_button.clicked.connect(self.cancel_process)
+        row.addWidget(self.cancel_button)
+        self.root_layout.addLayout(row)
+        if blocking:
+            self.startDownload()
+            self.exec()
+            if self.workerThread is not None:
+                self.workerThread.wait()
+            if self.error:
+                raise RuntimeError(self.error)
+
+    def startDownload(self) -> None:
+        self.workerThread = _SetupDownloadThread(self.jobs)
+        self.workerThread.progress.connect(self.progressBar.setValue)
+        self.workerThread.step.connect(self.step_label.setText)
+        self.workerThread.failed.connect(self._on_failed)
+        self.workerThread.finished.connect(self.close)
+        self.workerThread.finished.connect(self.workerThread.deleteLater)
+        self.workerThread.finished.connect(self.workerThread.quit)
+        self.workerThread.finished.connect(self.workerThread.wait)
+        self.workerThread.start()
+
+    def _on_failed(self, message: str) -> None:
+        self.error = message
+        self.step_label.setText(f"Download failed: {message}")
+
+    def cancel_process(self) -> None:
+        self._canceled = True
+        thread = getattr(self, "workerThread", None)
+        if thread is not None:
+            thread.cancel()
+        QApplication.quit()
+        sys.exit()
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -840,10 +961,12 @@ class DisplayCommandOutputPopup(ToolkitDialog):
         self.plainTextEdit = ConsoleSurface(self)
         self.root_layout.addWidget(self.plainTextEdit, 1)
 
+        self.statusLabel = Text("", self, word_wrap=True)
+        self.statusLabel.setObjectName("command-status")
+        self.root_layout.addWidget(self.statusLabel)
+
         self.progressBar = ToastProgressBar(self, height=8)
         self.progressBar.setRange(0, 100)
-        if self.progressBarLength:
-            self.progressBar.setRange(0, self.progressBarLength)
         self.root_layout.addWidget(self.progressBar)
 
         row = _action_row()
@@ -894,17 +1017,28 @@ class DisplayCommandOutputPopup(ToolkitDialog):
             return 1
 
     def setProgress(self, value) -> None:  # noqa: N802
-        self.totalCommandOutput += value + "\n"
-        if self.progressBarLength is not None:
-            if self.totalCommandOutput.count("satisfied") > self.totalIters:
-                self.totalIters = self.totalCommandOutput.count("satisfied")
-            if self.totalCommandOutput.count("Collecting") > self.totalIters:
-                self.totalIters = self.totalCommandOutput.count("Collecting")
-            self.progressBar.setValue(self.totalIters)
+        text = str(value).strip()
+        progress = _PIP_PROGRESS_LINE.match(text)
+        if progress is not None:
+            done = int(progress.group("done"))
+            total = int(progress.group("total"))
+            percent = 0 if total <= 0 else max(0, min(100, int(round(done * 100 / total))))
+            self.progressBar.setValue(percent)
+            if total >= 1_000_000:
+                self.statusLabel.setText(
+                    f"Downloading {done / 1e6:.1f} / {total / 1e6:.1f} MB ({percent}%)"
+                )
+            else:
+                self.statusLabel.setText(f"Downloading {percent}%")
+            return
+        if text.startswith("Installing collected packages") or text.startswith("Building wheels"):
+            self.progressBar.setValue(0)
+            self.statusLabel.setText("Installing packages...")
+        self.totalCommandOutput += text + "\n"
         # One line at a time: rebuilding the whole accumulated log on every
         # worker signal re-wrapped the entire console and froze the GUI (the
         # render log fixed the same class incrementally in 64bcd575; D10).
-        self.plainTextEdit.append(value)
+        self.plainTextEdit.append(text)
 
 
 # --------------------------------------------------------------------------------------------------------------------

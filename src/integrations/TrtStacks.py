@@ -292,6 +292,8 @@ def install_argv(flavor: str, python_executable: str, app_root: str) -> list[str
         "-m",
         "pip",
         "install",
+        "--progress-bar",
+        "raw",
         "--no-warn-script-location",
         "--isolated",
         "--extra-index-url",
