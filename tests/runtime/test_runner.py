@@ -79,8 +79,19 @@ def test_progress_parser_maps_install_stage_once():
             1,
             "hash_mismatch",
         ),
-        ("ERROR: Could not find a version that satisfies the requirement torch", 1, "network"),
+        (
+            "ERROR: Could not find a version that satisfies the requirement certifi==2026.11.20 "
+            "(from versions: 2022.12.7)\nERROR: No matching distribution found for certifi==2026.11.20",
+            1,
+            "installation_error",
+        ),
+        ("ERROR: No matching distribution found for torch", 1, "installation_error"),
+        ("ERROR: No matching distribution found for cuda", 1, "installation_error"),
         ("NewConnectionError: Failed to establish a new connection", 1, "network"),
+        ("Temporary failure in name resolution", 1, "network"),
+        ("Read timed out.", 1, "network"),
+        ("SSLError: certificate verify failed", 1, "network"),
+        ("Connection refused", 1, "network"),
         ("OSError: [Errno 28] No space left on device", 1, "disk_space"),
         ("ERROR: CUDA driver version is insufficient for CUDA runtime version", 1, "unsupported_gpu"),
         ("ERROR: unsupported GPU architecture", 1, "unsupported_gpu"),
@@ -99,6 +110,19 @@ def test_classify_hash_mismatch_keeps_structured_marker_meaning():
     kind, message = classify_failure(f"ERROR: {HASH_MISMATCH_MARKER} FROM THE REQUIREMENTS FILE", 1)
     assert kind == "hash_mismatch"
     assert "hash" in message.lower()
+
+
+def test_classify_resolution_failure_is_installation_error_with_actionable_message():
+    output = (
+        "Looking in indexes: https://pypi.org/simple, https://download.pytorch.org/whl/cu132\n"
+        "ERROR: Could not find a version that satisfies the requirement certifi==2026.11.20 "
+        "(from versions: 2022.12.7)\n"
+        "ERROR: No matching distribution found for certifi==2026.11.20\n"
+    )
+    kind, message = classify_failure(output, 1)
+    assert kind == "installation_error"
+    assert "No matching distribution found" in message
+    assert "certifi==2026.11.20" in message
 
 
 def test_run_with_hash_retry_retries_only_hash_mismatch_once():

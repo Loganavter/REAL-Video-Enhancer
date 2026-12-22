@@ -329,8 +329,9 @@ def test_install_channel_stages_verifies_marks_and_swaps(tmp_path):
         "raw",
     ):
         assert flag in argv
-    assert argv[argv.index("--index-url") + 1] == "https://example.test/simple"
-    assert argv[argv.index("--extra-index-url") + 1] == "https://extra.test/simple"
+    assert argv[argv.index("--index-url") + 1] == "https://pypi.org/simple"
+    extras = [argv[i + 1] for i, part in enumerate(argv) if part == "--extra-index-url"]
+    assert extras == ["https://example.test/simple", "https://extra.test/simple"]
     target = argv[argv.index("--target") + 1]
     assert target == str(tmp_path / "runtimes" / ".staging" / "demo-channel-4242")
     assert argv[argv.index("--cache-dir") + 1] == str(tmp_path / "cache")
@@ -1205,11 +1206,135 @@ def test_build_pip_argv_flag_ordering_and_no_package_remover():
     assert argv.index("--no-binary=tensorrt-rtx") > only_binary
     assert argv.index("--no-binary=tensorrt-rtx-cu13") > only_binary
     assert argv.index("--no-build-isolation") > only_binary
-    assert argv[argv.index("--index-url") + 1] == "https://one.test/simple"
+    assert argv[argv.index("--index-url") + 1] == "https://pypi.org/simple"
     extra_indices = [argv[i + 1] for i, part in enumerate(argv) if part == "--extra-index-url"]
-    assert extra_indices == ["https://two.test/simple", "https://three.test/simple"]
+    assert extra_indices == [
+        "https://one.test/simple",
+        "https://two.test/simple",
+        "https://three.test/simple",
+    ]
     assert "uninstall" not in argv
     assert not any(part == "uninstall" for part in argv)
+
+
+def test_build_pip_argv_pypi_primary_and_manifest_extras():
+    from src.runtime.manager import PYPI_INDEX_URL
+
+    ncnn = build_pip_install_argv(
+        "/opt/python/bin/python3",
+        lock_path="/app/runtime/locks/ncnn/linux-x86_64-py312.txt",
+        target_dir="/app/runtimes/.staging/ncnn-1",
+        cache_dir="/app/cache",
+        index_urls=(),
+        source_distributions=(),
+    )
+    assert PYPI_INDEX_URL == "https://pypi.org/simple"
+    assert ncnn[ncnn.index("--index-url") + 1] == "https://pypi.org/simple"
+    assert ncnn.count("--index-url") == 1
+    assert "--extra-index-url" not in ncnn
+
+    channel = build_pip_install_argv(
+        "/opt/python/bin/python3",
+        lock_path="/app/runtime/locks/pytorch-cuda-cu132/linux-x86_64-py312.txt",
+        target_dir="/app/runtimes/.staging/pytorch-cuda-cu132-1",
+        cache_dir="/app/cache",
+        index_urls=(
+            "https://download.pytorch.org/whl/cu132",
+            "https://pypi.nvidia.com",
+        ),
+        source_distributions=(),
+    )
+    assert channel[channel.index("--index-url") + 1] == "https://pypi.org/simple"
+    assert [channel[i + 1] for i, part in enumerate(channel) if part == "--extra-index-url"] == [
+        "https://download.pytorch.org/whl/cu132",
+        "https://pypi.nvidia.com",
+    ]
+
+    stack = build_pip_install_argv(
+        "/opt/python/bin/python3",
+        lock_path="/app/runtime/locks/trt-standard/linux-x86_64-py312.txt",
+        target_dir="/app/vendor/.staging/trt-standard-1",
+        cache_dir="/app/cache",
+        index_urls=(
+            "https://download.pytorch.org/whl/cu132",
+            "https://pypi.nvidia.com",
+        ),
+        source_distributions=("tensorrt", "tensorrt-cu13"),
+    )
+    assert stack[stack.index("--index-url") + 1] == "https://pypi.org/simple"
+    stack_extras = [stack[i + 1] for i, part in enumerate(stack) if part == "--extra-index-url"]
+    assert stack_extras == [
+        "https://download.pytorch.org/whl/cu132",
+        "https://pypi.nvidia.com",
+    ]
+    only_binary = stack.index("--only-binary=:all:")
+    assert stack.index("--no-binary=tensorrt") > only_binary
+    assert stack.index("--no-binary=tensorrt-cu13") > only_binary
+    assert stack.index("--no-build-isolation") > only_binary
+    assert stack.index("--extra-index-url") < stack.index("--no-binary=tensorrt")
+
+    deduped = build_pip_install_argv(
+        "/opt/python/bin/python3",
+        lock_path="/lock.txt",
+        target_dir="/target",
+        cache_dir="/cache",
+        index_urls=(
+            "https://pypi.org/simple",
+            "https://pypi.org/simple/",
+            "https://download.pytorch.org/whl/cu132",
+            "https://download.pytorch.org/whl/cu132/",
+            "https://pypi.nvidia.com",
+        ),
+    )
+    assert deduped[deduped.index("--index-url") + 1] == "https://pypi.org/simple"
+    assert [deduped[i + 1] for i, part in enumerate(deduped) if part == "--extra-index-url"] == [
+        "https://download.pytorch.org/whl/cu132",
+        "https://pypi.nvidia.com",
+    ]
+
+
+def test_real_manifest_pip_argv_uses_pypi_primary_and_lock_extras():
+    manifest = load_manifest(str(Path(__file__).resolve().parents[2] / "runtime" / "manifest.json"))
+    ncnn = manifest.channel("ncnn")
+    ncnn_argv = build_pip_install_argv(
+        "python",
+        lock_path="/locks/ncnn.txt",
+        target_dir="/t",
+        cache_dir="/c",
+        index_urls=ncnn.index_urls,
+    )
+    assert ncnn_argv[ncnn_argv.index("--index-url") + 1] == "https://pypi.org/simple"
+    assert "--extra-index-url" not in ncnn_argv
+
+    torch_channel = manifest.channel("pytorch-cuda-cu132")
+    channel_argv = build_pip_install_argv(
+        "python",
+        lock_path="/locks/pytorch.txt",
+        target_dir="/t",
+        cache_dir="/c",
+        index_urls=torch_channel.index_urls,
+    )
+    assert channel_argv[channel_argv.index("--index-url") + 1] == "https://pypi.org/simple"
+    assert [
+        channel_argv[i + 1] for i, part in enumerate(channel_argv) if part == "--extra-index-url"
+    ] == list(torch_channel.index_urls)
+
+    stack = manifest.stack("trt-standard")
+    stack_argv = build_pip_install_argv(
+        "python",
+        lock_path="/locks/trt-standard.txt",
+        target_dir="/t",
+        cache_dir="/c",
+        index_urls=stack.index_urls,
+        source_distributions=("tensorrt", "tensorrt-cu13"),
+    )
+    assert stack_argv[stack_argv.index("--index-url") + 1] == "https://pypi.org/simple"
+    assert [
+        stack_argv[i + 1] for i, part in enumerate(stack_argv) if part == "--extra-index-url"
+    ] == list(stack.index_urls)
+    assert stack_argv.index("--no-binary=tensorrt") > stack_argv.index("--only-binary=:all:")
+    assert stack_argv.index("--no-binary=tensorrt-cu13") > stack_argv.index("--only-binary=:all:")
+    assert stack_argv.index("--no-build-isolation") > stack_argv.index("--only-binary=:all:")
 
 
 def test_manager_source_has_no_package_remover_invocation():

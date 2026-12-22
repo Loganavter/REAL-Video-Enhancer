@@ -178,26 +178,26 @@ class ProgressParser:
 
 
 _NETWORK_PATTERNS = (
-    "could not find a version that satisfies",
-    "no matching distribution found",
     "failed to establish a new connection",
     "temporary failure in name resolution",
+    "temporary failure resolving",
     "name or service not known",
     "nodename nor servname",
     "newconnectionerror",
     "connectionerror",
     "connection reset",
     "connection refused",
+    "connection timed out",
     "read timed out",
     "connect timeout",
     "sslerror",
+    "ssl: certificate",
     "proxyerror",
     "proxy error",
     "network is unreachable",
     "max retries exceeded",
     "urlopen error",
     "retrying (retry",
-    "temporary failure",
 )
 
 _DISK_PATTERNS = (
@@ -222,7 +222,6 @@ _UNSUPPORTED_GPU_PATTERNS = (
     "compute capability",
     "unsupported compute",
     "not a supported wheel on this platform",
-    "no matching distribution for cuda",
 )
 
 

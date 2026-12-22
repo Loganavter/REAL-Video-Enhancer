@@ -57,6 +57,7 @@ from .verify import (
 
 MARKER_NAME = "runtime.json"
 MARKER_SCHEMA = 1
+PYPI_INDEX_URL = "https://pypi.org/simple"
 
 ALLOWED_SOURCE_DISTRIBUTIONS = frozenset({
     "tensorrt",
@@ -537,11 +538,24 @@ def build_pip_install_argv(
         "--cache-dir",
         os.fspath(cache_dir),
     ]
-    urls = [str(url) for url in index_urls if str(url)]
-    if urls:
-        argv.extend(["--index-url", urls[0]])
-        for url in urls[1:]:
-            argv.extend(["--extra-index-url", url])
+    # Default PyPI is always the primary index; manifest index_urls are additive
+    # extras (matching the lock builder). Dedupe PyPI and repeated extras.
+    primary = PYPI_INDEX_URL
+    argv.extend(["--index-url", primary])
+
+    def _index_key(url: str) -> str:
+        return url.strip().rstrip("/").lower()
+
+    seen = {_index_key(primary)}
+    for raw_url in index_urls:
+        url = str(raw_url)
+        if not url:
+            continue
+        key = _index_key(url)
+        if key in seen:
+            continue
+        seen.add(key)
+        argv.extend(["--extra-index-url", url])
     declared_sources = sorted({canonicalize_name(name) for name in source_distributions})
     for name in declared_sources:
         if name not in ALLOWED_SOURCE_DISTRIBUTIONS:
@@ -2100,6 +2114,7 @@ __all__ = [
     "LockedPackage",
     "MARKER_NAME",
     "MARKER_SCHEMA",
+    "PYPI_INDEX_URL",
     "RuntimeAction",
     "RuntimeEvent",
     "RuntimeManager",
