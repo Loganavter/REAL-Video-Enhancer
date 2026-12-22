@@ -4,7 +4,6 @@ import os
 from .constants import BACKEND_PATH, CWD, PYTHON_EXECUTABLE_PATH
 from .ui.render.render_command import frozen_child_environment
 
-
 class BackendHandler:
     def __init__(self, parent, settings=None):
         self.parent = parent
