@@ -190,6 +190,9 @@ def test_existing_active_decision_is_preserved_and_root_is_bootstrapped(tmp_path
 
 # --- channel-root-aware deferred stack selection (W2B) --------------------------------------------
 def _runtime_roots():
+    module = tf._runtime_roots_module()
+    if module is not None:
+        return module
     return importlib.import_module("backend.src.utils.runtime_roots")
 
 

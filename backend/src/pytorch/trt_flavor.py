@@ -78,36 +78,96 @@ def _default_app_root() -> str:
     return os.getcwd()
 
 
+_CANONICAL_RUNTIME_ROOTS_NAMES = (
+    "src.utils.runtime_roots",
+    "backend.src.utils.runtime_roots",
+)
+
+
+def _is_runtime_roots_module(module: Any, target: str) -> bool:
+    if module is None or not hasattr(module, "activate_stack_overlay"):
+        return False
+    filename = getattr(module, "__file__", None)
+    if not filename:
+        return False
+    try:
+        return os.path.realpath(filename) == target
+    except (OSError, ValueError):
+        return False
+
+
+def _runtime_roots_alias_allowed(alias: str, backend_src: str) -> bool:
+    """Only register a canonical alias when its top package can be the backend ``src``.
+
+    In tests ``src`` may be the app package while the backend lives under
+    ``backend/src``; never shadow that app namespace.  An absent top package is
+    fine (the alias is then the first import).
+    """
+
+    top = alias.split(".", 1)[0]
+    top_module = sys.modules.get(top)
+    if top_module is None:
+        return True
+    paths = list(getattr(top_module, "__path__", []) or [])
+    filename = getattr(top_module, "__file__", None)
+    if filename:
+        paths.append(filename)
+    if not paths:
+        return False
+    backend_real = os.path.realpath(backend_src)
+    for raw in paths:
+        try:
+            path_real = os.path.realpath(str(raw))
+            common = os.path.commonpath([path_real, backend_real])
+        except (OSError, ValueError):
+            continue
+        if common in (path_real, backend_real):
+            return True
+    return False
+
+
+def _register_runtime_roots_aliases(module: Any, target: str) -> None:
+    backend_src = os.path.dirname(os.path.dirname(target))
+    for alias in _CANONICAL_RUNTIME_ROOTS_NAMES:
+        if alias in sys.modules:
+            continue
+        if _runtime_roots_alias_allowed(alias, backend_src):
+            sys.modules[alias] = module
+
+
 def _runtime_roots_module() -> Any | None:
     """Locate ``backend/src/utils/runtime_roots.py`` without importing torch.
 
-    Relative import works in the backend process (``src.pytorch``/``backend.src``
-    packages); the plain test loader used by this suite executes the file
-    standalone, so we also look for an already-imported runtime_roots module by
-    its file path and finally load it from disk under a stable fallback name.
+    Canonical package names (``src.utils.runtime_roots`` in the backend process,
+    ``backend.src.utils.runtime_roots`` in tests) win over any path-scan match so
+    a stale test fallback copy can never hide the live state.  Relative import
+    works in the backend process; the plain test loader used by the suite executes
+    this file standalone, so we also look by file path and finally load the file
+    under a stable fallback name, registering canonical aliases to that one module
+    object so all later imports share its ``_ACTIVE_*`` state.
     """
 
     target = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "utils", "runtime_roots.py"))
-    for module in list(sys.modules.values()):
-        filename = getattr(module, "__file__", None)
-        if not filename:
-            continue
-        try:
-            if os.path.realpath(filename) == target and hasattr(module, "activate_stack_overlay"):
-                return module
-        except (OSError, ValueError):
-            continue
+    for name in _CANONICAL_RUNTIME_ROOTS_NAMES:
+        module = sys.modules.get(name)
+        if _is_runtime_roots_module(module, target):
+            return module
     if __package__:
         try:
             from ..utils import runtime_roots as module  # type: ignore[import-not-found]
 
-            if hasattr(module, "activate_stack_overlay"):
+            if _is_runtime_roots_module(module, target):
                 return module
         except Exception:
             pass
+    for module in list(sys.modules.values()):
+        if _is_runtime_roots_module(module, target):
+            _register_runtime_roots_aliases(module, target)
+            return module
     try:
         existing = sys.modules.get("rve_runtime_roots_fallback")
-        if existing is not None and hasattr(existing, "activate_stack_overlay"):
+        if _is_runtime_roots_module(existing, target):
+            _register_runtime_roots_aliases(existing, target)
             return existing
         spec = importlib.util.spec_from_file_location("rve_runtime_roots_fallback", target)
         if spec is None or spec.loader is None:
@@ -115,6 +175,7 @@ def _runtime_roots_module() -> Any | None:
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
         spec.loader.exec_module(module)
+        _register_runtime_roots_aliases(module, target)
         return module
     except Exception:
         return None

@@ -494,7 +494,9 @@ def test_model_loaders_resolve_auto_flavor_before_importing_tensorrt_handler():
 
 # --- channel-root-aware TensorRT overlay integration (W2B) ----------------------------------------
 def _rr():
-    return importlib.import_module("backend.src.utils.runtime_roots")
+    module = tf._runtime_roots_module()
+    assert module is not None
+    return module
 
 
 def _runtime_marker(kind: str, entry_id: str, *, requires_channel: str | None = None,
@@ -690,4 +692,34 @@ def test_backend_detect_with_channel_root_requires_imports_inside_active_roots(t
     finally:
         sys.path[:] = original
         rr.reset_active_roots()
+        tf.set_active_decision(None)
+
+
+def test_runtime_roots_module_prefers_canonical_and_shares_one_state_instance(tmp_path, monkeypatch):
+    resolved = _rr()
+    canonical = importlib.import_module("backend.src.utils.runtime_roots")
+    assert resolved is canonical
+    assert tf._runtime_roots_module() is resolved
+
+    # A stale module with the same __file__ must not beat the canonical package name.
+    stale = types.ModuleType("zz_stale_runtime_roots")
+    stale.__file__ = resolved.__file__
+    stale.activate_stack_overlay = lambda *args, **kwargs: "stale"
+    monkeypatch.setitem(sys.modules, "zz_stale_runtime_roots", stale)
+    assert tf._runtime_roots_module() is resolved
+
+    original = list(sys.path)
+    try:
+        app, channel = _channel_app(tmp_path)
+        resolved.activate_roots("chan", stack_flavor="rtx", app_root=app)
+        context = tf.active_channel_context()
+        assert context is not None and context["channel_root"] == str(channel)
+        resolved.reset_active_roots()
+        assert tf.active_channel_context() is None
+        assert tf.vendor_root("standard") == str(
+            REPO / "vendor" / tf.VENDOR_DIR_NAMES["standard"]
+        )
+    finally:
+        sys.path[:] = original
+        resolved.reset_active_roots()
         tf.set_active_decision(None)
