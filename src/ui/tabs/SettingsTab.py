@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QTimer
 from PySide6.QtWidgets import QMainWindow
 from ...constants import PLATFORM
 from ...Util import currentDirectory, open_folder, log
@@ -168,7 +168,8 @@ def applyQualityPresetTooltip(comboBox, extra: str = "") -> None:
     tooltip now has exactly one subject, the combo box it explains.
     """
     text = QUALITY_PRESET_TOOLTIP + (f"\n{extra}" if extra else "")
-    comboBox.setToolTip(text)
+    if comboBox.toolTip() != text:
+        comboBox.setToolTip(text)
 
 
 def _quality_preset_card_availability(parent) -> tuple[bool, str]:
@@ -242,7 +243,7 @@ def apply_quality_preset_applicability(parent, settings) -> tuple[bool, str]:
         removed = index >= 0
         if removed:
             combo.removeItem(index)
-    if row is not None:
+    if row is not None and row.isHidden() == available:
         row.setVisible(available)
     if not available:
         if settings.settings.get("quality_preset") == "fast":
@@ -1300,6 +1301,17 @@ class SettingsTab:
     def _refresh_quality_preset_applicability(self, *_args) -> None:
         apply_quality_preset_applicability(self.parent, self.settings)
 
+    def _schedule_quality_preset_refresh(self, *_args) -> None:
+        """Coalesce a burst of model/backend/tiling signals into one layout/repaint pass."""
+        if getattr(self, "_quality_preset_refresh_pending", False):
+            return
+        self._quality_preset_refresh_pending = True
+        QTimer.singleShot(0, self._run_quality_preset_refresh)
+
+    def _run_quality_preset_refresh(self) -> None:
+        self._quality_preset_refresh_pending = False
+        self._refresh_quality_preset_applicability()
+
     def connectWriteSettings(self):
         """Wire the rows' BEHAVIOUR only - no row writes the store any more.
 
@@ -1320,13 +1332,13 @@ class SettingsTab:
         self._refresh_quality_preset_applicability()
         general = self.page_handles.general
         general.upscaleModelComboBox.currentTextChanged.connect(
-            self._refresh_quality_preset_applicability)
+            self._schedule_quality_preset_refresh)
         general.backendComboBox.currentTextChanged.connect(
-            self._refresh_quality_preset_applicability)
+            self._schedule_quality_preset_refresh)
         advanced = getattr(self.page_handles, "advanced", None)
         tiling = getattr(advanced, "tilingCheckBox", None)
         if tiling is not None:
-            tiling.stateChanged.connect(self._refresh_quality_preset_applicability)
+            tiling.stateChanged.connect(self._schedule_quality_preset_refresh)
         self._apply_encoder_applicability()
         # The two boxes' stored values are restored by `connectSettingText` (one restore, one owner); here they get
         # their behaviour.
