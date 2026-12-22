@@ -219,6 +219,44 @@ def tab_env(monkeypatch):
 # -- selector-to-label summary (approved contract #4: no hardcoded torch picker prose) --------------------
 
 
+def test_manifest_only_fixture_channel_is_selectable_and_rendered_without_code_changes(tab_env):
+    """Phase 6: a new manifest channel appears in the selector, summary and DownloadTab install route with no code edits."""
+    import dataclasses
+
+    manifest = _manifest()
+    base = manifest.channel("pytorch-cuda-cu132")
+    assert base is not None
+    target = next(iter(base.locks))
+    fixture_channel = dataclasses.replace(
+        base,
+        id="pytorch-cu999",
+        label="PyTorch 9.99 CUDA 99.9",
+        when=dataclasses.replace(base.when, priority=99),
+        verified_size_bytes=1_234_000_000,
+        locks={target: base.locks[target]},
+    )
+    fixture_manifest = dataclasses.replace(
+        manifest,
+        channels=(fixture_channel, *(c for c in manifest.channels if c.id != base.id)),
+    )
+
+    summary = summarize_runtime(fixture_manifest, _probe(), FakeStatus())
+    assert summary.channel_id == "pytorch-cu999"
+    assert summary.channel_label == "PyTorch 9.99 CUDA 99.9"
+    assert summary.required_bytes == 1_234_000_000
+    text = render_runtime_summary(summary)
+    assert "Selected runtime: PyTorch 9.99 CUDA 99.9" in text
+    assert "Download size: 1.2 GB" in text
+
+    manager = FakeManager(fixture_manifest)
+    tab, manager, popups, network_calls, logs = tab_env(manager=manager)
+    tab.manifest = fixture_manifest
+    tab._host_probe = _probe()
+    tab.installRecommended()
+    assert manager.calls == [("install_channel", "pytorch-cu999")]
+    assert network_calls == ["https://pypi.org/"]
+
+
 def test_selector_to_label_rendering_uses_manifest_label_and_size():
     manifest = _manifest()
     summary = summarize_runtime(manifest, _probe(), FakeStatus())
