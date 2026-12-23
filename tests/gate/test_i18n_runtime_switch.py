@@ -377,12 +377,28 @@ def analyze_dialog_channels(
     return known, violations
 
 
+#: Model catalogue keys for user-imported models are file names (data, not prose). The scanner boundary treats a
+#: basename/file-like token with a model extension as data; a prose sentence that merely mentions one still contains
+#: whitespace/punctuation outside the token grammar and is not exempt.
+_MODEL_DATA_FILE_RE = re.compile(
+    r"^(?:\d+x[-_])?[A-Za-z0-9][A-Za-z0-9._()\-]*\.(?:pth|pt|ckpt|onnx|bin|param|safetensors)$",
+    re.IGNORECASE,
+)
+
+
+def _is_model_data_label(key: str) -> bool:
+    """True for model filename/data labels such as ``2x-LD-Anime-Compact.pth`` (never prose sentences)."""
+    return bool(_MODEL_DATA_FILE_RE.fullmatch(key))
+
+
 def _is_data_lookup_key(key: str) -> bool:
     if not key or not key.strip():
         return True
     if re.fullmatch(r"[\d\s.,:%+\-×/()]+", key):
         return True
     if key in _UNIT_TECH_WORDS:
+        return True
+    if _is_model_data_label(key):
         return True
     if re.match(r"^(?:[A-Za-z]:[\\/]|/|\.\.?/|~/|qrc:|:/|https?://|www\.|mailto:)\S*$", key):
         return True
@@ -546,7 +562,7 @@ def test_real_shell_language_switch_scans_channels_with_known_debt_only(i18n_env
         known_misses, miss_violations = analyze_lookup_misses(misses, table, KNOWN_MISSING_KEYS)
         assert not miss_violations, "\n".join(miss_violations)
         assert known_misses == [], known_misses
-        # Numeric tile sizes are the only allowed lookup data tokens.
+        # Numeric tile sizes and any local custom-model filenames are data lookup tokens; prose misses fail above.
         assert all(_is_data_lookup_key(key) or key in table for key in misses), misses
         assert any(m in {"64", "128", "256", "384", "512"} for m in misses)
 
@@ -560,12 +576,17 @@ def test_real_shell_language_switch_scans_channels_with_known_debt_only(i18n_env
                 f"{name} did not refresh its translated display labels after en->ru: "
                 f"got={ru_items[:5]} expected={expected_ru[:5]}"
             )
+            # Imported custom-model keys are filenames/data: they pass through the switch unchanged.
+            for en_label, ru_label in zip(english_items, ru_items):
+                if _is_model_data_label(en_label):
+                    assert ru_label == en_label, f"custom model filename changed on switch: {en_label!r} -> {ru_label!r}"
             assert combo.currentIndex() == model_indices[name], f"{name} lost its selected index"
             assert getattr(shell.page_handles.general, name) is combo, f"{name} was rebuilt on switch"
         ru_upscale_items = [upscale_combo.itemText(index) for index in range(upscale_combo.count())]
         assert any(
-            ru != en for ru, en in zip(ru_upscale_items, english_model_items["upscaleModelComboBox"])
-        ), "model labels stayed English"
+            ru != en and not _is_model_data_label(en)
+            for ru, en in zip(ru_upscale_items, english_model_items["upscaleModelComboBox"])
+        ), "shipped model labels stayed English"
         assert any(re.search(r"[А-Яа-яЁё]", text) for text in ru_upscale_items), "no Russian model label rendered"
 
         identity = catalogue_identity_violations(table, IDENTICAL_BY_DESIGN)
@@ -704,6 +725,36 @@ def test_synthetic_bound_page_translates_and_is_not_flagged(i18n_env, qapp):
     finally:
         i18n.emit_language_changed("en")
         host.deleteLater()
+
+
+def test_model_file_data_labels_are_not_missing_translation_keys():
+    samples = [
+        "2x-LD-Anime-Compact.pth",
+        "realesr-animevideov3(1).pth",
+        "2x_ModernSpanimationV1.pth",
+        "Archivist_AntiLines.pth",
+        "2x_Ani4K_Compact_35000.pth",
+        "2x-Futsuu-Anime(1).pth",
+        "2x-AniScale.pth",
+    ]
+    for sample in samples:
+        assert _is_model_data_label(sample), sample
+        assert _is_data_lookup_key(sample), sample
+
+    table = {"Known": "Известно"}
+    known, violations = analyze_lookup_misses(samples + ["Known", "512", ""], table, {})
+    assert known == []
+    assert violations == []
+
+    # A prose sentence that happens to contain a model extension is NOT data and still fails as a missing key.
+    prose = "Please choose 2x-LD-Anime-Compact.pth before rendering"
+    assert not _is_model_data_label(prose)
+    assert not _is_data_lookup_key(prose)
+    known2, violations2 = analyze_lookup_misses([prose, "Some untranslated prose"], table, {})
+    assert known2 == []
+    assert len(violations2) == 2
+    assert any("Some untranslated prose" in violation for violation in violations2)
+    assert any(prose in violation for violation in violations2)
 
 
 def test_catalogue_identity_and_lookup_miss_detectors_catch_bad_values():
