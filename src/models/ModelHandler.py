@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from ..Util import createDirectory, log, errorAndLog
 from ..constants import CUSTOM_MODELS_PATH
 from ..ui.dialogs.QTcustom import RegularQTPopup
+from ..ui.text import i18n
 
 """
 Key value pairs of the model name in the GUI
@@ -15,7 +16,7 @@ Data inside the tuple:
 [2] = upscale times
 [3] = arch
 """
-ncnnInterpolateModels = {
+_RAW_ncnnInterpolate = {
     "RIFE 4.6 (Fastest Model)": ("rife-v4.6", "rife-v4.6.tar.gz", 1, "rife46"),
     "RIFE 4.7 (Smoothest Model)": ("rife-v4.7", "rife-v4.7.tar.gz", 1, "rife47"),
     "RIFE 4.15": ("rife-v4.15", "rife-v4.15.tar.gz", 1, "rife413"),
@@ -56,7 +57,7 @@ ncnnInterpolateModels = {
         "rife425",
     ),
 }
-pytorchInterpolateModels = {
+_RAW_pytorchInterpolate = {
     "GMFSS (Slow Model, Animation/Realistic)": ("GMFSS.pkl", "GMFSS.pkl", 1, "gmfss"),
     "GMFSS Pro (Slow Model, Animation/Realistic) (Helps with text warping)": (
         "GMFSS_PRO.pkl",
@@ -117,7 +118,7 @@ pytorchInterpolateModels = {
         "rife425",
     ),
 }
-tensorrtInterpolateModels = {
+_RAW_tensorrtInterpolate = {
     "GMFSS (Slow Model, Animation)": ("GMFSS.pkl", "GMFSS.pkl", 1, "gmfss"),
     "GMFSS Pro (Slow Model, Animation) (Helps with text warping)": (
         "GMFSS_PRO.pkl",
@@ -165,7 +166,7 @@ tensorrtInterpolateModels = {
         "rife425",
     ),
 }
-ncnnUpscaleModels = {
+_RAW_ncnnUpscale = {
     
     
     "Nomos8k (Realistic) (High Quality Source) (4X) (Fast)": (
@@ -279,7 +280,7 @@ ncnnUpscaleModels = {
     ),
 }
 
-pytorchUpscaleModels = {
+_RAW_pytorchUpscale = {
     
     "Nomos8k (Realistic) (High Quality Source) (4X) (Fast)": (
         "4xNomos8k_span_otf_weak_no_update_params.pth",
@@ -374,7 +375,7 @@ pytorchUpscaleModels = {
     ),
 }
 
-tensorrtUpscaleModels = {
+_RAW_tensorrtUpscale = {
 
     
 
@@ -449,7 +450,7 @@ tensorrtUpscaleModels = {
 
 }
 
-ncnnDeblurModels = {
+_RAW_ncnnDeblur = {
     "NAFNet GoPro (Deblur) (Slow)": (
         "nafnet_gopro1x.ncnn",
         "nafnet_gopro1x.ncnn.tar.gz",
@@ -458,7 +459,7 @@ ncnnDeblurModels = {
     ),
 }
 
-pytorchDeblurModels = {
+_RAW_pytorchDeblur = {
     "NAFNet GoPro (Deblur) (Fast)": (
         "nafnet_gopro1x.pth",
         "nafnet_gopro1x.pth",
@@ -467,7 +468,7 @@ pytorchDeblurModels = {
     ),
 }
 
-tensorrtDeblurModels = {
+_RAW_tensorrtDeblur = {
     "NAFNet GoPro (Deblur) (Fast)": (
         "nafnet_gopro1x.pth",
         "nafnet_gopro1x.pth",
@@ -475,7 +476,7 @@ tensorrtDeblurModels = {
         "nafnet",
     ),
 }
-ncnnDenoiseModels = {
+_RAW_ncnnDenoise = {
     "DNcnn (Fast)": (
         "dncnn_color_blind.pth.ncnn",
         "dncnn_color_blind.pth.ncnn.tar.gz",
@@ -484,7 +485,7 @@ ncnnDenoiseModels = {
     )
 }
 
-pytorchDenoiseModels = {
+_RAW_pytorchDenoise = {
     "DRUNET (Slow)": (
         "drunet_color.pth",
         "drunet_color.pth",
@@ -505,7 +506,7 @@ pytorchDenoiseModels = {
     )
 }
 
-tensorrtDenoiseModels = {
+_RAW_tensorrtDenoise = {
 
     "DRUNET (Slow)": (
         "drunet_color.pth",
@@ -532,7 +533,7 @@ tensorrtDenoiseModels = {
         1,
         "RTMoSR",
     ),"""
-ncnnDecompressModels = {
+_RAW_ncnnDecompress = {
     "DeH264 SuperUltraCompact (UltraFast) (High/Medium Quality Source)": (
         "deH264_SuperUltraCompact.safetensors_torch.float16.ncnn",
         "deH264_SuperUltraCompact.safetensors_torch.float16.ncnn.tar.gz",
@@ -555,7 +556,7 @@ ncnnDecompressModels = {
 
     
 }
-pytorchDecompressModels = {
+_RAW_pytorchDecompress = {
     "DeH264 SuperUltraCompact (UltraFast) (High/Medium Quality Source)": (
         "deH264_SuperUltraCompact.safetensors",
         "deH264_SuperUltraCompact.safetensors",
@@ -581,7 +582,7 @@ pytorchDecompressModels = {
         "PLKSR",
     )
 }
-tensorrtDecompressModels = {
+_RAW_tensorrtDecompress = {
     "DeH264 SuperUltraCompact (UltraFast) (High/Medium Quality Source)": (
         "deH264_SuperUltraCompact.safetensors",
         "deH264_SuperUltraCompact.safetensors",
@@ -604,7 +605,7 @@ tensorrtDecompressModels = {
     
 }
 
-onnxInterpolateModels = {
+_RAW_onnxInterpolate = {
     "RIFE 4.22 (Recommended Model)": (
         "rife422_v2_ensembleFalse_op20_clamp.onnx",
         "rife422_v2_ensembleFalse_op20_clamp.onnx",
@@ -612,7 +613,7 @@ onnxInterpolateModels = {
         "rife422-lite",
     ),
 }
-onnxUpscaleModels = {
+_RAW_onnxUpscale = {
     "SPAN (Animation) (2X)": (
         "2x_ModernSpanimationV2_clamp_op20.onnx",
         "2x_ModernSpanimationV2_clamp_op20.onnx",
@@ -620,7 +621,7 @@ onnxUpscaleModels = {
         "SPAN",
     ),
 }
-pytorchSceneChangeModels = {
+_RAW_pytorchSceneChange = {
     "sudo_maxxvit": (
         "sudo_maxxvit_scenedetect.pt",
         "sudo_maxxvit_scenedetect.pt",
@@ -634,7 +635,7 @@ pytorchSceneChangeModels = {
         "sudo_efficientnet",
     )
 }
-ncnnSceneChangeModels = {
+_RAW_ncnnSceneChange = {
     "sudo_scene_detect": (
         "sudo_efficientnet_scenedetect",
         "sudo_efficientnet_scenedetect.tar.gz",
@@ -642,6 +643,29 @@ ncnnSceneChangeModels = {
         "sudo_efficientnet",
     )
 }
+
+
+# The shipped tables keep their established public names as aliases of the raw data tables. The raw
+# tables hold the English source labels (source data); `getModels` publishes the translated display view.
+ncnnInterpolateModels = _RAW_ncnnInterpolate
+pytorchInterpolateModels = _RAW_pytorchInterpolate
+tensorrtInterpolateModels = _RAW_tensorrtInterpolate
+ncnnUpscaleModels = _RAW_ncnnUpscale
+pytorchUpscaleModels = _RAW_pytorchUpscale
+tensorrtUpscaleModels = _RAW_tensorrtUpscale
+ncnnDeblurModels = _RAW_ncnnDeblur
+pytorchDeblurModels = _RAW_pytorchDeblur
+tensorrtDeblurModels = _RAW_tensorrtDeblur
+ncnnDenoiseModels = _RAW_ncnnDenoise
+pytorchDenoiseModels = _RAW_pytorchDenoise
+tensorrtDenoiseModels = _RAW_tensorrtDenoise
+ncnnDecompressModels = _RAW_ncnnDecompress
+pytorchDecompressModels = _RAW_pytorchDecompress
+tensorrtDecompressModels = _RAW_tensorrtDecompress
+onnxInterpolateModels = _RAW_onnxInterpolate
+onnxUpscaleModels = _RAW_onnxUpscale
+pytorchSceneChangeModels = _RAW_pytorchSceneChange
+ncnnSceneChangeModels = _RAW_ncnnSceneChange
 
 
 # -- the user's models tree: one reader, published into the live tables in place -------------------------------
@@ -999,6 +1023,84 @@ _MODEL_KINDS = {
 }
 
 
+#: Cache of raw-label lookup per display language and of translated model-table views.
+_RAW_LABEL_INDEX: dict[str, dict[str, str]] = {}
+_DISPLAY_MODEL_VIEWS: dict[tuple[int, str], tuple[dict, dict]] = {}
+
+
+def display_model_label(label: str) -> str:
+    """Translate one model-catalogue display label through the RU catalogue seam (identity fallback)."""
+    return i18n.translate(label)
+
+
+def _all_model_labels() -> tuple[str, ...]:
+    """Every raw catalogue label the app holds, including live custom entries."""
+    labels: list[str] = []
+    seen: set[str] = set()
+    for name, table in list(globals().items()):
+        if not name.endswith("Models") or not isinstance(table, dict):
+            continue
+        for label in table:
+            if isinstance(label, str) and label not in seen:
+                seen.add(label)
+                labels.append(label)
+    return tuple(labels)
+
+
+def _raw_label_index() -> dict[str, str]:
+    """`display label -> raw English label` for the language in force; exact raw labels win."""
+    language = i18n.current_language()
+    index = _RAW_LABEL_INDEX.get(language)
+    if index is None:
+        raw_labels = _all_model_labels()
+        index = {}
+        for raw in raw_labels:
+            index.setdefault(display_model_label(raw), raw)
+        for raw in raw_labels:
+            index[raw] = raw
+        _RAW_LABEL_INDEX[language] = index
+    return index
+
+
+def raw_model_label(label: str) -> str:
+    """Reverse a displayed (possibly translated) model label to its raw English catalogue label.
+
+    The reverse map covers every model table; an exact raw label always maps to itself (so a raw key that
+    happens to equal another entry's translation still names itself), and an unknown/dynamic name (a custom
+    model file) passes through unchanged.
+    """
+    if not isinstance(label, str):
+        return label
+    index = _raw_label_index()
+    if label in index:
+        return index[label]
+    if label in _all_model_labels():
+        return label
+    return label
+
+
+def _fill_display_view(view: dict, table: dict) -> None:
+    view.clear()
+    for label, value in table.items():
+        view[display_model_label(label)] = value
+
+
+def _model_table_for_display(table: dict) -> dict:
+    """The live mapping for one backend table: raw under English, a stable translated view under RU."""
+    language = i18n.current_language()
+    if language == "en":
+        return table
+    key = (id(table), language)
+    entry = _DISPLAY_MODEL_VIEWS.get(key)
+    if entry is None:
+        view: dict = {}
+        _DISPLAY_MODEL_VIEWS[key] = (table, view)
+    else:
+        _table, view = entry
+    _fill_display_view(view, table)
+    return view
+
+
 def model_facts(kind: str, name: str, backend: str | None = None) -> ModelFacts | None:
     """THE answer to "what is this model": one entry, one scale, for every consumer.
 
@@ -1019,12 +1121,15 @@ def model_facts(kind: str, name: str, backend: str | None = None) -> ModelFacts 
         table = tables[_MODEL_KINDS[kind]]
     except (KeyError, IndexError):
         return None
+    raw_name = raw_model_label(name)
     entry = table.get(name)
+    if entry is None:
+        entry = table.get(display_model_label(raw_name))
     if entry is None:
         return None
     file, download, scale, arch = (list(entry) + [None, None, 0, ""])[:4]
     arch_text = str(arch or "")
-    path = os.path.join(CUSTOM_MODELS_PATH, str(file or name))
+    path = os.path.join(CUSTOM_MODELS_PATH, str(file or raw_name))
     if arch_text == "custom":
         cached_meta = _cached_model_meta(path)
         architecture = cached_meta[1] if cached_meta is not None else ""
@@ -1038,11 +1143,11 @@ def model_facts(kind: str, name: str, backend: str | None = None) -> ModelFacts 
         # A CUSTOM entry's number was written by the scan, i.e. by the loader's measurement - the catalogue carries the
         # answer, not a claim. Every other entry's number is the table's own statement.
         origin = "probe" if arch_text == "custom" else "catalog"
-        return ModelFacts(name=str(name), file=str(file or ""), download=download,
+        return ModelFacts(name=str(raw_name), file=str(file or ""), download=download,
                           arch=arch_text, scale=declared, source=origin,
                           architecture=architecture)
-    measured = _custom_model_scale(str(name), path) if os.path.isfile(path) else 0
-    return ModelFacts(name=str(name), file=str(file or ""), download=download, arch=arch_text,
+    measured = _custom_model_scale(str(raw_name), path) if os.path.isfile(path) else 0
+    return ModelFacts(name=str(raw_name), file=str(file or ""), download=download, arch=arch_text,
                       scale=measured, source="probe" if measured > 0 else "unknown",
                       architecture=architecture)
 
@@ -1083,6 +1188,11 @@ def _publishCustomModels(pytorch_entries: dict, ncnn_entries: dict) -> None:
         table.update(entries)
     totalModels.clear()
     totalModels.update(_composeTotalModels())
+    _RAW_LABEL_INDEX.clear()
+    current = i18n.current_language()
+    for (_table_id, language), (table, view) in list(_DISPLAY_MODEL_VIEWS.items()):
+        if language == current:
+            _fill_display_view(view, table)
 
 
 def rescanCustomModels(root: str | None = None) -> bool:
@@ -1135,18 +1245,35 @@ def getModels(backend:str):
             interpolateModels = onnxInterpolateModels
             upscaleModels = onnxUpscaleModels
             deblurModels = {}
+            denoiseModels = {}
+            decompressModels = {}
+            sceneChangeModels = {}
         case _:
             RegularQTPopup(
-                "Failed to import any backends!, please try to reinstall the app!"
+                i18n.tr("Failed to import any backends!, please try to reinstall the app!")
             )
             errorAndLog("Failed to import any backends!")
             return {}
-    return interpolateModels, upscaleModels, deblurModels, denoiseModels, decompressModels, sceneChangeModels
+    return tuple(
+        _model_table_for_display(table)
+        for table in (
+            interpolateModels,
+            upscaleModels,
+            deblurModels,
+            denoiseModels,
+            decompressModels,
+            sceneChangeModels,
+        )
+    )
 
 def getModelDisplayName(model: str):
     try:
-        cutPosition = model.index(" (") if " (" in model else len(model)
-        onlyName = model[:cutPosition]
+        raw = raw_model_label(model)
+        cutPosition = raw.index(" (") if " (" in raw else len(raw)
+        onlyName = raw[:cutPosition]
         return onlyName.lower().replace(' ', '-')
     except:
-        return (model[0] + model[1]) if len(model) >= 2 else ""
+        try:
+            return (model[0] + model[1]) if len(model) >= 2 else ""
+        except Exception:
+            return ""

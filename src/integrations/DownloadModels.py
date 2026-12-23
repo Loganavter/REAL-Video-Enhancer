@@ -3,6 +3,7 @@ import os
 from ..constants import MODELS_PATH
 from ..Util import createDirectory, extractTarGZ, networkCheck
 from ..ui.dialogs.QTcustom import DownloadProgressPopup
+from ..ui.text import i18n
 
 
 class DownloadModel:
@@ -42,7 +43,7 @@ class DownloadModel:
             "https://github.com/TNTwise/real-video-enhancer-models/releases/download/models/"
             + self.downloadModelFile
         )
-        title = "Downloading: " + self.downloadModelFile
+        title = i18n.trf("Downloading: {name}", name=self.downloadModelFile)
         DownloadProgressPopup(
             link=url, title=title, downloadLocation=self.downloadModelPath
         )
