@@ -59,10 +59,14 @@ def language(qapp):
 def handler_env(language):
     from src.models import ModelHandler
 
+    # A shared user checkout may carry local custom models in custom_models/ that `scanCustomModels` merged into the
+    # live tables at import; isolate these tests to the shipped catalogue and restore the caller's custom entries
+    # afterwards so the assertions and cache sizes do not depend on the host's model directory.
     before = (
         dict(ModelHandler.customPytorchUpscaleModels),
         dict(ModelHandler.customNCNNUpscaleModels),
     )
+    ModelHandler._publishCustomModels({}, {})
     try:
         yield language, ModelHandler
     finally:
@@ -103,6 +107,10 @@ def test_every_model_display_label_has_a_translation(handler_env):
         assert label in ru_downloads.RU, f"missing RU translation for model label {label!r}"
         translated = ru_downloads.RU[label]
         assert translated.strip() and translated != label
+    # User custom model file names are data, never translated or rewritten by the reverse map.
+    for custom in ("2x-AniScale.pth", "2x-Futsuu-Anime(1).pth", "2x-LD-Anime-Compact.pth", "2x_Ani4K_Compact_35000.pth"):
+        assert ModelHandler.display_model_label(custom) == custom
+        assert ModelHandler.raw_model_label(custom) == custom
 
 
 def test_model_label_translations_preserve_leading_scale_and_proper_names():
