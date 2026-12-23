@@ -74,3 +74,49 @@ def test_probe_many_of_nothing_starts_nothing(monkeypatch):
 
     monkeypatch.setattr(video_scan.subprocess, "Popen", explode)
     assert video_scan.probe_many([], python=sys.executable, backend="/nowhere", ffmpeg="ffmpeg") == []
+
+
+class _CapturePopen:
+    def __init__(self, command, **kwargs) -> None:
+        self.command = list(command)
+        self.kwargs = kwargs
+        self.stdout = iter(())
+        self.returncode = 0
+
+    def wait(self) -> int:
+        return 0
+
+
+def test_probe_many_passes_no_env_override_outside_a_frozen_build(monkeypatch):
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+    captured = {}
+
+    class CapturingPopen(_CapturePopen):
+        def __init__(self, command, **kwargs) -> None:
+            super().__init__(command, **kwargs)
+            captured.update(kwargs)
+
+    monkeypatch.setattr(video_scan.subprocess, "Popen", CapturingPopen)
+    video_scan.probe_many(["one.mp4"], python="python", backend="/nowhere", ffmpeg="ffmpeg")
+
+    assert captured["env"] is None
+
+
+def test_probe_many_passes_sanitized_env_in_a_frozen_build(monkeypatch):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", "/opt/rve/_internal", raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/rve/_internal:/usr/lib")
+    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/usr/local/lib")
+    captured = {}
+
+    class CapturingPopen(_CapturePopen):
+        def __init__(self, command, **kwargs) -> None:
+            super().__init__(command, **kwargs)
+            captured.update(kwargs)
+
+    monkeypatch.setattr(video_scan.subprocess, "Popen", CapturingPopen)
+    video_scan.probe_many(["one.mp4"], python="python", backend="/nowhere", ffmpeg="ffmpeg")
+
+    assert captured["env"]["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    assert "LD_LIBRARY_PATH_ORIG" not in captured["env"]

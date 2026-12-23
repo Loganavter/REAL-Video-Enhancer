@@ -1,0 +1,700 @@
+"""Offscreen runtime language-switch scan over the real ``MainWindowShell`` and toolkit dialog chrome.
+
+The static gate (``check_rve_translations.py``) catches raw strings at source sinks. This file is the runtime half:
+build the real shell in English, snapshot every visible text channel (Text/Button/labels, tooltips, placeholders,
+combo items, accessible names/descriptions, titles, tab texts, actions), switch the real i18n module to Russian, and
+compare. It flags:
+
+* **stale strings** - an English source key that is in the RU catalogue (or a catalogue-document tooltip containing
+  one) but stayed English after the switch;
+* **lookup misses** - a non-empty key passed through ``i18n.translate`` during the switch that is missing from RU;
+* **content identity** - empty RU values, RU equal to the source key (unless explicit ``IDENTICAL_BY_DESIGN``),
+  markup in prose values, placeholder-name mismatches, or a non-empty widget channel that went blank;
+* **untranslated prose** - a prose string unchanged across the switch that is neither a catalogue key nor an explicit
+  known-debt/data allowance.
+
+Current debt (audit ``research-rve-ui-text-popup-audit-2026-12-22`` A3) is named explicitly with reasons so the test is
+green on base; a synthetic widget fixture and a synthetic dialog prove a newly added raw/stale string fails. Everything
+runs offscreen (``QT_QPA_PLATFORM=offscreen``); no live display, no network, no download/subprocess thread is started.
+"""
+
+from __future__ import annotations
+
+import re
+import string
+import sys
+import types
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("sli_ui_toolkit")
+
+_ROOT = str(Path(__file__).resolve().parents[2])
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+if "resources_rc" not in sys.modules:
+    sys.modules["resources_rc"] = types.ModuleType("resources_rc")
+
+from PySide6.QtGui import QAction  # noqa: E402
+from PySide6.QtWidgets import QCheckBox, QLabel, QMainWindow, QPushButton, QWidget  # noqa: E402
+
+from sli_ui_toolkit.widgets import Button, ComboBox, Text  # noqa: E402
+
+# --------------------------------------------------------------------------------------------------------------------
+# Explicit current-debt allowlists (audit A3). Narrow: exact channel/text, each with a reason.
+# --------------------------------------------------------------------------------------------------------------------
+
+#: Channels whose English catalogue text is known to stay English after a switch (widget objectName, channel kind).
+#: W3B removed the two PyTorch selector combos and their un-retranslated tooltips, so this debt is empty.
+KNOWN_STALE_CHANNELS: dict[tuple[str, str], str] = {}
+
+#: Unchanged raw prose channels in the real shell (exact text -> reason).
+KNOWN_UNTRANSLATED_TEXTS: dict[str, str] = {
+    "Read-only document. Home/End jump to the start/end; PageUp/PageDown scroll; Up/Down leave the pane; "
+    "Tab moves focus on.": "toolkit-owned InWindowRichTextView/InWindowConsoleView accessible description",
+    "Enter opens the stage; arrows move between stages": "toolkit-owned DeckTile accessible description",
+    "Tabs": "toolkit-owned TopTabBar accessible name",
+    "Idle": "known missing run-state catalogue key (audit A3 #2; allowlisted in src/devtools/i18n_allowlist.txt)",
+    "ultrafast": "encoder speed rung label missing from RU (audit A3 #2)",
+    "superfast": "encoder speed rung label missing from RU (audit A3 #2)",
+    "veryfast": "encoder speed rung label missing from RU (audit A3 #2)",
+    "faster": "encoder speed rung label missing from RU (audit A3 #2)",
+    "slower": "encoder speed rung label missing from RU (audit A3 #2)",
+    "veryslow": "encoder speed rung label missing from RU (audit A3 #2)",
+    "default": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
+    "film": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
+    "animation": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
+    "grain": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
+    "stillimage": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
+    "psnr": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
+    "ssim": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
+    "fastdecode": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
+    "zerolatency": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
+}
+
+#: Known missing keys looked up through ``i18n.translate`` during a switch (run states + encoder speed rungs).
+KNOWN_MISSING_KEYS: dict[str, str] = {
+    "Idle": "run-state word missing from RU (audit A3 #2)",
+    "Preparing": "run-state word missing from RU (audit A3 #2)",
+    "Building engine…": "run-state word missing from RU (audit A3 #2)",
+    "Rendering": "run-state word missing from RU (audit A3 #2)",
+    "Finalising": "run-state word missing from RU (audit A3 #2)",
+    "Paused": "run-state word missing from RU (audit A3 #2)",
+    "ultrafast": "encoder speed rung label missing from RU (audit A3 #2)",
+    "superfast": "encoder speed rung label missing from RU (audit A3 #2)",
+    "veryfast": "encoder speed rung label missing from RU (audit A3 #2)",
+    "faster": "encoder speed rung label missing from RU (audit A3 #2)",
+    "slower": "encoder speed rung label missing from RU (audit A3 #2)",
+    "veryslow": "encoder speed rung label missing from RU (audit A3 #2)",
+    "speed": "encoder speed rung label missing from RU (audit A3 #2)",
+    "balanced": "encoder speed rung label missing from RU (audit A3 #2)",
+    "quality": "encoder speed rung label missing from RU (audit A3 #2)",
+    "high_quality": "encoder speed rung label missing from RU (audit A3 #2)",
+}
+
+#: Catalogue values that intentionally equal their English key (units and codec/container names; audit A4).
+IDENTICAL_BY_DESIGN: frozenset[str] = frozenset({
+    "5 %", "10 %", "20 %",
+    "- av1 (mkv, mp4, webm)", "- ffv1 (mkv, avi)", "- libx264 (mkv, mp4, mov, avi)",
+    "- libx265 (mkv, mp4, mov)", "- prores (mkv, mov)", "- vp9 (mkv, webm)",
+})
+
+#: Raw toolkit dialog chrome that is known to bypass translation on base (audit A2 toolkit_dialogs.py).
+KNOWN_DIALOG_CHROME: dict[str, str] = {
+    "Downloading": "DownloadProgressPopup default title (toolkit_dialogs.py:679)",
+    "Cancel": "dialog action button built by _tk_button (toolkit_dialogs.py)",
+    "Setting up REAL Video Enhancer": "SetupDownloadPopup default title (toolkit_dialogs.py:812)",
+    "Preparing downloads...": "SetupDownloadPopup step label (toolkit_dialogs.py:823)",
+    "Running Command": "DisplayCommandOutputPopup default title (toolkit_dialogs.py:948)",
+    "Information": "TextOutputPopup default title (toolkit_dialogs.py:1059)",
+    "OK": "RegularQTPopup/IndependentQTPopup button (toolkit_dialogs.py:1103,1214)",
+    "Yes": "ConfirmPopup default yes_text (toolkit_dialogs.py:1139)",
+    "No": "ConfirmPopup default no_text (toolkit_dialogs.py:1140)",
+}
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Channel collection and analysis (pure helpers, also used by synthetic fixtures)
+# --------------------------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Channel:
+    key: str
+    label: str
+    object_name: str
+    kind: str
+    text: str
+
+
+def _widget_path(widget: QWidget, root: QWidget) -> str:
+    parts: list[str] = []
+    current: QWidget | None = widget
+    while current is not None and current is not root:
+        parent = current.parentWidget()
+        cls = type(current).__name__
+        name = current.objectName()
+        if name:
+            parts.append(f"{cls}#{name}")
+        elif parent is not None:
+            try:
+                index = parent.children().index(current)
+            except ValueError:
+                index = -1
+            parts.append(f"{cls}[{index}]")
+        else:
+            parts.append(cls)
+        current = parent
+    parts.append(type(root).__name__ + (f"#{root.objectName()}" if root.objectName() else ""))
+    return "/".join(reversed(parts))
+
+
+def _text_widget_value(widget: QWidget) -> str | None:
+    if isinstance(widget, Text):
+        getter = getattr(widget, "get_original_text", None)
+        return getter() if callable(getter) else widget.text()
+    if isinstance(widget, Button):
+        value = getattr(widget, "_text", None)
+        if isinstance(value, str) and value:
+            return value
+        try:
+            regions = widget.regions()
+        except Exception:
+            return None
+        text = " ".join(r.text for r in regions if getattr(r, "text", None))
+        return text or None
+    if isinstance(widget, (QLabel, QPushButton, QCheckBox)):
+        return widget.text()
+    # Toolkit CheckBox and other label-like controls expose text()/get_original_text().
+    if type(widget).__name__ in ("CheckBox", "ButtonRow"):
+        getter = getattr(widget, "get_original_text", None)
+        if callable(getter):
+            return getter()
+        value = getattr(widget, "text", None)
+        if callable(value):
+            return value()
+        value = getattr(widget, "_text", None)
+        if isinstance(value, str):
+            return value
+    return None
+
+
+def collect_channels(root: QWidget) -> dict[str, Channel]:
+    """Every visible text channel under ``root`` keyed by a stable widget-path + channel label."""
+    found: dict[str, Channel] = {}
+
+    def put(widget: QWidget, path: str, kind: str, text) -> None:
+        if text is None:
+            return
+        value = str(text)
+        if not value:
+            return
+        label = f"{type(widget).__name__}"
+        if widget.objectName():
+            label += f"#{widget.objectName()}"
+        label += f"|{kind}"
+        key = f"{path}|{kind}"
+        found[key] = Channel(key, label, widget.objectName(), kind, value)
+
+    widgets = [root] + [w for w in root.findChildren(QWidget) if isinstance(w, QWidget)]
+    for widget in widgets:
+        path = _widget_path(widget, root)
+        value = _text_widget_value(widget)
+        if value:
+            put(widget, path, "text", value)
+        if isinstance(widget, Button):
+            try:
+                for region in widget.regions():
+                    if getattr(region, "text", None):
+                        put(widget, path, f"region:{region.id}:text", region.text)
+                    for index, row in enumerate(getattr(region, "rows", None) or ()):
+                        row_text = getattr(row, "text", None)
+                        if row_text:
+                            put(widget, path, f"region:{region.id}:row{index}", row_text)
+            except Exception:
+                pass
+        if isinstance(widget, ComboBox):
+            for index in range(widget.count()):
+                put(widget, path, f"item{index}", widget.itemText(index))
+        if hasattr(widget, "toolTip"):
+            put(widget, path, "tooltip", widget.toolTip())
+        if hasattr(widget, "statusTip"):
+            put(widget, path, "statustip", widget.statusTip())
+        if hasattr(widget, "whatsThis"):
+            put(widget, path, "whatsthis", widget.whatsThis())
+        if hasattr(widget, "accessibleName"):
+            put(widget, path, "accname", widget.accessibleName())
+        if hasattr(widget, "accessibleDescription"):
+            put(widget, path, "accdesc", widget.accessibleDescription())
+        if hasattr(widget, "placeholderText"):
+            try:
+                put(widget, path, "placeholder", widget.placeholderText())
+            except Exception:
+                pass
+        if hasattr(widget, "tabText") and hasattr(widget, "count"):
+            try:
+                for index in range(widget.count()):
+                    put(widget, path, f"tab{index}", widget.tabText(index))
+            except Exception:
+                pass
+    if hasattr(root, "windowTitle"):
+        title = root.windowTitle()
+        if title:
+            found["window|title"] = Channel("window|title", "window|title", "", "title", title)
+    for index, action in enumerate(root.findChildren(QAction)):
+        text = action.text()
+        if text:
+            key = f"action{index}|text"
+            found[key] = Channel(key, f"action{index}|text", action.objectName(), "text", text)
+    return found
+
+
+def _placeholders(text: str) -> set[str]:
+    found: set[str] = set()
+    try:
+        parsed = list(string.Formatter().parse(text))
+    except ValueError:
+        return found
+    for _literal, field_name, _spec, _conversion in parsed:
+        if field_name is None:
+            continue
+        name = re.split(r"[.\[!:]", field_name)[0]
+        if name:
+            found.add(name)
+    return found
+
+
+_UNIT_TECH_WORDS = frozenset({
+    "FPS", "fps", "px", "ms", "bit", "Hz", "kHz", "b/s", "kb/s", "Mb/s", "MB", "GB", "TB",
+    "CUDA", "ROCm", "xpu", "DirectML", "NCNN", "PyTorch", "TensorRT", "mkv", "mp4", "mov", "webm",
+    "avi", "flac", "aac", "opus", "srt", "ass", "vtt", "yuv420p", "yuv422p", "yuv444p",
+    "libx264", "libx265", "libvpx-vp9", "libsvtav1", "h264_nvenc", "hevc_nvenc", "av1_nvenc",
+    "English", "Русский", "None",
+    # Technical selector tokens (audit A2 notes): precision/scene-method/encoder identifiers, not prose.
+    "auto", "utvideo", "mean", "mean_segmented", "pyscenedetect", "sudo_scene_detect",
+})
+_PROPER_NAMES = frozenset({"REAL Video Enhancer"})
+
+
+def looks_like_prose(text: str) -> bool:
+    """True for human prose in English, false for data/paths/units/technical tokens/symbols."""
+    if not text or not text.strip():
+        return False
+    stripped = text.strip()
+    if stripped in _PROPER_NAMES or stripped.startswith("<html"):
+        return False
+    if re.fullmatch(r"[\d\s.,:%+\-×/()]+", stripped):
+        return False
+    if not re.search(r"[A-Za-z]", stripped):
+        return False
+    if re.match(r"^(?:[A-Za-z]:[\\/]|/|\.\.?/|~/|qrc:|:/|https?://|www\.|mailto:)\S*$", stripped):
+        return False
+    if re.fullmatch(r"--?[A-Za-z0-9][A-Za-z0-9_-]*", stripped):
+        return False
+    for token in (t for t in re.split(r"\s+", stripped) if t):
+        cleaned = token.strip("\"'`.,;:!?()[]{}<>—–-…·«»")
+        if not cleaned or not re.search(r"[A-Za-z]", cleaned):
+            continue
+        if cleaned in _UNIT_TECH_WORDS:
+            continue
+        if re.search(r"[0-9_.+:/#-]", cleaned):
+            continue
+        return True
+    return False
+
+
+def catalogue_identity_violations(table: dict[str, str], identical_by_design: frozenset[str]) -> list[str]:
+    violations: list[str] = []
+    for key, value in table.items():
+        if not value or not value.strip():
+            violations.append(f"empty RU value for key {key!r}")
+            continue
+        if value == key and key not in identical_by_design:
+            violations.append(f"RU value equals English key {key!r} (not in IDENTICAL_BY_DESIGN)")
+        if re.search(r"</?[A-Za-z][^>]*>", value):
+            violations.append(f"markup in RU value for key {key!r}: {value[:80]!r}")
+        if _placeholders(key) != _placeholders(value):
+            violations.append(
+                f"placeholder mismatch for key {key!r}: key={sorted(_placeholders(key))} ru={sorted(_placeholders(value))}"
+            )
+    return violations
+
+
+def _catalogue_keys_in_html(text: str, table: dict[str, str]) -> list[str]:
+    matches: list[str] = []
+    keys = sorted(
+        (k for k, v in table.items() if v != k and len(k) >= 4 and re.search(r"[A-Za-z]", k)),
+        key=len,
+        reverse=True,
+    )
+    for key in keys:
+        pattern = r"(?<![A-Za-z])" + re.escape(key) + r"(?![A-Za-z])"
+        if re.search(pattern, text):
+            matches.append(key)
+            break
+    return matches
+
+
+def _is_data_channel(channel: Channel) -> bool:
+    """Channels whose text is data by role, not UI prose (annotated by objectName/role)."""
+    # The font picker's items are the system's installed font family names (data, not labels).
+    return channel.object_name == "font_family" and channel.kind.startswith("item")
+
+
+def analyze_switch(
+    before: dict[str, Channel],
+    after: dict[str, Channel],
+    table: dict[str, str],
+    stale_allow: dict[tuple[str, str], str],
+    raw_allow: dict[str, str],
+) -> dict[str, list]:
+    """Compare two snapshots; return known debt and violations separately."""
+    result: dict[str, list] = {
+        "stale_known": [],
+        "stale_violations": [],
+        "raw_known": [],
+        "raw_violations": [],
+        "blanked": [],
+    }
+    for key in sorted(set(before) & set(after)):
+        old, new = before[key], after[key]
+        if old.text != new.text:
+            if new.text == "":
+                result["blanked"].append(old)
+            continue
+        # Unchanged across the switch.
+        stale_key = None
+        if old.text in table and table[old.text] != old.text:
+            stale_key = old.text
+        elif old.text.startswith("<html"):
+            found = _catalogue_keys_in_html(old.text, table)
+            stale_key = found[0] if found else None
+        if stale_key is not None:
+            if (old.object_name, old.kind) in stale_allow:
+                result["stale_known"].append((old, stale_key))
+            else:
+                result["stale_violations"].append((old, stale_key))
+        if _is_data_channel(old):
+            continue
+        if old.kind != "tooltip" and looks_like_prose(old.text) and old.text not in table:
+            if old.text in raw_allow:
+                result["raw_known"].append(old)
+            else:
+                result["raw_violations"].append(old)
+        elif old.kind == "tooltip" and looks_like_prose(old.text) and old.text not in table:
+            # A plain-text raw tooltip (not an i18n.tooltip HTML document) is prose too.
+            if old.text in raw_allow:
+                result["raw_known"].append(old)
+            else:
+                result["raw_violations"].append(old)
+    return result
+
+
+def analyze_dialog_channels(
+    channels: dict[str, Channel], table: dict[str, str], allow: dict[str, str]
+) -> tuple[list[Channel], list[Channel]]:
+    """Split raw prose dialog channels into (known debt, violations)."""
+    known: list[Channel] = []
+    violations: list[Channel] = []
+    for channel in channels.values():
+        if channel.kind == "title" and channel.text in _PROPER_NAMES:
+            continue
+        if channel.text in table:
+            continue
+        if not looks_like_prose(channel.text):
+            continue
+        if channel.text in allow:
+            known.append(channel)
+        else:
+            violations.append(channel)
+    return known, violations
+
+
+def _is_data_lookup_key(key: str) -> bool:
+    if not key or not key.strip():
+        return True
+    if re.fullmatch(r"[\d\s.,:%+\-×/()]+", key):
+        return True
+    if key in _UNIT_TECH_WORDS:
+        return True
+    if re.match(r"^(?:[A-Za-z]:[\\/]|/|\.\.?/|~/|qrc:|:/|https?://|www\.|mailto:)\S*$", key):
+        return True
+    if re.fullmatch(r"--?[A-Za-z0-9][A-Za-z0-9_-]*", key):
+        return True
+    if not re.search(r"[A-Za-z]", key):
+        return True
+    return False
+
+
+def analyze_lookup_misses(
+    misses: list[str], table: dict[str, str], allowed_missing: dict[str, str]
+) -> tuple[list[str], list[str]]:
+    known: list[str] = []
+    violations: list[str] = []
+    for key in dict.fromkeys(misses):
+        if key in table or _is_data_lookup_key(key):
+            continue
+        if key in allowed_missing:
+            known.append(key)
+        else:
+            violations.append(f"missing translation lookup: {key!r}")
+    return known, violations
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Fixtures
+# --------------------------------------------------------------------------------------------------------------------
+
+
+def _settle(qapp, rounds: int = 15) -> None:
+    for _ in range(rounds):
+        qapp.processEvents()
+
+
+@pytest.fixture()
+def i18n_env(qapp):
+    """The real i18n module at English, with the session application and toolkit theme installed."""
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot, toolkit_theme
+
+    before = i18n.current_language()
+    toolkit_boot.ensure()
+    toolkit_theme.install(qapp)
+    i18n.configure_i18n("en")
+    try:
+        yield i18n
+    finally:
+        i18n.emit_language_changed(before)
+
+
+def _build_shell(qapp):
+    from src.ui.shell.window import MainWindowShell
+
+    window = QMainWindow()
+    shell = MainWindowShell()
+    shell.build(window)
+    _settle(qapp)
+    return shell, window
+
+
+def _switch_and_log_misses(i18n, qapp, language: str, table: dict[str, str]) -> list[str]:
+    """Switch language while logging every non-empty missing lookup through the real translate seam."""
+    original = i18n.translate
+    misses: list[str] = []
+
+    def logged(text, language_arg=None):
+        result = original(text, language_arg)
+        effective = language_arg or i18n.current_language()
+        if (isinstance(text, str) and text.strip() and effective == "ru"
+                and result == text and not table.get(text)):
+            misses.append(text)
+        return result
+
+    i18n.translate = logged
+    try:
+        i18n.emit_language_changed(language)
+        _settle(qapp)
+    finally:
+        i18n.translate = original
+    return misses
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Real shell: en -> ru -> en
+# --------------------------------------------------------------------------------------------------------------------
+
+
+def test_real_shell_language_switch_scans_channels_with_known_debt_only(i18n_env, qapp):
+    i18n = i18n_env
+    table = i18n.TRANSLATIONS["ru"]
+    shell, window = _build_shell(qapp)
+    try:
+        pages_before = (shell.procPage_page, shell.settingsPage_page, shell.downloadPage_page, shell.homePage_page)
+        before = collect_channels(window)
+        assert before, "the real shell exposed no text channels"
+
+        misses = _switch_and_log_misses(i18n, qapp, "ru", table)
+        after = collect_channels(window)
+        assert set(before) == set(after), "the switch changed the widget-tree text-channel shape"
+
+        result = analyze_switch(before, after, table, KNOWN_STALE_CHANNELS, KNOWN_UNTRANSLATED_TEXTS)
+        assert not result["stale_violations"], (
+            "English catalogue strings stayed English after switching to ru: "
+            + "\n".join(f"{c.label}: {text!r}" for c, text in result["stale_violations"])
+        )
+        assert not result["raw_violations"], (
+            "raw prose stayed untranslated after switching to ru: "
+            + "\n".join(f"{c.label}: {c.text!r}" for c in result["raw_violations"])
+        )
+        assert not result["blanked"], (
+            "the language switch blanked text channels: " + ", ".join(c.label for c in result["blanked"])
+        )
+        # The retired selector-combo tooltip debt is gone; any stale channel now fails above.
+        assert not result["stale_known"], result["stale_known"]
+        raw_texts = {c.text for c in result["raw_known"]}
+        assert "Idle" in raw_texts and "Tabs" in raw_texts, raw_texts
+
+        known_misses, miss_violations = analyze_lookup_misses(misses, table, KNOWN_MISSING_KEYS)
+        assert not miss_violations, "\n".join(miss_violations)
+        assert "Idle" in known_misses, f"expected the known Idle run-state miss in {misses}"
+        # Numeric tile sizes are data, not missing prose keys.
+        assert any(m in {"64", "128", "256", "384", "512"} for m in misses)
+
+        identity = catalogue_identity_violations(table, IDENTICAL_BY_DESIGN)
+        assert not identity, "\n".join(identity)
+
+        # Spot-check the translated runtime: a live label, a tab and a catalogue-document tooltip followed the switch.
+        proc = shell.procPage_page
+        assert proc.label_9.text() == "Начало (секунды)"
+        assert proc.processSettingsContainer.tabText(1) == "Параметры кодирования"
+        assert "Предпросмотр рендера:" in proc.renderPreviewBtn.toolTip()
+        assert (shell.procPage_page, shell.settingsPage_page, shell.downloadPage_page, shell.homePage_page) == pages_before
+
+        # Switching back to English restores every channel byte-for-byte.
+        i18n.emit_language_changed("en")
+        _settle(qapp)
+        restored = collect_channels(window)
+        before_texts = {k: c.text for k, c in before.items()}
+        restored_texts = {k: c.text for k, c in restored.items()}
+        assert restored_texts == before_texts, "switching back to en did not restore the English text channels"
+    finally:
+        i18n.emit_language_changed("en")
+        window.close()
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Toolkit dialog chrome (non-modal instances; no download/subprocess thread)
+# --------------------------------------------------------------------------------------------------------------------
+
+
+def test_toolkit_dialog_chrome_raw_strings_are_known_debt_and_new_ones_fail(i18n_env, qapp):
+    from src.ui.dialogs.toolkit_dialogs import (
+        ConfirmPopup,
+        DisplayCommandOutputPopup,
+        DownloadProgressPopup,
+        RegularQTPopup,
+        SetupDownloadPopup,
+        TextOutputPopup,
+    )
+
+    i18n = i18n_env
+    table = i18n.TRANSLATIONS["ru"]
+    i18n.emit_language_changed("ru")
+    _settle(qapp)
+
+    channels: dict[str, Channel] = {}
+    dialogs = [
+        RegularQTPopup(message="", blocking=False),
+        ConfirmPopup(message="", blocking=False),
+        DownloadProgressPopup(link="https://example.invalid/x", downloadLocation="/tmp/unused", blocking=False),
+        TextOutputPopup(message="", blocking=False),
+        DisplayCommandOutputPopup(command="", blocking=False),
+        SetupDownloadPopup(jobs=[], blocking=False),
+    ]
+    try:
+        for index, dialog in enumerate(dialogs):
+            for key, channel in collect_channels(dialog).items():
+                channels[f"dialog{index}:{key}"] = channel
+        known, violations = analyze_dialog_channels(channels, table, KNOWN_DIALOG_CHROME)
+        assert not violations, "new raw dialog chrome strings:\n" + "\n".join(
+            f"{c.label}: {c.text!r}" for c in violations
+        )
+        known_texts = {c.text for c in known}
+        assert {"Downloading", "Cancel", "OK", "Yes", "No", "Information", "Running Command",
+                "Setting up REAL Video Enhancer", "Preparing downloads..."} <= known_texts, known_texts
+
+        # A synthetic dialog with a brand-new raw message fails the same detector.
+        synthetic = RegularQTPopup(message="Brand new raw dialog string", blocking=False)
+        try:
+            synthetic_channels = collect_channels(synthetic)
+            _known2, violations2 = analyze_dialog_channels(synthetic_channels, table, KNOWN_DIALOG_CHROME)
+            assert any(c.text == "Brand new raw dialog string" for c in violations2), (
+                "a newly added raw dialog string was not flagged"
+            )
+        finally:
+            synthetic.close()
+    finally:
+        for dialog in dialogs:
+            dialog.close()
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Synthetic widget fixtures: stale, raw and translated cases
+# --------------------------------------------------------------------------------------------------------------------
+
+
+def test_synthetic_widgets_prove_new_stale_and_raw_strings_fail(i18n_env, qapp):
+    i18n = i18n_env
+    table = i18n.TRANSLATIONS["ru"]
+    host = QWidget()
+    stale_label = Text("Encoder Options", host)
+    stale_label.setObjectName("staleLabel")
+    raw_label = Text("Brand new raw string", host)
+    raw_label.setObjectName("rawLabel")
+    try:
+        before = collect_channels(host)
+        i18n.emit_language_changed("ru")
+        _settle(qapp)
+        after = collect_channels(host)
+        result = analyze_switch(before, after, table, KNOWN_STALE_CHANNELS, KNOWN_UNTRANSLATED_TEXTS)
+        stale_texts = [text for _channel, text in result["stale_violations"]]
+        raw_texts = [channel.text for channel in result["raw_violations"]]
+        assert "Encoder Options" in stale_texts, stale_texts
+        assert "Brand new raw string" in raw_texts, raw_texts
+    finally:
+        i18n.emit_language_changed("en")
+        host.deleteLater()
+
+
+def test_synthetic_bound_page_translates_and_is_not_flagged(i18n_env, qapp):
+    from src.ui.text import i18n
+
+    table = i18n.TRANSLATIONS["ru"]
+    host = QWidget()
+    label = Text("Encoder Options", host)
+    label.setObjectName("boundLabel")
+
+    class _Page:
+        def retranslate(self, language=None):
+            label.setText(i18n.translate("Encoder Options", language))
+
+    i18n.bind_page(_Page(), host)
+    i18n.install(host)
+    try:
+        before = collect_channels(host)
+        i18n.emit_language_changed("ru")
+        _settle(qapp)
+        after = collect_channels(host)
+        result = analyze_switch(before, after, table, {}, {})
+        assert not result["stale_violations"] and not result["raw_violations"], result
+        assert any(channel.text == "Параметры кодирования" for channel in after.values())
+    finally:
+        i18n.emit_language_changed("en")
+        host.deleteLater()
+
+
+def test_catalogue_identity_and_lookup_miss_detectors_catch_bad_values():
+    bad_table = {
+        "Empty": "",
+        "Same": "Same",
+        "Markup": "<b>Привет</b>",
+        "Hello {name}": "Привет",
+        "5 %": "5 %",
+    }
+    violations = catalogue_identity_violations(bad_table, frozenset({"5 %"}))
+    joined = "\n".join(violations)
+    assert "Empty" in joined
+    assert "Same" in joined
+    assert "Markup" in joined
+    assert "Hello {name}" in joined
+    assert "5 %" not in joined
+
+    table = {"Known": "Известно"}
+    known, miss_violations = analyze_lookup_misses(
+        ["Known", "512", "", "Idle", "Brand new missing key"], table, KNOWN_MISSING_KEYS
+    )
+    assert known == ["Idle"]
+    assert len(miss_violations) == 1 and "Brand new missing key" in miss_violations[0]

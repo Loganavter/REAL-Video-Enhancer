@@ -1,0 +1,78 @@
+# RVE i18n gate allowlist and baseline (src/devtools/check_rve_translations.py).
+#
+# [baseline] accepts the CURRENT raw UI debt as per-(rule, file) counts; the gate fails when a count
+# grows or a new file appears. [allow] entries exempt one concrete catalogue/dynamic finding with a
+# reason. Blanket entries (path '*', subject '*') are rejected by the loader.
+#
+# baseline-reason: W3B: remove retired PyTorch selector combos/labels and DownloadTab raw sink debt (DownloadTab 9 -> 0; retired catalogue keys removed); W4: retire legacy DownloadDeps installer raw sink in DownloadDeps.py (DownloadDeps 10 -> 9)
+
+[baseline]
+raw-binding	REAL-Video-Enhancer.py	4
+raw-binding	src/preview/controls.py	2
+raw-binding	src/ui/dialogs/queue_properties.py	1
+raw-binding	src/ui/tabs/ProcessTab.py	1
+raw-binding	src/ui/tabs/SettingsTab.py	1
+raw-helper	src/models/ModelHandler.py	99
+raw-helper	src/render_jobs.py	16
+raw-helper	src/ui/dialogs/queue_properties.py	2
+raw-helper	src/ui/render/render_failure.py	7
+raw-helper	src/ui/render/render_jobs.py	2
+raw-helper	src/ui/use_cases/startup.py	17
+raw-sink	REAL-Video-Enhancer.py	47
+raw-sink	src/Backendhandler.py	2
+raw-sink	src/integrations/DownloadDeps.py	9
+raw-sink	src/integrations/DownloadModels.py	1
+raw-sink	src/models/ModelHandler.py	1
+raw-sink	src/preview/actions.py	11
+raw-sink	src/preview/controls.py	6
+raw-sink	src/preview/timeline.py	1
+raw-sink	src/ui/dialogs/QTcustom.py	2
+raw-sink	src/ui/dialogs/queue_properties.py	78
+raw-sink	src/ui/dialogs/toolkit_dialogs.py	20
+raw-sink	src/ui/pages/home_page.py	1
+raw-sink	src/ui/tabs/HomeTab.py	1
+raw-sink	src/ui/tabs/ProcessTab.py	9
+raw-sink	src/ui/tabs/SettingsTab.py	3
+
+[allow]
+domain-key	src/models/VideoEncoderCatalog.py	"balanced"	encoder speed rung label translated via QCoreApplication.translate(label); missing from ru (audit A3 #2)
+domain-key	src/models/VideoEncoderCatalog.py	"faster"	encoder speed rung label translated via QCoreApplication.translate(label); missing from ru (audit A3 #2)
+domain-key	src/models/VideoEncoderCatalog.py	"high_quality"	encoder speed rung label translated via QCoreApplication.translate(label); missing from ru (audit A3 #2)
+domain-key	src/models/VideoEncoderCatalog.py	"quality"	encoder speed rung label translated via QCoreApplication.translate(label); missing from ru (audit A3 #2)
+domain-key	src/models/VideoEncoderCatalog.py	"slower"	encoder speed rung label translated via QCoreApplication.translate(label); missing from ru (audit A3 #2)
+domain-key	src/models/VideoEncoderCatalog.py	"speed"	encoder speed rung label translated via QCoreApplication.translate(label); missing from ru (audit A3 #2)
+domain-key	src/models/VideoEncoderCatalog.py	"superfast"	encoder speed rung label translated via QCoreApplication.translate(label); missing from ru (audit A3 #2)
+domain-key	src/models/VideoEncoderCatalog.py	"ultrafast"	encoder speed rung label translated via QCoreApplication.translate(label); missing from ru (audit A3 #2)
+domain-key	src/models/VideoEncoderCatalog.py	"veryfast"	encoder speed rung label translated via QCoreApplication.translate(label); missing from ru (audit A3 #2)
+domain-key	src/models/VideoEncoderCatalog.py	"veryslow"	encoder speed rung label translated via QCoreApplication.translate(label); missing from ru (audit A3 #2)
+domain-key	src/preview/transport/channel.py	"Building engine…"	run-state word passed to i18n.translate via the run card; missing from ru (audit A3 #2)
+domain-key	src/preview/transport/channel.py	"Finalising"	run-state word passed to i18n.translate via the run card; missing from ru (audit A3 #2)
+domain-key	src/preview/transport/channel.py	"Idle"	run-state word passed to i18n.translate via the run card; missing from ru (audit A3 #2)
+domain-key	src/preview/transport/channel.py	"Paused"	run-state word passed to i18n.translate via the run card; missing from ru (audit A3 #2)
+domain-key	src/preview/transport/channel.py	"Preparing"	run-state word passed to i18n.translate via the run card; missing from ru (audit A3 #2)
+domain-key	src/preview/transport/channel.py	"Rendering"	run-state word passed to i18n.translate via the run card; missing from ru (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"animation"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"default"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"fastdecode"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"film"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"grain"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"hq"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"ll"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"lossless"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"psnr"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"screen"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"ssim"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"stillimage"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"uhq"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"ull"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+domain-raw	src/models/VideoEncoderCatalog.py	"zerolatency"	encoder tune label added via tune_combo.addItem(label) without a translation seam (audit A3 #2)
+duplicate-key	src/ui/text/i18n.py	"Reuse"	duplicate source key in TRANSLATIONS['ru'] (first defined at line 394; audit A3)
+missing-key	REAL-Video-Enhancer.py	"Loaded {loaded} of {total} videos - {count} could not be read: {names}"	known catalogue shape gap: ru key has no ': {names}' suffix (audit A3 #1)
+missing-key	REAL-Video-Enhancer.py	"No videos could be read - {count} refused: {names}"	known missing batch report template (audit A3 #1)
+missing-key	src/ui/pages/render_settings.py	"Sets what GPU is used for {backend}"	f-string template resolves to catalogued 'Sets what GPU is used for NCNN'/'Sets what GPU is used for PyTorch' (audit A3 #1)
+missing-key	src/ui/pages/render_settings.py	"This backend reports no GPU: {backend} was not detected, so there is no id to choose."	known GPU tooltip reason line missing from ru (audit A3 #2)
+missing-key	src/ui/pages/render_settings.py	"This backend reports one GPU (id 0): there is nothing to choose."	known GPU tooltip reason line missing from ru (audit A3 #2)
+missing-key	src/ui/pages/render_settings.py	"{backend} GPU ID -"	f-string template resolves to catalogued 'NCNN GPU ID -'/'PyTorch GPU ID -' (passed through i18n.tooltip(title))
+raw-binding	src/ui/pages/general_settings.py	"Open the Render Queue tab"	catalogue key constant passed through i18n.tooltip(INFO_QUEUE_PIN_TOOLTIP) at the use site
+raw-binding	src/ui/pages/render_settings.py	"{backend} GPU ID -"	f-string template resolves to catalogued 'NCNN GPU ID -'/'PyTorch GPU ID -'
+raw-sink	src/ui/dialogs/QTcustom.py	"Downloading Python"	demo-only call in QTcustom.__main__ example, not production UI

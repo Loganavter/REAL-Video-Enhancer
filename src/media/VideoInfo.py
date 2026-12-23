@@ -12,6 +12,7 @@ class RVEBackendWrapper:
     def _get_ffmpeg_info(self):
         from ..constants import BACKEND_PATH, PYTHON_EXECUTABLE_PATH
         from ..Util import log, subprocess_popen_without_terminal
+        from ..ui.render.render_command import frozen_child_environment
 
         command = [
             PYTHON_EXECUTABLE_PATH,
@@ -22,7 +23,13 @@ class RVEBackendWrapper:
             f"{FFMPEG_PATH}",
         ]
 
-        result = subprocess_popen_without_terminal(command, stderr=subprocess.PIPE, stdout=subprocess.PIPE, errors="replace")
+        result = subprocess_popen_without_terminal(
+            command,
+            stderr=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            errors="replace",
+            env=frozen_child_environment(),
+        )
         stderr_output = result.stderr.read().strip()
         stdout_output = result.stdout.read().strip()
         

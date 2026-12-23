@@ -17,12 +17,13 @@ imported by the backend entry point before any of those, and exercised by pure t
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping
+from typing import Any, Mapping
 
 FLAVOR_AUTO = "auto"
 FLAVOR_STANDARD = "standard"
@@ -77,6 +78,142 @@ def _default_app_root() -> str:
     return os.getcwd()
 
 
+_CANONICAL_RUNTIME_ROOTS_NAMES = (
+    "src.utils.runtime_roots",
+    "backend.src.utils.runtime_roots",
+)
+
+
+def _is_runtime_roots_module(module: Any, target: str) -> bool:
+    if module is None or not hasattr(module, "activate_stack_overlay"):
+        return False
+    filename = getattr(module, "__file__", None)
+    if not filename:
+        return False
+    try:
+        return os.path.realpath(filename) == target
+    except (OSError, ValueError):
+        return False
+
+
+def _runtime_roots_alias_allowed(alias: str, backend_src: str) -> bool:
+    """Only register a canonical alias when its top package can be the backend ``src``.
+
+    In tests ``src`` may be the app package while the backend lives under
+    ``backend/src``; never shadow that app namespace.  An absent top package is
+    fine (the alias is then the first import).
+    """
+
+    top = alias.split(".", 1)[0]
+    top_module = sys.modules.get(top)
+    if top_module is None:
+        return True
+    paths = list(getattr(top_module, "__path__", []) or [])
+    filename = getattr(top_module, "__file__", None)
+    if filename:
+        paths.append(filename)
+    if not paths:
+        return False
+    backend_real = os.path.realpath(backend_src)
+    for raw in paths:
+        try:
+            path_real = os.path.realpath(str(raw))
+            common = os.path.commonpath([path_real, backend_real])
+        except (OSError, ValueError):
+            continue
+        if common in (path_real, backend_real):
+            return True
+    return False
+
+
+def _register_runtime_roots_aliases(module: Any, target: str) -> None:
+    backend_src = os.path.dirname(os.path.dirname(target))
+    for alias in _CANONICAL_RUNTIME_ROOTS_NAMES:
+        if alias in sys.modules:
+            continue
+        if _runtime_roots_alias_allowed(alias, backend_src):
+            sys.modules[alias] = module
+
+
+def _runtime_roots_module() -> Any | None:
+    """Locate ``backend/src/utils/runtime_roots.py`` without importing torch.
+
+    Canonical package names (``src.utils.runtime_roots`` in the backend process,
+    ``backend.src.utils.runtime_roots`` in tests) win over any path-scan match so
+    a stale test fallback copy can never hide the live state.  Relative import
+    works in the backend process; the plain test loader used by the suite executes
+    this file standalone, so we also look by file path and finally load the file
+    under a stable fallback name, registering canonical aliases to that one module
+    object so all later imports share its ``_ACTIVE_*`` state.
+    """
+
+    target = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "utils", "runtime_roots.py"))
+    for name in _CANONICAL_RUNTIME_ROOTS_NAMES:
+        module = sys.modules.get(name)
+        if _is_runtime_roots_module(module, target):
+            return module
+    if __package__:
+        try:
+            from ..utils import runtime_roots as module  # type: ignore[import-not-found]
+
+            if _is_runtime_roots_module(module, target):
+                return module
+        except Exception:
+            pass
+    for module in list(sys.modules.values()):
+        if _is_runtime_roots_module(module, target):
+            _register_runtime_roots_aliases(module, target)
+            return module
+    try:
+        existing = sys.modules.get("rve_runtime_roots_fallback")
+        if _is_runtime_roots_module(existing, target):
+            _register_runtime_roots_aliases(existing, target)
+            return existing
+        spec = importlib.util.spec_from_file_location("rve_runtime_roots_fallback", target)
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        _register_runtime_roots_aliases(module, target)
+        return module
+    except Exception:
+        return None
+
+
+def active_channel_context() -> dict[str, Any] | None:
+    """Recorded manifest channel/stack roots from ``runtime_roots``, if active."""
+
+    module = _runtime_roots_module()
+    if module is None:
+        return None
+    try:
+        channel_root = module.active_channel_root()
+        if not channel_root:
+            return None
+        return {
+            "app_root": module.active_app_root(),
+            "channel_id": module.active_channel_id(),
+            "channel_root": channel_root,
+            "stack_flavor": module.active_stack_flavor(),
+            "stack_root": module.active_stack_root(),
+            "roots": list(module.active_roots()),
+        }
+    except Exception:
+        return None
+
+
+def _effective_app_root(app_root: str | os.PathLike | None) -> str | os.PathLike | None:
+    """Explicit app_root wins; otherwise use the active channel's recorded app root."""
+
+    if app_root is not None:
+        return app_root
+    context = active_channel_context()
+    if context and context.get("app_root"):
+        return context["app_root"]
+    return None
+
+
 def normalize_flavor(value: object) -> str:
     """``auto`` | ``standard`` | ``rtx`` (case-insensitive); anything else raises."""
     text = str(value if value is not None else FLAVOR_AUTO).strip().lower() or FLAVOR_AUTO
@@ -94,10 +231,16 @@ def runtime_package_for(flavor: str) -> str:
 
 
 def vendor_root(flavor: str, app_root: str | os.PathLike | None = None) -> str:
-    """Absolute path of the vendor directory for ``flavor`` (not required to exist)."""
+    """Absolute path of the vendor directory for ``flavor`` (not required to exist).
+
+    When a manifest channel is active and ``app_root`` is omitted, the app root
+    recorded by ``runtime_roots`` is used so channel-aware resolution and the
+    stack overlay share one app tree.
+    """
     if flavor not in VENDOR_DIR_NAMES:
         raise ValueError(f"hybrid/auto flavor has no vendor root: {flavor!r}")
-    root = os.path.abspath(str(app_root) if app_root is not None else _default_app_root())
+    effective = _effective_app_root(app_root)
+    root = os.path.abspath(os.fspath(effective) if effective is not None else _default_app_root())
     return os.path.abspath(os.path.join(root, VENDOR_DIR, VENDOR_DIR_NAMES[flavor]))
 
 
@@ -411,9 +554,27 @@ def _path_key(path: str) -> str:
 
 
 def bootstrap_vendor_root(flavor: str, app_root: str | os.PathLike | None = None) -> str:
-    """Put exactly one vendor root first on ``sys.path`` (plus Windows DLL dir)."""
+    """Put exactly one vendor root on ``sys.path`` (plus Windows DLL dir).
+
+    With an activated manifest channel root the order is channel root first,
+    selected stack overlay second: we delegate to ``runtime_roots`` so the
+    channel root is never scrubbed or replaced and every other RVE vendor root
+    is removed.  Without a channel the legacy behavior puts the chosen vendor
+    root at ``sys.path[0]`` unchanged.
+    """
+    global _ACTIVE_ROOT
     if flavor not in FLAVORS:
         raise ValueError(f"bootstrap needs a concrete flavor, got {flavor!r}")
+    module = _runtime_roots_module()
+    if module is not None:
+        try:
+            channel_root = module.active_channel_root()
+        except Exception:
+            channel_root = None
+        if channel_root:
+            root = module.activate_stack_overlay(flavor, app_root)
+            _ACTIVE_ROOT = root
+            return root
     root = vendor_root(flavor, app_root)
     root_key = _path_key(root)
     # Drop every occurrence of the chosen root and any other RVE vendor root so the
@@ -436,7 +597,6 @@ def bootstrap_vendor_root(flavor: str, app_root: str | os.PathLike | None = None
             _DLL_DIRECTORY_HANDLES.append(os.add_dll_directory(root))
         except OSError:
             pass
-    global _ACTIVE_ROOT
     _ACTIVE_ROOT = root
     return root
 
@@ -499,6 +659,7 @@ __all__ = [
     "FlavorUnavailableError",
     "TrtFlavorDecision",
     "activate_flavor",
+    "active_channel_context",
     "active_decision",
     "active_flavor",
     "active_vendor_root",

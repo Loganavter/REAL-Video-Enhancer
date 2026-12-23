@@ -45,6 +45,7 @@ from .trt_flavor import (
     FlavorUnavailableError,
     TrtFlavorDecision,
     activate_flavor,
+    active_channel_context,
     active_decision,
     available_flavors,
     bootstrap_flavor,
@@ -58,6 +59,20 @@ from .trt_flavor import (
 )
 
 IdentityForFlavor = Callable[[str, str, str], EngineIdentity | tuple[EngineIdentity, ...] | None]
+
+
+def _active_app_root(app_root: str | os.PathLike | None) -> str | os.PathLike | None:
+    """Resolve the app root from an activated manifest channel when omitted."""
+
+    if app_root is not None:
+        return app_root
+    try:
+        context = active_channel_context()
+    except Exception:
+        context = None
+    if context and context.get("app_root"):
+        return context["app_root"]
+    return None
 
 
 def _positive_finite(value: object) -> float | None:
@@ -232,7 +247,7 @@ def current_selection_flavor(
             return FLAVOR_RTX
         if text == "best":
             return FLAVOR_STANDARD
-        installed = available_flavors(app_root)
+        installed = available_flavors(_active_app_root(app_root))
         if len(installed) == 1:
             return installed[0]
     except Exception:
@@ -518,31 +533,34 @@ def ensure_runtime_flavor(
     and pins still win because :func:`resolve_preflight` prefers them before estimates.
     """
     environ = os.environ if env is None else env
+    effective_root = _active_app_root(app_root)
     active = active_decision()
     if active is not None:
         # A legacy site-packages decision has no vendor root to put on sys.path;
-        # only bootstrap when that root actually exists.
-        if os.path.isdir(vendor_root(active.resolved, app_root)):
-            bootstrap_vendor_root(active.resolved, app_root)
+        # only bootstrap when that root actually exists.  With an activated
+        # channel root this keeps the channel root at sys.path[0] and places the
+        # chosen stack overlay right after it.
+        if os.path.isdir(vendor_root(active.resolved, effective_root)):
+            bootstrap_vendor_root(active.resolved, effective_root)
         return active
 
-    if not flavor_deferred(preflight, app_root=app_root, env=env):
+    if not flavor_deferred(preflight, app_root=effective_root, env=env):
         try:
-            return bootstrap_flavor(preflight=preflight, app_root=app_root, env=env)
+            return bootstrap_flavor(preflight=preflight, app_root=effective_root, env=env)
         except FlavorUnavailableError:
-            legacy = legacy_runtime_decision(app_root=app_root, env=env)
+            legacy = legacy_runtime_decision(app_root=effective_root, env=env)
             if legacy is None:
                 raise
             set_active_decision(legacy)
             return legacy
 
-    installed = available_flavors(app_root)
+    installed = available_flavors(effective_root)
     selectable = candidate_flavors(installed_flavors=installed, pinned_flavor=None)
     cached_flavors: tuple[str, ...] = ()
     if cache_dir is not None and identity_factory is not None:
         cached_identities: dict[str, EngineIdentity | tuple[EngineIdentity, ...]] = {}
         for flavor in selectable:
-            tensorrt_version, torch_tensorrt_version = stack_versions(flavor, app_root)
+            tensorrt_version, torch_tensorrt_version = stack_versions(flavor, effective_root)
             if not tensorrt_version or not torch_tensorrt_version:
                 continue
             identities = identity_factory(flavor, tensorrt_version, torch_tensorrt_version)
@@ -562,7 +580,7 @@ def ensure_runtime_flavor(
             height=height,
             precision=precision,
             opt_level=opt_level,
-            app_root=app_root,
+            app_root=effective_root,
             device_probe=device_probe,
         )
 
@@ -593,7 +611,7 @@ def ensure_runtime_flavor(
         chosen,
         requested=requested,
         reason=decision.reason,
-        app_root=app_root,
+        app_root=effective_root,
     )
 
 

@@ -217,7 +217,10 @@ Any change to:
 
 - `torch`, `torch_tensorrt`, `torch-tensorrt-rtx`, `tensorrt`, `tensorrt_rtx`
   or their `_cu13_*` libs/bindings versions;
-- `src/integrations/TrtStacks.py` or the vendor-root layout under `vendor/`;
+- `runtime/manifest.json`, `runtime/locks/**`, `src/runtime/manager.py` or the
+  vendor-root layout under `vendor/` (including manifest authoring or lock
+  regeneration via `scripts/build_runtime_locks.py --check`, and legacy
+  migration through the explicit RuntimeManager cleanup list);
 - the model graph handed to TensorRT (including activation rewrites such as
   `nn.PReLU` → `relu(x) + slope * min(x, 0)`);
 - engine naming/caching, precision, optimisation/tiling level, or the
@@ -226,7 +229,7 @@ Any change to:
 requires a benchmark gate before merge:
 
 1. Record the exact stack versions and vendor roots (`stack_versions`,
-   `TrtStacks.STACKS`, `trt_flavor`).
+   manifest stack pins in `runtime/manifest.json`, `trt_flavor`).
 2. Build cold and warm-cache engines for the standard and RTX stacks where
    applicable; record build time separately from per-frame time.
 3. Run the same-session interleaved comparison (≥3 rounds) for **every anchor

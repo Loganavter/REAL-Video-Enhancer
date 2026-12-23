@@ -263,8 +263,7 @@ class AdvancedSettingsHandles:
 class DownloadPageHandles:
     """The download page controls the glue reads (`src/ui/pages/download_page.py`)."""
 
-    pytorch_version: "ComboBox"
-    pytorch_backend: "ComboBox"
+    runtimeSummaryLabel: "Text"
     ApplicationUpdateContainer: "QWidget"
     directMLBackendInstallerContainer: "QWidget"
     low_storage_label: "Text"

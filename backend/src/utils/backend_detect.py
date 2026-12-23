@@ -1,5 +1,8 @@
 
+import os
+
 from .util import log_error, suppress_stdout_stderr
+from . import runtime_roots
 from ..pytorch.trt_flavor import (
     FLAVORS,
     FLAVOR_AUTO,
@@ -12,6 +15,41 @@ from ..pytorch.trt_flavor import (
     normalize_flavor,
     resolve_flavor,
 )
+
+
+def _module_paths(module):
+    """Candidate filesystem paths of an imported module (package ``__path__`` too)."""
+
+    paths = []
+    filename = getattr(module, "__file__", None)
+    if filename:
+        paths.append(str(filename))
+    package_paths = getattr(module, "__path__", None)
+    if package_paths:
+        try:
+            paths.extend(str(item) for item in package_paths if item)
+        except TypeError:
+            pass
+    return paths
+
+
+def _within_active_roots(module, roots):
+    """True when a module resolves under the activated roots (or has no path)."""
+
+    if not roots:
+        return True
+    paths = _module_paths(module)
+    if not paths:
+        return True
+    for path in paths:
+        real = os.path.realpath(path)
+        for root in roots:
+            try:
+                if os.path.commonpath([os.path.realpath(root), real]) == os.path.realpath(root):
+                    return True
+            except ValueError:
+                continue
+    return False
 
 
 def _proxy_package(module):
@@ -75,10 +113,13 @@ class BackendDetect:
         self.app_root = app_root
         self.env = env
         self.preflight = preflight
+        self._ensure_runtime_roots()
         self.tensorrt_flavors_available = available_flavors(app_root)
         try:
             import torch
             import torchvision
+            self._require_active_roots("torch", torch)
+            self._require_active_roots("torchvision", torchvision)
             self.__torch = torch
             self.pytorch_device = self.__get_pytorch_device()
             self.pytorch_version = self.__torch.__version__
@@ -92,6 +133,7 @@ class BackendDetect:
             from rife_ncnn_vulkan_python import Rife
             import ncnn
 
+            self._require_active_roots("ncnn", ncnn)
             try:
                 from upscale_ncnn_py import UPSCALE
             except ImportError:
@@ -104,7 +146,34 @@ class BackendDetect:
         except Exception as e:
             log_error("FATAL: " + str(e))
 
+    def _ensure_runtime_roots(self):
+        """Re-assert recorded manifest roots before any runtime import.
+
+        With no active manifest channel the legacy ``sys.path`` (embedded
+        site-packages and a vendor root bootstrapped by trt_flavor) is left
+        untouched.  With a channel active, the recorded channel-then-stack order
+        is restored idempotently so torch/torchvision/ncnn/tensorrt imports
+        resolve against those roots first.
+        """
+        try:
+            if runtime_roots.active_channel_id() is not None:
+                runtime_roots.ensure_active_roots_on_path()
+        except Exception:
+            pass
+
+    def _require_active_roots(self, name, module):
+        roots = runtime_roots.active_roots()
+        if not roots:
+            return
+        if not _within_active_roots(module, roots):
+            paths = _module_paths(module)
+            raise ImportError(
+                f"{name} resolved outside the activated runtime roots {roots!r}: {paths!r}"
+            )
+
     def _record_tensorrt(self, tensorrt_module, torch_tensorrt_module, decision_flavor):
+        self._require_active_roots("tensorrt", tensorrt_module)
+        self._require_active_roots("torch_tensorrt", torch_tensorrt_module)
         proxy_package = _proxy_package(torch_tensorrt_module)
         actual = _flavor_from_package(proxy_package)
         self.__tensorrt = tensorrt_module
@@ -157,7 +226,11 @@ class BackendDetect:
             except Exception as error:
                 log_error("FATAL: " + str(error))
                 return
-            self._record_tensorrt(tensorrt, torch_tensorrt, FLAVOR_STANDARD)
+            try:
+                self._record_tensorrt(tensorrt, torch_tensorrt, FLAVOR_STANDARD)
+            except ImportError as error:
+                self.tensorrt_error = str(error)
+                return
             return
         try:
             tensorrt, torch_tensorrt = self._import_runtime()
@@ -168,7 +241,11 @@ class BackendDetect:
             self.tensorrt_error = str(error)
             log_error("FATAL: " + str(error))
             return
-        self._record_tensorrt(tensorrt, torch_tensorrt, decision.resolved)
+        try:
+            self._record_tensorrt(tensorrt, torch_tensorrt, decision.resolved)
+        except ImportError as error:
+            self.tensorrt_error = str(error)
+            return
 
     def __get_pytorch_device(self):
         if "cu" in self.__torch.__version__: return "cuda" 

@@ -161,3 +161,93 @@ def test_spec_is_valid_python_and_wires_required_collection():
     assert "logo-v2.ico" in text
     assert "pathex=[str(REPO_ROOT)" in text
     assert "runtime_hooks=" in text
+
+
+def _runtime_relative_files(repo_root):
+    repo = Path(repo_root)
+    manifest = repo / "runtime" / "manifest.json"
+    locks = sorted((repo / "runtime" / "locks").rglob("*"))
+    expected = {"runtime/manifest.json"}
+    expected.update(
+        path.relative_to(repo).as_posix() for path in locks if path.is_file()
+    )
+    assert manifest.is_file()
+    return expected
+
+
+def test_collect_runtime_data_includes_manifest_and_every_lock():
+    entries = spec_data.collect_runtime_data(REPO_ROOT)
+    pairs = {(source, dest) for source, dest in entries}
+    expected = _runtime_relative_files(REPO_ROOT)
+    collected_relative = {
+        (Path(dest) / Path(source).name).as_posix()
+        for source, dest in entries
+    }
+    assert collected_relative == expected
+
+    manifest_entry = (str(REPO_ROOT / "runtime" / "manifest.json"), "runtime")
+    assert manifest_entry in pairs
+
+    lock_files = sorted(
+        path for path in (REPO_ROOT / "runtime" / "locks").rglob("*") if path.is_file()
+    )
+    assert len(lock_files) >= 4
+    for lock in lock_files:
+        relative = lock.relative_to(REPO_ROOT).as_posix()
+        dest = "runtime/locks/" + lock.relative_to(REPO_ROOT / "runtime" / "locks").parent.as_posix()
+        assert (str(lock), dest) in pairs, relative
+        # Destination + filename equals the repo-relative runtime path (bundle _MEIPASS layout).
+        assert (Path(dest) / lock.name).as_posix() == relative
+
+
+def test_collect_app_data_includes_runtime_tree_under_runtime_paths():
+    entries = spec_data.collect_app_data(REPO_ROOT)
+    runtime_entries = {
+        (Path(dest) / Path(source).name).as_posix()
+        for source, dest in entries
+        if (Path(dest) / Path(source).name).as_posix().startswith("runtime/")
+    }
+    assert runtime_entries == _runtime_relative_files(REPO_ROOT)
+
+
+def test_required_app_data_lists_runtime_manifest_and_locks():
+    groups = spec_data.required_app_data(REPO_ROOT)
+    assert "runtime" in groups
+    assert set(groups["runtime"]) == _runtime_relative_files(REPO_ROOT)
+    assert "runtime/manifest.json" in groups["runtime"]
+    lock_paths = [path for path in groups["runtime"] if path.startswith("runtime/locks/")]
+    assert len(lock_paths) >= 4
+
+
+def test_frozen_meipass_runtime_layout_resolves_manifest_and_locks(scratch, monkeypatch):
+    import shutil
+    import sys
+
+    import importlib.util
+
+    meipass = scratch() / "_MEIPASS"
+    for source, dest in spec_data.collect_runtime_data(REPO_ROOT):
+        target_dir = meipass / dest
+        target_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target_dir / Path(source).name)
+
+    path = REPO_ROOT / "src" / "runtime" / "manifest.py"
+    spec = importlib.util.spec_from_file_location("rve_spec_data_manifest_test", path)
+    manifest_module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = manifest_module
+    try:
+        spec.loader.exec_module(manifest_module)
+    finally:
+        sys.modules.pop(spec.name, None)
+
+    monkeypatch.setattr(sys, "_MEIPASS", str(meipass), raising=False)
+    assert manifest_module.resolve_manifest_path() == str(meipass / "runtime" / "manifest.json")
+
+    manifest = manifest_module.load_manifest()
+    assert manifest_module.manifest_digest(manifest)
+    lock_relatives = set()
+    for entry in (*manifest.channels, *manifest.stacks):
+        lock_relatives.update(entry.locks.values())
+    assert len(lock_relatives) == 4
+    for relative in lock_relatives:
+        assert (meipass / relative).is_file(), relative

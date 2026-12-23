@@ -490,3 +490,236 @@ def test_model_loaders_resolve_auto_flavor_before_importing_tensorrt_handler():
     torch_utils_source = (REPO / "backend/src/pytorch/torch_utils.py").read_text(encoding="utf-8")
     assert "BackendDetect(probe_tensorrt=False)" in torch_utils_source, (
         "torch_utils must not import the TensorRT runtime at module import time")
+
+
+# --- channel-root-aware TensorRT overlay integration (W2B) ----------------------------------------
+def _rr():
+    module = tf._runtime_roots_module()
+    assert module is not None
+    return module
+
+
+def _runtime_marker(kind: str, entry_id: str, *, requires_channel: str | None = None,
+                    install_dir: str | None = None) -> dict:
+    payload = {
+        "schema": 1,
+        "kind": kind,
+        "id": entry_id,
+        "manifest_digest": "a" * 64,
+        "lock_target": "linux-x86_64-py312",
+        "lock_path": f"runtime/locks/{entry_id}/linux-x86_64-py312.txt",
+        "lock_sha256": "b" * 64,
+        "packages": [{"name": "torch", "version": "2.15.0", "sha256": "c" * 64}],
+        "installed_at": "2026-12-22T00:00:00+00:00",
+        "source_distributions": [],
+        "verified": True,
+    }
+    if kind == "stack":
+        payload["requires_channel"] = requires_channel
+        payload["install_dir"] = install_dir
+    return payload
+
+
+def _channel_app(tmp_path: Path, *, flavors=("standard", "rtx"), channel_id="chan",
+                 stack_markers=True):
+    import json
+
+    rr = _rr()
+    app = tmp_path / "app"
+    channel = app / "runtimes" / channel_id
+    channel.mkdir(parents=True)
+    (channel / rr.MARKER_NAME).write_text(
+        json.dumps(_runtime_marker("channel", channel_id)), encoding="utf-8"
+    )
+    for flavor in flavors:
+        root = app / "vendor" / tf.VENDOR_DIR_NAMES[flavor]
+        root.mkdir(parents=True)
+        if stack_markers:
+            (root / rr.MARKER_NAME).write_text(
+                json.dumps(_runtime_marker(
+                    "stack",
+                    rr.STACK_IDS[flavor],
+                    requires_channel=channel_id,
+                    install_dir=f"vendor/{tf.VENDOR_DIR_NAMES[flavor]}",
+                )),
+                encoding="utf-8",
+            )
+    return app, channel
+
+
+def test_channel_context_drives_vendor_resolution_when_app_root_is_omitted(tmp_path):
+    rr = _rr()
+    app, channel = _channel_app(tmp_path)
+    original = list(sys.path)
+    rr.reset_active_roots()
+    tf.set_active_decision(None)
+    try:
+        rr.activate_roots("chan", app_root=app)
+        assert tf.vendor_root("standard") == os.path.join(
+            str(app), "vendor", tf.VENDOR_DIR_NAMES["standard"],
+        )
+        assert tf.vendor_root("rtx") == os.path.join(
+            str(app), "vendor", tf.VENDOR_DIR_NAMES["rtx"],
+        )
+        assert tf.available_flavors() == ("standard", "rtx")
+        assert tf.flavor_deferred("auto", env={}) is True
+        context = tf.active_channel_context()
+        assert context["app_root"] == str(app.resolve())
+        assert context["channel_root"] == str(channel)
+    finally:
+        sys.path[:] = original
+        rr.reset_active_roots()
+        tf.set_active_decision(None)
+
+
+def test_channel_activation_keeps_channel_root_first_and_overlays_stack_second(tmp_path):
+    rr = _rr()
+    app, channel = _channel_app(tmp_path)
+    original = list(sys.path)
+    rr.reset_active_roots()
+    tf.set_active_decision(None)
+    sys.path[:] = ["/legacy-entry"]
+    try:
+        assert rr.activate_roots("chan", stack_flavor="standard", app_root=app) == [
+            str(channel), tf.vendor_root("standard", app),
+        ]
+        root = tf.bootstrap_vendor_root("rtx", app_root=app)
+        assert root == tf.vendor_root("rtx", app)
+        assert sys.path[0] == str(channel)
+        assert sys.path[1] == root
+        assert tf.vendor_root("standard", app) not in sys.path
+        assert sys.path.count(str(channel)) == 1
+        assert tf.active_vendor_root() == root
+        context = tf.active_channel_context()
+        assert context["channel_id"] == "chan"
+        assert context["channel_root"] == str(channel)
+        assert context["stack_flavor"] == "rtx"
+        assert context["stack_root"] == root
+
+        tf.bootstrap_vendor_root("rtx", app_root=app)
+        assert sys.path[:2] == [str(channel), root]
+        standard_root = tf.bootstrap_vendor_root("standard", app_root=app)
+        assert sys.path[:2] == [str(channel), standard_root]
+        assert root not in sys.path
+    finally:
+        sys.path[:] = original
+        rr.reset_active_roots()
+        tf.set_active_decision(None)
+
+
+def test_bootstrap_flavor_with_channel_keeps_channel_root_for_pin_and_preflight(tmp_path):
+    rr = _rr()
+    app, channel = _channel_app(tmp_path)
+    original = list(sys.path)
+    rr.reset_active_roots()
+    tf.set_active_decision(None)
+    try:
+        rr.activate_roots("chan", app_root=app)
+        decision = tf.bootstrap_flavor(
+            preflight="fast", app_root=app, env={"RVE_TRT_FLAVOR": "auto"},
+        )
+        assert decision.resolved == "rtx"
+        assert sys.path[:2] == [str(channel), tf.vendor_root("rtx", app)]
+
+        rr.activate_roots("chan", app_root=app)
+        pinned = tf.bootstrap_flavor(
+            preflight="fast", app_root=app, env={"RVE_TRT_FLAVOR": "standard"},
+        )
+        assert pinned.resolved == "standard"
+        assert sys.path[:2] == [str(channel), tf.vendor_root("standard", app)]
+
+        # Without a manifest channel the legacy behavior puts the vendor root first.
+        rr.reset_active_roots()
+        sys.path[:] = ["/legacy-entry"]
+        legacy = tf.bootstrap_flavor(
+            preflight="fast", app_root=app, env={"RVE_TRT_FLAVOR": "auto"},
+        )
+        assert legacy.resolved == "rtx"
+        assert sys.path[0] == tf.vendor_root("rtx", app)
+    finally:
+        sys.path[:] = original
+        rr.reset_active_roots()
+        tf.set_active_decision(None)
+
+
+def test_channel_active_markerless_legacy_vendor_root_is_accepted_on_overlay(tmp_path):
+    rr = _rr()
+    app, channel = _channel_app(tmp_path, stack_markers=False)
+    original = list(sys.path)
+    rr.reset_active_roots()
+    tf.set_active_decision(None)
+    try:
+        rr.activate_roots("chan", app_root=app)
+        root = tf.bootstrap_vendor_root("rtx", app_root=app)
+        assert sys.path[:2] == [str(channel), root]
+        assert root == tf.vendor_root("rtx", app)
+    finally:
+        sys.path[:] = original
+        rr.reset_active_roots()
+        tf.set_active_decision(None)
+
+
+def test_backend_detect_with_channel_root_requires_imports_inside_active_roots(tmp_path, monkeypatch):
+    rr = _rr()
+    app, channel = _channel_app(tmp_path)
+    original = list(sys.path)
+    rr.reset_active_roots()
+    tf.set_active_decision(None)
+    try:
+        rr.activate_roots("chan", app_root=app)
+        fake_torch = types.ModuleType("torch")
+        fake_torch.__version__ = "2.15.0+cu132"
+        fake_torch.__file__ = str(channel / "torch" / "__init__.py")
+        fake_tv = types.ModuleType("torchvision")
+        fake_tv.__version__ = "0.29.1"
+        fake_tv.__file__ = str(channel / "torchvision" / "__init__.py")
+        monkeypatch.setitem(sys.modules, "torch", fake_torch)
+        monkeypatch.setitem(sys.modules, "torchvision", fake_tv)
+        backend_detect = importlib.import_module("backend.src.utils.backend_detect")
+        detect = backend_detect.BackendDetect(app_root=app, env={}, probe_tensorrt=False)
+        assert detect.pytorch_version == "2.15.0+cu132"
+        assert detect.pytorch_device == "cuda"
+        assert sys.path[0] == str(channel)
+        assert detect.get_available_tensorrt_flavors() == ("standard", "rtx")
+
+        outside_torch = types.ModuleType("torch")
+        outside_torch.__version__ = "9.9.9+cu999"
+        outside_torch.__file__ = str(tmp_path / "legacy-site-packages" / "torch" / "__init__.py")
+        monkeypatch.setitem(sys.modules, "torch", outside_torch)
+        leaked = backend_detect.BackendDetect(app_root=app, env={}, probe_tensorrt=False)
+        assert leaked.pytorch_version is None
+        assert leaked.pytorch_device is None
+    finally:
+        sys.path[:] = original
+        rr.reset_active_roots()
+        tf.set_active_decision(None)
+
+
+def test_runtime_roots_module_prefers_canonical_and_shares_one_state_instance(tmp_path, monkeypatch):
+    resolved = _rr()
+    canonical = importlib.import_module("backend.src.utils.runtime_roots")
+    assert resolved is canonical
+    assert tf._runtime_roots_module() is resolved
+
+    # A stale module with the same __file__ must not beat the canonical package name.
+    stale = types.ModuleType("zz_stale_runtime_roots")
+    stale.__file__ = resolved.__file__
+    stale.activate_stack_overlay = lambda *args, **kwargs: "stale"
+    monkeypatch.setitem(sys.modules, "zz_stale_runtime_roots", stale)
+    assert tf._runtime_roots_module() is resolved
+
+    original = list(sys.path)
+    try:
+        app, channel = _channel_app(tmp_path)
+        resolved.activate_roots("chan", stack_flavor="rtx", app_root=app)
+        context = tf.active_channel_context()
+        assert context is not None and context["channel_root"] == str(channel)
+        resolved.reset_active_roots()
+        assert tf.active_channel_context() is None
+        assert tf.vendor_root("standard") == str(
+            REPO / "vendor" / tf.VENDOR_DIR_NAMES["standard"]
+        )
+    finally:
+        sys.path[:] = original
+        resolved.reset_active_roots()
+        tf.set_active_decision(None)

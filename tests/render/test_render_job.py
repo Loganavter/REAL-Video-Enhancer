@@ -543,6 +543,23 @@ def test_the_gpu_yield_setting_reaches_the_backend_environment(monkeypatch):
     assert "RVE_GPU_YIELD_PERCENT" not in controller.renderProcess.kwargs["env"]
 
 
+def test_a_frozen_build_popen_environment_restores_original_library_path(monkeypatch):
+    """The render child gets the sanitized env: no bundled lib dir and no `_ORIG` marker when frozen."""
+    monkeypatch.setattr(render_job.subprocess, "Popen", _Popen)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", "/opt/rve/_internal", raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/rve/_internal:/usr/lib")
+    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/usr/local/lib")
+    controller, host = _job()
+    host.settings.settings = {"gpu_yield_percent": "0"}
+
+    controller.worker(_Queue([_row()]))
+
+    env = controller.renderProcess.kwargs["env"]
+    assert env["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    assert "LD_LIBRARY_PATH_ORIG" not in env
+
+
 def test_the_generation_rises_on_a_job_start_and_a_served_seek_and_never_on_a_refusal(monkeypatch):
     """The ONE result token: a queue row that starts mints, a seek a route served mints, a refusal mints nothing.
 

@@ -1,44 +1,246 @@
+"""Download page coordinator over the manifest-driven ``RuntimeManager``.
+
+The page no longer owns a PyTorch version/backend picker or pip command lists: channel and stack
+selection comes from ``runtime/manifest.json`` through ``select_channel``, installs/uninstalls go
+through ``RuntimeManager`` channel/stack operations, and progress is rendered from the structured
+``RuntimeEvent`` stages/bytes.  Raw pip output never reaches this module's log lines or the popup:
+only the structured error line (and error detail on failure) is shown.
+"""
+
+from __future__ import annotations
+
 import os
-from PySide6.QtWidgets import QMainWindow
-from ..dialogs.QTcustom import RegularQTPopup, NetworkCheckPopup, remove_combobox_item_by_text
-from ...integrations.DownloadDeps import DownloadDependencies
-from ...integrations import TrtStacks
+
+from PySide6.QtWidgets import QApplication, QMainWindow
+
+from ..dialogs.QTcustom import DisplayCommandOutputPopup, NetworkCheckPopup, RegularQTPopup
+from ...runtime.manifest import (
+    ManifestError,
+    load_manifest,
+    normalize_arch,
+    normalize_platform,
+    resolve_manifest_path,
+)
+from ...runtime.manager import RuntimeAction, RuntimeManager
+from ...runtime.runner import (
+    RuntimeEvent,
+    STAGE_CANCELLED,
+    STAGE_DONE,
+    STAGE_DOWNLOADING,
+    STAGE_FAILED,
+    STAGE_INSTALLING,
+    STAGE_PREPARING,
+    STAGE_VERIFYING,
+)
+from ...runtime.select import select_channel
 from ...constants import (
+    CPU_ARCH,
+    CWD,
     IS_FLATPAK,
     PLATFORM,
-    CWD,
+    PYTHON_EXECUTABLE_PATH,
+    PYTHON_VERSION,
     USE_LOCAL_BACKEND,
     HOME_PATH,
-    CPU_ARCH,
-    PYTHON_VERSION,
 )
-from ...models.BuiltInTorchVersions import TorchVersion
-from ..system.GPUDetect import GPUDetect
 from ...Util import FileHandler, log
+from ..pages.download_page import (
+    RuntimeSummary,
+    build_host_probe,
+    format_download_size,
+    render_runtime_summary,
+    summarize_runtime,
+)
+from ..text import i18n
 
 
-def _short_version(version: str, parts: int = 2) -> str:
-    return ".".join(str(version or "").split(".")[:parts])
+def _manifest_path_for_app(app_root: str | None = None) -> str:
+    root = app_root or CWD
+    candidate = resolve_manifest_path(root)
+    if os.path.isfile(candidate):
+        return candidate
+    fallback = resolve_manifest_path()
+    if os.path.isfile(fallback):
+        return fallback
+    return candidate
 
 
-def tensorrt_stack_status_text(platform: str, arch: str, python: str) -> str:
-    """User-facing TensorRT stack availability for one (platform, arch, python) context."""
-    available = TrtStacks.available_stacks(platform, arch, python)
-    if not available:
-        return f"TensorRT is unavailable on this system: {TrtStacks.availability_error(platform, arch, python)}"
-    parts = []
-    for flavor in available:
-        support = TrtStacks.support_for(flavor, platform, arch, python)
-        if flavor == TrtStacks.STACK_RTX:
-            label = f"TensorRT-RTX {_short_version(TrtStacks.TENSORRT_RTX_VERSION, 3)}"
+def _load_runtime_manifest(app_root: str | None = None):
+    try:
+        return load_manifest(_manifest_path_for_app(app_root))
+    except (ManifestError, OSError, ValueError, TypeError) as exc:
+        log(f"runtime manifest unavailable: {exc}")
+        return None
+
+
+def _python_major_minor(version: object) -> str:
+    parts = str(version or "").strip().split(".")
+    if len(parts) < 2:
+        return ""
+    try:
+        return f"{int(parts[0])}.{int(parts[1])}"
+    except ValueError:
+        return ""
+
+
+def _dotted_ge(actual: object, minimum: str) -> bool:
+    try:
+        actual_parts = tuple(int(part) for part in str(actual).strip().split("."))
+        minimum_parts = tuple(int(part) for part in str(minimum).split("."))
+    except (TypeError, ValueError):
+        return False
+    width = max(len(actual_parts), len(minimum_parts))
+    return actual_parts + (0,) * (width - len(actual_parts)) >= minimum_parts + (0,) * (width - len(minimum_parts))
+
+
+def _when_rejection(when, probe) -> str | None:
+    platform = normalize_platform(probe.platform)
+    if platform not in when.platforms:
+        return f"platform {platform or '<empty>'} is not supported (supports {list(when.platforms)})"
+    arch = normalize_arch(probe.arch)
+    if arch not in when.arches:
+        return f"architecture {arch or '<empty>'} is not supported (supports {list(when.arches)})"
+    python_mm = _python_major_minor(probe.python_version)
+    if when.python != python_mm:
+        return f"Python {python_mm or '<empty>'} does not match required {when.python}"
+    if when.gpu_vendors:
+        probe_vendors = {
+            str(vendor).strip().lower() for vendor in probe.gpu_vendors if str(vendor).strip()
+        }
+        gpu_vendors = {vendor for vendor in probe_vendors if vendor != "cpu"}
+        if tuple(when.gpu_vendors) == ("cpu",):
+            if gpu_vendors:
+                return f"requires a CPU-only host but GPU vendors are present: {', '.join(sorted(gpu_vendors))}"
+        elif not (set(when.gpu_vendors) & probe_vendors):
+            return f"requires GPU vendor {'/'.join(when.gpu_vendors)}"
+    if when.min_driver is not None:
+        if not probe.driver_version or not _dotted_ge(probe.driver_version, when.min_driver):
+            return f"driver {probe.driver_version or 'unknown'} is below minimum {when.min_driver}"
+    if when.min_compute_capability is not None:
+        minimum = when.min_compute_capability
+        if probe.compute_capability is None or tuple(probe.compute_capability) < tuple(minimum):
+            current = (
+                f"{probe.compute_capability[0]}.{probe.compute_capability[1]}"
+                if probe.compute_capability is not None
+                else "unknown"
+            )
+            return f"compute capability {current} is below minimum {minimum[0]}.{minimum[1]}"
+    return None
+
+
+def available_stacks(manifest, probe) -> tuple[tuple[object, ...], tuple[str, ...]]:
+    """Manifest stacks compatible with ``probe`` plus the refusal reasons for the rest."""
+    available: list[object] = []
+    reasons: list[str] = []
+    for stack in manifest.stacks:
+        rejection = _when_rejection(stack.when, probe)
+        if rejection is None:
+            available.append(stack)
         else:
-            label = f"standard TensorRT {_short_version(TrtStacks.TENSORRT_VERSION)}"
-        detail = support.status
-        reason = support.note or support.reason
-        if reason:
-            detail += f" - {reason}"
-        parts.append(f"{label}: {detail}")
-    return "TensorRT stacks: " + "; ".join(parts)
+            reasons.append(f"{stack.label}: {rejection}")
+    return tuple(available), tuple(reasons)
+
+
+def error_kind_text(error_kind: str) -> str:
+    """User-facing structured reason for one RuntimeAction failure kind."""
+    kind = str(error_kind or "").strip()
+    if kind == "network":
+        return i18n.tr("Network error while downloading the runtime")
+    if kind == "hash_mismatch":
+        return i18n.tr("Downloaded package failed hash verification")
+    if kind == "unsupported_gpu":
+        return i18n.tr("This GPU or driver is not supported by the selected runtime")
+    if kind == "disk_space":
+        return i18n.tr("Not enough free disk space for the runtime")
+    if kind == "cancelled":
+        return i18n.tr("Runtime operation cancelled")
+    return i18n.tr("Runtime installation failed")
+
+
+def runtime_failure_text(result: RuntimeAction, *, install: bool = True, detail_limit: int = 240) -> str:
+    """Failure popup text: translated heading + structured reason + optional error detail."""
+    title = i18n.tr("Download Failed!") if install else i18n.tr("Uninstall Failed!")
+    kind_line = error_kind_text(result.error_kind)
+    detail = str(result.message or "").strip()
+    if detail and detail != kind_line:
+        if len(detail) > detail_limit:
+            detail = detail[: detail_limit - 3] + "..."
+        return f"{title}\n{kind_line}\n{detail}"
+    return f"{title}\n{kind_line}"
+
+
+def format_runtime_event(event: RuntimeEvent) -> str:
+    """One structured stage line for the progress popup (no raw pip lines)."""
+    stage = event.stage
+    if stage == STAGE_PREPARING:
+        return i18n.tr("Preparing runtime")
+    if stage == STAGE_DOWNLOADING:
+        if event.total_bytes > 0:
+            percent = max(0, min(100, int(round(event.done_bytes * 100.0 / event.total_bytes))))
+            return i18n.trf(
+                "Downloading runtime packages: {percent}% ({done} / {total})",
+                percent=percent,
+                done=format_download_size(event.done_bytes),
+                total=format_download_size(event.total_bytes),
+            )
+        return i18n.tr("Downloading runtime packages")
+    if stage == STAGE_INSTALLING:
+        return i18n.tr("Installing runtime packages")
+    if stage == STAGE_VERIFYING:
+        return i18n.tr("Verifying runtime")
+    if stage == STAGE_DONE:
+        return i18n.tr("Runtime ready")
+    if stage == STAGE_FAILED:
+        return i18n.tr("Runtime operation failed")
+    if stage == STAGE_CANCELLED:
+        return i18n.tr("Runtime operation cancelled")
+    return str(event.message or "")
+
+
+def _error_kind_for_selection(reason: str) -> str:
+    lowered = str(reason or "").lower()
+    if "disk space" in lowered or "disk_space" in lowered:
+        return "disk_space"
+    if any(
+        token in lowered
+        for token in (
+            "gpu",
+            "vendor",
+            "driver",
+            "compute capability",
+            "platform",
+            "architecture",
+            "arch ",
+            "python",
+            "no compatible runtime channel",
+        )
+    ):
+        return "unsupported_gpu"
+    return "installation_error"
+
+
+def tensorrt_stack_status_text(platform: str, arch: str, python: str, manifest=None, probe=None) -> str:
+    """User-facing TensorRT stack availability built from the manifest stack labels."""
+    if manifest is None:
+        manifest = _load_runtime_manifest()
+    if probe is None:
+        probe = build_host_probe(
+            platform=platform,
+            arch=arch,
+            python_version=python,
+            gpu_vendors={"nvidia"},
+            compute_capability=(8, 6),
+            driver_version="999.0",
+            disk_free_bytes=10**12,
+        )
+    if manifest is None:
+        return i18n.tr("TensorRT is unavailable: runtime manifest could not be loaded")
+    available, reasons = available_stacks(manifest, probe)
+    if not available:
+        reason = "; ".join(reasons) or i18n.tr("no compatible stack in the manifest")
+        return i18n.trf("TensorRT is unavailable on this system: {reason}", reason=reason)
+    parts = [i18n.trf("{stack}: available", stack=stack.label) for stack in available]
+    return i18n.trf("TensorRT stacks: {stacks}", stacks="; ".join(parts))
 
 
 class DownloadTab:
@@ -48,68 +250,182 @@ class DownloadTab:
         backends: list,
         skip_info_popup: bool = False,
         on_dependencies_changed=None,
+        *,
+        runtime_manager=None,
+        manifest=None,
+        host_probe=None,
+        progress_popup_factory=None,
     ):
         self.parent = parent
         #: The typed page surface (`window.page_handles`); the window no longer copies page widgets onto itself.
         self.page_handles = parent.page_handles
-        self.torch_versions:list[TorchVersion] = [version for version in TorchVersion.__subclasses__()]
-        self.downloadDeps = DownloadDependencies()
-        self.backends = backends
+        self.backends = list(backends or [])
         self.skip_info_popup = skip_info_popup
         self.on_dependencies_changed = on_dependencies_changed
+        self.progress_popup_factory = progress_popup_factory
+        self.skip_progress_popup = False
+        self._host_probe = host_probe
+        self._runtime_summary: RuntimeSummary | None = None
+
+        self.manifest = manifest
+        if runtime_manager is not None:
+            self.manager = runtime_manager
+            if self.manifest is None:
+                self.manifest = getattr(runtime_manager, "manifest", None)
+        else:
+            if self.manifest is None:
+                self.manifest = _load_runtime_manifest(CWD)
+            self.manager = None
+            if self.manifest is not None:
+                try:
+                    self.manager = RuntimeManager(
+                        app_root=CWD,
+                        manifest=self.manifest,
+                        python_executable=PYTHON_EXECUTABLE_PATH,
+                    )
+                except Exception as exc:  # noqa: BLE001 - an unavailable manager is shown, never a crash at startup
+                    log(f"runtime manager unavailable: {exc}")
 
         self.has_enough_space = True
         if IS_FLATPAK:
             minimum_space_required = 7
         else:
             minimum_space_required = 15
-        self.page_handles.download.low_storage_label.setVisible(False)
+        download = self.page_handles.download
+        if hasattr(download.low_storage_label, "setVisible"):
+            download.low_storage_label.setVisible(False)
         if FileHandler.getFreeSpace() < minimum_space_required:
-            self.page_handles.download.downloadTorchBtn.setEnabled(False)
-            self.page_handles.download.downloadTensorRTBtn.setEnabled(False)
-            self.page_handles.download.low_storage_label.setVisible(True)
+            download.downloadTorchBtn.setEnabled(False)
+            download.downloadTensorRTBtn.setEnabled(False)
+            download.low_storage_label.setVisible(True)
             self.has_enough_space = False
         # disable as it is not complete
         try:
-            self.page_handles.download.downloadDirectMLBtn.setEnabled(False)
+            download.downloadDirectMLBtn.setEnabled(False)
             if PLATFORM != "win32":
-                self.page_handles.download.downloadDirectMLBtn.setEnabled(False)
-        except Exception as e:
-            print(e)
+                download.downloadDirectMLBtn.setEnabled(False)
+        except Exception as exc:  # noqa: BLE001
+            print(exc)
 
-
-        # set this all to not visible, as scrapping the idea for now.
-        if PLATFORM != "linux":
-            remove_combobox_item_by_text(self.page_handles.download.pytorch_backend, "ROCm")
-        else:
-            if CPU_ARCH == "arm64":
-                remove_combobox_item_by_text(self.page_handles.download.pytorch_backend, "XPU")
-                remove_combobox_item_by_text(self.page_handles.download.pytorch_backend, "ROCm")
-        if IS_FLATPAK:
-            remove_combobox_item_by_text(self.page_handles.download.pytorch_backend, "XPU")
-            remove_combobox_item_by_text(self.page_handles.download.pytorch_backend, "ROCm")
         if PLATFORM == "darwin":
-            if CPU_ARCH == "arm64":
-                self.page_handles.download.pytorch_backend.clear()
-                self.page_handles.download.pytorch_backend.addItems(
-                    ["MPS (Apple Silicon)"]
-                )
-                # force 2.9.0 as it should include support for uint16
-                self.page_handles.download.pytorch_version.setEnabled(False)
-
-                self.page_handles.download.pytorch_backend.setCurrentText("MPS (Apple Silicon)")
-                self.page_handles.download.pytorch_backend.setEnabled(False)
-                
-                self.page_handles.download.downloadTorchBtn.setEnabled(True)
-            self.page_handles.download.downloadTensorRTBtn.setEnabled(False)
+            download.downloadTensorRTBtn.setEnabled(False)
         if IS_FLATPAK or USE_LOCAL_BACKEND:
-            self.page_handles.download.uninstallAppBtn.setDisabled(True)
+            download.uninstallAppBtn.setDisabled(True)
         else:
-            self.page_handles.download.uninstallAppBtn.clicked.connect(self.uninstallApp)
+            download.uninstallAppBtn.clicked.connect(self.uninstallApp)
 
-        self.page_handles.download.ApplicationUpdateContainer.setVisible(False)
+        download.ApplicationUpdateContainer.setVisible(False)
         self._apply_tensorrt_stack_availability()
         self.QButtonConnect()
+        self.refresh_runtime_summary()
+        self.apply_backends(self.backends)
+
+    # -- host probe / selector summary ---------------------------------------------------------
+
+    def _current_probe(self):
+        probe = getattr(self, "_host_probe", None)
+        if probe is None:
+            probe = build_host_probe()
+            self._host_probe = probe
+        return probe
+
+    def _manager_status(self):
+        manager = getattr(self, "manager", None)
+        if manager is None:
+            return None
+        try:
+            return manager.status()
+        except Exception as exc:  # noqa: BLE001 - status failure keeps the page usable
+            log(f"runtime status failed: {type(exc).__name__}: {exc}")
+            return None
+
+    def _compute_recommended_summary(self) -> RuntimeSummary:
+        manifest = getattr(self, "manifest", None)
+        probe = self._current_probe()
+        status = self._manager_status()
+        if manifest is None:
+            return RuntimeSummary(
+                backend="pytorch",
+                gpu_vendors=tuple(sorted(str(v) for v in probe.gpu_vendors if v)),
+                compute_capability=probe.compute_capability,
+                driver_version=probe.driver_version,
+                channel_id=None,
+                channel_label="",
+                required_bytes=0,
+                installed=False,
+                reason=i18n.tr("runtime manifest could not be loaded"),
+            )
+        override = (os.environ.get("RVE_RUNTIME_CHANNEL") or "").strip() or None
+        backend = "pytorch"
+        if override:
+            channel = manifest.channel(override)
+            if channel is not None and channel.kind == "ncnn":
+                backend = "ncnn"
+        summary = summarize_runtime(
+            manifest,
+            probe,
+            status,
+            backend=backend,
+            override_channel_id=override,
+        )
+        if summary.channel_id is None and override is None and backend == "pytorch":
+            fallback = summarize_runtime(manifest, probe, status, backend="ncnn")
+            if fallback.channel_id is not None:
+                return fallback
+        return summary
+
+    def _compute_backend_summary(self, backend: str) -> RuntimeSummary:
+        manifest = getattr(self, "manifest", None)
+        probe = self._current_probe()
+        status = self._manager_status()
+        if manifest is None:
+            return RuntimeSummary(
+                backend=backend,
+                gpu_vendors=tuple(sorted(str(v) for v in probe.gpu_vendors if v)),
+                compute_capability=probe.compute_capability,
+                driver_version=probe.driver_version,
+                channel_id=None,
+                channel_label="",
+                required_bytes=0,
+                installed=False,
+                reason=i18n.tr("runtime manifest could not be loaded"),
+            )
+        override = (os.environ.get("RVE_RUNTIME_CHANNEL") or "").strip() or None
+        if override:
+            channel = manifest.channel(override)
+            if channel is not None and backend == "pytorch" and channel.kind != "pytorch":
+                override = None
+            if channel is not None and backend == "ncnn" and channel.kind != "ncnn":
+                override = None
+        return summarize_runtime(
+            manifest,
+            probe,
+            status,
+            backend=backend,
+            override_channel_id=override,
+        )
+
+    def _download_page(self):
+        parent = getattr(self, "parent", None)
+        shell = getattr(parent, "shell", None)
+        page = getattr(shell, "downloadPage_page", None)
+        if page is None:
+            page = getattr(parent, "downloadPage_page", None)
+        return page
+
+    def refresh_runtime_summary(self) -> RuntimeSummary:
+        summary = self._compute_recommended_summary()
+        self._runtime_summary = summary
+        page = self._download_page()
+        if page is not None and hasattr(page, "set_runtime_summary"):
+            page.set_runtime_summary(summary)
+        else:
+            label = self.page_handles.download.runtimeSummaryLabel
+            if label is not None and hasattr(label, "setText"):
+                label.setText(render_runtime_summary(summary))
+        return summary
+
+    # -- manifest stack availability -----------------------------------------------------------
 
     def _apply_tensorrt_stack_availability(self):
         """Show current-system stack availability and disable TensorRT download where unsupported."""
@@ -117,176 +433,403 @@ class DownloadTab:
         button = getattr(download, "downloadTensorRTBtn", None)
         if button is None:
             return
-        status = tensorrt_stack_status_text(PLATFORM, CPU_ARCH, PYTHON_VERSION)
+        status = tensorrt_stack_status_text(
+            PLATFORM,
+            CPU_ARCH,
+            PYTHON_VERSION,
+            manifest=getattr(self, "manifest", None),
+            probe=self._current_probe(),
+        )
         if hasattr(button, "setToolTip"):
             button.setToolTip(status)
         label = getattr(download, "label_8", None)
         if label is not None and hasattr(label, "setToolTip"):
             label.setToolTip(status)
-        if not TrtStacks.available_stacks(PLATFORM, CPU_ARCH, PYTHON_VERSION):
+        manifest = getattr(self, "manifest", None)
+        available = ()
+        if manifest is not None:
+            try:
+                available, _reasons = available_stacks(manifest, self._current_probe())
+            except Exception:
+                available = ()
+        if not available:
             if hasattr(button, "setEnabled"):
                 button.setEnabled(False)
-    
-    
+
     def QButtonConnect(self):
-        self.page_handles.download.downloadNCNNBtn.clicked.connect(lambda: self.download("ncnn", True))
-        self.page_handles.download.downloadTorchBtn.clicked.connect(
-            lambda: self.download("torch", True)
-        )
-        self.page_handles.download.downloadTensorRTBtn.clicked.connect(
-            lambda: self.download("tensorrt", True)
-        )
-        self.page_handles.download.downloadDirectMLBtn.clicked.connect(
-            lambda: self.download("directml", True)
-        )
-        self.page_handles.download.downloadRecommendedBtn.clicked.connect(
-            self.installRecommended
-        )
-        
-        self.page_handles.download.uninstallNCNNBtn.clicked.connect(
-            lambda: self.download("ncnn", False)
-        )
-        self.page_handles.download.uninstallTorchBtn.clicked.connect(
-            lambda: self.download("torch", False)
-        )
-        self.page_handles.download.uninstallTensorRTBtn.clicked.connect(
-            lambda: self.download("tensorrt", False)
-        )
-        self.page_handles.download.uninstallDirectMLBtn.clicked.connect(
-            lambda: self.download("directml", False)
-        )
+        download = self.page_handles.download
+        download.downloadNCNNBtn.clicked.connect(lambda: self.download("ncnn", True))
+        download.downloadTorchBtn.clicked.connect(lambda: self.download("torch", True))
+        download.downloadTensorRTBtn.clicked.connect(lambda: self.download("tensorrt", True))
+        download.downloadDirectMLBtn.clicked.connect(lambda: self.download("directml", True))
+        download.downloadRecommendedBtn.clicked.connect(self.installRecommended)
+        download.uninstallNCNNBtn.clicked.connect(lambda: self.download("ncnn", False))
+        download.uninstallTorchBtn.clicked.connect(lambda: self.download("torch", False))
+        download.uninstallTensorRTBtn.clicked.connect(lambda: self.download("tensorrt", False))
+        download.uninstallDirectMLBtn.clicked.connect(lambda: self.download("directml", False))
         # The custom-model import row is not this page's any more: it lives in the upscale card and is connected by the
         # General page's glue (`src/ui/tabs/ProcessTab.py::_importCustomModel`), which also refreshes the model lists.
-        self.page_handles.download.pytorch_version.addItems(
-            [version.torch_version for version in self.torch_versions]
-        )
 
     def uninstallApp(self):
         from src.ui.dialogs.toolkit_dialogs import confirm
 
-        if confirm(self.parent, "Are you sure you want to uninstall?"):
-            os.chdir(HOME_PATH) # fix for windows, as you cant delete a directory in use.
+        if confirm(self.parent, i18n.tr("Are you sure you want to uninstall?")):
+            os.chdir(HOME_PATH)  # fix for windows, as you cant delete a directory in use.
             FileHandler().removeFolder(CWD)
             os._exit(0)
-        
 
-        
+    # -- install/uninstall button state --------------------------------------------------------
+
+    def _installed_flags(self, backends=None, status=None) -> dict[str, bool]:
+        tokens = {
+            str(token).strip().lower()
+            for token in (self.backends if backends is None else backends)
+            if str(token).strip()
+        }
+        flags = {
+            "torch": any(token.startswith("pytorch") or token.startswith("torch") for token in tokens),
+            "ncnn": "ncnn" in tokens,
+            "tensorrt": any("tensorrt" in token for token in tokens),
+        }
+        if status is not None:
+            manifest = getattr(self, "manifest", None)
+            for installed in getattr(status, "installed_channels", ()) or ():
+                channel = manifest.channel(installed.id) if manifest is not None else None
+                if channel is not None:
+                    kind = channel.kind
+                else:
+                    kind = "ncnn" if "ncnn" in str(installed.id).lower() else "pytorch"
+                if kind == "ncnn":
+                    flags["ncnn"] = True
+                elif kind == "pytorch":
+                    flags["torch"] = True
+            for installed in getattr(status, "installed_stacks", ()) or ():
+                manifest_stack = manifest.stack(installed.id) if manifest is not None else None
+                provides = tuple(getattr(manifest_stack, "provides", ()) or ())
+                if not provides or any("tensorrt" in str(token).lower() for token in provides):
+                    flags["tensorrt"] = True
+        return flags
+
+    def _sync_button_visibility(self, backends=None, status=None) -> None:
+        download = self.page_handles.download
+        flags = self._installed_flags(backends, status)
+        pairs = (
+            ("torch", "downloadTorchBtn", "uninstallTorchBtn"),
+            ("ncnn", "downloadNCNNBtn", "uninstallNCNNBtn"),
+            ("tensorrt", "downloadTensorRTBtn", "uninstallTensorRTBtn"),
+        )
+        for key, download_name, uninstall_name in pairs:
+            download_btn = getattr(download, download_name, None)
+            uninstall_btn = getattr(download, uninstall_name, None)
+            if download_btn is not None and hasattr(download_btn, "setVisible"):
+                download_btn.setVisible(not flags[key])
+            if uninstall_btn is not None and hasattr(uninstall_btn, "setVisible"):
+                uninstall_btn.setVisible(bool(flags[key]))
+
     def hideUninstallButtons(self):
-        self.page_handles.download.uninstallTorchBtn.setVisible(False)
-        self.page_handles.download.uninstallNCNNBtn.setVisible(False)
-        self.page_handles.download.uninstallTensorRTBtn.setVisible(False)
-        self.page_handles.download.uninstallDirectMLBtn.setVisible(False)
+        download = self.page_handles.download
+        for name in (
+            "uninstallTorchBtn",
+            "uninstallNCNNBtn",
+            "uninstallTensorRTBtn",
+            "uninstallDirectMLBtn",
+        ):
+            button = getattr(download, name, None)
+            if button is not None and hasattr(button, "setVisible"):
+                button.setVisible(False)
 
     def showUninstallButton(self, backends):
-        if "pytorch (cuda)" in backends:
-            self.page_handles.download.downloadTorchBtn.setVisible(False)
-            self.page_handles.download.uninstallTorchBtn.setVisible(True)
-        if "pytorch (rocm)" in backends:
-            self.page_handles.download.downloadTorchBtn.setVisible(False)
-            self.page_handles.download.uninstallTorchBtn.setVisible(True)
-        if "pytorch (xpu)" in backends:
-            self.page_handles.download.downloadTorchBtn.setVisible(False)
-            self.page_handles.download.uninstallTorchBtn.setVisible(True)
-        if "pytorch (mps)" in backends:
-            self.page_handles.download.downloadTorchBtn.setVisible(False)
-            self.page_handles.download.uninstallTorchBtn.setVisible(True)
-        if "ncnn" in backends:
-            self.page_handles.download.downloadNCNNBtn.setVisible(False)
-            self.page_handles.download.uninstallNCNNBtn.setVisible(True)
-        if "tensorrt" in backends:
-            self.page_handles.download.downloadTensorRTBtn.setVisible(False)
-            self.page_handles.download.uninstallTensorRTBtn.setVisible(True)
-
+        self._sync_button_visibility(backends, self._manager_status())
         # disable as it is not complete
         try:
-            self.page_handles.download.downloadDirectMLBtn.setEnabled(False)
+            download = self.page_handles.download
+            download.downloadDirectMLBtn.setEnabled(False)
             if PLATFORM != "win32":
-                self.page_handles.download.downloadDirectMLBtn.setEnabled(False)
-        except Exception as e:
-            print(e)
+                download.downloadDirectMLBtn.setEnabled(False)
+        except Exception as exc:  # noqa: BLE001
+            print(exc)
 
     def apply_backends(self, backends):
         """Refresh the Download page icons from a fresh backend probe - install/uninstall needs no restart."""
-        self.backends = list(backends)
-        download = self.page_handles.download
-        for name in ("downloadNCNNBtn", "downloadTorchBtn", "downloadTensorRTBtn"):
-            button = getattr(download, name, None)
-            if button is not None:
-                button.setVisible(True)
-        self.hideUninstallButtons()
-        self.showUninstallButton(self.backends)
+        self.backends = list(backends or [])
+        status = self._manager_status()
+        self._sync_button_visibility(self.backends, status)
+        self.refresh_runtime_summary()
+
+    # -- structured progress popup -------------------------------------------------------------
+
+    def cancel_operation(self) -> None:
+        manager = getattr(self, "manager", None)
+        cancel = getattr(manager, "cancel", None)
+        if callable(cancel):
+            try:
+                cancel()
+            except Exception as exc:  # noqa: BLE001
+                log(f"runtime cancel failed: {exc}")
+
+    def _create_progress_popup(self, title_key: str):
+        if getattr(self, "skip_progress_popup", False):
+            return None
+        factory = getattr(self, "progress_popup_factory", None)
+        if callable(factory):
+            return factory(i18n.tr(title_key))
+        try:
+            popup = DisplayCommandOutputPopup(
+                command="",
+                title=i18n.tr(title_key),
+                blocking=False,
+            )
+        except Exception:  # noqa: BLE001 - headless/no-Qt stand: run without a window
+            return None
+        push_button = getattr(popup, "pushButton", None)
+        if push_button is not None:
+            try:
+                push_button.clicked.disconnect()
+            except Exception:
+                pass
+            try:
+                push_button.clicked.connect(self.cancel_operation)
+            except Exception:
+                pass
+        show = getattr(popup, "show", None)
+        if callable(show):
+            show()
+        return popup
+
+    def _update_progress_popup(self, popup, event: RuntimeEvent) -> None:
+        if popup is None:
+            return
+        text = format_runtime_event(event)
+        status_label = getattr(popup, "statusLabel", None)
+        if status_label is not None and hasattr(status_label, "setText"):
+            status_label.setText(text)
+        bar = getattr(popup, "progressBar", None)
+        if bar is not None and hasattr(bar, "setValue"):
+            if event.stage == STAGE_DONE:
+                bar.setValue(100)
+            elif event.stage == STAGE_DOWNLOADING and event.total_bytes > 0:
+                bar.setValue(
+                    max(0, min(100, int(round(event.done_bytes * 100.0 / event.total_bytes))))
+                )
+            elif event.stage in (
+                STAGE_PREPARING,
+                STAGE_INSTALLING,
+                STAGE_VERIFYING,
+                STAGE_FAILED,
+                STAGE_CANCELLED,
+            ):
+                bar.setValue(0)
+        console = getattr(popup, "plainTextEdit", None)
+        if console is not None and hasattr(console, "append"):
+            last = getattr(popup, "_rve_last_stage", None)
+            if event.stage != last:
+                console.append(text)
+                try:
+                    setattr(popup, "_rve_last_stage", event.stage)
+                except Exception:
+                    pass
+        app = QApplication.instance()
+        if app is not None:
+            app.processEvents()
+
+    def _close_progress_popup(self, popup) -> None:
+        if popup is None:
+            return
+        try:
+            setattr(popup, "_rve_last_stage", None)
+        except Exception:
+            pass
+        close = getattr(popup, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                pass
+
+    def _run_install_operation(self, title_key: str, operation) -> RuntimeAction:
+        popup = self._create_progress_popup(title_key)
+
+        def on_event(event: RuntimeEvent) -> None:
+            self._update_progress_popup(popup, event)
+
+        try:
+            result = operation(on_event)
+        except Exception as exc:  # noqa: BLE001 - surface a structured failure instead of a traceback
+            result = RuntimeAction(
+                False,
+                "installation_error",
+                f"{type(exc).__name__}: {exc}",
+            )
+        finally:
+            self._close_progress_popup(popup)
+        if not isinstance(result, RuntimeAction):
+            return RuntimeAction(False, "installation_error", "runtime operation returned no result")
+        return result
+
+    # -- action results and refresh -------------------------------------------------------------
+
+    def _refresh_after_change(self) -> None:
+        refresh = getattr(self, "on_dependencies_changed", None)
+        if callable(refresh):
+            try:
+                refresh()
+            except Exception as exc:  # noqa: BLE001 - a refresh failure must not undo the completed action
+                log(f"dependency refresh failed: {exc}")
+        try:
+            self.refresh_runtime_summary()
+            self._sync_button_visibility(self.backends, self._manager_status())
+        except Exception as exc:  # noqa: BLE001
+            log(f"download page refresh failed: {exc}")
+
+    def _handle_action_result(self, result: RuntimeAction, *, install: bool, action_label: str) -> bool:
+        if result.ok:
+            self._refresh_after_change()
+            if not self.skip_info_popup:
+                RegularQTPopup(i18n.tr("Installation Complete" if install else "Uninstall Complete"))
+            return True
+        detail = str(result.message or "").strip()
+        if detail:
+            log(
+                f"runtime {action_label} failed "
+                f"({result.error_kind or 'installation_error'}): {detail}"
+            )
+        else:
+            log(f"runtime {action_label} failed ({result.error_kind or 'installation_error'})")
+        RegularQTPopup(runtime_failure_text(result, install=install))
+        return False
+
+    def _no_manager_result(self, install: bool) -> bool:
+        result = RuntimeAction(False, "installation_error", i18n.tr("runtime manifest could not be loaded"))
+        return self._handle_action_result(
+            result, install=install, action_label="install" if install else "uninstall"
+        )
+
+    # -- installRecommended / download entry points ---------------------------------------------
 
     def installRecommended(self):
-        pytorch_backend = GPUDetect().getPyTorchFeatures()
-        if pytorch_backend and self.has_enough_space:
-            self.download("torch", install=True, pytorch_backend=pytorch_backend)
-        elif PLATFORM == 'darwin' and CPU_ARCH == "arm64" and self.has_enough_space:
-            self.download("torch", install=True, pytorch_backend="mps")
-        else:
-            self.download("ncnn")
-
-    def download(self, dep, install: bool = True, pytorch_backend:str = None):
-        """
-        Downloads the specified dependency.
-        Parameters:
-        - dep (str): The name of the dependency to download.
-        Returns:
-        - None
-        """
-        pytorch_ver:TorchVersion|None = None
-        current_pytorch_version = self.page_handles.download.pytorch_version.currentText().split()[0]
-        current_pytorch_backend = self.page_handles.download.pytorch_backend.currentText().split()[0].lower() if not pytorch_backend else pytorch_backend
-        for version in self.torch_versions:
-            if version.torch_version == current_pytorch_version:
-                pytorch_ver = version
-                torchvision_ver = version.torchvision_version
-
-        if not pytorch_ver:
-            RegularQTPopup(
-                "Please select a valid PyTorch version from the dropdown."
+        if not getattr(self, "has_enough_space", True):
+            return self.download("ncnn", True)
+        summary = self._compute_recommended_summary()
+        if summary.channel_id is None:
+            result = RuntimeAction(
+                False,
+                _error_kind_for_selection(summary.reason),
+                summary.reason,
             )
-            return
-        is_tensorrt = dep.lower() == "tensorrt"
-        if is_tensorrt and install:
-            available = TrtStacks.available_stacks(PLATFORM, CPU_ARCH, PYTHON_VERSION)
+            return self._handle_action_result(result, install=True, action_label="recommended")
+        backend = "ncnn" if summary.backend == "ncnn" else "pytorch"
+        return self._download_channel_backend(backend, True)
+
+    def download(self, dep, install: bool = True, pytorch_backend: str = None):
+        """Install or uninstall one runtime component ("torch"/"ncnn"/"tensorrt")."""
+        dep_key = str(dep or "").strip().lower()
+        if dep_key == "directml":
+            RegularQTPopup(i18n.tr("DirectML is not available."))
+            return False
+        if dep_key in ("torch", "pytorch"):
+            return self._download_channel_backend("pytorch", install)
+        if dep_key == "ncnn":
+            return self._download_channel_backend("ncnn", install)
+        if dep_key == "tensorrt":
+            return self._download_tensorrt(install)
+        RegularQTPopup(i18n.trf("Unknown runtime component: {component}", component=dep_key))
+        return False
+
+    def _download_channel_backend(self, backend: str, install: bool) -> bool:
+        manager = getattr(self, "manager", None)
+        if manager is None:
+            return self._no_manager_result(install)
+        if install:
+            summary = self._compute_backend_summary(backend)
+            if summary.channel_id is None:
+                result = RuntimeAction(
+                    False,
+                    _error_kind_for_selection(summary.reason),
+                    summary.reason,
+                )
+                return self._handle_action_result(result, install=True, action_label=backend)
+            if not NetworkCheckPopup("https://pypi.org/"):
+                return False
+            channel_id = summary.channel_id
+            result = self._run_install_operation(
+                "Installing runtime",
+                lambda on_event: manager.install_channel(channel_id, on_event=on_event),
+            )
+            return self._handle_action_result(result, install=True, action_label=backend)
+        status = self._manager_status()
+        installed_ids = []
+        manifest = getattr(self, "manifest", None)
+        if status is not None:
+            for installed in getattr(status, "installed_channels", ()) or ():
+                channel = manifest.channel(installed.id) if manifest is not None else None
+                kind = channel.kind if channel is not None else (
+                    "ncnn" if "ncnn" in str(installed.id).lower() else "pytorch"
+                )
+                if kind == backend:
+                    installed_ids.append(installed.id)
+        if not installed_ids:
+            message = (
+                i18n.tr("No NCNN runtime is installed.")
+                if backend == "ncnn"
+                else i18n.tr("No PyTorch runtime is installed.")
+            )
+            result = RuntimeAction(False, "installation_error", message)
+            return self._handle_action_result(result, install=False, action_label=backend)
+        last = RuntimeAction(True, "", "")
+        for channel_id in installed_ids:
+            try:
+                action = manager.uninstall_channel(channel_id)
+            except Exception as exc:  # noqa: BLE001
+                action = RuntimeAction(False, "installation_error", f"{type(exc).__name__}: {exc}")
+            if not action.ok:
+                return self._handle_action_result(action, install=False, action_label=backend)
+            last = action
+        return self._handle_action_result(last, install=False, action_label=backend)
+
+    def _download_tensorrt(self, install: bool) -> bool:
+        manager = getattr(self, "manager", None)
+        manifest = getattr(self, "manifest", None)
+        if manager is None or manifest is None:
+            return self._no_manager_result(install)
+        if install:
+            available, reasons = available_stacks(manifest, self._current_probe())
             if not available:
-                RegularQTPopup(TrtStacks.availability_error(PLATFORM, CPU_ARCH, PYTHON_VERSION))
-                return
-        if is_tensorrt:
-            # Both TensorRT stacks share torch 2.15.0+cu132 regardless of the dropdown's older CUDA selection.
-            pytorch_backend = TrtStacks.TORCH_CUDA_SUFFIX
-        elif current_pytorch_backend == "cuda":
-            pytorch_backend = pytorch_ver.cuda_version
-        elif current_pytorch_backend == "rocm":
-            pytorch_backend = pytorch_ver.rocm_version
-        elif current_pytorch_backend == "xpu":
-            pytorch_backend = pytorch_ver.xpu_version
-        elif current_pytorch_backend == "mps":
-            pytorch_backend = pytorch_ver.mps_version
-        
-        
-        if not install or NetworkCheckPopup("https://pypi.org/"):
-            return_code = self.downloadDeps.downloadPythonDeps(dep, pytorch_ver.torch_version, torchvision_ver, pytorch_backend.lower(), install)
-            if return_code == 0:
-                refresh = getattr(self, "on_dependencies_changed", None)
-                if callable(refresh):
-                    try:
-                        refresh()
-                    except Exception as exc:  # noqa: BLE001 - a refresh failure must not undo the completed action
-                        log(f"dependency refresh failed: {exc}")
-                if not self.skip_info_popup:
-                    if install:
-                        RegularQTPopup("Installation Complete")
-                    else:
-                        RegularQTPopup("Uninstall Complete")
-            elif return_code != 0:
-                detail = str(getattr(self.downloadDeps, "last_error", "") or "").strip()
-                if detail:
-                    if len(detail) > 240:
-                        detail = detail[:237] + "..."
-                    message = f"Download Failed!\n{detail}" if install else f"Uninstall Failed!\n{detail}"
-                    RegularQTPopup(message)
-                elif install:
-                    RegularQTPopup("Download Failed!\nPlease check logs for more info.")
-                else:
-                    RegularQTPopup("Uninstall Failed!\nPlease check logs for more info.")
+                reason = "; ".join(reasons) or i18n.tr("no compatible stack in the manifest")
+                result = RuntimeAction(False, "unsupported_gpu", reason)
+                return self._handle_action_result(result, install=True, action_label="tensorrt")
+            if not NetworkCheckPopup("https://pypi.org/"):
+                return False
+
+            def operation(on_event):
+                last = RuntimeAction(True, "", "")
+                for stack in available:
+                    action = manager.install_stack(stack.id, on_event=on_event)
+                    if not action.ok:
+                        return action
+                    last = action
+                return last
+
+            result = self._run_install_operation("Installing TensorRT stack", operation)
+            return self._handle_action_result(result, install=True, action_label="tensorrt")
+        status = self._manager_status()
+        installed_ids = []
+        if status is not None:
+            for installed in getattr(status, "installed_stacks", ()) or ():
+                installed_ids.append(installed.id)
+        if not installed_ids:
+            result = RuntimeAction(
+                False,
+                "installation_error",
+                i18n.tr("No TensorRT stack is installed."),
+            )
+            return self._handle_action_result(result, install=False, action_label="tensorrt")
+        last = RuntimeAction(True, "", "")
+        for stack_id in installed_ids:
+            try:
+                action = manager.uninstall_stack(stack_id)
+            except Exception as exc:  # noqa: BLE001
+                action = RuntimeAction(False, "installation_error", f"{type(exc).__name__}: {exc}")
+            if not action.ok:
+                return self._handle_action_result(action, install=False, action_label="tensorrt")
+            last = action
+        return self._handle_action_result(last, install=False, action_label="tensorrt")

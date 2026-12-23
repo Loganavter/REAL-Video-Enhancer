@@ -71,6 +71,36 @@ def test_the_child_really_reads_the_capped_pool():
     assert out == "3"
 
 
+def test_frozen_backend_environment_sanitizes_library_path_and_still_caps(monkeypatch):
+    """A frozen build must not leak PyInstaller's bundled libs into the backend, while the thread cap still applies."""
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", "/opt/rve/_internal", raising=False)
+    base = {
+        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH_ORIG": "/usr/local/lib",
+        "OMP_NUM_THREADS": "64",
+        "KEEP": "yes",
+    }
+    env = backend_environment(base, cap=5)
+
+    assert env["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    assert "LD_LIBRARY_PATH_ORIG" not in env
+    assert env["OMP_NUM_THREADS"] == "5"
+    assert env["KEEP"] == "yes"
+    assert base["LD_LIBRARY_PATH"] == "/opt/rve/_internal:/usr/lib", "the caller's mapping was mutated"
+
+
+def test_non_frozen_backend_environment_is_identical_for_an_explicit_mapping(monkeypatch):
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+    base = {"LD_LIBRARY_PATH": "/usr/lib", "LD_LIBRARY_PATH_ORIG": "/ignored", "KEEP": "yes"}
+    env = backend_environment(base, cap=4)
+    assert env["LD_LIBRARY_PATH"] == "/usr/lib"
+    assert env["LD_LIBRARY_PATH_ORIG"] == "/ignored"
+    assert env["KEEP"] == "yes"
+    assert env["OMP_NUM_THREADS"] == "4"
+
+
 def test_a_fake_process_is_a_no_op():
     """A test double with no `pid` (the render-job fakes) must not raise."""
     limit_process(object())

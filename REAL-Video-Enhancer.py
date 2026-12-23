@@ -41,7 +41,7 @@ createDirectory(os.path.join(CWD, "bin"))
 
 
 from src.integrations.DownloadModels import DownloadModel
-from src.integrations.DownloadDeps import Python, DownloadDependencies
+from src.integrations.DownloadDeps import Python
 from src.ui.tabs.ProcessTab import ProcessTab
 from src.ui.tabs.DownloadTab import DownloadTab
 from src.ui.tabs.SettingsTab import SettingsTab, Settings
@@ -355,7 +355,6 @@ class MainWindow(QMainWindow):
         # (measured 2026-12-02). Connected after the tab, whose handler
         # writes the setting, so the derivation reads the value the user just chose.
         self.page_handles.encoder.video_container.currentIndexChanged.connect(self.updateVideoGUIDetails)
-        downloadDeps = DownloadDependencies(False)
         self.downloadTab.hideUninstallButtons()
         self.downloadTab.showUninstallButton(self.backends)
 

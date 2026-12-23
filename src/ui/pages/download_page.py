@@ -9,16 +9,19 @@ counts that gate records.
 
 from __future__ import annotations
 
+import shutil
+import subprocess
+from dataclasses import dataclass
+
 from PySide6.QtCore import (QCoreApplication, QSize, Qt)
 from PySide6.QtGui import (QColor)
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem,
     QVBoxLayout, QWidget)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
-# The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `Button` for a `QPushButton`
-# and `ComboBox` for a `QComboBox`. Nothing here needs a Qt-shaped compatibility adapter.
-from sli_ui_toolkit.widgets import Button, ComboBox, OverlayScrollArea, SurfacePanel, Text
+# The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel` and `Button` for a
+# `QPushButton`. Nothing here needs a Qt-shaped compatibility adapter.
+from sli_ui_toolkit.widgets import Button, OverlayScrollArea, SurfacePanel, Text
 from sli_ui_toolkit.managers import scaled_px
-from src.ui.widgets.combo_width import cap_combo_to_row
 from ..text.typography import apply, BODY_PT, DISPLAY_PT
 from ..layout.scale_follower import ScaleFollower
 from src.ui.pages.handles import DownloadPageHandles
@@ -43,6 +46,218 @@ ICON_BUTTON_CONTENT_PADDING = (10, 5, 10, 5)
 #: icon buttons also state `AlignVCenter` on their layout item, so their box stays at the text height (today's
 #: 17 px at 1.0) while still growing to the wrapped height at 2.0. Without that alignment a Preferred-policy label
 #: fills the icon button's 36 px row and the 1.0 geometry moves.
+
+@dataclass(frozen=True)
+class RuntimeSummary:
+    """What the Download page's read-only runtime block shows, driven by the manifest selector.
+
+    The page never hardcodes torch versions: the channel label, size and compatibility verdict come from
+    `runtime/manifest.json` + `select_channel` + the live `RuntimeStatus`.
+    """
+
+    backend: str
+    gpu_vendors: tuple[str, ...]
+    compute_capability: tuple[int, int] | None
+    driver_version: str | None
+    channel_id: str | None
+    channel_label: str
+    required_bytes: int
+    installed: bool
+    reason: str
+
+
+def format_download_size(num_bytes: int) -> str:
+    """Human-readable download size (decimal units, one decimal from KB upward)."""
+    try:
+        value = float(num_bytes)
+    except (TypeError, ValueError):
+        value = 0.0
+    if value <= 0:
+        return "0 B"
+    units = ("B", "KB", "MB", "GB", "TB")
+    index = 0
+    while value >= 1000.0 and index < len(units) - 1:
+        value /= 1000.0
+        index += 1
+    if index == 0:
+        return f"{int(value)} {units[index]}"
+    return f"{value:.1f} {units[index]}"
+
+
+def summarize_runtime(
+    manifest,
+    probe,
+    status=None,
+    *,
+    backend: str = "pytorch",
+    override_channel_id: str | None = None,
+) -> RuntimeSummary:
+    """Resolve the selector's channel into the read-only summary the Download page renders."""
+    from ...runtime.select import select_channel
+
+    selection = select_channel(
+        manifest,
+        probe,
+        backend,
+        override_channel_id=override_channel_id,
+    )
+    channel = manifest.channel(selection.channel_id) if selection.channel_id else None
+    installed = bool(
+        channel is not None
+        and status is not None
+        and status.is_channel_installed(channel.id)
+    )
+    return RuntimeSummary(
+        backend=backend,
+        gpu_vendors=tuple(sorted(str(vendor) for vendor in probe.gpu_vendors if vendor)),
+        compute_capability=probe.compute_capability,
+        driver_version=probe.driver_version,
+        channel_id=selection.channel_id,
+        channel_label=channel.label if channel is not None else "",
+        required_bytes=selection.required_bytes,
+        installed=installed,
+        reason=selection.reason,
+    )
+
+
+def render_runtime_summary(summary: RuntimeSummary | None) -> str:
+    """Render the read-only runtime block in the language currently in force."""
+    if summary is None:
+        return i18n.tr("Detecting runtime...")
+    vendors = [vendor.upper() for vendor in summary.gpu_vendors if vendor and vendor != "cpu"]
+    gpu_text = ", ".join(sorted(dict.fromkeys(vendors))) or i18n.tr("none detected")
+    if summary.compute_capability is not None:
+        try:
+            gpu_text += f" (cc {int(summary.compute_capability[0])}.{int(summary.compute_capability[1])})"
+        except (TypeError, ValueError, IndexError):
+            pass
+    lines = [i18n.trf("Detected GPU: {gpu}", gpu=gpu_text)]
+    if summary.channel_id:
+        lines.append(i18n.trf("Selected runtime: {channel}", channel=summary.channel_label))
+        if summary.required_bytes > 0:
+            size_line = i18n.trf(
+                "Download size: {size}", size=format_download_size(summary.required_bytes)
+            )
+        else:
+            size_line = i18n.tr("Download size: unavailable")
+        if summary.installed:
+            size_line += f" ({i18n.tr('installed')})"
+        lines.append(size_line)
+    else:
+        lines.append(i18n.tr("Selected runtime: unavailable"))
+        lines.append(i18n.trf("Runtime selection refused: {reason}", reason=summary.reason))
+    return "\n".join(lines)
+
+
+def _query_nvml_driver_version() -> str | None:
+    """Best-effort NVIDIA driver version from NVML via ctypes (no torch, no subprocess).
+
+    ``nvidia-smi`` is the primary probe. NVML reports the actual NVIDIA driver
+    version (e.g. ``620.85.02``); do not substitute ``cuDriverGetVersion`` here,
+    which returns the CUDA API version (e.g. ``13050``) rather than the driver.
+    """
+    try:
+        import ctypes
+        import sys
+    except Exception:
+        return None
+    library_name = "nvml.dll" if sys.platform == "win32" else "libnvidia-ml.so.1"
+    try:
+        library = ctypes.CDLL(library_name)
+    except Exception:
+        return None
+    try:
+        init = getattr(library, "nvmlInit_v2", None)
+        if init is None:
+            init = library.nvmlInit
+        if init() != 0:
+            return None
+        buffer = ctypes.create_string_buffer(80)
+        get_version = library.nvmlSystemGetDriverVersion
+        if get_version(buffer, len(buffer)) != 0:
+            return None
+        version = buffer.value.decode("utf-8", errors="ignore").strip()
+        return version or None
+    except Exception:
+        return None
+    finally:
+        try:
+            library.nvmlShutdown()
+        except Exception:
+            pass
+
+
+def query_driver_version() -> str | None:
+    """Best-effort NVIDIA driver version without importing torch or touching the network.
+
+    Prefers ``nvidia-smi`` and falls back to the NVML library through ctypes when
+    ``nvidia-smi`` is missing, fails or prints nothing.
+    """
+    try:
+        output = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+            text=True,
+            timeout=5,
+            stderr=subprocess.DEVNULL,
+        )
+        first = next((line.strip() for line in output.splitlines() if line.strip()), "")
+    except Exception:
+        first = ""
+    if first:
+        return first
+    return _query_nvml_driver_version()
+
+
+def build_host_probe(
+    *,
+    platform: str | None = None,
+    arch: str | None = None,
+    python_version: str | None = None,
+    gpu_vendors=None,
+    compute_capability=None,
+    driver_version: str | None = None,
+    disk_free_bytes: int | None = None,
+):
+    """Populate the selector's HostProbe from the app's existing host/GPU probes."""
+    from ...constants import CPU_ARCH, CWD, PLATFORM, PYTHON_VERSION
+    from ...runtime.select import HostProbe
+
+    resolved_platform = PLATFORM if platform is None else platform
+    resolved_arch = CPU_ARCH if arch is None else arch
+    resolved_python = PYTHON_VERSION if python_version is None else python_version
+    if gpu_vendors is None:
+        try:
+            from ..system.GPUDetect import host_gpu_vendors
+
+            vendors = host_gpu_vendors()
+        except Exception:
+            vendors = set()
+    else:
+        vendors = set(gpu_vendors)
+    if compute_capability is None and vendors:
+        try:
+            from ..system.GPUDetect import compute_capability as probe_capability
+
+            compute_capability = probe_capability()
+        except Exception:
+            compute_capability = None
+    if driver_version is None and "nvidia" in {str(v).lower() for v in vendors}:
+        driver_version = query_driver_version()
+    if disk_free_bytes is None:
+        try:
+            disk_free_bytes = int(shutil.disk_usage(CWD).free)
+        except OSError:
+            disk_free_bytes = 0
+    return HostProbe(
+        platform=str(resolved_platform),
+        arch=str(resolved_arch),
+        python_version=str(resolved_python),
+        gpu_vendors=frozenset(str(v).lower() for v in vendors if str(v).strip()),
+        compute_capability=compute_capability,
+        driver_version=driver_version,
+        disk_free_bytes=int(disk_free_bytes),
+    )
+
 
 # Layer B3 (2026-11-21): the two widget classes this page no longer builds stock. `OverlayScrollArea` is the
 # `QScrollArea` counterpart whose surface is transparent - the page's rule is `QScrollArea{background:transparent}`,
@@ -149,41 +364,12 @@ class DownloadPagePage:
         self.horizontalLayout_46.setObjectName(u"horizontalLayout_46")
         self.gridLayout_9 = QGridLayout()
         self.gridLayout_9.setObjectName(u"gridLayout_9")
-        self.label_65 = Text(parent=self.scrollAreaWidgetContents_2)
-        self.label_65.setObjectName(u"label_65")
-        self.gridLayout_9.addWidget(self.label_65, 1, 0, 1, 1)
-        self.label_53 = Text(parent=self.scrollAreaWidgetContents_2)
-        self.label_53.setObjectName(u"label_53")
-        self.gridLayout_9.addWidget(self.label_53, 3, 0, 1, 1)
-        self.pytorch_backend = ComboBox(self.scrollAreaWidgetContents_2)
-        self.pytorch_backend.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        cap_combo_to_row(self.pytorch_backend)
-        self.pytorch_backend.addItem("")
-        self.pytorch_backend.addItem("")
-        self.pytorch_backend.addItem("")
-        self.pytorch_backend.setObjectName(u"pytorch_backend")
-        self.pytorch_backend.setToolTipDuration(0)
-        self.pytorch_backend.setToolTip(i18n.tooltip(
-            'PyTorch Backend',
-            '- CUDA: NVIDIA GPUs 10 series and up',
-            '- ROCm: AMD (Linux Only) 7000 series(maybe) and up',
-            '- xpu: Intel: idk fam, dunno if this even works lowkey',
-            '- MPS: Apple Mac M series SOCs only.'
-        ))
-        self.gridLayout_9.addWidget(self.pytorch_backend, 3, 2, 1, 1)
-        self.pytorch_version = ComboBox(self.scrollAreaWidgetContents_2)
-        self.pytorch_version.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        cap_combo_to_row(self.pytorch_version)
-        self.pytorch_version.setObjectName(u"pytorch_version")
-        self.pytorch_version.setToolTipDuration(0)
-        self.pytorch_version.setToolTip(i18n.tooltip(
-            'PyTorch Version',
-            '- This is the version downloaded',
-            '- 2.6: Supports older CUDA enabled GPUs',
-            '- 2.8: Supports all RTX cards, faster and recomended.',
-            '- 2.9: Experimental.'
-        ))
-        self.gridLayout_9.addWidget(self.pytorch_version, 1, 2, 1, 1)
+        # The retired version/backend pickers are replaced by one read-only summary (vendor/GPU,
+        # manifest-selected channel label, download size) filled by `DownloadTab` through the pure
+        # selector; no persisted channel setting exists in v1.
+        self.runtimeSummaryLabel = Text(parent=self.scrollAreaWidgetContents_2, word_wrap=True)
+        self.runtimeSummaryLabel.setObjectName(u"runtimeSummaryLabel")
+        self.gridLayout_9.addWidget(self.runtimeSummaryLabel, 1, 0, 3, 3)
         self.pytorchBackendInstallerContainer_5 = QWidget(self.scrollAreaWidgetContents_2)
         self.pytorchBackendInstallerContainer_5.setObjectName(u"pytorchBackendInstallerContainer_5")
         self.horizontalLayout_37 = QHBoxLayout(self.pytorchBackendInstallerContainer_5)
@@ -338,16 +524,16 @@ class DownloadPagePage:
         # text is BODY_PT - descriptions a third smaller for no reason (font audit, 2026-12-14).
         for _body_label in (
             self.label_6, self.label_8, self.label_10, self.label_25,
-            self.label_28, self.label_53, self.label_65, self.label_67,
+            self.label_28, self.label_67, self.runtimeSummaryLabel,
         ):
             apply(_body_label, BODY_PT)
+        self._runtime_summary: RuntimeSummary | None = None
         # The page pass needs a QObject to walk; the relay is that object and forwards
         # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.downloadPage)
         self.retranslate()
         self._handles = DownloadPageHandles(
-            pytorch_version=self.pytorch_version,
-            pytorch_backend=self.pytorch_backend,
+            runtimeSummaryLabel=self.runtimeSummaryLabel,
             ApplicationUpdateContainer=self.ApplicationUpdateContainer,
             directMLBackendInstallerContainer=self.directMLBackendInstallerContainer,
             low_storage_label=self.low_storage_label,
@@ -405,6 +591,14 @@ class DownloadPagePage:
 
         return bands_with_focus(self.downloadPage)
 
+    def set_runtime_summary(self, summary: RuntimeSummary | None) -> None:
+        """Store the manifest selector's answer and render it in the page's language."""
+        self._runtime_summary = summary
+        self._apply_runtime_summary()
+
+    def _apply_runtime_summary(self) -> None:
+        self.runtimeSummaryLabel.setText(render_runtime_summary(self._runtime_summary))
+
     def retranslate(self, language: str | None = None) -> None:
         # The custom-model import row is the upscale card's now (`src/ui/pages/general_settings.py`), so its three
         # strings moved with it and are no longer this page's to state.
@@ -412,13 +606,7 @@ class DownloadPagePage:
         self.label_67.setText(QCoreApplication.translate("MainWindow", u"Uninstall App", None))
         self.label_4.setText(QCoreApplication.translate("MainWindow", u"Backends", None))
         self.low_storage_label.setText(QCoreApplication.translate("MainWindow", u"Your PC does not have enough storage for PyTorch/TensorRT. Please free up at least 15gb.", None))
-        # `setText("")` is gone with the stock label: an `ImageLabel` has no text channel and says so on stderr
-        # ("ImageLabel ignores setText(''): a pixmap label has no text"); "no text" is already the default.
-        self.label_65.setText(QCoreApplication.translate("MainWindow", u"PyTorch Version", None))
-        self.label_53.setText(QCoreApplication.translate("MainWindow", u"PyTorch Backend", None))
-        self.pytorch_backend.setItemText(0, u"CUDA")
-        self.pytorch_backend.setItemText(1, u"ROCm")
-        self.pytorch_backend.setItemText(2, u"xpu")
+        self._apply_runtime_summary()
         # same as label_64: an ImageLabel has no text channel, so the Designer's empty `setText` has no work
         self.downloadRecommendedBtn.setText("")
         self.label_25.setText(QCoreApplication.translate("MainWindow", u"Install Recommended Dependencies", None))
@@ -430,14 +618,14 @@ class DownloadPagePage:
         self.label_6.setText(QCoreApplication.translate("MainWindow", u"PyTorch (NVIDIA/CUDA, AMD/ROCm (Linux Only), INTEL/xpu, MacOS/MPS)", None))
         self.downloadTensorRTBtn.setText("")
         self.uninstallTensorRTBtn.setText("")
-        self.label_8.setText(QCoreApplication.translate("MainWindow", u"TensorRT: standard TensorRT 11.4 and TensorRT-RTX 1.7.1 (Nvidia RTX 20 series and up, fastest inference, largest download)", None))
+        self.label_8.setText(QCoreApplication.translate("MainWindow", u"TensorRT: NVIDIA RTX 20 series and up, fastest inference, largest download", None))
         self.downloadDirectMLBtn.setText("")
         self.uninstallDirectMLBtn.setText("")
         self.label_28.setText(QCoreApplication.translate("MainWindow", u"DirectML - NOT IMPLEMENTED YET (All DirectX12 capable GPUs, faster inference, small download, Windows only)", None))
         trt_tooltip = i18n.tooltip(
             'TensorRT stacks',
-            '- standard TensorRT 11.4: full TensorRT engine with the fastest per-frame inference; best for long clips (largest download).',
-            '- TensorRT-RTX 1.7.1: fast engine builds with a smaller portable engine; usually a little slower per frame, best for short clips.',
+            '- standard TensorRT: full TensorRT engine with the fastest per-frame inference; best for long clips (largest download).',
+            '- TensorRT-RTX: fast engine builds with a smaller portable engine; usually a little slower per frame, best for short clips.',
             '- macOS and non-x64 systems: TensorRT is unavailable.',
             '- Windows x64: both stacks are offered conditionally; cp312 wheels are listed for both stacks, but Windows runtime execution is not yet verified.',
         )
