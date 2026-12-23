@@ -7,11 +7,16 @@ import torch
 import torch.nn as nn
 import torch.utils.checkpoint as checkpoint
 from einops import rearrange
-from einops.layers.torch import Rearrange
 from torch.nn import functional as F
 
 from ....util import store_hyperparameters
 from ....util.timm import DropPath, trunc_normal_
+
+
+def _lazy_einops_rearrange():
+    from einops.layers.torch import Rearrange
+
+    return Rearrange
 
 
 def img2windows(img, H_sp, W_sp):
@@ -970,6 +975,7 @@ class DAT(nn.Module):
         )
         heads = num_heads
 
+        Rearrange = _lazy_einops_rearrange()
         self.before_RG = nn.Sequential(
             Rearrange("b c h w -> b (h w) c"), nn.LayerNorm(embed_dim)
         )

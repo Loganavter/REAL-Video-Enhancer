@@ -497,6 +497,145 @@ def test_spandrel_architectures_do_not_import_torchvision_until_helpers_run():
     assert "SPANDREL_LAZY_TORCHVISION_OK" in proc.stdout
 
 
+def test_spandrel_import_does_not_import_einops_layers_or_torch_dynamo():
+    proc = _run_probe(
+        """
+        import importlib, sys
+
+        requested = []
+        forbidden_roots = ("torchvision", "cupy", "ncnn")
+        forbidden_exact = (
+            "torch._dynamo",
+            "torch._inductor",
+            "einops.layers",
+            "einops._torch_specific",
+        )
+
+        class _LazyImportBlocker:
+            def find_spec(self, fullname, path=None, target=None):
+                if (
+                    fullname in forbidden_exact
+                    or fullname.startswith(tuple(name + "." for name in forbidden_exact))
+                    or fullname.split(".")[0] in forbidden_roots
+                ):
+                    requested.append(fullname)
+                    raise AssertionError(f"eager startup import: {fullname}")
+                return None
+
+        # The shared prelude stubs einops.layers so other probes can import modules that
+        # reference it; remove those entries so a top-level einops.layers import in an
+        # architecture really has to go through the finder (and is caught here).
+        for name in ("einops.layers.torch", "einops.layers", "einops._torch_specific"):
+            sys.modules.pop(name, None)
+        _einops.__dict__.pop("layers", None)
+        sys.meta_path.insert(0, _LazyImportBlocker())
+
+        for name in (
+            "src.pytorch.spandrel",
+            "src.pytorch.spandrel.__helpers.main_registry",
+            "src.pytorch.spandrel.__helpers.loader",
+            "src.pytorch.spandrel.architectures",
+            "src.pytorch.spandrel.architectures.DAT",
+            "src.pytorch.spandrel.architectures.RGT",
+            "src.pytorch.spandrel.architectures.OmniSR",
+            "src.pytorch.spandrel.architectures.SeemoRe",
+        ):
+            importlib.import_module(name)
+        assert not requested, f"startup requested lazy einops/torch imports: {requested}"
+        for name in forbidden_exact:
+            assert name not in sys.modules, f"{name} present after spandrel import"
+        print("SPANDREL_LAZY_EINOPS_IMPORT_OK")
+        """
+    )
+    assert "SPANDREL_LAZY_EINOPS_IMPORT_OK" in proc.stdout
+
+
+def test_lazy_einops_layers_resolve_at_construction_for_all_four_architectures():
+    proc = _run_probe(
+        """
+        import importlib, sys, types
+
+        # Architecture imports must work without einops.layers being available at all.
+        for name in ("einops.layers.torch", "einops.layers"):
+            sys.modules.pop(name, None)
+        _einops.__dict__.pop("layers", None)
+
+        dat = importlib.import_module(
+            "src.pytorch.spandrel.architectures.DAT.__arch.dat"
+        )
+        rgt = importlib.import_module(
+            "src.pytorch.spandrel.architectures.RGT.__arch.rgt"
+        )
+        osa = importlib.import_module(
+            "src.pytorch.spandrel.architectures.OmniSR.__arch.osa"
+        )
+        seemore = importlib.import_module(
+            "src.pytorch.spandrel.architectures.SeemoRe.__arch.seemore_arch"
+        )
+        assert "einops.layers" not in sys.modules, (
+            "importing architecture modules requested einops.layers"
+        )
+
+        class _SentinelRearrange:
+            def __init__(self, pattern, *args, **kwargs):
+                self.pattern = pattern
+                self.args = args
+                self.kwargs = kwargs
+
+        class _SentinelReduce:
+            def __init__(self, pattern, reduction, *args, **kwargs):
+                self.pattern = pattern
+                self.reduction = reduction
+                self.args = args
+                self.kwargs = kwargs
+
+        layers = types.ModuleType("einops.layers")
+        layers.__path__ = []
+        layers_torch = types.ModuleType("einops.layers.torch")
+        layers_torch.Rearrange = _SentinelRearrange
+        layers_torch.Reduce = _SentinelReduce
+        layers.torch = layers_torch
+        sys.modules["einops"].layers = layers
+        sys.modules["einops.layers"] = layers
+        sys.modules["einops.layers.torch"] = layers_torch
+
+        assert dat._lazy_einops_rearrange() is _SentinelRearrange
+        assert rgt._lazy_einops_rearrange() is _SentinelRearrange
+        assert osa._lazy_einops_layers() == (_SentinelRearrange, _SentinelReduce)
+        assert seemore._lazy_einops_rearrange() is _SentinelRearrange
+
+        class _RecordingSequential:
+            def __init__(self, *items):
+                self.items = items
+
+        # SeemoRe Router builds its Rearrange lazily and keeps the same layer order.
+        seemore.nn.Sequential = _RecordingSequential
+        router = seemore.Router(in_ch=8, num_experts=3)
+        assert len(router.body.items) == 3
+        assert type(router.body.items[0]).__name__ == "AdaptiveAvgPool2d"
+        assert isinstance(router.body.items[2], seemore.nn.Linear)
+        rearrange_layer = router.body.items[1]
+        assert isinstance(rearrange_layer, _SentinelRearrange)
+        assert rearrange_layer.pattern == "b c 1 1 -> b c"
+
+        # OmniSR SqueezeExcitation builds Reduce then Rearrange from the lazy helper.
+        osa.nn.Sequential = _RecordingSequential
+        gate = osa.SqueezeExcitation(16)
+        reduce_layer = gate.gate.items[0]
+        rearrange_layer = gate.gate.items[5]
+        assert isinstance(reduce_layer, _SentinelReduce)
+        assert reduce_layer.pattern == "b c h w -> b c"
+        assert reduce_layer.reduction == "mean"
+        assert isinstance(rearrange_layer, _SentinelRearrange)
+        assert rearrange_layer.pattern == "b c -> b c 1 1"
+        assert isinstance(gate.gate.items[1], osa.nn.Linear)
+        assert isinstance(gate.gate.items[4], osa.nn.Sigmoid)
+        print("SPANDREL_LAZY_EINOPS_CONSTRUCT_OK")
+        """
+    )
+    assert "SPANDREL_LAZY_EINOPS_CONSTRUCT_OK" in proc.stdout
+
+
 def test_backend_detect_constructor_still_probes_its_runtime_packages():
     proc = _run_probe(
         """
