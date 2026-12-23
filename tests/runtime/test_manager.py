@@ -2074,3 +2074,42 @@ def test_lock_file_refuses_symlink_or_directory_at_lock_path(tmp_path):
     assert action.ok is False and action.error_kind == "installation_error"
     assert "directory" in action.message.lower()
     assert not cell_b.channel_root.exists()
+
+
+# --- wait_hook event pumping -------------------------------------------------------------
+
+
+def test_wait_hook_runs_during_default_subprocess_wait(tmp_path):
+    ticks: list[int] = []
+    cell = _build_cell(tmp_path, runner=None, wait_hook=lambda: ticks.append(1))
+    events: list[RuntimeEvent] = []
+    result = cell.manager._invoke_runner(
+        [sys.executable, "-c", "import time; time.sleep(0.15); print('ok')"],
+        emit=events.append,
+        cancel_event=threading.Event(),
+    )
+    assert result.returncode == 0
+    assert "ok" in result.output
+    assert len(ticks) >= 1
+
+
+def test_wait_hook_does_not_change_custom_runner_signature(tmp_path):
+    ticks: list[int] = []
+    cell = _build_cell(tmp_path, wait_hook=lambda: ticks.append(1))
+    action = cell.manager.install_channel("demo-channel")
+    assert action.ok is True
+    assert cell.runner.calls, "custom callable runner was invoked without an on_tick kwarg"
+
+
+def test_run_verified_with_wait_hook_fires_during_slow_staging_module(tmp_path):
+    ticks: list[int] = []
+    cell = _build_cell(tmp_path, wait_hook=lambda: ticks.append(1))
+    staging = tmp_path / "slow-verify-staging"
+    staging.mkdir()
+    (staging / "slowmod.py").write_text(
+        "import time\ntime.sleep(0.25)\nVALUE = 1\n",
+        encoding="utf-8",
+    )
+    result = cell.manager._run_verified(str(staging), ("slowmod",))
+    assert result.ok is True
+    assert len(ticks) >= 1

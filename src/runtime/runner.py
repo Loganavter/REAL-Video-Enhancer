@@ -369,6 +369,7 @@ class SubprocessRunner:
         cancel_event: threading.Event | None = None,
         on_event: Callable[[RuntimeEvent], None] | None = None,
         timeout: float | None = None,
+        on_tick: Callable[[], None] | None = None,
     ) -> CommandResult:
         """Run ``argv`` (never a shell string), streaming output into progress events."""
 
@@ -420,6 +421,11 @@ class SubprocessRunner:
         reader_done = False
 
         while True:
+            if on_tick is not None:
+                try:
+                    on_tick()
+                except Exception:
+                    pass
             if cancel_event is not None and cancel_event.is_set() and not cancelled:
                 cancelled = True
                 self._stop_process(proc)

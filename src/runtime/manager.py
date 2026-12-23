@@ -707,6 +707,7 @@ class RuntimeManager:
         cancel_event: threading.Event | None = None,
         log: Callable[[str], None] | None = None,
         lock_timeout: float | None = None,
+        wait_hook: Callable[[], None] | None = None,
     ) -> None:
         if manifest is not None and manifest_path is not None:
             raise ValueError("pass either manifest or manifest_path, not both")
@@ -764,6 +765,7 @@ class RuntimeManager:
         self._host_arch = host_arch if host_arch is not None else normalize_arch(_platform.machine())
         self._lock_target = lock_target
         self._runner = runner
+        self._wait_hook = wait_hook
         self._cancel_event = cancel_event
         self._active_cancel: threading.Event | None = None
         self._env = SubprocessRunner.default_env()
@@ -1554,6 +1556,7 @@ class RuntimeManager:
                     env=self._env,
                     cancel_event=cancel_event,
                     on_event=emit,
+                    on_tick=self._wait_hook,
                 )
             elif hasattr(runner, "run") and callable(getattr(runner, "run")):
                 result = runner.run(  # type: ignore[union-attr]
@@ -1651,6 +1654,7 @@ class RuntimeManager:
             extra_roots=extra_tuple,
             timeout=180.0,
             env=self._env,
+            on_tick=self._wait_hook,
         )
 
     def _swap_into_place(self, staging_root: str, final_root: str, staging_base: str) -> None:

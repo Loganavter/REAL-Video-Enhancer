@@ -28,6 +28,7 @@ from src.runtime.runner import (  # noqa: E402
     classify_failure,
     run_with_hash_retry,
 )
+from src.runtime.verify import verify_staging_root  # noqa: E402
 
 
 def test_progress_parser_aggregates_bytes_across_downloads():
@@ -289,3 +290,93 @@ def test_subprocess_runner_missing_executable_is_structured(tmp_path):
     assert result.returncode == 127
     assert result.error_kind == "installation_error"
     assert "failed to start" in result.message
+
+
+def test_subprocess_runner_on_tick_fires_while_child_is_quiet():
+    ticks: list[int] = []
+    runner = SubprocessRunner(sys.executable, poll_interval=0.01)
+    result = runner.run(
+        [sys.executable, "-c", "import time; time.sleep(0.15); print('ok')"],
+        on_tick=lambda: ticks.append(1),
+    )
+    assert result.returncode == 0
+    assert result.error_kind == ""
+    assert "ok" in result.output
+    assert len(ticks) >= 1
+
+
+def test_subprocess_runner_on_tick_callback_exception_is_swallowed():
+    calls: list[int] = []
+
+    def broken_tick():
+        calls.append(1)
+        raise RuntimeError("ui pump exploded")
+
+    runner = SubprocessRunner(sys.executable, poll_interval=0.01)
+    result = runner.run(
+        [sys.executable, "-c", "import time; time.sleep(0.08); print('ok')"],
+        on_tick=broken_tick,
+    )
+    assert result.returncode == 0
+    assert "ok" in result.output
+    assert len(calls) >= 1
+
+
+def test_verify_staging_root_on_tick_fires_and_preserves_outcomes(tmp_path):
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    (staging / "slowmod.py").write_text(
+        "import time\ntime.sleep(0.25)\nVALUE = 1\n",
+        encoding="utf-8",
+    )
+    (staging / "badmod.py").write_text(
+        "raise ImportError('boom')\n",
+        encoding="utf-8",
+    )
+
+    ticks: list[int] = []
+    ok = verify_staging_root(
+        sys.executable,
+        staging,
+        ("slowmod",),
+        timeout=10,
+        on_tick=lambda: ticks.append(1),
+    )
+    assert ok.ok is True
+    assert "slowmod" in ok.modules
+    assert len(ticks) >= 1
+
+    failing_ticks: list[int] = []
+    failed = verify_staging_root(
+        sys.executable,
+        staging,
+        ("badmod",),
+        timeout=10,
+        on_tick=lambda: failing_ticks.append(1),
+    )
+    assert failed.ok is False
+    assert failed.error_kind == "installation_error"
+    assert "cannot import badmod" in failed.message
+    assert len(failing_ticks) >= 1
+
+    timeout_ticks: list[int] = []
+    timed = verify_staging_root(
+        sys.executable,
+        staging,
+        ("slowmod",),
+        timeout=0.05,
+        on_tick=lambda: timeout_ticks.append(1),
+    )
+    assert timed.ok is False
+    assert timed.error_kind == "installation_error"
+    assert "timed out" in timed.message
+    assert len(timeout_ticks) >= 1
+
+    swallowed = verify_staging_root(
+        sys.executable,
+        staging,
+        ("slowmod",),
+        timeout=10,
+        on_tick=lambda: (_ for _ in ()).throw(RuntimeError("broken pump")),
+    )
+    assert swallowed.ok is True

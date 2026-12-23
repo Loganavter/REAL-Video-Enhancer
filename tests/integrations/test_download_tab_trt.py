@@ -163,12 +163,16 @@ class FakeButton:
         self.visible = visible
         self.enabled = enabled
         self.tooltip = ""
+        self.clicked = SimpleNamespace(connect=lambda *_args, **_kwargs: None)
 
     def setVisible(self, value):  # noqa: N802
         self.visible = bool(value)
 
     def setEnabled(self, value):  # noqa: N802
         self.enabled = bool(value)
+
+    def setDisabled(self, value):  # noqa: N802
+        self.enabled = not bool(value)
 
     def setToolTip(self, value):  # noqa: N802
         self.tooltip = value
@@ -194,7 +198,15 @@ class FakePopup:
         self.console: list[str] = []
         self.plainTextEdit = SimpleNamespace(append=self.console.append)
         self.closed = False
+        self.shown = False
+        self.show_calls = 0
+        self.shown_states: list[tuple[str, list[str]]] = []
         self.kwargs = kwargs
+
+    def show(self):
+        self.shown = True
+        self.show_calls += 1
+        self.shown_states.append((self.statusLabel.text, list(self.console)))
 
     def close(self):
         self.closed = True
@@ -646,6 +658,104 @@ def test_progress_popup_shows_structured_stages_and_bytes(tab_env):
     ]
     assert popup.closed is True
     assert manager.calls == [("install_channel", "pytorch-cuda-cu132")]
+
+
+def test_progress_popup_is_created_hidden_and_shown_once_after_first_event(tab_env):
+    events = [
+        RuntimeEvent(STAGE_PREPARING, "Preparing channel pytorch-cuda-cu132", 0, 0),
+        RuntimeEvent(STAGE_DOWNLOADING, "Downloading 250 of 1000 bytes", 250_000_000, 1_000_000_000),
+        RuntimeEvent(STAGE_DONE, "Installed channel", 1_000_000_000, 1_000_000_000),
+    ]
+    popup = FakePopup()
+    tab, _manager, _popups, _network, _logs = tab_env(
+        manager=FakeManager(_manifest(), events=events),
+        popup_factory=lambda title: popup,
+    )
+    tab.skip_progress_popup = False
+    created = tab._create_progress_popup("Installing runtime")
+    assert created is popup
+    assert popup.shown is False
+    assert popup.show_calls == 0
+    tab._close_progress_popup(popup)
+
+    assert tab.installRecommended() is True
+    assert popup.show_calls == 1
+    assert popup.shown_states == [
+        ("Preparing runtime", ["Preparing runtime"]),
+    ]
+    assert popup.closed is True
+
+
+def test_progress_popup_without_events_is_never_shown_but_still_closed(tab_env):
+    popup = FakePopup()
+    tab, manager, _popups, _network, _logs = tab_env(
+        manager=FakeManager(_manifest(), events=()),
+        popup_factory=lambda title: popup,
+    )
+    tab.skip_progress_popup = False
+    assert tab.installRecommended() is True
+    assert popup.show_calls == 0
+    assert popup.shown is False
+    assert popup.console == []
+    assert popup.closed is True
+    assert manager.calls == [("install_channel", "pytorch-cuda-cu132")]
+
+
+def test_default_runtime_manager_construction_wires_ui_event_pump(monkeypatch):
+    captured: dict = {}
+    constructions: list[dict] = []
+
+    class SpyManager:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+            constructions.append(kwargs)
+            self.manifest = kwargs.get("manifest")
+
+        def status(self):
+            return FakeStatus()
+
+    monkeypatch.setattr(download_tab_module, "RuntimeManager", SpyManager)
+    monkeypatch.setattr(
+        download_tab_module,
+        "FileHandler",
+        SimpleNamespace(getFreeSpace=lambda: 10**12),
+    )
+    monkeypatch.setattr(
+        download_tab_module,
+        "_load_runtime_manifest",
+        lambda root=None: _manifest(),
+    )
+    for method_name in (
+        "_apply_tensorrt_stack_availability",
+        "QButtonConnect",
+        "refresh_runtime_summary",
+        "apply_backends",
+    ):
+        monkeypatch.setattr(DownloadTab, method_name, lambda self, *args, **kwargs: None)
+
+    download = SimpleNamespace(
+        low_storage_label=FakeButton(),
+        downloadTorchBtn=FakeButton(),
+        downloadTensorRTBtn=FakeButton(),
+        downloadDirectMLBtn=FakeButton(),
+        uninstallAppBtn=FakeButton(),
+        ApplicationUpdateContainer=FakeButton(),
+    )
+    parent = SimpleNamespace(page_handles=SimpleNamespace(download=download))
+
+    tab = DownloadTab(parent, [], skip_info_popup=True)
+    assert isinstance(tab.manager, SpyManager)
+    assert len(constructions) == 1
+    hook = captured.get("wait_hook")
+    assert callable(hook)
+    assert getattr(hook, "__self__", None) is tab
+    assert getattr(hook, "__name__", "") == "_pump_ui_events"
+    assert callable(tab._pump_ui_events)
+
+    injected = FakeManager(_manifest())
+    tab_with_manager = DownloadTab(parent, [], runtime_manager=injected)
+    assert tab_with_manager.manager is injected
+    assert len(constructions) == 1, "injected runtime_manager must not construct a default manager"
 
 
 def test_failed_and_cancelled_runtime_events_are_structured():
