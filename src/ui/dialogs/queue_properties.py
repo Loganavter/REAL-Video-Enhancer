@@ -59,6 +59,7 @@ from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from .toolkit_dialogs import TOOLKIT_AVAILABLE, ToolkitDialog, _action_row, _tk_button
 from ...sidecar_paths import report_path_for_output
+from ..text import i18n
 from ..layout.layout_metrics import scale_layout
 from backend.src.utils.ffprobe import (
     MEASURED_DURATION_X_FPS,
@@ -80,6 +81,12 @@ if TOOLKIT_AVAILABLE:  # pragma: no branch - the toolkit is what the window is m
 
 #: A measurement that did not happen. One character, shared by the model, the document and the tests.
 EM_DASH = "—"
+
+#: Catalogue keys for the `format_*` helpers (the helper scanner resolves the names against the RU table while the
+#: helper bodies keep no raw prose literal).
+_KEY_TEXT_YES = "Yes"
+_KEY_TEXT_NO = "No"
+_KEY_FPS = "fps"
 
 #: Every field the Video group reports, in display order. A field the probe did not answer is an em dash.
 VIDEO_FIELDS = (
@@ -238,7 +245,7 @@ def format_duration(seconds: float) -> str:
 
 
 def format_fps(fps: float) -> str:
-    return f"{float(fps):g} fps"
+    return f"{float(fps):g} {i18n.translate(_KEY_FPS)}"
 
 
 def format_frame_count(frames, measured: str = "") -> str:
@@ -297,9 +304,10 @@ def format_scale(value) -> str:
     return f"×{int(value)}"
 
 
-def format_boolean(value) -> str:
+def format_boolean(value, tr=None) -> str:
     """Booleans read Yes/No; a value that is not a boolean is not one of them."""
-    return "Yes" if bool(value) else "No"
+    tr = tr or i18n.translate
+    return tr(_KEY_TEXT_YES) if bool(value) else tr(_KEY_TEXT_NO)
 
 
 def format_wall_clock(timestamp) -> str:
@@ -325,7 +333,9 @@ def _probe_result(fields: dict, reasons: dict, error: str, source: str, audio=()
         value = fields.get(key)
         if value in (None, "", 0, 0.0):
             fields.pop(key, None)
-            reasons[key] = reasons.get(key) or error or DEFAULT_REASONS.get(key, "no probe reported this field")
+            reason = reasons.get(key) or error or DEFAULT_REASONS.get(
+                key, i18n.translate("no probe reported this field"))
+            reasons[key] = i18n.translate(reason)
     return ProbeResult(
         fields=fields,
         reasons=reasons,
@@ -390,7 +400,7 @@ def probe_video_file(
         video_probe = probe
     snapshot = video_probe.snapshot()
     if snapshot is None:
-        reason = getattr(video_probe, "reason", "") or "ffprobe is not available"
+        reason = getattr(video_probe, "reason", "") or i18n.translate("ffprobe is not available")
         return _probe_result({}, {}, str(reason), "")
 
     fields = dict(snapshot.fields or {})
@@ -428,16 +438,16 @@ def read_run_report(job) -> tuple:
     """``(document, path, reason)``: the run report for this job's output, or ``(None, path, why)``."""
     path = run_report_path(job)
     if not path:
-        return None, "", "the queue item carries no output path, so no run report can exist"
+        return None, "", i18n.translate("the queue item carries no output path, so no run report can exist")
     if not os.path.isfile(path):
-        return None, path, f"no run report for this output ({path} is not there)"
+        return None, path, i18n.trf("no run report for this output ({path} is not there)", path=path)
     try:
         with open(path, "r", encoding="utf-8") as handle:
             document = json.load(handle)
     except (OSError, ValueError) as error:
-        return None, path, f"the run report could not be read ({error})"
+        return None, path, i18n.trf("the run report could not be read ({error})", error=error)
     if not isinstance(document, dict):
-        return None, path, "the run report is not a JSON object"
+        return None, path, i18n.translate("the run report is not a JSON object")
     return document, path, ""
 
 
@@ -502,24 +512,25 @@ def _reason(probe: ProbeResult, key: str) -> str:
 
     A row always renders a bare em dash; the reason stays on the model as the record of what was looked at.
     """
-    return probe.reasons.get(key) or DEFAULT_REASONS.get(key, "no probe reported this field")
+    reason = probe.reasons.get(key) or DEFAULT_REASONS.get(key, "no probe reported this field")
+    return i18n.translate(reason)
 
 
 def _missing_reason(probe: ProbeResult, *keys: str) -> str:
     """The first reason any of ``keys`` carries, else the first default: a pair of fields can share one row."""
     for key in keys:
         if probe.reasons.get(key):
-            return probe.reasons[key]
+            return i18n.translate(probe.reasons[key])
     for key in keys:
         if DEFAULT_REASONS.get(key):
-            return DEFAULT_REASONS[key]
-    return "no probe reported this field"
+            return i18n.translate(DEFAULT_REASONS[key])
+    return i18n.translate("no probe reported this field")
 
 
 def _container_section(probe: ProbeResult) -> PropertySection:
     container = probe.fields.get("container", "")
-    row = PropertyRow("Container", container, "" if container else _reason(probe, "container"))
-    return PropertySection("File", (row,))
+    row = PropertyRow(i18n.translate("Container"), container, "" if container else _reason(probe, "container"))
+    return PropertySection(i18n.translate("File"), (row,))
 
 
 def _video_section(probe: ProbeResult) -> PropertySection:
@@ -527,7 +538,7 @@ def _video_section(probe: ProbeResult) -> PropertySection:
     rows: list[PropertyRow] = []
 
     def add(label: str, value: str, *keys: str) -> None:
-        rows.append(PropertyRow(label, value, "" if value else _missing_reason(probe, *keys)))
+        rows.append(PropertyRow(i18n.translate(label), value, "" if value else _missing_reason(probe, *keys)))
 
     add("Codec", fields.get("codec", ""), "codec")
     width, height = fields.get("width"), fields.get("height")
@@ -547,7 +558,7 @@ def _video_section(probe: ProbeResult) -> PropertySection:
     add("Colour primaries", fields.get("color_primaries", ""), "color_primaries")
     add("Transfer", fields.get("color_transfer", ""), "color_transfer")
     add("Colour range", fields.get("color_range", ""), "color_range")
-    return PropertySection("Video", tuple(rows))
+    return PropertySection(i18n.translate("Video"), tuple(rows))
 
 
 #: One label per audio-stream field, in display order.
@@ -589,30 +600,34 @@ def _stream_value(key: str, value) -> str:
 def _stream_section(title: str, stream: dict, labels: dict) -> PropertySection:
     rows: list[PropertyRow] = []
     for key, label in labels.items():
+        shown = i18n.translate(label)
         value = stream.get(key)
         if value in (None, "", 0, 0.0):
-            rows.append(PropertyRow(label, reason=f"this stream does not declare {label.lower()}"))
+            reason = i18n.trf("this stream does not declare {field}", field=shown.lower())
+            rows.append(PropertyRow(shown, reason=reason))
         else:
-            rows.append(PropertyRow(label, _stream_value(key, value)))
+            rows.append(PropertyRow(shown, _stream_value(key, value)))
     return PropertySection(title, tuple(rows))
 
 
 def _audio_sections(probe: ProbeResult) -> tuple:
     if not probe.audio:
-        row = PropertyRow("Streams", reason="the probe found no audio stream in this file")
-        return (PropertySection("Audio", (row,)),)
+        row = PropertyRow(i18n.translate("Streams"),
+                          reason=i18n.translate("the probe found no audio stream in this file"))
+        return (PropertySection(i18n.translate("Audio"), (row,)),)
     return tuple(
-        _stream_section(f"Audio {index}", stream, _AUDIO_LABELS)
+        _stream_section(i18n.trf("Audio {index}", index=index), stream, _AUDIO_LABELS)
         for index, stream in enumerate(probe.audio, start=1)
     )
 
 
 def _text_sections(probe: ProbeResult) -> tuple:
     if not probe.text:
-        row = PropertyRow("Streams", reason="the probe found no subtitle stream in this file")
-        return (PropertySection("Subtitles", (row,)),)
+        row = PropertyRow(i18n.translate("Streams"),
+                          reason=i18n.translate("the probe found no subtitle stream in this file"))
+        return (PropertySection(i18n.translate("Subtitles"), (row,)),)
     return tuple(
-        _stream_section(f"Subtitle {index}", stream, _TEXT_LABELS)
+        _stream_section(i18n.trf("Subtitle {index}", index=index), stream, _TEXT_LABELS)
         for index, stream in enumerate(probe.text, start=1)
     )
 
@@ -639,14 +654,16 @@ def _models_section(job) -> PropertySection:
     for attribute, label in _MODEL_STAGES:
         value = getattr(job, attribute, None)
         if value:
-            rows.append(PropertyRow(label, os.path.basename(str(value).rstrip("/")) or str(value)))
+            rows.append(PropertyRow(i18n.translate(label),
+                                    os.path.basename(str(value).rstrip("/")) or str(value)))
             if attribute == "upscaleModelFile":
                 arch = getattr(job, "upscaleModelArch", None)
                 if arch:
-                    rows.append(PropertyRow("Upscale model arch", str(arch)))
+                    rows.append(PropertyRow(i18n.translate("Upscale model arch"), str(arch)))
     if not rows:
-        rows.append(PropertyRow("Models", reason="this queue item carries no model file"))
-    return PropertySection("Models", tuple(rows))
+        rows.append(PropertyRow(i18n.translate("Models"),
+                                reason=i18n.translate("this queue item carries no model file")))
+    return PropertySection(i18n.translate("Models"), tuple(rows))
 
 
 def _coefficients_section(job) -> PropertySection:
@@ -655,13 +672,13 @@ def _coefficients_section(job) -> PropertySection:
 
     scale = getattr(job, "modelScale", None)
     if scale:
-        rows.append(PropertyRow("Scale", format_scale(scale)))
+        rows.append(PropertyRow(i18n.translate("Scale"), format_scale(scale)))
     override = getattr(job, "overrideUpscaleScale", None)
     if override and (not scale or int(override) != int(scale)):
-        rows.append(PropertyRow("Override upscale scale", format_scale(override)))
+        rows.append(PropertyRow(i18n.translate("Override upscale scale"), format_scale(override)))
     times = getattr(job, "interpolateTimes", None)
     if times:
-        rows.append(PropertyRow("Interpolate times", format_scale(times)))
+        rows.append(PropertyRow(i18n.translate("Interpolate times"), format_scale(times)))
 
     for attribute, label in (
         ("ensemble", "Ensemble"),
@@ -674,32 +691,35 @@ def _coefficients_section(job) -> PropertySection:
     ):
         value = getattr(job, attribute, None)
         if value is not None:
-            rows.append(PropertyRow(label, format_boolean(value)))
+            rows.append(PropertyRow(i18n.translate(label), format_boolean(value, tr=i18n.translate)))
 
     tilesize = getattr(job, "tilesize", None)
     if tilesize not in (None, ""):
-        rows.append(PropertyRow("Tile size", format_pixels(tilesize)))
+        rows.append(PropertyRow(i18n.translate("Tile size"), format_pixels(tilesize)))
     backend = getattr(job, "backend", None)
     if backend:
-        rows.append(PropertyRow("Backend", str(backend)))
+        rows.append(PropertyRow(i18n.translate("Backend"), str(backend)))
 
     start = getattr(job, "startTime", None)
     if start is not None:
-        rows.append(PropertyRow("Segment start", format_duration(start)))
+        rows.append(PropertyRow(i18n.translate("Segment start"), format_duration(start)))
     end = getattr(job, "endTime", None)
     if end is not None:
-        rows.append(PropertyRow("Segment end", format_duration(end)))
+        rows.append(PropertyRow(i18n.translate("Segment end"), format_duration(end)))
 
     encoder = getattr(job, "encoderCommand", None)
     if encoder:
-        rows.append(PropertyRow("Encoder", str(encoder).strip()))
+        rows.append(PropertyRow(i18n.translate("Encoder"), str(encoder).strip()))
     if not rows:
-        rows.append(PropertyRow("Coefficients", reason="this queue item carries no render coefficient"))
-    return PropertySection("Coefficients", tuple(rows))
+        rows.append(PropertyRow(i18n.translate("Coefficients"),
+                                reason=i18n.translate("this queue item carries no render coefficient")))
+    return PropertySection(i18n.translate("Coefficients"), tuple(rows))
 
 
 def _queue_section(row: int, row_count: int) -> PropertySection:
-    return PropertySection("Queue", (PropertyRow("Position", f"{int(row) + 1} of {int(row_count)}"),))
+    position = i18n.trf("{current} of {total}", current=int(row) + 1, total=int(row_count))
+    return PropertySection(i18n.translate("Queue"),
+                           (PropertyRow(i18n.translate("Position"), position),))
 
 
 #: The words the window uses for a job's state. They are the queue's own statuses in a human's words, and the hover
@@ -723,25 +743,29 @@ def _result_section(job) -> PropertySection:
     rows: list[PropertyRow] = []
     if state is None:
         rows.append(PropertyRow(
-            "State", reason="this queue item carries no job state, so its run has no recorded outcome"
+            i18n.translate("State"),
+            reason=i18n.translate("this queue item carries no job state, so its run has no recorded outcome")
         ))
-        return PropertySection("Result", tuple(rows))
+        return PropertySection(i18n.translate("Result"), tuple(rows))
 
     status = str(getattr(state, "status", "") or "")
     label = _STATE_LABELS.get(status)
     if label is None:
         rows.append(PropertyRow(
-            "State", reason=f"the queue recorded an unknown state ({status or 'empty'})"
+            i18n.translate("State"),
+            reason=i18n.trf("the queue recorded an unknown state ({state})",
+                            state=status or i18n.translate("empty"))
         ))
     else:
-        rows.append(PropertyRow("State", label))
+        rows.append(PropertyRow(i18n.translate("State"), i18n.translate(label)))
 
     if status == "failed":
         error = str(getattr(state, "error", "") or "").strip()
         rows.append(PropertyRow(
-            "Failure", error, "" if error else "the run failed and the queue recorded no reason"
+            i18n.translate("Failure"), error,
+            "" if error else i18n.translate("the run failed and the queue recorded no reason")
         ))
-    return PropertySection("Result", tuple(rows))
+    return PropertySection(i18n.translate("Result"), tuple(rows))
 
 
 def _timestamps_section(job, report) -> PropertySection:
@@ -751,7 +775,7 @@ def _timestamps_section(job, report) -> PropertySection:
 
     def add_wall(label: str, timestamp, reason: str) -> None:
         value = format_wall_clock(timestamp)
-        rows.append(PropertyRow(label, value, "" if value else reason))
+        rows.append(PropertyRow(i18n.translate(label), value, "" if value else i18n.translate(reason)))
 
     add_wall("Added", getattr(state, "added_wall", None), "the queue did not record when this item was added")
     add_wall("Started", getattr(state, "started_wall", None), "this item has not started rendering")
@@ -760,11 +784,14 @@ def _timestamps_section(job, report) -> PropertySection:
     started = getattr(state, "started_mono", None)
     finished = getattr(state, "finished_mono", None)
     if started is not None and finished is not None:
-        rows.append(PropertyRow("Render duration", format_duration(state.duration())))
+        rows.append(PropertyRow(i18n.translate("Render duration"), format_duration(state.duration())))
     elif started is not None:
-        rows.append(PropertyRow("Render duration", f"{format_duration(state.duration())} so far"))
+        rows.append(PropertyRow(
+            i18n.translate("Render duration"),
+            i18n.trf("{duration} so far", duration=format_duration(state.duration()))))
     else:
-        rows.append(PropertyRow("Render duration", reason="this item has not started rendering"))
+        rows.append(PropertyRow(i18n.translate("Render duration"),
+                                reason=i18n.translate("this item has not started rendering")))
 
     frames = _report_frames(report)
     if frames in (None, "", 0):
@@ -772,53 +799,61 @@ def _timestamps_section(job, report) -> PropertySection:
         frames = frame_count if finished is not None and frame_count else None
     if frames in (None, "", 0):
         rows.append(PropertyRow(
-            "Frames rendered",
-            reason=(
+            i18n.translate("Frames rendered"),
+            reason=i18n.translate(
                 "this run report records no frame count"
                 if report is not None
                 else "no run report records the frame count, and this item has not finished rendering"
             ),
         ))
     else:
-        rows.append(PropertyRow("Frames rendered", str(int(frames))))
+        rows.append(PropertyRow(i18n.translate("Frames rendered"), str(int(frames))))
 
     phases = _report_phases(report)
     cost = phases.get("frame")
     if cost in (None, "", 0):
         rows.append(PropertyRow(
-            "Per-frame cost",
-            reason=(
+            i18n.translate("Per-frame cost"),
+            reason=i18n.translate(
                 "this run report records no per-frame total"
                 if report is not None
                 else "no run report for this output records what a frame cost this run"
             ),
         ))
     else:
-        rows.append(PropertyRow("Per-frame cost", format_ms_per_frame(cost)))
+        rows.append(PropertyRow(i18n.translate("Per-frame cost"), format_ms_per_frame(cost)))
 
     report_path = run_report_path(job)
     if report is not None and report_path:
-        rows.append(PropertyRow("Run report", report_path))
-    return PropertySection("Timestamps", tuple(rows))
+        rows.append(PropertyRow(i18n.translate("Run report"), report_path))
+    return PropertySection(i18n.translate("Timestamps"), tuple(rows))
 
 
 def _files_section(job) -> PropertySection:
     """The input's path and size, and where the render writes. The size is read now, not copied from the job."""
     path = str(getattr(job, "inputFile", "") or "")
-    rows: list[PropertyRow] = [PropertyRow("Input path", path, "" if path else "this queue item carries no input file")]
+    rows: list[PropertyRow] = [PropertyRow(
+        i18n.translate("Input path"), path,
+        "" if path else i18n.translate("this queue item carries no input file"))]
     if not path:
-        rows.append(PropertyRow("Input size", reason="there is no input path to read a size from"))
+        rows.append(PropertyRow(i18n.translate("Input size"),
+                                reason=i18n.translate("there is no input path to read a size from")))
     else:
         try:
             stat = os.stat(path)
         except OSError as error:
-            rows.append(PropertyRow("Input size", reason=f"the file could not be read: {path} ({error.strerror or error})"))
+            rows.append(PropertyRow(
+                i18n.translate("Input size"),
+                reason=i18n.trf("the file could not be read: {path} ({error})",
+                                path=path, error=error.strerror or error)))
         else:
-            rows.append(PropertyRow("Input size", format_bytes(stat.st_size)))
+            rows.append(PropertyRow(i18n.translate("Input size"), format_bytes(stat.st_size)))
     output = getattr(job, "outputPath", None)
-    rows.append(PropertyRow("Output path", str(output), "" if output else "this queue item carries no output path"))
+    rows.append(PropertyRow(i18n.translate("Output path"), str(output),
+                            "" if output else i18n.translate("this queue item carries no output path")))
     if not output:
-        rows.append(PropertyRow("Output size", reason="there is no output path to read a size from"))
+        rows.append(PropertyRow(i18n.translate("Output size"),
+                                reason=i18n.translate("there is no output path to read a size from")))
     else:
         # Read the size now, like the input's: a finished run's output is on disk, and a run that has not written it is
         # not "0 B" - it is unmeasured, with the reason saying so.
@@ -826,14 +861,15 @@ def _files_section(job) -> PropertySection:
             stat = os.stat(str(output))
         except OSError as error:
             reason = (
-                f"the output file is not there ({output})"
+                i18n.trf("the output file is not there ({path})", path=output)
                 if error.errno == errno.ENOENT
-                else f"the output file could not be read: {output} ({error.strerror or error})"
+                else i18n.trf("the output file could not be read: {path} ({error})",
+                              path=output, error=error.strerror or error)
             )
-            rows.append(PropertyRow("Output size", reason=reason))
+            rows.append(PropertyRow(i18n.translate("Output size"), reason=reason))
         else:
-            rows.append(PropertyRow("Output size", format_bytes(stat.st_size)))
-    return PropertySection("Files", tuple(rows))
+            rows.append(PropertyRow(i18n.translate("Output size"), format_bytes(stat.st_size)))
+    return PropertySection(i18n.translate("Files"), tuple(rows))
 
 
 #: The run-report rows, in display order: (row label, key under the report's `settings`, how to render it).
@@ -859,7 +895,7 @@ def _phase_cost_section(report) -> PropertySection | None:
         for key, value in phases.items()
         if isinstance(value, (int, float))
     )
-    return PropertySection("Per-phase cost (ms/frame)", rows) if rows else None
+    return PropertySection(i18n.translate("Per-phase cost (ms/frame)"), rows) if rows else None
 
 
 def _speed_caption_section(report) -> PropertySection | None:
@@ -881,9 +917,11 @@ def _speed_caption_section(report) -> PropertySection | None:
         return None
     rate = frames / seconds
     rows = (
-        PropertyRow("Processing speed",
-                    f"{frames} frames / {seconds:.2f} s = {rate:.1f} fps (window rate)"),
-        PropertyRow("Note", "each point is frames/seconds between two samples, not the model's throughput"),
+        PropertyRow(i18n.translate("Processing speed"),
+                    i18n.trf("{frames} frames / {seconds} s = {rate} fps (window rate)",
+                             frames=frames, seconds=f"{seconds:.2f}", rate=f"{rate:.1f}")),
+        PropertyRow(i18n.translate("Note"),
+                    i18n.translate("each point is frames/seconds between two samples, not the model's throughput")),
     )
     run_frames = (report or {}).get("run", {}).get("frames") if isinstance(report, dict) else None
     try:
@@ -892,10 +930,12 @@ def _speed_caption_section(report) -> PropertySection | None:
         run_frames = None
     if run_frames is not None and run_frames > 0 and run_frames != frames:
         rows = rows + (PropertyRow(
-            "Discrepancy",
-            f"the run reports {run_frames} frames, the series {frames} - the series counts a different counter"),
+            i18n.translate("Discrepancy"),
+            i18n.trf("the run reports {run_frames} frames, the series {frames} - "
+                     "the series counts a different counter",
+                     run_frames=run_frames, frames=frames)),
         )
-    return PropertySection("Processing speed", rows)
+    return PropertySection(i18n.translate("Processing speed"), rows)
 
 
 def _report_section(report, report_path: str, reason: str) -> PropertySection:
@@ -904,18 +944,22 @@ def _report_section(report, report_path: str, reason: str) -> PropertySection:
     The per-phase averages are NOT a row here: they are the chart's caption section (``_phase_cost_section``),
     and a report that has no curve says why in one row instead (the same idiom as every other missing fact).
     """
-    title = f"From the run report — {os.path.basename(report_path)}" if report is not None else "From the run report"
+    title = (i18n.trf("From the run report — {report}", report=os.path.basename(report_path))
+             if report is not None else i18n.translate("From the run report"))
     rows: list[PropertyRow] = []
     for label, key, render in _REPORT_ROWS:
+        shown = i18n.translate(label)
         value = (_report_settings(report).get(key) if report is not None else None)
         if value in (None, ""):
-            rows.append(PropertyRow(label, reason=reason or f"this run report does not record {label.lower()}"))
+            field_name = i18n.translate(label).lower()
+            missing_reason = i18n.trf("this run report does not record {field}", field=field_name)
+            rows.append(PropertyRow(shown, reason=reason or missing_reason))
         else:
-            rows.append(PropertyRow(label, render(value)))
+            rows.append(PropertyRow(shown, render(value)))
     if _report_fps_series(report) is None:
         rows.append(PropertyRow(
-            "Processing speed",
-            reason=reason or "this run report records no per-frame speed series",
+            i18n.translate("Processing speed"),
+            reason=reason or i18n.translate("this run report records no per-frame speed series"),
         ))
     return PropertySection(title, tuple(rows))
 
@@ -959,19 +1003,23 @@ def build_queue_properties(
         result = ProbeResult(fields=dict(result or {}))
     report, report_path, report_reason = read_run_report(job)
 
-    subtitle = f"Render Queue row {int(row) + 1} of {int(row_count)}"
+    subtitle = i18n.trf("Render Queue row {row} of {rows}",
+                        row=int(row) + 1, rows=int(row_count))
     if int(selected_count) > 1:
-        subtitle += f" · {int(selected_count)} rows selected — showing row {int(row) + 1}"
+        subtitle += i18n.trf(" · {selected} rows selected — showing row {row}",
+                             selected=int(selected_count), row=int(row) + 1)
 
     series = _report_fps_series(report)
 
     return QueueProperties(
-        name=_display_name(path) if path else "(no file)",
+        name=_display_name(path) if path else i18n.translate("(no file)"),
         subtitle=subtitle,
-        probe_caption=f"probe: {result.source or 'no probe answered'}",
+        probe_caption=i18n.trf("probe: {source}",
+                               source=result.source or i18n.translate("no probe answered")),
         tabs=(
-            PropertiesTab("Video", _probe_sections(result)),
-            PropertiesTab("RVE", _rve_sections(job, row, row_count, report, report_path, report_reason),
+            PropertiesTab(i18n.translate("Video"), _probe_sections(result)),
+            # RVE is the product's acronym on the tab strip, not translatable prose.
+            PropertiesTab("RVE", _rve_sections(job, row, row_count, report, report_path, report_reason),  # i18n-ok: product acronym
                           fps_series=series),
         ),
     )
@@ -1264,7 +1312,7 @@ class FpsChart(QWidget):
         # The dot sits ON the painted curve: for a peak above the axis that is the ceiling band, while `text` below
         # states the sample's own rate - the marker may be clamped, the readout never is.
         marker_y = self.curve_point(nearest).y()
-        text = f"{_clock_label(seconds)} · {_fps_label(fps)} fps"
+        text = f"{_clock_label(seconds)} · {_fps_label(fps)} {i18n.translate(_KEY_FPS)}"
 
         metrics = QFontMetricsF(self._label_font())
         pad = float(scaled_px(FPS_CHART_CURSOR_PAD_PX))
@@ -1315,7 +1363,7 @@ class FpsChart(QWidget):
         y_label_width = left - scaled_px(4)
         painter.drawText(QRectF(0.0, top - text_height / 2.0, y_label_width, text_height),
                          int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
-                         f"{_fps_label(high)} fps")
+                         f"{_fps_label(high)} {i18n.translate(_KEY_FPS)}")
         painter.drawText(QRectF(0.0, bottom - text_height / 2.0, y_label_width, text_height),
                          int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
                          _fps_label(low))
@@ -1405,7 +1453,7 @@ class QueuePropertiesDialog(ToolkitDialog):
             job, row=row, row_count=row_count, selected_count=selected_count, probe=probe
         )
         self.job = job
-        super().__init__(parent=parent, title="Properties", min_width=700, min_height=560, modal=True)
+        super().__init__(parent=parent, title=i18n.translate("Properties"), min_width=700, min_height=560, modal=True)
 
         # The toolkit's folder-tab host, never a stock QTabWidget: the app's tabs are painted by the toolkit, and a
         # QTabWidget here would be the one stock strip in a window that is otherwise the toolkit's.
@@ -1463,9 +1511,9 @@ class QueuePropertiesDialog(ToolkitDialog):
         self.root_layout.addWidget(self.tabs, 1)
 
         actions = _action_row()
-        self.copy_button = _tk_button("Copy all", self)
+        self.copy_button = _tk_button(i18n.translate("Copy all"), self)
         self.copy_button.clicked.connect(self.copy_all)
-        self.close_button = _tk_button("Close", self)
+        self.close_button = _tk_button(i18n.translate("Close"), self)
         self.close_button.clicked.connect(self.accept)
         actions.addWidget(self.copy_button)
         actions.addWidget(self.close_button)
