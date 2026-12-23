@@ -32,6 +32,7 @@ from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPainter, QPen, QRegion, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
+from sli_ui_toolkit.i18n import translatable_callback
 from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import SurfacePanel
 from sli_ui_toolkit.widgets import ButtonState, outline_width, rounded_rect_path
@@ -45,6 +46,7 @@ from .actions import (
     checked_for,
     enabled_for,
     play_plate_palette,
+    retranslate_action_button,
     visible_for,
 )
 from .state import PreviewCommand, PreviewState
@@ -52,6 +54,7 @@ from .timeline import (FrameStepGuard, PreviewTimeline, _clock_only_change, form
                        frame_step_for_event, not_ready, output_missing, output_unfinished)
 from .verbs import can_run
 from ..ui.layout.layout_metrics import scale_layout
+from ..ui.text import i18n
 from .actions import (BAR_MEMBER_VARIANT, BAR_PLATE_BORDER_TOKEN, BAR_PLATE_TOKEN,
                                     MEMBER_VARIANTS, SOFT_BAR_MEMBER_VARIANT)
 
@@ -153,13 +156,35 @@ def transport_spec(spec: ActionSpec) -> ActionSpec:
     return replace(spec, variant=TRANSPORT_VARIANT)
 
 
-#: What the pane states at a moment the upscaler has not produced yet (measured 2026-12-04). A plain literal, not a catalogue key: this string is not part of the
-#: i18n slice this change touches, and an uncatalogued key would fail `check_translations` as a NEW missing key.
-UNPROCESSED_NOTE = "Video is not processed yet"
+def _catalogue_key(text: str) -> str:
+    """Mark an English source string as a catalogue key (translated where the plate paints it, not at import)."""
+    return text
+
+
+#: What the pane states at a moment the upscaler has not produced yet (measured 2026-12-04). The sentence is a
+#: catalogue KEY (`ru_settings.py`), resolved in the language in force at paint/switch time.
+UNPROCESSED_NOTE = _catalogue_key("Video is not processed yet")
 
 #: What the same plate says when the shown item's job FAILED: the row's status and the pane's sentence must not
 #: contradict each other (user's report 2026-12-09: a "Failed" row under "Video is not processed yet").
-FAILED_NOTE = "The render failed - no output was produced"
+FAILED_NOTE = _catalogue_key("The render failed - no output was produced")
+
+#: The screen-reader sentences of the bars and the overflow affordance (catalogue keys, translated per switch).
+CONTROL_DESCRIPTION = (
+    "Preview control. Left/Right or Home/End move along the bar; Enter/Space activate; "
+    "Up/Down leave the bar."
+)
+OVERFLOW_DESCRIPTION = (
+    "More preview tools. Left/Right or Home/End move along the bar; Enter/Space open; "
+    "Up/Down leave."
+)
+OVERFLOW_TOOLTIP_KEY = "More preview tools"
+PANE_DESCRIPTION = (
+    "Preview. Space plays or pauses; Left/Right seek one second back or forward, "
+    "Shift+Left/Right ten; comma and period step one frame; Home and End go to the ends; "
+    "1, 2 and 3 choose single, side by side or split; plus and minus zoom, 0 fits, "
+    "9 is one to one; F11 toggles full screen."
+)
 
 
 #: The two inks a bar glyph may take. Two literals, ONE decision: `glyph_ink` picks between them from the lightness of
@@ -542,6 +567,8 @@ class PreviewControls(QWidget):
         self.show()
         self.raise_()
         self._place()
+        # Language switches restate the bars' words/descriptions in place (toolkit signal, widget lifetime).
+        translatable_callback(self, self._retranslate_texts)
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt spelling
         super().showEvent(event)
@@ -1030,9 +1057,7 @@ class PreviewControls(QWidget):
         # because the shortcuts in `_build_shortcuts` are WidgetShortcut on the pane (they fire when the PANE has
         # focus, not when a child button does).
         button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        button.setAccessibleDescription(
-            "Preview control. Left/Right or Home/End move along the bar; Enter/Space activate; "
-            "Up/Down leave the bar.")
+        button.setAccessibleDescription(i18n.translate(CONTROL_DESCRIPTION))
         self._nav_buttons.append(button)
         button.installEventFilter(self)
         if spec.checkable:
@@ -1135,7 +1160,8 @@ class PreviewControls(QWidget):
         pad = scaled_px(CAPSULE_PAD)
         row.setContentsMargins(pad, scaled_px(2), pad, scaled_px(2))
         row.setSpacing(0)
-        self.unprocessed_text = Text(UNPROCESSED_NOTE, variant="caption", color_token="label.text", parent=plate)
+        self.unprocessed_text = Text(
+            i18n.translate(UNPROCESSED_NOTE), variant="caption", color_token="label.text", parent=plate)
         self.unprocessed_text.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         row.addWidget(self.unprocessed_text)
         plate.setVisible(False)
@@ -1158,11 +1184,10 @@ class PreviewControls(QWidget):
         self.overflow_button = Button(text="\u2026", variant="surface", size=(scaled_px(30), scaled_px(30)),
                                       parent=self.top_bar)
         self.overflow_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.overflow_button.setAccessibleDescription(
-            "More preview tools. Left/Right or Home/End move along the bar; Enter/Space open; Up/Down leave.")
+        self.overflow_button.setAccessibleDescription(i18n.translate(OVERFLOW_DESCRIPTION))
         self._nav_buttons.append(self.overflow_button)
         self.overflow_button.installEventFilter(self)
-        self.overflow_button.setToolTip("More preview tools")
+        self.overflow_button.setToolTip(i18n.translate(OVERFLOW_TOOLTIP_KEY))
         self.overflow_button.clicked.connect(self._show_overflow_menu)
         self.overflow_button.setVisible(False)
         layout.addWidget(self.overflow_button)
@@ -1202,11 +1227,7 @@ class PreviewControls(QWidget):
         answers when it has the focus, exactly as it did for the strip's presses.
         """
         # The map is a contract, so the pane states it where a screen reader and a live probe can read it.
-        self._pane.setAccessibleDescription(
-            "Preview. Space plays or pauses; Left/Right seek one second back or forward, Shift+Left/Right ten; "
-            "comma and period step one frame; Home and End go to the ends; "
-            "1, 2 and 3 choose single, side by side or split; plus and minus zoom, 0 fits, 9 is one to one; "
-            "F11 toggles full screen.")
+        self._pane.setAccessibleDescription(i18n.translate(PANE_DESCRIPTION))
         self._shortcuts: list[QShortcut] = []
         for spec in ACTIONS:
             if not spec.shortcut:
@@ -1339,6 +1360,33 @@ class PreviewControls(QWidget):
         event.accept()
         return True
 
+    def _unprocessed_caption(self) -> str:
+        """The plate's sentence in the language in force, following the state's failed flag."""
+        state = getattr(self, "_state", None)
+        key = FAILED_NOTE if bool(getattr(state, "failed", False)) else UNPROCESSED_NOTE
+        return i18n.translate(key)
+
+    def _retranslate_texts(self, language: str | None = None) -> None:
+        """Restate every catalogued word of the bars in place (no widget rebuilt, no state reset)."""
+        for spec_id, button in self._buttons.items():
+            spec = self._specs.get(spec_id)
+            if spec is not None:
+                retranslate_action_button(button, spec)
+            button.setAccessibleDescription(i18n.translate(CONTROL_DESCRIPTION))
+        overflow = getattr(self, "overflow_button", None)
+        if overflow is not None:
+            overflow.setAccessibleDescription(i18n.translate(OVERFLOW_DESCRIPTION))
+            overflow.setToolTip(i18n.translate(OVERFLOW_TOOLTIP_KEY))
+        pane = getattr(self, "_pane", None)
+        if pane is not None:
+            pane.setAccessibleDescription(i18n.translate(PANE_DESCRIPTION))
+        label = getattr(self, "unprocessed_text", None)
+        if label is not None:
+            caption = self._unprocessed_caption()
+            if label.text() != caption:
+                label.setText(caption)
+                label.adjustSize()
+
     def _show_unprocessed(self, shown: bool) -> None:
         """THE one writer of the "not processed" state: the dark screen AND the caption together, or neither.
 
@@ -1350,8 +1398,7 @@ class PreviewControls(QWidget):
         """
         shown = bool(shown)
         # The sentence follows the state: a failed job must not promise an output that is not coming.
-        state = getattr(self, "_state", None)
-        caption = FAILED_NOTE if bool(getattr(state, "failed", False)) else UNPROCESSED_NOTE
+        caption = self._unprocessed_caption()
         label = getattr(self, "unprocessed_text", None)
         if label is not None and label.text() != caption:
             label.setText(caption)
