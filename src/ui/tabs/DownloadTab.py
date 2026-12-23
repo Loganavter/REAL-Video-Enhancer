@@ -704,6 +704,40 @@ class DownloadTab:
             result, install=install, action_label="install" if install else "uninstall"
         )
 
+    def _cleanup_legacy_after_install(self, channel_id):
+        """Best-effort explicit legacy cleanup after a verified managed install.
+
+        Returns the migration result (or ``None`` when no cleanup applies or the
+        migration raised).  A cleanup failure is logged and never fails the
+        completed install.
+        """
+        manager = getattr(self, "manager", None)
+        if manager is None:
+            return None
+        migrate = getattr(manager, "migrate_legacy_cleanup", None)
+        if not callable(migrate):
+            return None
+        channel = str(channel_id or "").strip()
+        if not channel:
+            return None
+        status = self._manager_status()
+        if status is None:
+            return None
+        legacy = getattr(status, "legacy_installs", ()) or ()
+        if not any(bool(getattr(item, "in_legacy_cleanup", False)) for item in legacy):
+            return None
+        try:
+            result = migrate(channel)
+        except Exception as exc:  # noqa: BLE001 - cleanup failure must not undo the install
+            log(f"legacy cleanup failed: {type(exc).__name__}: {exc}")
+            return None
+        if not getattr(result, "ok", True):
+            kind = getattr(result, "error_kind", "") or "installation_error"
+            message = str(getattr(result, "message", "") or "").strip()
+            detail = f"{kind}: {message}" if message else kind
+            log(f"legacy cleanup failed: {detail}")
+        return result
+
     # -- installRecommended / download entry points ---------------------------------------------
 
     def installRecommended(self):
@@ -755,6 +789,8 @@ class DownloadTab:
                 "Installing runtime",
                 lambda on_event: manager.install_channel(channel_id, on_event=on_event),
             )
+            if result.ok:
+                self._cleanup_legacy_after_install(channel_id)
             return self._handle_action_result(result, install=True, action_label=backend)
         status = self._manager_status()
         installed_ids = []
@@ -810,6 +846,17 @@ class DownloadTab:
                 return last
 
             result = self._run_install_operation("Installing TensorRT stack", operation)
+            if result.ok:
+                required_channel = ""
+                for stack in available:
+                    manifest_stack = manifest.stack(stack.id)
+                    required = getattr(manifest_stack, "requires_channel", "") or getattr(
+                        stack, "requires_channel", ""
+                    )
+                    if required:
+                        required_channel = required
+                        break
+                self._cleanup_legacy_after_install(required_channel)
             return self._handle_action_result(result, install=True, action_label="tensorrt")
         status = self._manager_status()
         installed_ids = []
