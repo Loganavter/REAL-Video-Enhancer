@@ -334,7 +334,7 @@ class MainWindow(QMainWindow):
         }
         printOut = self._home_report_text()
         self.page_handles.home.systemInfoText.setText(printOut)
-        self.page_handles.home.set_system_info_provider(self._home_report_text)
+        self.shell.homePage_page.set_system_info_provider(self._home_report_text)
         log(printOut)
 
         # process the output

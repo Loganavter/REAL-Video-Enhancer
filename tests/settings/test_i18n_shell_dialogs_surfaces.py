@@ -569,3 +569,49 @@ def test_start_render_stores_raw_model_label_with_identity_fallback(i18n_env, mo
     raw_window.settings.settings["last_upscale_model"] = "RIFE 4.26 (Latest General Model, Recommended)"
     start_render(raw_window)
     assert len(raw_writes) == 1
+
+
+def test_home_tab_registers_retranslate_hook_on_shell_home_page_builder(i18n_env, qapp, monkeypatch):
+    """Real shell: page_handles.home is the widget-handles dataclass; the hook lives on shell.homePage_page."""
+    from src.ui.pages.home_page import HomePagePage
+    from src.ui.tabs import HomeTab as home_tab_module
+    from src.ui.tabs.HomeTab import HomeTab
+
+    i18n = i18n_env
+    monkeypatch.setattr(home_tab_module, "NOTES_FETCH_DELAY_MS", 600000)
+    monkeypatch.setattr(HomeTab, "getChangelog", lambda self: "")
+
+    page = HomePagePage()
+    root = page.build()
+    parent = SimpleNamespace(
+        shell=SimpleNamespace(homePage_page=page),
+        page_handles=SimpleNamespace(
+            home=page._handles,
+            menu=SimpleNamespace(pages=SimpleNamespace(name_of=lambda: "download")),
+        ),
+    )
+    i18n.install(root)
+    tab = HomeTab(parent)
+    try:
+        assert tab.retranslate in page._retranslate_hooks, (
+            "HomeTab did not register its language hook on the shell's HomePagePage builder"
+        )
+        assert "No release notes bundled" in page.changeLogText.toPlainText()
+        i18n.emit_language_changed("ru")
+        _settle(qapp)
+        assert "Нет встроенных примечаний к выпуску" in page.changeLogText.toPlainText()
+        i18n.emit_language_changed("en")
+        _settle(qapp)
+        assert "No release notes bundled" in page.changeLogText.toPlainText()
+    finally:
+        tab.stop_notes_fetch()
+        i18n.emit_language_changed("en")
+        root.close()
+        root.deleteLater()
+        _settle(qapp)
+
+
+def test_mainwindow_wires_home_report_provider_to_shell_home_page_builder():
+    source = (ROOT / "REAL-Video-Enhancer.py").read_text(encoding="utf-8")
+    assert "self.shell.homePage_page.set_system_info_provider(self._home_report_text)" in source
+    assert "self.page_handles.home.set_system_info_provider" not in source
