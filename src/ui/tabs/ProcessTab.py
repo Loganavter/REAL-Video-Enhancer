@@ -105,7 +105,6 @@ from ..dialogs.queue_properties import QueuePropertiesDialog
 if TYPE_CHECKING:  # pragma: no cover - annotations only; the toolkit stays a runtime import
     from ..dialogs.toolkit_dialogs import ConsoleLine
 
-
 #: The read side of the backend's one crop record (`backend/src/RenderVideo.py: format_borders_line`).
 #: The pattern lives inside the parser so the shipped function is exactly what the harness executes: no
 #: module-level regex to re-create in a test, and no second copy of the format to drift.
@@ -136,7 +135,6 @@ def parse_borders_line(line: object) -> tuple[int, int, int, int] | None:
 #: result and every pair timed out (measured 2026-11-26, split during inference).
 COMPARE_FILL_WINDOW_S = 0.08
 
-
 def queue_job_status(queue, row=None):
     """The status of the row the menu acts on (the explicit "..." row, else the first selected one), or None."""
     rows = queue.getQueue()
@@ -160,6 +158,7 @@ def queue_job_status(queue, row=None):
 def queue_menu_entries(queue, render_state: str = "idle", row=None):
     """The queue's context-menu entries; `row` is the "..." menu's subject, None means the selection (right-click)."""
     from sli_ui_toolkit.widgets import ContextMenuAction, ContextMenuSeparator
+    from ..text import i18n
 
     try:
         items = queue.getQueue()
@@ -189,19 +188,19 @@ def queue_menu_entries(queue, render_state: str = "idle", row=None):
     status = queue_job_status(queue, row=row)
     pausable = has_selection and status == "rendering"
     cancellable = has_selection and status in ("pending", "rendering")
-    pause_label = "Resume" if render_state == "paused" else "Pause"
+    pause_label = i18n.translate("Resume" if render_state == "paused" else "Pause")
     return (
-        ContextMenuAction("queue.properties", "Properties…", enabled=has_selection),
+        ContextMenuAction("queue.properties", i18n.translate("Properties…"), enabled=has_selection),
         ContextMenuSeparator(),
         ContextMenuAction("queue.pause", pause_label, enabled=pausable),
-        ContextMenuAction("queue.cancel", "Cancel", enabled=cancellable),
-        ContextMenuAction("queue.requeue", "Put back to work",
+        ContextMenuAction("queue.cancel", i18n.translate("Cancel"), enabled=cancellable),
+        ContextMenuAction("queue.requeue", i18n.translate("Put back to work"),
                           enabled=has_selection and status in ("cancelled", "failed")),
         ContextMenuSeparator(),
-        ContextMenuAction("queue.remove", "Remove from queue", enabled=removable),
+        ContextMenuAction("queue.remove", i18n.translate("Remove from queue"), enabled=removable),
         ContextMenuSeparator(),
-        ContextMenuAction("queue.up", "Move Up", enabled=movable),
-        ContextMenuAction("queue.down", "Move Down", enabled=movable),
+        ContextMenuAction("queue.up", i18n.translate("Move Up"), enabled=movable),
+        ContextMenuAction("queue.down", i18n.translate("Move Down"), enabled=movable),
     )
 
 
@@ -227,7 +226,8 @@ def queue_properties_target(queue, row=None):
 # (line-count anchor for the ownership allowlist)
 #: The overwrite dialog's own sentence: one copy, because the control verb must refuse with the text a person would
 #: read, and the dialog's own code must not drift from it.
-OVERWRITE_QUESTION = "Output files in render queue already exist, do you want to overwrite?"
+_OVERWRITE_QUESTION_TEXT = "Output files in render queue already exist, do you want to overwrite?"
+OVERWRITE_QUESTION = _OVERWRITE_QUESTION_TEXT
 
 
 def would_ask_for_overwrite(output_path) -> bool:
@@ -2725,6 +2725,65 @@ class ProcessTab:
         self._pipeline_state = facts
         page.set_pipeline(facts)
 
+    def retranslateModels(self) -> None:
+        """Refresh the five model combos from `getModels` after a language switch, preserving selected indices.
+
+        A switch changes every catalogue display label at once, so matching the old selection by text would lose the
+        chosen model; the selected index is the stable fact a language switch keeps. The general page's `retranslate`
+        invokes this through its optional `_retranslate_models` hook (registered by `_register_model_retranslate_hook`).
+        """
+        handles = getattr(getattr(self, "page_handles", None), "general", None)
+        if handles is None:
+            return
+        try:
+            backend = handles.backendComboBox.currentText()
+            tables = getModels(backend)
+            interpolate, upscale, deblur, denoise, decompress = tables[:5]
+        except Exception:
+            return
+        for combo, models in (
+            (getattr(handles, "interpolateModelComboBox", None), interpolate),
+            (getattr(handles, "upscaleModelComboBox", None), upscale),
+            (getattr(handles, "deblurModelComboBox", None), deblur),
+            (getattr(handles, "denoiseModelComboBox", None), denoise),
+            (getattr(handles, "decompressModelComboBox", None), decompress),
+        ):
+            if combo is None:
+                continue
+            try:
+                index = combo.currentIndex()
+                block = getattr(combo, "blockSignals", None)
+                if callable(block):
+                    block(True)
+                try:
+                    combo.clear()
+                    combo.addItems(list(models.keys()))
+                    if index < 0:
+                        combo.setCurrentIndex(-1)
+                    elif combo.count():
+                        combo.setCurrentIndex(min(index, combo.count() - 1))
+                finally:
+                    if callable(block):
+                        block(False)
+            except Exception:
+                continue
+
+    def _register_model_retranslate_hook(self) -> None:
+        """Register `retranslateModels` on the General page (and its typed handles) for language switches."""
+        hook = self.retranslateModels
+        handles = getattr(getattr(self, "page_handles", None), "general", None)
+        if handles is not None:
+            try:
+                handles._retranslate_models = hook
+            except (AttributeError, TypeError):
+                try:
+                    object.__setattr__(handles, "_retranslate_models", hook)
+                except (AttributeError, TypeError):
+                    pass
+        page = self._general_settings_page()
+        if page is not None:
+            page._retranslate_models = hook
+
     def populateModels(self, backend, preserve_selection: bool = False) -> dict:
         """
         returns
@@ -2837,6 +2896,12 @@ class ProcessTab:
         remembered = str(self.settings.settings.get("last_upscale_model", "") or "")
         if remembered:
             index = combo.findText(remembered)
+            if index < 0:
+                from ...models import ModelHandler
+
+                shown = getattr(ModelHandler, "display_model_label", lambda label: label)(remembered)
+                if shown != remembered:
+                    index = combo.findText(shown)
             if index >= 0:
                 combo.setCurrentIndex(index)
                 return
@@ -3265,6 +3330,8 @@ class ProcessTab:
         dialog.exec()
 
     def QConnect(self):
+        # The General page's `retranslate` calls this optional hook so model labels follow a language switch.
+        self._register_model_retranslate_hook()
         # connect file select buttons
         self.page_handles.general.addToRenderQueueButton.clicked.connect(self.parent.addToRenderQueue)
         self._install_queue_view()
@@ -3497,8 +3564,9 @@ class ProcessTab:
 
     def questionToOverride(self):
         from src.ui.dialogs.toolkit_dialogs import confirm
+        from ..text import i18n
 
-        return confirm(self.parent, OVERWRITE_QUESTION)
+        return confirm(self.parent, i18n.translate(OVERWRITE_QUESTION))
 
     def askForOverwrite(self, outputPath):
         """The person's path: ask the modal when the output exists, and stop the render when they say no.

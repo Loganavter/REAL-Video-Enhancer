@@ -35,12 +35,32 @@ SIGNAL_NAMES = {
     15: "SIGTERM",
 }
 
+# Module-level catalogue keys for the helper bodies/tables (Qt-free: injected translators fill them at call time).
+_KEY_WHY_KILL = "a forced stop or the system's out-of-memory killer"
+_KEY_WHY_CRASH = "the backend crashed"
+_KEY_WHY_TERM = "outside the app - on this machine usually the system's memory killer (earlyoom)"
+_KEY_KILLED_TEMPLATE = "the render process was killed by {name}"
+_KEY_CODE_TEMPLATE = "the backend exited with code {code}"
+_KEY_SIGNAL_TEMPLATE = "signal {signal}"
+_KEY_MULTI_TEMPLATE = ("{failed} of {total} render processes failed "
+                       "(codes: {codes}); first: {first}")
+
+
+def tr(text: str, **fields) -> str:
+    """Identity seam for the module-level table: English source strings are the catalogue keys."""
+    return text.format(**fields) if fields else text
+
+
+def _identity(text: str, **fields) -> str:
+    return text.format(**fields) if fields else text
+
+
 #: What each of those usually MEANS here. Only the ones the app has actually seen get a sentence: a table of guesses
 #: for every signal would read as knowledge the app does not have.
 _SIGNAL_WHY = {
-    9: "a forced stop or the system's out-of-memory killer",
-    11: "the backend crashed",
-    15: "outside the app - on this machine usually the system's memory killer (earlyoom)",
+    9: tr(_KEY_WHY_KILL),
+    11: tr(_KEY_WHY_CRASH),
+    15: tr(_KEY_WHY_TERM),
 }
 
 
@@ -49,12 +69,14 @@ def failed_codes(codes) -> list[int]:
     return [int(code) for code in codes if int(code) not in OK_CODES]
 
 
-def describe_exit(code: int, detail: str = "") -> str:
+def describe_exit(code: int, detail: str = "", *, tr=None, trf=None) -> str:
     """One sentence for one exit code, with the backend's own last words appended when there are any.
 
     `detail` is the backend line that names the failure (`RENDER FAILED: ...`, a traceback's last line, ffmpeg's error);
     it is trimmed to one line so a popup stays a popup. Never returns an empty string.
     """
+    tr = tr or _identity
+    trf = trf or _identity
     try:
         code = int(code)
     except (TypeError, ValueError):
@@ -62,13 +84,13 @@ def describe_exit(code: int, detail: str = "") -> str:
     text = ""
     if code < 0:
         signal = -code
-        name = SIGNAL_NAMES.get(signal, f"signal {signal}")
-        text = f"the render process was killed by {name}"
+        name = SIGNAL_NAMES.get(signal, trf(_KEY_SIGNAL_TEMPLATE, signal=signal))
+        text = trf(_KEY_KILLED_TEMPLATE, name=name)
         why = _SIGNAL_WHY.get(signal)
         if why:
-            text += f" ({why})"
+            text += f" ({tr(why)})"
     else:
-        text = f"the backend exited with code {code}"
+        text = trf(_KEY_CODE_TEMPLATE, code=code)
     line = " ".join(str(detail or "").split())
     if line:
         if len(line) > 180:
@@ -77,13 +99,15 @@ def describe_exit(code: int, detail: str = "") -> str:
     return text
 
 
-def describe_failure(codes, reasons=(), detail: str = "") -> str:
+def describe_failure(codes, reasons=(), detail: str = "", *, tr=None, trf=None) -> str:
     """The sentence a popup and the queue row show for a finished run.
 
     `codes` is every job's exit code from this pass, `reasons` the per-job messages the reader already built (the
     backend's own `RENDER FAILED` line wins over a code, because it says what broke rather than how the process ended),
     `detail` the last backend error line for the job that has no reason of its own.
     """
+    tr = tr or _identity
+    trf = trf or _identity
     failed = failed_codes(codes)
     if not failed:
         return ""
@@ -92,9 +116,9 @@ def describe_failure(codes, reasons=(), detail: str = "") -> str:
     if first_reason:
         text = first_reason
     else:
-        text = describe_exit(failed[0], detail)
+        text = describe_exit(failed[0], detail, tr=tr, trf=trf)
     if len(failed) > 1 or total > 1:
         distinct = sorted(set(failed))
-        text = f"{len(failed)} of {total} render processes failed (codes: " \
-               f"{', '.join(str(c) for c in distinct)}); first: {text}"
+        text = trf(_KEY_MULTI_TEMPLATE, failed=len(failed), total=total,
+                   codes=", ".join(str(c) for c in distinct), first=text)
     return text
