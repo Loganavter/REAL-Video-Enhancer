@@ -4,6 +4,7 @@ from PySide6 import QtCore
 
 from ...Util import openLink
 from ...constants import CWD
+from ..text import i18n
 
 RELEASES_URL = "https://api.github.com/repos/tntwise/real-video-enhancer/releases"
 #: Not under TEMP_DOWNLOAD_PATH: the exit dialog wipes that folder, which made every start the first start.
@@ -63,6 +64,7 @@ class HomeTab:
         self.page_handles = parent.page_handles
         self._fetcher = None
         self._notes_stopped = False
+        self._notes_are_fallback = False
         self.QConnect()
 
     def getChangelog(self) -> str:
@@ -92,7 +94,24 @@ class HomeTab:
         current = self.page_handles.menu.pages.name_of()
         if current == "home":
             return
+        self._notes_are_fallback = False
         self.page_handles.home.changeLogText.setMarkdown(notes)
+
+    def _apply_changelog(self, notes: str) -> None:
+        panel = self.page_handles.home.changeLogText
+        if notes:
+            self._notes_are_fallback = False
+            panel.setMarkdown(notes)
+        else:
+            self._notes_are_fallback = True
+            panel.setMarkdown(i18n.translate("_No release notes bundled._"))
+
+    def retranslate(self, language: str | None = None) -> None:
+        """Refresh only the empty-notes placeholder; real changelog content is runtime text and stays untouched."""
+        if getattr(self, "_notes_are_fallback", False):
+            self.page_handles.home.changeLogText.setMarkdown(
+                i18n.translate("_No release notes bundled._", language)
+            )
 
     def QConnect(self):
         self.page_handles.home.githubBtn.clicked.connect(
@@ -103,7 +122,10 @@ class HomeTab:
         )
         panel = self.page_handles.home.changeLogText
         panel.setVisible(True)
-        panel.setMarkdown(self.getChangelog() or "_No release notes bundled._")
+        home = self.page_handles.home
+        if callable(getattr(home, "add_retranslate_hook", None)):
+            home.add_retranslate_hook(self.retranslate)
+        self._apply_changelog(self.getChangelog())
         QtCore.QTimer.singleShot(NOTES_FETCH_DELAY_MS, self._start_notes_fetch)
 
     def _start_notes_fetch(self) -> None:

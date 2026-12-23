@@ -96,6 +96,24 @@ def _require_toolkit() -> None:
         )
 
 
+try:
+    from ..text import i18n
+except Exception:  # pragma: no cover - only on an interpreter without the toolkit backend
+    class _EnglishOnlyI18n:
+        @staticmethod
+        def translate(text, language=None):
+            return text
+
+        @staticmethod
+        def trf(text, **fields):
+            try:
+                return text.format(**fields)
+            except (KeyError, IndexError, ValueError):
+                return text
+
+    i18n = _EnglishOnlyI18n()
+
+
 # --------------------------------------------------------------------------------------------------------------------
 # ANSI -> painted console. The old popup converted SGR to HTML for a stock QTextEdit; a toolkit surface paints lines,
 # so the same codes become a per-line colour/weight. `ansi_to_html` is kept (re-exported by QTcustom) for callers that
@@ -267,7 +285,7 @@ class SubprocessThread(QThread):
         self.fullOutput.emit(totalOutput)
         self.process.stdout.close()
         return_code = self.process.wait()
-        self.output.emit(f"Process finished with return code {return_code}")
+        self.output.emit(i18n.trf("Process finished with return code {code}", code=return_code))
         self.return_code.emit(return_code)
 
 
@@ -676,9 +694,11 @@ class DownloadProgressPopup(ToolkitDialog):
     canceled = Signal()
 
     def __init__(self, link: str, downloadLocation: str, title: str = None, *, blocking: bool = True):
-        super().__init__(title=title or "Downloading", min_width=300, min_height=200, modal=True)
+        dialog_title = i18n.translate(title) if title else i18n.translate("Downloading")
+        super().__init__(title=dialog_title, min_width=300, min_height=200, modal=True)
         self.link = link
         self.title = title
+        self._progress_title = dialog_title
         self.downloadLocation = downloadLocation
         self.workerThread = None
         self._canceled = False
@@ -687,7 +707,7 @@ class DownloadProgressPopup(ToolkitDialog):
         # download popup closes.
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, True)
         self.setFixedSize(300, 200)
-        self.label = Text(title or "", self, word_wrap=True)
+        self.label = Text(i18n.translate(title) if title else "", self, word_wrap=True)
         self.root_layout.addWidget(self.label, 1)
 
         self.progressBar = ToastProgressBar(self, height=8)
@@ -695,7 +715,7 @@ class DownloadProgressPopup(ToolkitDialog):
         self.root_layout.addWidget(self.progressBar)
 
         row = _action_row()
-        self.cancel_button = _tk_button("Cancel", self)
+        self.cancel_button = _tk_button(i18n.translate("Cancel"), self)
         self.cancel_button.clicked.connect(self.cancel_process)
         row.addWidget(self.cancel_button)
         self.root_layout.addLayout(row)
@@ -732,7 +752,7 @@ class DownloadProgressPopup(ToolkitDialog):
             sys.exit()
         percent = max(0, min(100, int(value)))
         self.setValue(percent)
-        self.label.setText(f"{self.title or 'Downloading'} — {percent}%")
+        self.label.setText(i18n.trf("{title} — {percent}%", title=self._progress_title, percent=percent))
 
     # -- QProgressDialog-shaped surface the old class inherited --------------------------------------------------
     def setValue(self, value) -> None:  # noqa: N802
@@ -774,7 +794,7 @@ class _SetupDownloadThread(QThread):
         for index, (title, link, location, finish) in enumerate(self.jobs, 1):
             if self._canceled:
                 return
-            self.step.emit(f"Step {index}/{total_jobs} — {title}")
+            self.step.emit(i18n.trf("Step {i}/{n} — {title}", i=index, n=total_jobs, title=title))
             self.progress.emit(0)
             try:
                 log("Downloading: " + str(link))
@@ -797,37 +817,41 @@ class _SetupDownloadThread(QThread):
                         if total:
                             self.progress.emit(min(100, int(done * 100 / total)))
                 if callable(finish):
-                    self.step.emit(f"Step {index}/{total_jobs} — {title} (finishing)")
+                    self.step.emit(
+                        i18n.trf("Step {i}/{n} — {title}", i=index, n=total_jobs, title=title)
+                        + " " + i18n.translate("(finishing)")
+                    )
                     finish()
                 self.progress.emit(100)
             except Exception as exc:  # noqa: BLE001 - report it instead of leaving a window frozen
                 log(f"Download failed: {exc}")
-                self.failed.emit(f"{title}: {exc}")
+                self.failed.emit(i18n.trf("{title}: {error}", title=title, error=exc))
                 return
 
 
 class SetupDownloadPopup(ToolkitDialog):
     """One first-run window for all missing runtime downloads, with real byte progress and step text."""
 
-    def __init__(self, jobs, title: str = "Setting up REAL Video Enhancer", *, blocking: bool = True):
-        super().__init__(title=title, min_width=420, min_height=210, modal=True)
+    def __init__(self, jobs, title: str = None, *, blocking: bool = True):
+        dialog_title = i18n.translate(title) if title else i18n.translate("Setting up REAL Video Enhancer")
+        super().__init__(title=dialog_title, min_width=420, min_height=210, modal=True)
         self.jobs = list(jobs)
-        self.title = title
+        self.title = dialog_title
         self.error = ""
         self.workerThread = None
         self._canceled = False
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, True)
-        self.label = Text(title, self, word_wrap=True)
+        self.label = Text(dialog_title, self, word_wrap=True)
         self.label.setObjectName("setup-title")
         self.root_layout.addWidget(self.label)
-        self.step_label = Text("Preparing downloads...", self, word_wrap=True)
+        self.step_label = Text(i18n.translate("Preparing downloads..."), self, word_wrap=True)
         self.step_label.setObjectName("setup-step")
         self.root_layout.addWidget(self.step_label, 1)
         self.progressBar = ToastProgressBar(self, height=8)
         self.progressBar.setRange(0, 100)
         self.root_layout.addWidget(self.progressBar)
         row = _action_row()
-        self.cancel_button = _tk_button("Cancel", self)
+        self.cancel_button = _tk_button(i18n.translate("Cancel"), self)
         self.cancel_button.clicked.connect(self.cancel_process)
         row.addWidget(self.cancel_button)
         self.root_layout.addLayout(row)
@@ -852,7 +876,7 @@ class SetupDownloadPopup(ToolkitDialog):
 
     def _on_failed(self, message: str) -> None:
         self.error = message
-        self.step_label.setText(f"Download failed: {message}")
+        self.step_label.setText(i18n.trf("Download failed: {message}", message=message))
 
     def cancel_process(self) -> None:
         self._canceled = True
@@ -872,15 +896,16 @@ class SettingUpBackendPopup(ToolkitDialog):
     def __init__(
         self,
         command: list,
-        title: str = "Setting Up Backend",
+        title: str = None,
         progressBarLength: int = None,
         *,
         blocking: bool = True,
     ):
-        super().__init__(title=title, min_width=350, min_height=400, modal=True)
+        dialog_title = i18n.translate(title) if title else i18n.translate("Setting Up Backend")
+        super().__init__(title=dialog_title, min_width=350, min_height=400, modal=True)
         self.command = command
         self.totalCommandOutput = ""
-        self.title = title
+        self.title = dialog_title
         self.totalIters = 0
         self.progressBarLength = progressBarLength
         self.output = None
@@ -945,15 +970,16 @@ class DisplayCommandOutputPopup(ToolkitDialog):
     def __init__(
         self,
         command: str,
-        title: str = "Running Command",
+        title: str = None,
         progressBarLength: int = None,
         *,
         blocking: bool = True,
     ):
-        super().__init__(title=title, min_width=700, min_height=100, modal=True)
+        dialog_title = i18n.translate(title) if title else i18n.translate("Running Command")
+        super().__init__(title=dialog_title, min_width=700, min_height=100, modal=True)
         self.command = command
         self.totalCommandOutput = ""
-        self.title = title
+        self.title = dialog_title
         self.totalIters = 0
         self.progressBarLength = progressBarLength
         self.return_code = None
@@ -971,7 +997,7 @@ class DisplayCommandOutputPopup(ToolkitDialog):
         self.root_layout.addWidget(self.progressBar)
 
         row = _action_row()
-        self.pushButton = _tk_button("Cancel", self)
+        self.pushButton = _tk_button(i18n.translate("Cancel"), self)
         self.pushButton.clicked.connect(self.close)
         row.addWidget(self.pushButton)
         self.root_layout.addLayout(row)
@@ -1034,15 +1060,18 @@ class DisplayCommandOutputPopup(ToolkitDialog):
             percent = 0 if total <= 0 else max(0, min(100, int(round(done * 100 / total))))
             self.progressBar.setValue(percent)
             if total >= 1_000_000:
-                self.statusLabel.setText(
-                    f"Downloading {done / 1e6:.1f} / {total / 1e6:.1f} MB ({percent}%)"
-                )
+                self.statusLabel.setText(i18n.trf(
+                    "Downloading {done} / {total} MB ({percent}%)",
+                    done=f"{done / 1e6:.1f}",
+                    total=f"{total / 1e6:.1f}",
+                    percent=percent,
+                ))
             else:
-                self.statusLabel.setText(f"Downloading {percent}%")
+                self.statusLabel.setText(i18n.trf("Downloading {percent}%", percent=percent))
             return
         if text.startswith("Installing collected packages") or text.startswith("Building wheels"):
             self.progressBar.setValue(0)
-            self.statusLabel.setText("Installing packages...")
+            self.statusLabel.setText(i18n.translate("Installing packages..."))
         self.totalCommandOutput += text + "\n"
         # One line at a time: rebuilding the whole accumulated log on every
         # worker signal re-wrapped the entire console and froze the GUI (the
@@ -1056,10 +1085,11 @@ class DisplayCommandOutputPopup(ToolkitDialog):
 class TextOutputPopup(ToolkitDialog):
     """Shows text (ANSI colour preserved as line colour) on the toolkit's painted console."""
 
-    def __init__(self, message: str, title: str = "Information", *, blocking: bool = True):
-        super().__init__(title=title, min_width=700, min_height=400, modal=True)
+    def __init__(self, message: str, title: str = None, *, blocking: bool = True):
+        dialog_title = i18n.translate(title) if title else i18n.translate("Information")
+        super().__init__(title=dialog_title, min_width=700, min_height=400, modal=True)
         self.message = message
-        self.title = title
+        self.title = dialog_title
 
         self.textEdit = ConsoleSurface(self)
         self.textEdit.set_lines(ansi_to_console_lines(message))
@@ -1100,7 +1130,7 @@ class RegularQTPopup(ToolkitDialog):
         self.root_layout.addLayout(message_row, 1)
 
         row = _action_row()
-        self.ok_button = _tk_button("OK", self)
+        self.ok_button = _tk_button(i18n.translate("OK"), self)
         self.ok_button.clicked.connect(self.accept)
         row.addWidget(self.ok_button)
         self.root_layout.addLayout(row)
@@ -1136,8 +1166,8 @@ class ConfirmPopup(ToolkitDialog):
         parent: QWidget | None = None,
         *,
         title: str = "REAL Video Enhancer",
-        yes_text: str = "Yes",
-        no_text: str = "No",
+        yes_text: str | None = None,
+        no_text: str | None = None,
         blocking: bool = True,
     ) -> None:
         super().__init__(parent=parent, title=title, min_width=0, min_height=0, modal=True)
@@ -1148,10 +1178,12 @@ class ConfirmPopup(ToolkitDialog):
         self.root_layout.addLayout(message_row, 1)
         self._fit_to_text()
 
+        yes_label = i18n.translate(yes_text) if yes_text is not None else i18n.translate("Yes")
+        no_label = i18n.translate(no_text) if no_text is not None else i18n.translate("No")
         row = _action_row()
-        self.no_button = _tk_button(no_text, self)
+        self.no_button = _tk_button(no_label, self)
         self.no_button.clicked.connect(self.reject)
-        self.yes_button = _tk_button(yes_text, self)
+        self.yes_button = _tk_button(yes_label, self)
         self.yes_button.clicked.connect(self.accept)
         row.addWidget(self.no_button)
         row.addWidget(self.yes_button)
@@ -1167,8 +1199,8 @@ class ConfirmPopup(ToolkitDialog):
         return self.result() == QDialog.DialogCode.Accepted
 
 
-def confirm(parent, message, *, title: str = "REAL Video Enhancer", yes_text: str = "Yes",
-            no_text: str = "No") -> bool:
+def confirm(parent, message, *, title: str = "REAL Video Enhancer", yes_text: str | None = None,
+            no_text: str | None = None) -> bool:
     """Ask a Yes/No question on the toolkit dialog; True for Yes. Replaces `QMessageBox.question`."""
     dialog = ConfirmPopup(message, parent, title=title, yes_text=yes_text, no_text=no_text, blocking=False)
     dialog.exec()
@@ -1211,7 +1243,7 @@ class IndependentQTPopup(ToolkitDialog):
         self._fit_to_text()
 
         row = _action_row()
-        self.ok_button = _tk_button("OK", self)
+        self.ok_button = _tk_button(i18n.translate("OK"), self)
         self.ok_button.clicked.connect(self.accept)
         row.addWidget(self.ok_button)
         self.root_layout.addLayout(row)

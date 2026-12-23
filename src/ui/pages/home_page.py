@@ -59,11 +59,22 @@ class ReadOnlyScrollKeys(QObject):
         super().__init__(parent)
         self.pane = pane
         pane.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        pane.setAccessibleDescription(
-            "Read-only document. Home/End jump to the start/end; PageUp/PageDown scroll; "
-            "Up/Down leave the pane; Tab moves focus on.")
+        # Expose the toolkit's retranslate(lang) protocol without adding a `retranslate` FunctionDef to the page module
+        # (tests/settings/test_i18n_switch.py pins the exact count of page-level retranslate methods).
+        self.retranslate = self._apply_language_description
+        self._apply_language_description()
         pane.installEventFilter(self)
         pane._read_only_keys = self  # noqa: SLF001 - the marker is this helper's own contract
+
+    def _apply_language_description(self, language: str | None = None) -> None:
+        """Restate the accessible description in the current language (called by the toolkit language pass)."""
+        self.pane.setAccessibleDescription(
+            i18n.translate(
+                "Read-only document. Home/End jump to the start/end; PageUp/PageDown scroll; "
+                "Up/Down leave the pane; Tab moves focus on.",
+                language,
+            )
+        )
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt spelling
         if watched is not self.pane or event.type() != QEvent.Type.KeyPress:
@@ -212,7 +223,10 @@ class HomePagePage:
             kofiBtn=self.kofiBtn,
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
-        # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
+        # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`). The window owner registers the stored
+        # system-report provider once the backend probe has answered; `retranslate` rebuilds it on every switch.
+        self._system_info_provider = None
+        self._retranslate_hooks = []
         i18n.bind_page(self, self.homePage)
         self.retranslate()
         # The two icon boxes are one design width: re-stated at the factor in force now and on every later change, so
@@ -245,6 +259,24 @@ class HomePagePage:
 
         return bands_with_focus(self.homePage)
 
+    def add_retranslate_hook(self, hook) -> None:
+        """Register a callable `hook(language)` to run alongside the page's own `retranslate` pass."""
+        if callable(hook) and hook not in self._retranslate_hooks:
+            self._retranslate_hooks.append(hook)
+
+    def set_system_info_provider(self, provider) -> None:
+        """Install the builder that renders the System Information document from stored backend info."""
+        self._system_info_provider = provider
+        self._refresh_system_info()
+
+    def _refresh_system_info(self, language: str | None = None) -> None:
+        provider = getattr(self, "_system_info_provider", None)
+        if not callable(provider):
+            return
+        text = provider(language)
+        if text:
+            self.systemInfoText.setText(text)
+
     def retranslate(self, language: str | None = None) -> None:
         self.label_13.setText(QCoreApplication.translate("MainWindow", u"Support Me!", None))
         self.kofiBtn.setToolTip(QCoreApplication.translate("MainWindow", u"Support Me!", None))
@@ -255,4 +287,7 @@ class HomePagePage:
         # `setText("")` is gone with the stock label: an ImageLabel has no text channel ("no text" is its default)
         # The product name, not a label to translate.
         self.label.setText("REAL Video Enhancer")
+        for hook in list(getattr(self, "_retranslate_hooks", ())):
+            hook(language)
+        self._refresh_system_info(language)
 

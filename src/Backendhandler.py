@@ -21,6 +21,7 @@ class BackendHandler:
         import subprocess
 
         from .ui.dialogs.QTcustom import TextOutputPopup
+        from .ui.text import i18n
 
         # NOT under TEMP_DOWNLOAD_PATH: the app wipes that folder on startup (REAL-Video-Enhancer.py), which made the
         # cache cold on every launch - measured as a 3.3 s window for a list that had not changed.
@@ -45,7 +46,10 @@ class BackendHandler:
             if "ERROR" in output or "TRACEBACK" in output or return_code == "1":
                 # Preserve the existing fatal-error contract: popup with the probe output, then exit.
                 # The manifest probe loop reports its failure the same way the legacy probe did.
-                TextOutputPopup(f"ERROR DETECTED IN BACKEND SETUP!\n{output}", title="FATAL ERROR")
+                TextOutputPopup(
+                    i18n.trf("ERROR DETECTED IN BACKEND SETUP!\n{output}", output=output),
+                    title=i18n.translate("FATAL ERROR"),
+                )
                 exit(1)
             raw_outputs.append(output)
 
