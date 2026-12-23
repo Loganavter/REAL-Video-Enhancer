@@ -13,8 +13,10 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from dataclasses import dataclass
-from typing import Iterable, Mapping, Sequence
+from typing import Callable, Iterable, Mapping, Sequence
 
 # Distribution (PEP 503 canonical) name -> importable top-level module name.
 # Only packages whose import is a safe, meaningful runtime probe are listed; meta
@@ -189,6 +191,107 @@ def build_verify_argv(
     ]
 
 
+def _run_probe_with_tick(
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    timeout: float,
+    on_tick: Callable[[], None],
+) -> subprocess.CompletedProcess:
+    """Run the probe subprocess while periodically invoking ``on_tick``.
+
+    Mirrors ``subprocess.run(..., capture_output=True, text=True, timeout=timeout)``:
+    returns a ``CompletedProcess``, raises ``TimeoutExpired`` after killing the
+    child, and lets ``OSError``/other startup failures propagate unchanged.
+    Callback exceptions are swallowed so a UI pump can never fail verification.
+    """
+
+    proc = subprocess.Popen(
+        list(argv),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=dict(env),
+        shell=False,
+    )
+    stdout_chunks: list[str] = []
+    stderr_chunks: list[str] = []
+
+    def _drain(stream, chunks: list[str]) -> None:
+        try:
+            chunks.append(stream.read())
+        except Exception:
+            pass
+        finally:
+            try:
+                stream.close()
+            except Exception:
+                pass
+
+    stdout_thread = threading.Thread(target=_drain, args=(proc.stdout, stdout_chunks), daemon=True)
+    stderr_thread = threading.Thread(target=_drain, args=(proc.stderr, stderr_chunks), daemon=True)
+    stdout_thread.start()
+    stderr_thread.start()
+
+    deadline = None if timeout is None else time.monotonic() + float(timeout)
+    timed_out = False
+    try:
+        while True:
+            try:
+                on_tick()
+            except Exception:
+                pass
+            if proc.poll() is not None:
+                break
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                timed_out = True
+                break
+            wait = 0.05 if remaining is None else max(0.0, min(0.05, remaining))
+            try:
+                proc.wait(timeout=wait)
+            except subprocess.TimeoutExpired:
+                pass
+
+        if not timed_out:
+            for thread in (stdout_thread, stderr_thread):
+                remaining = None if deadline is None else deadline - time.monotonic()
+                if remaining is not None and remaining <= 0:
+                    if thread.is_alive():
+                        timed_out = True
+                        break
+                    continue
+                thread.join(timeout=remaining)
+                if thread.is_alive():
+                    timed_out = True
+                    break
+    finally:
+        if timed_out:
+            try:
+                if proc.poll() is None:
+                    proc.kill()
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+
+    if timed_out:
+        raise subprocess.TimeoutExpired(
+            list(argv),
+            timeout,
+            output="".join(stdout_chunks),
+            stderr="".join(stderr_chunks),
+        )
+
+    return subprocess.CompletedProcess(
+        list(argv),
+        proc.returncode,
+        "".join(stdout_chunks),
+        "".join(stderr_chunks),
+    )
+
+
 def verify_staging_root(
     python_executable: str | os.PathLike,
     staging_root: str | os.PathLike,
@@ -198,6 +301,7 @@ def verify_staging_root(
     timeout: float = 120.0,
     env: Mapping[str, str] | None = None,
     subprocess_runner=None,
+    on_tick: Callable[[], None] | None = None,
 ) -> VerifyResult:
     """Run a subprocess import probe with ordered runtime roots on ``sys.path``.
 
@@ -239,16 +343,27 @@ def verify_staging_root(
     probe_env["PYTHONDONTWRITEBYTECODE"] = "1"
     probe_env["PYTHONNOUSERSITE"] = "1"
     probe_env.setdefault("PYTHONUNBUFFERED", "1")
-    runner = subprocess_runner or subprocess.run
     try:
-        completed = runner(
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env=probe_env,
-            shell=False,
-        )
+        if subprocess_runner is not None:
+            completed = subprocess_runner(
+                argv,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                env=probe_env,
+                shell=False,
+            )
+        elif on_tick is not None:
+            completed = _run_probe_with_tick(argv, probe_env, timeout, on_tick)
+        else:
+            completed = subprocess.run(
+                argv,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                env=probe_env,
+                shell=False,
+            )
     except subprocess.TimeoutExpired:
         return VerifyResult(
             False,

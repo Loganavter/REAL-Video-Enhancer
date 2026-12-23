@@ -328,7 +328,6 @@ def test_setup_banner_version_and_config_chatter_is_dropped():
         "==================================================",
         "BACKEND: RVE Backend Version: 1.2.3",
         "BACKEND: Working Directory: /workspace/projects/REAL-Video-Enhancer",
-        "TensorRT flavor: standard",
         "status: publishing to the queue",
         "BORDERS w=4 h=4",
         "Using backend: tensorrt",
@@ -337,7 +336,6 @@ def test_setup_banner_version_and_config_chatter_is_dropped():
         "head convolution enabled",
         "model scale: 2",
         "TensorRT optimization level: 3",
-        "preflight: ok",
         "Override upscale scale: 2",
         "Upscale Times: 2",
         "Interpolate Factor: 1",
@@ -354,6 +352,19 @@ def test_setup_banner_version_and_config_chatter_is_dropped():
     log_filter = RenderLogFilter()
     assert log_filter.feed_all(lines) == []
     assert log_filter.dropped == {"setup": len(lines)}
+
+
+def test_tensorrt_flavor_and_preflight_decision_lines_survive_verbatim_in_order():
+    lines = [
+        "BACKEND: TensorRT flavor: deferred for --preflight auto until model/frame estimate",
+        "BACKEND: TensorRT optimization level auto -> 3 for SPAN (1440x1080, predicted level-5 build unknown)",
+        "BACKEND: preflight: auto -> fast (standard build wait is not paid back over the clip) | flavor rtx | SPAN | generation ada | 9752 frames | fast~136.0s | best~281.1s",
+        "BACKEND: preflight: auto -> fast (cached rtx TensorRT engine found (cache hit, no build wait)) | flavor rtx | SPAN | generation ada | 9752 frames | cache hit; build wait 0.0s",
+    ]
+    log_filter = RenderLogFilter()
+    kept = log_filter.feed_all(lines)
+    assert [entry.text for entry in kept] == lines
+    assert log_filter.dropped == {}
 
 
 def test_reference_frame_reuse_enabled_line_survives_but_correction_is_hidden():

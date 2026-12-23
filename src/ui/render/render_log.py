@@ -97,11 +97,14 @@ _MEDIA_INFO = re.compile(
 )
 #: Banner/version/setup chatter printed once per process. The single ``Reference-frame reuse enabled (...)`` line is
 #: deliberately NOT matched (only ``reuse: the correction`` is), so the one useful reuse statement survives.
+#: TensorRT flavor/preflight lines and the ``TensorRT optimization level auto -> ...`` decision line are also
+#: deliberately NOT matched: they state WHY the run chose rtx/standard or fast/best. Only the static
+#: ``TensorRT optimization level: N`` config row remains setup chatter.
 _SETUP_CHATTER = re.compile(
     r"^(?:BACKEND:\s+)?(?:"
-    r"=+\s*$|RVE Backend Version:|Working Directory:|TensorRT flavor:|status: publishing to|"
+    r"=+\s*$|RVE Backend Version:|Working Directory:|status: publishing to|"
     r"BORDERS w=|Using backend:|Setting up Upscale|vram:|head convolution|model scale:|"
-    r"TensorRT optimization level|preflight:|Override upscale scale|Upscale Times:|Interpolate Factor:|"
+    r"TensorRT optimization level(?!\s+auto\s+->)|Override upscale scale:|Upscale Times:|Interpolate Factor:|"
     r"Total Output Frames:|Model Scale:|HDR Mode:|TensorRT engine already loaded in this process|"
     r"Reference-frame reuse: the correction|pack ring:|upload overlap:|pacing:|display: publishing to)"
 )
