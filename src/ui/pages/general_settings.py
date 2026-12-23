@@ -175,14 +175,11 @@ INFO_STAGE_MIN_PX = 82
 #: `label_px`), while `ButtonRow.size` is a pixel size. 10 pt -> 13 px at the design DPI, which is the size the three
 #: Text labels painted at factor 1.0 before the cell became one Button.
 INFO_STAGE_FONT_PX = label_px(CAPTION_PT)
-#: How many caption line boxes every stage cell reserves. A longer locale (ru: "Устранение размытия") wraps onto a second
-#: line instead of eliding, and a short name leaves its second line blank - reserving the same two boxes on all five
-#: cells keeps one cell height and the value rows aligned at every width.
+#: The MINIMUM caption line boxes every stage cell reserves. A longer locale (ru: "Устранение размытия") wraps onto a
+#: second line instead of eliding, and a short name leaves its second line blank; a narrow cell can need THREE or more
+#: natural lines (`wrapped_line_count` is a floor, not a cap). All five cells share the height the tallest stage needs at
+#: its real width, so the name never clips and the value rows stay aligned.
 INFO_STAGE_NAME_RESERVE_LINES = 2
-#: A generous width for measuring the reserved row height: at this width a wrapping name row occupies one natural line,
-#: so `RowsContent.measure_height` answers exactly `reserve_lines` caption boxes + value + sub + gaps, never a narrower
-#: cell's actual wrap count.
-INFO_STAGE_ROWS_MEASURE_WIDTH_PX = 10_000
 
 #: A ribbon band is ONE widget per stage: the stage's Button carries the WHOLE cell - its track band, its gap and its
 #: three text rows - as REGIONS (`ButtonRegion.rect_fn`), so a band is the button row and the gutter between two bands
@@ -1719,6 +1716,9 @@ class GeneralSettingsPage:
         #: The rebuilds so far - the counter that says a splitter drag is not a per-pixel re-layout.
         self._ribbon_rebuilds = 0
         self._ribbon_rebuilding = False
+        #: Reentrancy guard for `_apply_ribbon_rows`: its geometry propagation can deliver the card's Resize back into
+        #: `_reflow_ribbon` before the height just stated has settled.
+        self._ribbon_applying_rows = False
         #: One pointer filter per cell, built with the cell and kept here so the list is inspectable (the parent keeps
         #: them alive too). Never rebuilt: a reflow only re-places the buttons.
         self._stage_hover_filters: list[_RibbonStageHoverFilter] = []
@@ -2514,7 +2514,6 @@ class GeneralSettingsPage:
 
         muted = self._muted_color()
         track = self._token_color(INFO_STAGE_TRACK_TOKEN)
-        cell_height = self._stage_cell_height()
         by_key = {stage.key: stage for stage in facts.stages}
         for key, widgets in self.infoStages.items():
             stage = by_key.get(key) or PipelineStage(key=key)
@@ -2549,9 +2548,6 @@ class GeneralSettingsPage:
             # `update_region` rebuilds the region list (it keeps the runtime state by region id, so a hover survives a
             # repaint) - the rows are replaced in place rather than through `setRows`, which only knows `_main`.
             button.update_region(INFO_STAGE_MAIN_REGION, rows=rows)
-            # The measured height is re-stated so the cell keeps fitting its rows: the track band, its gap and the
-            # rows.
-            button.setFixedHeight(cell_height)
             # The ONE button carries the stage's hover: the three lines used to share a tooltip because each was a
             # widget; now the button is the region a pointer can enter, so it is also the region that explains it.
             # `_stage_tooltip` gets the SAME `facts` and `PipelineStage` the rows came from, so a tooltip can never
@@ -2575,6 +2571,9 @@ class GeneralSettingsPage:
                     if control is not None:
                         control.setToolTip(i18n.translate("Add", language))
 
+        # Every stage's rows are now restated, so ONE height can be measured across all five real widths (a language
+        # switch changes name lengths, a scale pass changes fonts). State it before the first paint of this pass.
+        self._sync_ribbon_cell_height()
         # A language switch only repaints text: the stage names can change width, so the count is recomputed through
         # the one reflow path - and rebuilt only if the column could hold a different number of stages now.
         self._reflow_ribbon()
@@ -2607,28 +2606,102 @@ class GeneralSettingsPage:
             return
         self._render_pipeline(getattr(self, "_info_language", None) or i18n.current_language())
 
-    def _stage_rows_height(self) -> int:
-        """The pixel height the three rows need at the live factor - what the cell spends below its rail gap.
+    def _stage_main_width(self, key: str) -> int:
+        """The live width of one stage's `main` region - the exact width its wrapped name rows paint in."""
+        widgets = self.infoStages.get(key)
+        width = 0
+        if widgets is not None:
+            width = int(round(widgets["button"].region_rect(INFO_STAGE_MAIN_REGION).width()))
+        if width <= 0:
+            # No laid-out cell width yet: a conservative share of the ribbon's real available width (never a
+            # fabricated 10_000 px, never 1), replaced by the real widths on the first Resize.
+            available = self._ribbon_available_px()
+            width = max(1, available // max(1, len(INFO_STAGE_ORDER))) if available > 0 else 1
+        return width
 
-        Every stage reserves `INFO_STAGE_NAME_RESERVE_LINES` caption boxes plus one value and one sub line and the two
-        row gaps, at every width and before the first paint. Measuring the rows at `INFO_STAGE_ROWS_MEASURE_WIDTH_PX`
-        makes `RowsContent.measure_height` (the toolkit's own height answer) report exactly the reserved two caption
-        lines instead of the caption's width-dependent wrap count, so all five cells keep one height and their value
-        rows paint at the same y.
+    def _shared_name_lines(self) -> int:
+        """The name line count ALL five stages reserve: at least two, or the tallest natural wrap at live widths.
+
+        `wrapped_line_count` (the toolkit's own count, used by `_row_layout`) floors a wrapping name at
+        `reserve_lines` but does not cap it. Measuring each stage's name at its real `main` width and taking the max
+        gives the shared reservation, so a 3-line Russian caption grows all five rows together and every value/sub
+        row lands on the same y. With no pipeline yet the empty placeholder rows keep the two-line reservation.
         """
-        rows = next(iter(self.infoStageRows.values()), None)
-        if not rows:
-            rows = [
-                ButtonRow(text="", size=INFO_STAGE_FONT_PX, wrap=True, wrap_anywhere=True,
-                          reserve_lines=INFO_STAGE_NAME_RESERVE_LINES, elide=False),
-                ButtonRow(text="", size=INFO_STAGE_FONT_PX, family=MONO_ROLE),
-                ButtonRow(text="", size=INFO_STAGE_FONT_PX, family=MONO_ROLE),
-            ]
-        return RowsContent(rows=rows, compact=True).measure_height(INFO_STAGE_ROWS_MEASURE_WIDTH_PX)
+        from sli_ui_toolkit.managers import ui_font
+        from sli_ui_toolkit.ui.widgets.text.plain import wrapped_line_count
+
+        lines = INFO_STAGE_NAME_RESERVE_LINES
+        for key, _share in INFO_STAGE_ORDER:
+            rows = self.infoStageRows.get(key)
+            if not rows:
+                continue
+            spec = rows[0]
+            font = ui_font(pixel_size=spec.size, bold=(spec.weight == "bold"), family=spec.family)
+            natural = wrapped_line_count(font, spec.text or "", self._stage_main_width(key),
+                                         wrap_anywhere=spec.wrap_anywhere, reserve_lines=0)
+            lines = max(lines, natural)
+        return lines
+
+    def _update_shared_name_reserve(self) -> bool:
+        """State the shared `reserve_lines` on ALL five name rows and restate the buttons that paint them."""
+        shared = self._shared_name_lines()
+        changed = False
+        for key, _share in INFO_STAGE_ORDER:
+            rows = self.infoStageRows.get(key)
+            widgets = self.infoStages.get(key)
+            if not rows or widgets is None:
+                continue
+            if rows[0].reserve_lines != shared:
+                rows[0].reserve_lines = shared
+                widgets["button"].update_region(INFO_STAGE_MAIN_REGION, rows=rows)
+                changed = True
+        return changed
+
+    def _stage_rows_height(self) -> int:
+        """The rows height the TALLEST of the five stages needs at its real cell width and the live factor.
+
+        Every stage's name now reserves the SAME shared line count (`_shared_name_lines`); measuring each stage's own
+        `RowsContent` at its `main` region's live width and taking the max leaves `RowsContent.measure_height` to do
+        the row arithmetic (line spacing, fonts and row gaps), so the cell cannot drift from what `_row_layout`
+        paints. Before the first layout, empty placeholder rows still carry the two reserved caption boxes at any width.
+        """
+        placeholder = [
+            ButtonRow(text="", size=INFO_STAGE_FONT_PX, wrap=True, wrap_anywhere=True,
+                      reserve_lines=INFO_STAGE_NAME_RESERVE_LINES, elide=False),
+            ButtonRow(text="", size=INFO_STAGE_FONT_PX, family=MONO_ROLE),
+            ButtonRow(text="", size=INFO_STAGE_FONT_PX, family=MONO_ROLE),
+        ]
+        height = 0
+        for key, _share in INFO_STAGE_ORDER:
+            rows = self.infoStageRows.get(key) or placeholder
+            height = max(height, RowsContent(rows=rows, compact=True).measure_height(self._stage_main_width(key)))
+        return height
 
     def _stage_cell_height(self) -> int:
         """The height of the WHOLE cell: the track band (16 px), its gap (4 px) and the three text rows."""
         return stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX)) + self._stage_rows_height()
+
+    def _sync_ribbon_cell_height(self) -> bool:
+        """Restate the shared caption reservation and cell height when the current widths need more (or fewer) lines.
+
+        A card Resize on the SAME column count changes the width every name wraps at without rebuilding the grid, so
+        the reflow key alone cannot see it. The layouts are activated first so the measurement uses the card's current
+        box, and the geometry is only re-stated when the reservation or height actually moved.
+        """
+        if self._ribbon_applying_rows or self._ribbon_rebuilding or not self.infoStages:
+            return False
+        card_layout = self.infoPipelineCard.layout()
+        if card_layout is not None:
+            card_layout.activate()
+        if self.infoRibbonStripLayout is not None:
+            self.infoRibbonStripLayout.activate()
+        self.infoRibbonLayout.activate()
+        reserve_changed = self._update_shared_name_reserve()
+        height = self._stage_cell_height()
+        if not reserve_changed and height == self.infoStages[INFO_STAGE_ORDER[0][0]]["button"].height():
+            return False
+        self._apply_ribbon_rows()
+        return True
 
     def _ribbon_minimum_px(self) -> int:
         """The width class: the narrowest a stage may average before the ribbon takes another row, at the live factor."""
@@ -2697,9 +2770,13 @@ class GeneralSettingsPage:
             gap = scaled_px(INFO_RIBBON_BUTTON_GAP_PX)
             columns = ribbon_columns_for(available, minimum, gap, len(INFO_STAGE_ORDER))
             if (columns, minimum, gap) == self._ribbon_reflow_key:
+                # Same arrangement, possibly a different card width: the wrap count (and therefore the shared cell
+                # height) can still change without a grid rebuild.
+                self._sync_ribbon_cell_height()
                 return False
             if columns == self._ribbon_columns:
                 self._ribbon_reflow_key = (columns, minimum, gap)
+                self._sync_ribbon_cell_height()
                 return False
             if self._ribbon_rebuilding:
                 # A rebuild is laying out the grid right now and may itself deliver a Resize. Do not cache a key whose
@@ -2707,6 +2784,7 @@ class GeneralSettingsPage:
                 return False
             self._rebuild_ribbon(columns)
             self._ribbon_reflow_key = (columns, minimum, gap)
+            self._sync_ribbon_cell_height()
             return True
         finally:
             # One `ribbon_reflow` line per step at most: a rebuild's own Resize, the pin release and the strip's
@@ -2763,9 +2841,28 @@ class GeneralSettingsPage:
         row count, so the rows still EXIST - the point of zeroing them is that they measure 0 and the card's height is
         the remaining band's.)
         """
+        if self._ribbon_applying_rows:
+            return
+        self._ribbon_applying_rows = True
+        try:
+            self._apply_ribbon_rows_now()
+        finally:
+            self._ribbon_applying_rows = False
+
+    def _apply_ribbon_rows_now(self) -> None:
+        """The single geometry pass behind `_apply_ribbon_rows`."""
         layout = self.infoRibbonLayout
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setHorizontalSpacing(scaled_px(INFO_RIBBON_BUTTON_GAP_PX))
+        # Activate the card -> strip -> grid before measuring: a Resize that did not change the column count leaves the
+        # buttons at the NEW widths only once the layouts have been activated against the card's current box.
+        card_layout = self.infoPipelineCard.layout()
+        if card_layout is not None:
+            card_layout.activate()
+        if self.infoRibbonStripLayout is not None:
+            self.infoRibbonStripLayout.activate()
+        layout.activate()
+        self._update_shared_name_reserve()
         cell_height = self._stage_cell_height()
         for widgets in self.infoStages.values():
             # The height is the rail, its gap and the rows' measured need, not a scaled design constant: the old cell
