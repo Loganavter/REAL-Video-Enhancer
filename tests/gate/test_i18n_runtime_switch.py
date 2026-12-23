@@ -51,49 +51,15 @@ from sli_ui_toolkit.widgets import Button, ComboBox, Text  # noqa: E402
 #: W3B removed the two PyTorch selector combos and their un-retranslated tooltips, so this debt is empty.
 KNOWN_STALE_CHANNELS: dict[tuple[str, str], str] = {}
 
-#: Unchanged raw prose channels in the real shell (exact text -> reason).
+#: Unchanged raw prose channels in the real shell (exact text -> reason). Only toolkit-owned descriptions that the
+#: real offscreen snapshot still reports unchanged remain here; RVE-owned prose must come through the catalogue.
 KNOWN_UNTRANSLATED_TEXTS: dict[str, str] = {
-    "Read-only document. Home/End jump to the start/end; PageUp/PageDown scroll; Up/Down leave the pane; "
-    "Tab moves focus on.": "toolkit-owned InWindowRichTextView/InWindowConsoleView accessible description",
     "Enter opens the stage; arrows move between stages": "toolkit-owned DeckTile accessible description",
     "Tabs": "toolkit-owned TopTabBar accessible name",
-    "Idle": "known missing run-state catalogue key (audit A3 #2; allowlisted in src/devtools/i18n_allowlist.txt)",
-    "ultrafast": "encoder speed rung label missing from RU (audit A3 #2)",
-    "superfast": "encoder speed rung label missing from RU (audit A3 #2)",
-    "veryfast": "encoder speed rung label missing from RU (audit A3 #2)",
-    "faster": "encoder speed rung label missing from RU (audit A3 #2)",
-    "slower": "encoder speed rung label missing from RU (audit A3 #2)",
-    "veryslow": "encoder speed rung label missing from RU (audit A3 #2)",
-    "default": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
-    "film": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
-    "animation": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
-    "grain": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
-    "stillimage": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
-    "psnr": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
-    "ssim": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
-    "fastdecode": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
-    "zerolatency": "encoder tune label added raw via tune_combo.addItem (audit A3 #2)",
 }
 
-#: Known missing keys looked up through ``i18n.translate`` during a switch (run states + encoder speed rungs).
-KNOWN_MISSING_KEYS: dict[str, str] = {
-    "Idle": "run-state word missing from RU (audit A3 #2)",
-    "Preparing": "run-state word missing from RU (audit A3 #2)",
-    "Building engine…": "run-state word missing from RU (audit A3 #2)",
-    "Rendering": "run-state word missing from RU (audit A3 #2)",
-    "Finalising": "run-state word missing from RU (audit A3 #2)",
-    "Paused": "run-state word missing from RU (audit A3 #2)",
-    "ultrafast": "encoder speed rung label missing from RU (audit A3 #2)",
-    "superfast": "encoder speed rung label missing from RU (audit A3 #2)",
-    "veryfast": "encoder speed rung label missing from RU (audit A3 #2)",
-    "faster": "encoder speed rung label missing from RU (audit A3 #2)",
-    "slower": "encoder speed rung label missing from RU (audit A3 #2)",
-    "veryslow": "encoder speed rung label missing from RU (audit A3 #2)",
-    "speed": "encoder speed rung label missing from RU (audit A3 #2)",
-    "balanced": "encoder speed rung label missing from RU (audit A3 #2)",
-    "quality": "encoder speed rung label missing from RU (audit A3 #2)",
-    "high_quality": "encoder speed rung label missing from RU (audit A3 #2)",
-}
+#: Known missing keys looked up through ``i18n.translate`` during a switch. Closed state: none.
+KNOWN_MISSING_KEYS: dict[str, str] = {}
 
 #: Catalogue values that intentionally equal their English key (units and codec/container names; audit A4).
 IDENTICAL_BY_DESIGN: frozenset[str] = frozenset({
@@ -102,18 +68,8 @@ IDENTICAL_BY_DESIGN: frozenset[str] = frozenset({
     "- libx265 (mkv, mp4, mov)", "- prores (mkv, mov)", "- vp9 (mkv, webm)",
 })
 
-#: Raw toolkit dialog chrome that is known to bypass translation on base (audit A2 toolkit_dialogs.py).
-KNOWN_DIALOG_CHROME: dict[str, str] = {
-    "Downloading": "DownloadProgressPopup default title (toolkit_dialogs.py:679)",
-    "Cancel": "dialog action button built by _tk_button (toolkit_dialogs.py)",
-    "Setting up REAL Video Enhancer": "SetupDownloadPopup default title (toolkit_dialogs.py:812)",
-    "Preparing downloads...": "SetupDownloadPopup step label (toolkit_dialogs.py:823)",
-    "Running Command": "DisplayCommandOutputPopup default title (toolkit_dialogs.py:948)",
-    "Information": "TextOutputPopup default title (toolkit_dialogs.py:1059)",
-    "OK": "RegularQTPopup/IndependentQTPopup button (toolkit_dialogs.py:1103,1214)",
-    "Yes": "ConfirmPopup default yes_text (toolkit_dialogs.py:1139)",
-    "No": "ConfirmPopup default no_text (toolkit_dialogs.py:1140)",
-}
+#: Raw toolkit dialog chrome that is known to bypass translation. Closed state: none.
+KNOWN_DIALOG_CHROME: dict[str, str] = {}
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -341,7 +297,15 @@ def _catalogue_keys_in_html(text: str, table: dict[str, str]) -> list[str]:
 def _is_data_channel(channel: Channel) -> bool:
     """Channels whose text is data by role, not UI prose (annotated by objectName/role)."""
     # The font picker's items are the system's installed font family names (data, not labels).
-    return channel.object_name == "font_family" and channel.kind.startswith("item")
+    if channel.object_name == "font_family" and channel.kind.startswith("item"):
+        return True
+    # Backend identifiers (`pytorch (cuda)`, `ncnn`, ...) are data tokens the catalogue never translates; the combo's
+    # own tooltip mirrors the selected item text.
+    if channel.object_name == "backendComboBox" and (
+        channel.kind.startswith("item") or channel.kind == "tooltip"
+    ):
+        return True
+    return False
 
 
 def analyze_switch(
@@ -512,7 +476,48 @@ def test_real_shell_language_switch_scans_channels_with_known_debt_only(i18n_env
     table = i18n.TRANSLATIONS["ru"]
     shell, window = _build_shell(qapp)
     try:
+        # Wire the real ProcessTab model methods onto a minimal glue (the shell alone builds pages, not the app's
+        # ProcessTab glue), populate the backend/models, and register Q's retranslation hook on the live General page.
+        from types import SimpleNamespace
+
+        from src.ui.tabs.ProcessTab import ProcessTab
+
+        class _ModelGlue:
+            populateModels = ProcessTab.populateModels
+            prefer_scale_matched_model = ProcessTab.prefer_scale_matched_model
+            retranslateModels = ProcessTab.retranslateModels
+            _register_model_retranslate_hook = ProcessTab._register_model_retranslate_hook
+            _general_settings_page = ProcessTab._general_settings_page
+
+        backend_combo = shell.page_handles.general.backendComboBox
+        backend_combo.addItem("pytorch (cuda)")
+        backend_combo.setCurrentIndex(0)
+        glue = _ModelGlue()
+        glue.parent = SimpleNamespace(shell=shell)
+        glue.page_handles = shell.page_handles
+        glue.settings = SimpleNamespace(settings={"last_upscale_model": ""})
+        glue._register_model_retranslate_hook()
+        glue.populateModels(backend_combo.currentText())
+
         pages_before = (shell.procPage_page, shell.settingsPage_page, shell.downloadPage_page, shell.homePage_page)
+        model_combos = {
+            name: getattr(shell.page_handles.general, name)
+            for name in (
+                "interpolateModelComboBox",
+                "upscaleModelComboBox",
+                "deblurModelComboBox",
+                "denoiseModelComboBox",
+                "decompressModelComboBox",
+            )
+        }
+        upscale_combo = model_combos["upscaleModelComboBox"]
+        assert upscale_combo.count() > 1, "the upscale combo did not expose catalogue labels"
+        upscale_combo.setCurrentIndex(1)
+        english_model_items = {
+            name: [combo.itemText(index) for index in range(combo.count())]
+            for name, combo in model_combos.items()
+        }
+        model_indices = {name: combo.currentIndex() for name, combo in model_combos.items()}
         before = collect_channels(window)
         assert before, "the real shell exposed no text channels"
 
@@ -521,6 +526,7 @@ def test_real_shell_language_switch_scans_channels_with_known_debt_only(i18n_env
         assert set(before) == set(after), "the switch changed the widget-tree text-channel shape"
 
         result = analyze_switch(before, after, table, KNOWN_STALE_CHANNELS, KNOWN_UNTRANSLATED_TEXTS)
+        assert not result["stale_known"], result["stale_known"]
         assert not result["stale_violations"], (
             "English catalogue strings stayed English after switching to ru: "
             + "\n".join(f"{c.label}: {text!r}" for c, text in result["stale_violations"])
@@ -532,14 +538,35 @@ def test_real_shell_language_switch_scans_channels_with_known_debt_only(i18n_env
         assert not result["blanked"], (
             "the language switch blanked text channels: " + ", ".join(c.label for c in result["blanked"])
         )
-        # The retired selector-combo tooltip debt is gone; any stale channel now fails above.
-        assert not result["stale_known"], result["stale_known"]
+        # Closed known map: the only raw prose left is the explicit toolkit-owned description set.
+        assert {channel.text for channel in result["raw_known"]} == set(KNOWN_UNTRANSLATED_TEXTS)
+        assert KNOWN_STALE_CHANNELS == {}
 
-        _known_misses, miss_violations = analyze_lookup_misses(misses, table, KNOWN_MISSING_KEYS)
+        assert KNOWN_MISSING_KEYS == {}
+        known_misses, miss_violations = analyze_lookup_misses(misses, table, KNOWN_MISSING_KEYS)
         assert not miss_violations, "\n".join(miss_violations)
-        # Known debt maps may shrink while waves run; wave G prunes them and restores strict membership checks.
-        # Numeric tile sizes are data, not missing prose keys.
+        assert known_misses == [], known_misses
+        # Numeric tile sizes are the only allowed lookup data tokens.
+        assert all(_is_data_lookup_key(key) or key in table for key in misses), misses
         assert any(m in {"64", "128", "256", "384", "512"} for m in misses)
+
+        # Merged model-combo retranslation seam (D's getModels display view + Q's retranslateModels + O's hook):
+        # the real combos carry Russian display labels, keep their selected indices and widget identity.
+        for name, combo in model_combos.items():
+            english_items = english_model_items[name]
+            expected_ru = [i18n.translate(label, "ru") for label in english_items]
+            ru_items = [combo.itemText(index) for index in range(combo.count())]
+            assert ru_items == expected_ru, (
+                f"{name} did not refresh its translated display labels after en->ru: "
+                f"got={ru_items[:5]} expected={expected_ru[:5]}"
+            )
+            assert combo.currentIndex() == model_indices[name], f"{name} lost its selected index"
+            assert getattr(shell.page_handles.general, name) is combo, f"{name} was rebuilt on switch"
+        ru_upscale_items = [upscale_combo.itemText(index) for index in range(upscale_combo.count())]
+        assert any(
+            ru != en for ru, en in zip(ru_upscale_items, english_model_items["upscaleModelComboBox"])
+        ), "model labels stayed English"
+        assert any(re.search(r"[А-Яа-яЁё]", text) for text in ru_upscale_items), "no Russian model label rendered"
 
         identity = catalogue_identity_violations(table, IDENTICAL_BY_DESIGN)
         assert not identity, "\n".join(identity)
@@ -551,13 +578,17 @@ def test_real_shell_language_switch_scans_channels_with_known_debt_only(i18n_env
         assert "Предпросмотр рендера:" in proc.renderPreviewBtn.toolTip()
         assert (shell.procPage_page, shell.settingsPage_page, shell.downloadPage_page, shell.homePage_page) == pages_before
 
-        # Switching back to English restores every channel byte-for-byte.
+        # Switching back to English restores every channel byte-for-byte, including the model combo labels.
         i18n.emit_language_changed("en")
         _settle(qapp)
         restored = collect_channels(window)
         before_texts = {k: c.text for k, c in before.items()}
         restored_texts = {k: c.text for k, c in restored.items()}
         assert restored_texts == before_texts, "switching back to en did not restore the English text channels"
+        for name, combo in model_combos.items():
+            assert getattr(shell.page_handles.general, name) is combo
+            assert [combo.itemText(index) for index in range(combo.count())] == english_model_items[name]
+            assert combo.currentIndex() == model_indices[name]
     finally:
         i18n.emit_language_changed("en")
         window.close()
@@ -596,11 +627,14 @@ def test_toolkit_dialog_chrome_raw_strings_are_known_debt_and_new_ones_fail(i18n
         for index, dialog in enumerate(dialogs):
             for key, channel in collect_channels(dialog).items():
                 channels[f"dialog{index}:{key}"] = channel
-        _known, violations = analyze_dialog_channels(channels, table, KNOWN_DIALOG_CHROME)
+        known, violations = analyze_dialog_channels(channels, table, KNOWN_DIALOG_CHROME)
+        assert KNOWN_DIALOG_CHROME == {}
         assert not violations, "new raw dialog chrome strings:\n" + "\n".join(
             f"{c.label}: {c.text!r}" for c in violations
         )
-        # Known dialog chrome may shrink while waves run; wave G prunes KNOWN_DIALOG_CHROME and restores strict checks.
+        assert known == [], "raw dialog chrome is still allowed by the closed allow map: " + repr(
+            [(c.label, c.text) for c in known]
+        )
 
         # A synthetic dialog with a brand-new raw message fails the same detector.
         synthetic = RegularQTPopup(message="Brand new raw dialog string", blocking=False)
@@ -689,8 +723,14 @@ def test_catalogue_identity_and_lookup_miss_detectors_catch_bad_values():
     assert "5 %" not in joined
 
     table = {"Known": "Известно"}
+    assert KNOWN_MISSING_KEYS == {}
     known, miss_violations = analyze_lookup_misses(
         ["Known", "512", "", "Idle", "Brand new missing key"], table, KNOWN_MISSING_KEYS
     )
-    assert known == ["Idle"]
-    assert len(miss_violations) == 1 and "Brand new missing key" in miss_violations[0]
+    assert known == []
+    assert len(miss_violations) == 2
+    assert any("Idle" in violation for violation in miss_violations)
+    assert any("Brand new missing key" in violation for violation in miss_violations)
+    # The allowance path itself stays strict when a caller explicitly supplies a reasoned map.
+    known_allowed, allowed_violations = analyze_lookup_misses(["Idle"], table, {"Idle": "explicit test"})
+    assert known_allowed == ["Idle"] and allowed_violations == []

@@ -442,6 +442,103 @@ def test_placeholder_mismatch_empty_translation_markup_and_duplicate_keys(tmp_pa
     assert not report.ok()
 
 
+def test_dynamic_encoder_domains_check_speed_rungs_and_tune_labels_as_catalogue_keys(tmp_path):
+    catalogue_src = (
+        'class Encoder:\n'
+        '    def __init__(self, *args, **kwargs):\n'
+        '        pass\n'
+        '_X26X_RUNGS = ("ultrafast", "p1")\n'
+        'ENCODERS = {\n'
+        '    "libx264": Encoder("libx264", "-preset", _X26X_RUNGS, (),\n'
+        '                        tune_option="-tune", tunes=("film", "grain")),\n'
+        '}\n'
+    )
+    source = 'widget.setText(i18n.translate("Known"))\n'
+    all_ru = {
+        "Known": "Известно",
+        "ultrafast": "предельно быстрая",
+        "default": "по умолчанию",
+        "film": "кино",
+        "grain": "зерно",
+    }
+
+    # A missing tune label is a catalogue domain-key finding, never the removed domain-raw rule.
+    missing_grain = _make_repo(
+        tmp_path / "missing-tune",
+        source,
+        ru={k: v for k, v in all_ru.items() if k != "grain"},
+        extra_files={"src/models/VideoEncoderCatalog.py": catalogue_src},
+    )
+    report = _scan(missing_grain)
+    domain = [f for f in report.findings if f.rule == scanner.RULE_DOMAIN_KEY]
+    assert [(f.subject, f.detail) for f in domain] == [("grain", "encoder-tune")], domain
+    assert all(f.rule != "domain-raw" for f in report.findings)
+    assert not report.ok()
+
+    # With every speed rung and tune label in the merged catalogue, the fixture is clean.
+    present = _make_repo(
+        tmp_path / "present",
+        source,
+        ru=all_ru,
+        extra_files={"src/models/VideoEncoderCatalog.py": catalogue_src},
+    )
+    report = _scan(present)
+    assert not [f for f in report.findings if f.rule == scanner.RULE_DOMAIN_KEY], report.findings
+    assert not [f for f in report.findings if f.rule == "domain-raw"], report.findings
+    assert report.ok(), report.violations
+
+    # Speed rungs keep their unchanged domain-key behaviour.
+    missing_speed = _make_repo(
+        tmp_path / "missing-speed",
+        source,
+        ru={k: v for k, v in all_ru.items() if k != "ultrafast"},
+        extra_files={"src/models/VideoEncoderCatalog.py": catalogue_src},
+    )
+    report = _scan(missing_speed)
+    speed = [f for f in report.findings if f.rule == scanner.RULE_DOMAIN_KEY]
+    assert [(f.subject, f.detail) for f in speed] == [("ultrafast", "_X26X_RUNGS")], speed
+    assert all(f.rule != "domain-raw" for f in report.findings)
+    assert not report.ok()
+
+
+def test_domain_raw_rule_is_retired_not_left_as_dead_allowlist_state(tmp_path):
+    assert not hasattr(scanner, "RULE_DOMAIN_RAW")
+    assert "domain-raw" not in scanner.ALL_RULES
+    allow_path = tmp_path / "allow.txt"
+    allow_path.write_text(
+        "[baseline]\n\n[allow]\ndomain-raw\tsrc/models/VideoEncoderCatalog.py\t\"film\"\tretired rule\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(scanner.AllowlistError):
+        scanner.load_allowlist(allow_path)
+
+
+def test_encoder_tune_labels_flow_through_the_translation_seam():
+    """Wave O translates tune labels via QCoreApplication.translate; the scanner rule assumes this seam."""
+    import ast
+
+    tree = ast.parse((ROOT / "src" / "ui" / "pages" / "encoder_options.py").read_text(encoding="utf-8"))
+    func = next(
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "populate_video_tune"
+    )
+    translate_arg_names: list[str] = []
+    for node in ast.walk(func):
+        if not isinstance(node, ast.Call):
+            continue
+        chain = scanner._attr_chain(node.func)
+        if scanner._is_qca_translate(chain) and len(node.args) >= 2:
+            key_arg = node.args[1]
+            if isinstance(key_arg, ast.Name):
+                translate_arg_names.append(key_arg.id)
+    assert "label" in translate_arg_names, (
+        "populate_video_tune must pass its tune label through QCoreApplication.translate")
+    assert any(
+        isinstance(node, ast.Call) and scanner._attr_chain(node.func)[-1:] == ["tune_options"]
+        for node in ast.walk(func)
+    ), "populate_video_tune must source its labels from catalog.tune_options(codec)"
+
+
 def test_new_raw_violation_beyond_baseline_fails_and_write_baseline_records_reason(tmp_path, capsys):
     root = _make_repo(tmp_path, 'Text(text="Hello")\n')
     assert _scan(root).violations, "an empty baseline must reject the first raw site"
@@ -498,29 +595,42 @@ def test_zero_files_or_zero_sinks_is_an_error_not_a_pass(tmp_path):
 
 
 def test_repository_baseline_holds_and_reports_meaningful_counts():
-    """Slice-friendly ratchet interval while waves Q/S/D/O shrink raw debt (plan-rve-i18n-audit-remediation-2026-12-23).
+    """Strict real-tree gate: exact baseline, zero findings/allowlist debt and only documented suppressions.
 
-    The real-tree gate proves scan coverage, zero violations and a monotonic upper-bound ratchet: each checked-in
-    (rule, file) baseline count is a ceiling (actual <= baseline), the total never exceeds the baseline total, and
-    stale allow entries are reported but tolerated while the surface waves remove them. Wave G prunes the allowlist
-    and known maps and restores exact-equality / empty-mismatch / empty-stale assertions.
+    Plan-rve-i18n-audit-remediation-2026-12-23 wave G closed the temporary slice-friendly interval from wave F:
+    after waves Q/S/D/O merged, the baseline is exact (empty because raw debt is 0), stale allow entries are a
+    failure and any new raw site or missing dynamic key fails through the baseline/allowlist checks.
     """
     report = _scan(ROOT)
     assert report.ok(), "repository i18n gate has new violations:\n" + "\n".join(report.violations)
     assert report.files_scanned > 100, "scanner did not walk the production UI tree"
     assert report.sinks_seen > 100, "scanner saw too few semantic sinks"
+    assert report.violations == []
+    assert report.findings == []
+    assert report.counts_by_rule() == {}
+    assert report.counts_by_file() == {}
+    assert report.baseline_counts == {}
     baseline = report.allowlist.baseline
+    assert baseline == {}, "the closed debt state has an empty baseline"
     for (rule, path), allowed in baseline.items():
         actual = report.baseline_counts.get((rule, path), 0)
-        assert actual <= allowed, f"baseline exceeded for {rule} in {path}: {actual} > {allowed}"
+        assert actual == allowed, f"baseline mismatch for {rule} in {path}: {actual} != {allowed}"
     for (rule, path), actual in report.baseline_counts.items():
         allowed = baseline.get((rule, path), 0)
-        assert actual <= allowed, f"baseline exceeded for {rule} in {path}: {actual} > {allowed}"
-    assert sum(report.baseline_counts.values()) <= sum(baseline.values())
+        assert actual == allowed, f"baseline mismatch for {rule} in {path}: {actual} != {allowed}"
+    assert sum(report.baseline_counts.values()) == sum(baseline.values())
+    assert report.stale_allow == []
+    assert report.allowed_findings == []
+    assert report.allowlist.allows == []
     payload = report.to_dict()
-    for row in payload["baseline_mismatch"]:
-        assert row["actual"] <= row["baseline"], row
-    # Stale allow entries are allowed during the wave interval; wave G restores an empty-stale assertion.
+    assert payload["baseline_mismatch"] == []
+    assert payload["stale_allow"] == []
+    assert payload["allowed"] == []
+    assert payload["findings"] == []
+    # Closed state: no findings or allowlist exemptions; only documented inline suppressions remain.
+    assert payload["suppressed_count"] == len(report.suppressed) == 2
+    assert {row["subject"] for row in payload["suppressed"]} == {"RVE", "Downloading Python"}
+    assert all(row["rule"] and row["path"] for row in payload["suppressed"])
 
 
 def test_repository_cli_check_and_json_report():
@@ -530,5 +640,10 @@ def test_repository_cli_check_and_json_report():
     payload = report.to_dict()
     assert payload["ok"] is True
     assert payload["violations"] == []
+    assert payload["baseline_mismatch"] == []
+    assert payload["stale_allow"] == []
+    assert payload["allowed"] == []
+    assert payload["findings"] == []
     assert payload["files_scanned"] == report.files_scanned
+    assert payload["suppressed_count"] == 2
     json.dumps(payload)
