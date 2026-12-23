@@ -293,7 +293,7 @@ def test_manifest_only_fixture_channel_is_selectable_and_rendered_without_code_c
     assert summary.required_bytes == 1_234_000_000
     text = render_runtime_summary(summary)
     assert "Selected runtime: PyTorch 9.99 CUDA 99.9" in text
-    assert "Download size: 1.2 GB" in text
+    assert "Download size" not in text
 
     manager = FakeManager(fixture_manifest)
     tab, manager, popups, network_calls, logs = tab_env(manager=manager)
@@ -315,12 +315,15 @@ def test_selector_to_label_rendering_uses_manifest_label_and_size():
     text = render_runtime_summary(summary)
     assert "Detected GPU: NVIDIA (cc 8.6)" in text
     assert "Selected runtime: PyTorch 2.15.0 CUDA 13.2" in text
-    assert "Download size: 6.0 GB" in text
+    assert "Download size" not in text
+    assert "installed" not in text
 
     installed = summarize_runtime(
         manifest, _probe(), FakeStatus(channels=("pytorch-cuda-cu132",))
     )
-    assert "(installed)" in render_runtime_summary(installed)
+    installed_text = render_runtime_summary(installed)
+    assert "Download size" not in installed_text
+    assert "(installed)" not in installed_text
     assert format_download_size(300_000_000) == "300.0 MB"
 
 
@@ -353,13 +356,14 @@ def test_download_page_renders_summary_and_retranslates_without_combos(qapp, tmp
         text = page.runtimeSummaryLabel.text()
         assert "Detected GPU: NVIDIA" in text
         assert "Selected runtime: PyTorch 2.15.0 CUDA 13.2" in text
-        assert "Download size: 6.0 GB" in text
+        assert "Download size" not in text
 
         i18n.configure_i18n("ru")
         page.retranslate("ru")
         ru_text = page.runtimeSummaryLabel.text()
         assert "Обнаруженный GPU" in ru_text
         assert "Выбранная среда: PyTorch 2.15.0 CUDA 13.2" in ru_text
+        assert "Размер загрузки" not in ru_text
         assert page.label_8.text() == (
             "TensorRT: NVIDIA RTX 20 series and up, fastest inference, largest download"
         ) or "TensorRT" in page.label_8.text()
