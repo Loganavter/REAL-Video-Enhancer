@@ -498,56 +498,29 @@ def test_zero_files_or_zero_sinks_is_an_error_not_a_pass(tmp_path):
 
 
 def test_repository_baseline_holds_and_reports_meaningful_counts():
+    """Slice-friendly ratchet interval while waves Q/S/D/O shrink raw debt (plan-rve-i18n-audit-remediation-2026-12-23).
+
+    The real-tree gate proves scan coverage, zero violations and a monotonic upper-bound ratchet: each checked-in
+    (rule, file) baseline count is a ceiling (actual <= baseline), the total never exceeds the baseline total, and
+    stale allow entries are reported but tolerated while the surface waves remove them. Wave G prunes the allowlist
+    and known maps and restores exact-equality / empty-mismatch / empty-stale assertions.
+    """
     report = _scan(ROOT)
     assert report.ok(), "repository i18n gate has new violations:\n" + "\n".join(report.violations)
     assert report.files_scanned > 100, "scanner did not walk the production UI tree"
     assert report.sinks_seen > 100, "scanner saw too few semantic sinks"
-    counts = report.counts_by_rule()
-    assert counts.get(scanner.RULE_RAW_SINK, 0) > 0
-    assert counts.get(scanner.RULE_RAW_BINDING, 0) > 0
-    assert counts.get(scanner.RULE_MISSING_KEY, 0) > 0
-    assert counts.get(scanner.RULE_DOMAIN_KEY, 0) > 0
-    by_file = report.counts_by_file()
-    assert by_file.get("src/ui/dialogs/queue_properties.py", 0) > 0
-    assert by_file.get("REAL-Video-Enhancer.py", 0) > 0
-    # NotificationOverlay raw toast sites are part of the reported raw-sink set.
-    assert any(
-        f.rule == scanner.RULE_RAW_SINK and "NotificationOverlay" in f.snippet
-        for f in report.findings
-    ), "the scanner no longer sees raw NotificationOverlay toast sites"
-    # The checked-in baseline is real (not an empty pass) and every file's baseline count equals actual.
-    assert report.allowlist.baseline, "the repository baseline is empty"
-    assert sum(report.allowlist.baseline.values()) > 0
-    for (rule, path), count in report.allowlist.baseline.items():
-        assert report.baseline_counts.get((rule, path), 0) == count, (rule, path, count)
-    assert report.to_dict()["baseline_mismatch"] == []
-    assert report.to_dict()["stale_allow"] == []
-    # D1 real raw dialog titles are in the findings.
-    raw_pairs = {(f.path, f.line, f.subject) for f in report.findings if f.rule == scanner.RULE_RAW_SINK}
-    assert ("REAL-Video-Enhancer.py", 1794, "Instance Running") in raw_pairs
-    assert ("src/Backendhandler.py", 48, "FATAL ERROR") in raw_pairs
-    # D2 QFileDialog captions on the real tree (keyword captions + resolved file filters) are findings.
-    caption_lines = {
-        f.line for f in report.findings
-        if f.path == "REAL-Video-Enhancer.py" and f.rule == scanner.RULE_RAW_SINK
-        and f.subject in {
-            "Select File", "Select Input Directory", "Select PyTorch Model", "Select NCNN Bin",
-            "Select NCNN Param", "Select Output Directory",
-        }
-    }
-    assert {1519, 1529, 1546, 1575, 1584, 1635} <= caption_lines, caption_lines
-    # D3 helper/table pools report findings (not silently absent).
-    helper_files = {f.path for f in report.findings if f.rule == scanner.RULE_RAW_HELPER}
-    assert {
-        "src/models/ModelHandler.py", "src/render_jobs.py", "src/ui/render/render_failure.py",
-        "src/ui/render/render_jobs.py", "src/ui/use_cases/startup.py",
-        "src/ui/dialogs/queue_properties.py",
-    } <= helper_files, helper_files
-    # The known audit misses are present in the allowlist with reasons, not silently absent.
-    allowed = {(f.rule, f.path, f.subject) for f, _entry in report.allowed_findings}
-    assert (scanner.RULE_MISSING_KEY, "REAL-Video-Enhancer.py",
-            "No videos could be read - {count} refused: {names}") in allowed
-    assert any(rule == scanner.RULE_DOMAIN_RAW for rule, _path, _subject in allowed)
+    baseline = report.allowlist.baseline
+    for (rule, path), allowed in baseline.items():
+        actual = report.baseline_counts.get((rule, path), 0)
+        assert actual <= allowed, f"baseline exceeded for {rule} in {path}: {actual} > {allowed}"
+    for (rule, path), actual in report.baseline_counts.items():
+        allowed = baseline.get((rule, path), 0)
+        assert actual <= allowed, f"baseline exceeded for {rule} in {path}: {actual} > {allowed}"
+    assert sum(report.baseline_counts.values()) <= sum(baseline.values())
+    payload = report.to_dict()
+    for row in payload["baseline_mismatch"]:
+        assert row["actual"] <= row["baseline"], row
+    # Stale allow entries are allowed during the wave interval; wave G restores an empty-stale assertion.
 
 
 def test_repository_cli_check_and_json_report():
@@ -556,10 +529,6 @@ def test_repository_cli_check_and_json_report():
     report = _scan(ROOT)
     payload = report.to_dict()
     assert payload["ok"] is True
-    assert payload["baseline_mismatch"] == []
-    assert payload["stale_allow"] == []
     assert payload["violations"] == []
     assert payload["files_scanned"] == report.files_scanned
-    assert payload["counts_by_rule"]["raw-sink"] > 0
-    assert payload["counts_by_rule"]["raw-helper"] > 0
     json.dumps(payload)

@@ -45,6 +45,10 @@ from sli_ui_toolkit.i18n import (
 )
 
 from ..settings.settings_store import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, validate_language
+from .ru_downloads import RU as _RU_DOWNLOADS
+from .ru_queue import RU as _RU_QUEUE
+from .ru_settings import RU as _RU_SETTINGS
+from .ru_shell import RU as _RU_SHELL
 
 #: The interface languages the app ships. The tuple itself lives in `settings_store` (the settings owner, importable
 #: without PySide6); this is the public name the UI reads.
@@ -428,7 +432,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "scale": "масштаб",
         "by cel": "по целлу",
         "Preset": "Пресет",
-        "Reuse": "Переиспользование",
         "No video loaded. Nothing will run until a stage is on and an input file is chosen.": "Видео не загружено. Ничего не запустится, пока не включён хотя бы один этап и не выбран входной файл.",
         # --- The queue row's status column (`src/ui/queue/queue_rows.py::queue_row_status`) ------------------------------
         # A terminal row puts the time it ran on top and this word underneath (measured 2026-12-08: a stopped row
@@ -439,6 +442,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "Cancelled": "Отменено",
     },
 }
+
+
+def _merge_ru_tables(*tables: dict[str, str]) -> dict[str, str]:
+    """Merge the base RU table and the static domain modules, failing loudly on duplicate keys.
+
+    Each module owns a disjoint slice of the catalogue; a key that appears in two tables would silently overwrite
+    one translation, so a collision raises with the key named instead of picking a winner.
+    """
+    merged: dict[str, str] = {}
+    for table in tables:
+        for key, value in table.items():
+            if key in merged:
+                raise ValueError(f"duplicate RU catalogue key across tables: {key!r}")
+            merged[key] = value
+    return merged
+
+
+TRANSLATIONS["ru"] = _merge_ru_tables(
+    TRANSLATIONS["ru"], _RU_QUEUE, _RU_SHELL, _RU_DOWNLOADS, _RU_SETTINGS
+)
 
 #: The toolkit's loader still runs on every `emit_language_changed` (it rebuilds its own pack cache). This root holds
 #: one empty pack per language, so the loader neither warns nor serves anything: the callable above is the only
