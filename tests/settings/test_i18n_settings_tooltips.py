@@ -242,8 +242,9 @@ def test_a_gpu_row_keeps_its_reason_across_a_switch(language, qapp):
         ncnn = page.ncnn_gpu_id.toolTip()
         pytorch = page.pytorch_gpu_id.toolTip()
         assert "GPU NCNN —" in ncnn and "GPU PyTorch —" in pytorch
-        assert "no GPU" in ncnn, "the reason line must survive the switch (it is state, not a label)"
-        assert "one GPU" in pytorch
+        assert "Этот бэкенд не сообщает о GPU" in ncnn, (
+            "the reason line must survive the switch (it is state, not a label)")
+        assert "Этот бэкенд сообщает об одном GPU (id 0)" in pytorch
         # The labels carry the same document once the glue has reported counts.
         assert page.label_45.toolTip() == ncnn
         assert page.label_43.toolTip() == pytorch

@@ -4,6 +4,7 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QCoreApplication, QEvent, QTimer
 from PySide6.QtWidgets import QApplication, QMainWindow
+from sli_ui_toolkit.i18n import translatable_callback
 from ...constants import PLATFORM
 from ...Util import currentDirectory, open_folder, log
 # `settings.txt` has its own owner since P3 of the seam plan (`src/ui/settings/settings_store.py`). Re-exported because the
@@ -151,11 +152,30 @@ def _same_value(stored: str, shown: str) -> bool:
 # What the Best/Fast switch actually does since 2026-11-18: it selects the precision of the sixteen body
 # convolutions (fp16 engine against the int8 body). The wording is the measurement, not a promise - the
 # picture effect depends on the model and the material, which is exactly what the tooltip says.
-QUALITY_PRESET_TOOLTIP = (
+def _catalogue_key(text: str) -> str:
+    """Mark an English source string as a catalogue key (translated where the tooltip is built/refreshed)."""
+    return text
+
+
+QUALITY_PRESET_TOOLTIP = _catalogue_key(
     "Speed or fidelity.\n"
     "Best quality: full precision, the model's own picture.\n"
     "Fast: about 1.6x faster - 8-bit inner layers, full precision at the ends. Very close to Best; "
     "fine line art can differ once the video is encoded."
+)
+
+#: The reuse switches' tooltip keys (catalogue strings in `ru_settings.py`, translated per build/switch).
+FRAME_REUSE_TOOLTIP_KEY = (
+    "Skip re-upscaling frames that barely changed and reuse the previous result, corrected for "
+    "whatever did change - about 1.9x faster on held animation. The gate still refuses frames it "
+    "cannot certify, so this only decides whether it is allowed to try."
+)
+CEL_REUSE_TOOLTIP_KEY = (
+    "Decide reuse on the drawing instead of on the film: a 3 px low-pass with the scan's sub-pixel "
+    "wobble compensated, and the reused frame is moved by that estimate. On a denoised animation this "
+    "raises the reusable share from ~12% to ~64% at the same acceptance, because a half-pixel wobble "
+    "of a 1-2 px line otherwise reads as a changed cel. It also means grain, dust dots and the scan's "
+    "own jitter are NOT preserved on the reused frames - that is the trade this switch makes."
 )
 
 
@@ -167,9 +187,26 @@ def applyQualityPresetTooltip(comboBox, extra: str = "") -> None:
     label no longer exists on the page, and the old read of it was a `getattr(..., None)` that hid that fact; the
     tooltip now has exactly one subject, the combo box it explains.
     """
-    text = QUALITY_PRESET_TOOLTIP + (f"\n{extra}" if extra else "")
+    text = i18n.translate(QUALITY_PRESET_TOOLTIP) + (f"\n{extra}" if extra else "")
     if comboBox.toolTip() != text:
         comboBox.setToolTip(text)
+
+
+def quality_preset_extra_text(card_available: bool, available: bool, reason: str) -> str:
+    """The availability paragraph appended to the preset tooltip, in the language in force."""
+    if available:
+        return ""
+    if not card_available:
+        if "Triton" in reason:
+            return i18n.translate(
+                "Not offered: the Fast preset needs Triton in the backend Python. "
+                "Install the PyTorch/CUDA dependencies on the Download page."
+            )
+        return i18n.translate(
+            "Not offered on this card: it needs an NVIDIA card whose int8 tensor cores our kernels can "
+            "target (Ampere / RTX 30-series or newer)."
+        )
+    return i18n.trf("Not offered: {reason}.", reason=i18n.translate(reason))
 
 
 def _quality_preset_card_availability(parent) -> tuple[bool, str]:
@@ -258,15 +295,7 @@ def apply_quality_preset_applicability(parent, settings) -> tuple[bool, str]:
         if combo.currentData() != "best":
             best = combo.findData("best")
             combo.setCurrentIndex(0 if best < 0 else best)
-        if not card_available:
-            if "Triton" in reason:
-                extra = ("Not offered: the Fast preset needs Triton in the backend Python. "
-                         "Install the PyTorch/CUDA dependencies on the Download page.")
-            else:
-                extra = ("Not offered on this card: it needs an NVIDIA card whose int8 tensor cores our kernels can "
-                         "target (Ampere / RTX 30-series or newer).")
-        else:
-            extra = f"Not offered: {reason}."
+        extra = quality_preset_extra_text(card_available, False, reason)
         applyQualityPresetTooltip(combo, extra=extra)
     else:
         applyQualityPresetTooltip(combo)
@@ -427,6 +456,31 @@ class SettingsTab:
         self.report_setting_mirror("startup")
         self._sync_encoder_field_muted()
         self._bind_apply()
+        # The language switch restates the reuse and quality-preset tooltips in place (toolkit signal, widget
+        # lifetime); the callable also runs once now so the tooltips match the language in force at build.
+        translatable_callback(self.page_handles.general.frameReuse, self._retranslate_tooltips)
+
+    def _retranslate_tooltips(self, language: str | None = None) -> None:
+        """Restate the quality-preset and reuse tooltips in the language in force without rebuilding rows."""
+        general = getattr(self.page_handles, "general", None)
+        if general is None:
+            return
+        frame_reuse = getattr(general, "frameReuse", None)
+        if frame_reuse is not None:
+            frame_reuse.setToolTip(i18n.translate(FRAME_REUSE_TOOLTIP_KEY))
+        cel_reuse = getattr(general, "celReuse", None)
+        if cel_reuse is not None:
+            cel_reuse.setToolTip(i18n.translate(CEL_REUSE_TOOLTIP_KEY))
+        combo = getattr(general, "qualityPresetComboBox", None)
+        if combo is None:
+            return
+        state = getattr(self.parent, "_quality_preset_applicability_state", None)
+        if state is not None and len(state) == 4:
+            available, reason, card_available, _removed = state
+            extra = quality_preset_extra_text(card_available, available, reason)
+            applyQualityPresetTooltip(combo, extra=extra)
+        else:
+            applyQualityPresetTooltip(combo)
 
     def _render_settings_page(self):
         """The Render Settings tab's owner object (`RenderSettingsPage`), which owns the two GPU-id rows.
@@ -1371,17 +1425,9 @@ class SettingsTab:
         self._apply_encoder_applicability()
         # The two boxes' stored values are restored by `connectSettingText` (one restore, one owner); here they get
         # their behaviour.
-        self.page_handles.general.frameReuse.setToolTip(
-            "Skip re-upscaling frames that barely changed and reuse the previous result, corrected for "
-            "whatever did change - about 1.9x faster on held animation. The gate still refuses frames it "
-            "cannot certify, so this only decides whether it is allowed to try.")
+        self.page_handles.general.frameReuse.setToolTip(i18n.translate(FRAME_REUSE_TOOLTIP_KEY))
         self.page_handles.general.frameReuse.stateChanged.connect(self.onFrameReuseToggled)
-        self.page_handles.general.celReuse.setToolTip(
-            "Decide reuse on the drawing instead of on the film: a 3 px low-pass with the scan's sub-pixel "
-            "wobble compensated, and the reused frame is moved by that estimate. On a denoised animation this "
-            "raises the reusable share from ~12% to ~64% at the same acceptance, because a half-pixel wobble "
-            "of a 1-2 px line otherwise reads as a changed cel. It also means grain, dust dots and the scan's "
-            "own jitter are NOT preserved on the reused frames - that is the trade this switch makes.")
+        self.page_handles.general.celReuse.setToolTip(i18n.translate(CEL_REUSE_TOOLTIP_KEY))
         # A MODE inside reuse: the box is disabled while the parent is off, and its value is pending like every other
         # row. The parent's return is not a request for the cel mode (`apply_reuse_child_gate` owns the widget rule).
         self.page_handles.general.inputFileText.textChanged.connect(

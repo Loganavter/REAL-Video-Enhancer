@@ -55,6 +55,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QLabel, QRhiWidget
 
+from sli_ui_toolkit.i18n import translatable_callback
 from sli_ui_toolkit.theme import ThemeManager
 from sli_ui_toolkit.managers import scaled_px
 
@@ -301,6 +302,8 @@ class VideoPreviewSurface(QRhiWidget):
         # The compare's seam/divider resolve their tokens at paint time (`strip_colours` in `_compare_boundary_rects`),
         # so a theme flip must repaint the pane.
         ThemeManager.get_instance().theme_changed.connect(self._on_theme_changed)
+        # The ORIGINAL plate is a visible word: a language switch restates it in place while it is shown.
+        translatable_callback(self, self._retranslate_badge)
 
     def setAutoFillBackground(self, enabled: bool) -> None:  # noqa: N802 - Qt spelling
         """A no-op, on purpose.
@@ -1377,6 +1380,10 @@ class VideoPreviewSurface(QRhiWidget):
         """The compare plate: the shared plate recipe, the app's caption type."""
         self._original_badge.setStyleSheet(self._plate_sheet("previewOriginalBadge"))
         self._apply_plate_font(self._original_badge)
+
+    def _retranslate_badge(self, language: str | None = None) -> None:
+        """Restate the visible ORIGINAL plate in the language in force without touching the pane's state."""
+        self._update_original_badge()
 
     def _update_original_badge(self, moment: float | None = None) -> None:
         """THE one writer of the badge's state - the compare flag, the picture in hand and the moment decide.
