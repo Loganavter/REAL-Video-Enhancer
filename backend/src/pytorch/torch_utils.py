@@ -3,13 +3,62 @@ import torch.nn.functional as F
 import sys
 import threading
 
-from ..utils.util import log, CudaChecker
+from ..utils.util import log, log_error, CudaChecker
 HAS_PYTORCH_CUDA = CudaChecker().HAS_PYTORCH_CUDA
 
 # Device/precision queries need torch only. Constructing BackendDetect probes TensorRT/torchvision/
 # ncnn (~1 s on the startup path), so it is built on first use, not at torch_utils import time.
+# handle_device/handle_precision deliberately use the torch-only helpers below and never touch
+# BackendDetect: only an explicit backendDetect/_backend_detect request pays its runtime imports.
 _backend_detect_instance = None
 _backend_detect_lock = threading.Lock()
+
+
+def _torch_pytorch_device():
+    """Mirror of BackendDetect.__get_pytorch_device(), using the already-imported torch only."""
+    version = getattr(torch, "__version__", "") or ""
+    if "cu" in version:
+        return "cuda"
+    if "rocm" in version:
+        return "rocm"
+    xpu = getattr(torch, "xpu", None)
+    if xpu is not None and xpu.is_available():
+        return "xpu"
+    mps = getattr(getattr(torch, "backends", None), "mps", None)
+    if mps is not None and mps.is_available():
+        return "mps"
+    return "CPU"
+
+
+def _torch_gpu_labels():
+    """Mirror of BackendDetect.get_gpus_torch() without importing torchvision/ncnn."""
+    pytorch_device = _torch_pytorch_device()
+    if pytorch_device == "CPU":
+        return pytorch_device  # old BackendDetect quirk: returns the string, not a list
+    if pytorch_device.lower() == "mps":
+        return [{"index": 0, "name": "Apple MPS"}]
+    torch_cmd = torch.cuda if pytorch_device in ("cuda", "rocm") else getattr(torch, "xpu")
+    devices = []
+    if torch_cmd.is_available():
+        for dev_index in range(torch_cmd.device_count()):
+            props = torch_cmd.get_device_properties(dev_index)
+            devices.append(props.name)
+    if not devices:
+        devices.append("CPU")
+    return devices
+
+
+def _torch_half_precision_available():
+    """Mirror of BackendDetect.get_half_precision() with torch only."""
+    pytorch_device = _torch_pytorch_device()
+    try:
+        torch.tensor([1.0], dtype=torch.float16).to(
+            device="cuda" if pytorch_device == "rocm" else pytorch_device
+        )
+        return True
+    except Exception as e:
+        log_error(str(e))
+        return False
 
 
 def _backend_detect():
@@ -205,15 +254,15 @@ class TorchUtils:
         else:
             torchdevice = torch.device(device)
     
-        device = _backend_detect().get_gpus_torch()[gpu_id]
-        print("Using Device: " + str(device), file=sys.stderr)
+        device_label = _torch_gpu_labels()[gpu_id]
+        print("Using Device: " + str(device_label), file=sys.stderr)
         return torchdevice
 
     @staticmethod
     def handle_precision(precision) -> torch.dtype:
         log(f"Handling precision: {precision}")
         if precision == "auto":
-            return torch.float16 if _backend_detect().get_half_precision() else torch.float32
+            return torch.float16 if _torch_half_precision_available() else torch.float32
         if precision == "float32":
             return torch.float32
         if precision == "float16":
