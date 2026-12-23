@@ -243,6 +243,54 @@ def _catalogue_path(root: Path) -> Path:
     return root / "src" / "ui" / "text" / "i18n.py"
 
 
+#: Static RU catalogue domain modules merged after the base literal, in deterministic order. Missing files are
+#: tolerated (synthetic scanner fixtures only create i18n.py); an existing file must expose a literal ``RU`` dict.
+_RU_DOMAIN_MODULES = (
+    "src/ui/text/ru_queue.py",
+    "src/ui/text/ru_shell.py",
+    "src/ui/text/ru_downloads.py",
+    "src/ui/text/ru_settings.py",
+)
+
+
+def _merge_ru_module(root: Path, rel_path: str, catalogue: Catalogue) -> None:
+    """AST-parse one domain module's ``RU`` dict into ``catalogue`` (fail closed on a malformed literal)."""
+    path = root / rel_path
+    if not path.is_file():
+        return
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except (OSError, SyntaxError) as exc:
+        raise ScanError(f"cannot parse RU catalogue module {rel_path}: {exc}") from exc
+    ru_node = None
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            if any(isinstance(t, ast.Name) and t.id == "RU" for t in node.targets):
+                ru_node = node.value
+                break
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "RU":
+            ru_node = node.value
+            break
+    if not isinstance(ru_node, ast.Dict):
+        raise ScanError(f"RU table not found in {rel_path}")
+    for k_node, v_node in zip(ru_node.keys, ru_node.values):
+        if not (isinstance(k_node, ast.Constant) and isinstance(k_node.value, str)):
+            line = getattr(k_node if k_node is not None else v_node, "lineno", 1)
+            raise ScanError(f"{rel_path}:{line}: RU table key must be a string literal")
+        key = k_node.value
+        try:
+            value = ast.literal_eval(v_node)
+        except Exception as exc:
+            raise ScanError(f"{rel_path}:{k_node.lineno}: non-literal RU value for {key!r}") from exc
+        if not isinstance(value, str):
+            raise ScanError(f"{rel_path}:{k_node.lineno}: RU value for {key!r} must be a string literal")
+        if key in catalogue.key_lines:
+            catalogue.duplicates.append((key, k_node.lineno, catalogue.key_lines[key]))
+        else:
+            catalogue.key_lines[key] = k_node.lineno
+        catalogue.keys[key] = value
+
+
 def load_catalogue(root: Path) -> Catalogue:
     path = _catalogue_path(root)
     if not path.is_file():
@@ -282,6 +330,8 @@ def load_catalogue(root: Path) -> Catalogue:
             continue
         if isinstance(value, str):
             catalogue.keys[key] = value
+    for rel_path in _RU_DOMAIN_MODULES:
+        _merge_ru_module(root, rel_path, catalogue)
     return catalogue
 
 
