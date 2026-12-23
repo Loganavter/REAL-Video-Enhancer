@@ -180,5 +180,5 @@ if __name__ == "__main__":
     DownloadProgressPopup(
         link="https://github.com/TNTwise/Rife-Vulkan-Models/releases/download/models/ffmpeg",
         downloadLocation="ffmpeg",
-        title="Downloading Python",
+        title="Downloading Python",  # i18n-ok: demo-only example in __main__, not production UI
     )
