@@ -1,5 +1,4 @@
 import torch
-from torchvision.transforms.functional import normalize as tv_normalize
 from typing_extensions import override
 
 from ...util import KeyCondition, get_seq_len
@@ -11,6 +10,12 @@ from ...__helpers.model_descriptor import (
     StateDict,
 )
 from .__arch.restoreformer_arch import RestoreFormer
+
+
+def _tv_normalize(x, mean, std):
+    """Import torchvision's normalize lazily (only RestoreFormer's call path needs it)."""
+    from torchvision.transforms.functional import normalize
+    return normalize(x, mean, std)
 
 
 class RestoreFormerArch(Architecture[RestoreFormer]):
@@ -83,7 +88,7 @@ class RestoreFormerArch(Architecture[RestoreFormer]):
         )
 
         def call(model: RestoreFormer, x: torch.Tensor) -> torch.Tensor:
-            x = tv_normalize(x, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5])
+            x = _tv_normalize(x, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5])
             result = model(x)[0]
             return (result + 1) / 2
 
