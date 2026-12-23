@@ -132,9 +132,14 @@ INFO_BAR_HEIGHT_PX = 6
 #: `INFO_QUEUE_ROWS * row_height` and the fifth row scrolls inside it.
 INFO_QUEUE_ROWS = 4
 
+def _catalogue_key(text: str) -> str:
+    """Mark an English source string as a catalogue key (translated where the tooltip/text is built)."""
+    return text
+
+
 #: The card's two sentences, as catalogue KEYS (translated at build/retranslate time, never stored translated).
 INFO_QUEUE_EMPTY = "The render queue is empty."
-INFO_QUEUE_PIN_TOOLTIP = "Open the Render Queue tab"
+INFO_QUEUE_PIN_TOOLTIP = _catalogue_key("Open the Render Queue tab")
 
 #: The card's action is a normal text button ("all"), not a 16 px map-pin icon (measured 2026-12-01). Its height is the
 #: app's shared control height (`ROW_HEIGHT_PX` == `COMBO_HEIGHT_PX`), and its width comes from its text via
@@ -3390,3 +3395,7 @@ class GeneralSettingsPage:
         # The custom-model captions are new words in a new font width: whether the two fit one line is a measurement,
         # so it is taken again here instead of being frozen from the language the card was built in.
         self._reflow_custom_model_row()
+        # Cross-wave seam (wave Q): the process page owns the model combos and refreshes them after this pass.
+        hook = getattr(self, "_retranslate_models", None)
+        if callable(hook):
+            hook()

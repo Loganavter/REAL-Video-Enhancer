@@ -71,11 +71,13 @@ def speed_tooltip(codec: str) -> str:
     if found is None or not catalog.has_speed(codec):
         return _with_speed_note(
             document,
-            "This encoder has no speed control: there is no speed option to choose for it.")
+            i18n.translate(
+                "This encoder has no speed control: there is no speed option to choose for it."))
     if found.option == "-cpu-used":
         return _with_speed_note(
             document,
-            "libvpx-vp9 has no -preset: its speed is -cpu-used 0..8, where 8 is the fastest.")
+            i18n.translate(
+                "libvpx-vp9 has no -preset: its speed is -cpu-used 0..8, where 8 is the fastest."))
     return document
 
 
@@ -159,7 +161,9 @@ def tune_tooltip(codec: str) -> str:
     )
     if not catalog.has_tune(codec):
         return _with_speed_note(
-            document, "This encoder has no tune option: there is no tune to choose for it.")
+            document,
+            i18n.translate(
+                "This encoder has no tune option: there is no tune to choose for it."))
     return document
 
 
@@ -174,7 +178,12 @@ def populate_video_tune(tune_combo, encoder_combo, stored_value=None) -> str:
     codec = encoder_codec(encoder_combo)
     rows = catalog.tune_options(codec)
     no_tune = not rows
-    wanted = [(QCoreApplication.translate("MainWindow", NO_SPEED_LABEL, None), "")] if no_tune else list(rows)
+    wanted = [
+        (QCoreApplication.translate("MainWindow", NO_SPEED_LABEL, None), "")
+    ] if no_tune else [
+        (QCoreApplication.translate("MainWindow", label, None), value)
+        for label, value in rows
+    ]
     current = [(tune_combo.itemText(index), tune_combo.itemData(index)) for index in range(tune_combo.count())]
     chosen = catalog.coerce_tune(codec, stored_value)
     if current == wanted and tune_combo.isEnabled() == (not no_tune):

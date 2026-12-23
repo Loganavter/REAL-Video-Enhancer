@@ -66,18 +66,24 @@ def _gpu_tooltip(backend: str, count: int) -> str:
     so the count decides it. Both the build-time pass and `apply_gpu_counts` go through here, which is why a language
     switch keeps whatever reason the row is showing instead of falling back to the "choose an id" text.
     """
-    title = f"{backend} GPU ID -"
+    title = i18n.trf("{backend} GPU ID -", backend=backend)
     if count == 0:
-        return i18n.tooltip(
-            title,
-            f"This backend reports no GPU: {backend} was not detected, so there is no id to choose.",
+        line = i18n.trf(
+            "This backend reports no GPU: {backend} was not detected, so there is no id to choose.",
+            backend=backend,
         )
-    if count == 1:
-        return i18n.tooltip(
-            title,
-            f"This backend reports one GPU (id 0): there is nothing to choose.",
-        )
-    return i18n.tooltip(title, f"Sets what GPU is used for {backend}")
+    elif count == 1:
+        line = i18n.trf("This backend reports one GPU (id 0): there is nothing to choose.")
+    else:
+        line = i18n.trf("Sets what GPU is used for {backend}", backend=backend)
+    # Assemble the catalogue-part document `i18n.tooltip` builds: the parts are already translated and
+    # filled by `i18n.trf`, so handing them to `tooltip` again would look up the formatted sentence as a key.
+    return (
+        "<html><head/><body>"
+        + i18n._TOOLTIP_TITLE.format(i18n._rich(title))
+        + i18n._TOOLTIP_LINE.format(i18n._rich(line))
+        + "</body></html>"
+    )
 
 
 def _detect_tensorrt_flavors():
