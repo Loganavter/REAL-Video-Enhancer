@@ -8,7 +8,8 @@ render then also unloaded and reloaded its already-loaded upscale option for no 
 These tests pin each piece without needing torch/cupy/ncnn or a GPU:
 
 * `CudaChecker.HAS_SYSTEM_CUDA` stays lazy and cached while `HAS_PYTORCH_CUDA` stays eager;
-* `torch_utils` imports/constructs no `BackendDetect` until device/precision use, caching one;
+* `torch_utils` imports/constructs no `BackendDetect` until `backendDetect`/`_backend_detect`
+  is explicitly requested; `handle_device`/`handle_precision("auto")` are torch-only;
 * startup modules and spandrel architectures import with torchvision/cupy/ncnn blocked;
 * the lazy torchvision helpers resolve only when their call path runs;
 * `RenderVideo` unloads/reloads the upscale option only when another model must build.
@@ -298,6 +299,130 @@ def test_torch_utils_import_does_not_construct_backend_detect():
         """
     )
     assert "TORCH_UTILS_LAZY_OK" in proc.stdout
+
+
+def test_handle_device_and_precision_auto_are_torch_only():
+    proc = _run_probe(
+        """
+        import importlib, sys, types
+        tu = importlib.import_module("src.pytorch.torch_utils")
+        blocked = install_forbidden_blocker()
+
+        class _BackendDetectBlocker:
+            def find_spec(self, fullname, path=None, target=None):
+                if fullname in (
+                    "src.utils.backend_detect", "backend.src.utils.backend_detect",
+                ):
+                    blocked.append(fullname)
+                    raise AssertionError(f"backend_detect imported: {fullname}")
+                return None
+
+        blocker = _BackendDetectBlocker()
+        sys.meta_path.insert(0, blocker)
+        try:
+            assert tu.TorchUtils.handle_device("cpu", 0) is not None
+            assert tu.TorchUtils.handle_precision("auto") is not None
+            assert tu._backend_detect_instance is None, (
+                "handle_device/handle_precision constructed BackendDetect"
+            )
+            assert "src.utils.backend_detect" not in sys.modules
+            assert "backendDetect" not in vars(tu)
+            assert not blocked, f"blocked imports requested: {blocked}"
+        finally:
+            sys.meta_path[:] = [f for f in sys.meta_path if f is not blocker]
+
+        constructed = []
+        class _FakeBackendDetect:
+            def __init__(self, *args, **kwargs):
+                constructed.append((args, kwargs))
+
+        fake_mod = types.ModuleType("src.utils.backend_detect")
+        fake_mod.BackendDetect = _FakeBackendDetect
+        sys.modules["src.utils.backend_detect"] = fake_mod
+
+        first = tu._backend_detect()
+        second = tu._backend_detect()
+        assert first is second
+        assert len(constructed) == 1
+        assert constructed[0][1] == {"probe_tensorrt": False}
+        assert getattr(tu, "backendDetect") is first
+
+        sentinel = object()
+        tu.backendDetect = sentinel
+        assert vars(tu)["backendDetect"] is sentinel
+        assert getattr(tu, "backendDetect") is sentinel
+        del tu.backendDetect
+        assert getattr(tu, "backendDetect") is first
+        print("TORCH_ONLY_DEVICE_PRECISION_OK")
+        """
+    )
+    assert "TORCH_ONLY_DEVICE_PRECISION_OK" in proc.stdout
+
+
+def test_handle_device_and_precision_auto_mirror_torch_semantics():
+    proc = _run_probe(
+        """
+        import importlib, sys, types
+
+        _torch.__version__ = "2.9.0+cu128"
+        _torch.cuda = _FakeModule("torch.cuda")
+        _torch.cuda.is_available = lambda: True
+        _torch.cuda.device_count = lambda: 2
+        _props = [types.SimpleNamespace(name="FakeRTX"), types.SimpleNamespace(name="FakeRTX2")]
+        _torch.cuda.get_device_properties = lambda index: _props[index]
+        _torch.device = lambda *args: ("torch.device",) + args
+        _torch.float16 = "FLOAT16"
+        _torch.float32 = "FLOAT32"
+        _torch.bfloat16 = "BFLOAT16"
+
+        half_calls = []
+        class _FakeTensor:
+            def __init__(self, fail):
+                self.fail = fail
+            def to(self, device=None):
+                half_calls.append(device)
+                if self.fail:
+                    raise RuntimeError("half probe boom")
+                return self
+
+        state = {"fail": False}
+        _torch.tensor = lambda data, dtype=None: _FakeTensor(state["fail"])
+
+        tu = importlib.import_module("src.pytorch.torch_utils")
+
+        assert tu.TorchUtils.handle_device("cuda", 0) == ("torch.device", "cuda", 0)
+        assert tu.TorchUtils.handle_device("cuda", 1) == ("torch.device", "cuda", 1)
+        assert tu.TorchUtils.handle_device("auto", 0) == ("torch.device", "cuda", 0)
+        assert tu.TorchUtils.handle_device("cpu", 0) == ("torch.device", "cpu")
+
+        assert tu.TorchUtils.handle_precision("auto") == "FLOAT16"
+        assert half_calls[-1] == "cuda"
+        state["fail"] = True
+        assert tu.TorchUtils.handle_precision("auto") == "FLOAT32"
+        assert tu.TorchUtils.handle_precision("float16") == "FLOAT16"
+        assert tu.TorchUtils.handle_precision("float32") == "FLOAT32"
+        assert tu.TorchUtils.handle_precision("bfloat16") == "BFLOAT16"
+        assert tu.TorchUtils.handle_precision("unknown") == "FLOAT32"
+
+        # rocm probes half precision on "cuda"
+        _torch.__version__ = "2.9.0+rocm"
+        state["fail"] = False
+        assert tu.TorchUtils.handle_precision("auto") == "FLOAT16"
+        assert half_calls[-1] == "cuda"
+
+        # CPU-only torch: auto picks cpu and the old BackendDetect label quirk stays ("CPU"[0])
+        _torch.__version__ = "2.9.0+cpu"
+        _torch.cuda.is_available = lambda: False
+        assert tu.TorchUtils.handle_device("auto", 0) == ("torch.device", "cpu")
+        assert tu._backend_detect_instance is None
+        print("HANDLE_DEVICE_PRECISION_BEHAVIOR_OK")
+        """
+    )
+    assert "HANDLE_DEVICE_PRECISION_BEHAVIOR_OK" in proc.stdout
+    assert "Using Device: FakeRTX" in proc.stderr
+    assert "Using Device: FakeRTX2" in proc.stderr
+    assert "Using Device: C" in proc.stderr
+    assert "half probe boom" in proc.stderr
 
 
 # --- startup import probe: no torchvision/cupy/ncnn on the import path -----------------------------

@@ -205,7 +205,8 @@ class BackendDetect:
                 and normalize_flavor(preflight) == FLAVOR_AUTO
                 and pin == FLAVOR_AUTO
             ):
-                # torch_utils constructs BackendDetect() at import time. Re-resolving
+                # torch_utils only constructs BackendDetect when backendDetect/_backend_detect is
+                # explicitly requested (not for handle_device/handle_precision). Re-resolving
                 # auto there would replace the process flavor the backend bootstrapped
                 # from --preflight fast/best before any runtime import.
                 decision = active
