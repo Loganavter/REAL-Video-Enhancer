@@ -143,8 +143,36 @@ def _split_field(line: str) -> tuple[str, str] | None:
     return label.strip(), value.strip()
 
 
-def _format_yes_no(value) -> str:
-    return "Yes" if str(value).strip().lower() == "true" else "No"
+# The report's English source strings live as module constants so the registered helper functions carry no raw prose
+# literals of their own; callers pass `i18n.translate`/`i18n.trf` (default: identity/English, keeping this module
+# importable without Qt).
+_REPORT_SYSTEM_HEADING = "System Information:"
+_REPORT_SOFTWARE_HEADING = "Software Information:"
+_REPORT_OS_TEMPLATE = "  OS: {os_info}"
+_REPORT_CPU_TEMPLATE = "  CPU: {cpu_info}"
+_REPORT_GPU_NONE = "  GPU: Not detected"
+_REPORT_GPU_TEMPLATE = "  GPU: {gpu}"
+_REPORT_GPU_INDEXED_TEMPLATE = "  GPU {index}: {name}"
+_REPORT_RAM_TEMPLATE = "  RAM: {ram_info}"
+_REPORT_APP_VERSION_TEMPLATE = "  REAL Video Enhancer: {app_version}"
+_REPORT_PYTHON_TEMPLATE = "  Python: {python_version}"
+_REPORT_LOCAL_BACKEND_TEMPLATE = "  Local backend: {value}"
+_REPORT_WORKING_DIR_TEMPLATE = "  Working directory: {working_directory}"
+_REPORT_RVE_BACKEND_TEMPLATE = "  RVE Backend: {version}"
+_REPORT_TENSORRT_TEMPLATE = "  TensorRT: {tensorrt}"
+_REPORT_TORCH_TENSORRT_TEMPLATE = "  Torch-TensorRT: {torch_tensorrt}"
+_REPORT_TENSORRT_FLAVORS_TEMPLATE = "  TensorRT flavors: {flavors}"
+_REPORT_PYTORCH_TEMPLATE = "  PyTorch: {pytorch}"
+_REPORT_NCNN_TEMPLATE = "  NCNN: {ncnn}"
+_REPORT_FP16_SUPPORT_TEMPLATE = "  FP16 support: {value}"
+_REPORT_BACKENDS_TEMPLATE = "  Backends: {backends}"
+_REPORT_YES = "Yes"
+_REPORT_NO = "No"
+
+
+def _format_yes_no(value, tr: Callable[[str], str] | None = None) -> str:
+    tr = tr or (lambda text: text)
+    return tr(_REPORT_YES) if str(value).strip().lower() == "true" else tr(_REPORT_NO)
 
 
 def _format_flavor_list(raw: str) -> str:
@@ -200,6 +228,8 @@ def format_system_report(
     local_backend: bool,
     working_directory: str,
     backend_output: str,
+    tr: Callable[[str], str] | None = None,
+    trf: Callable[..., str] | None = None,
 ) -> str:
     """The Home page's System Information document: hardware facts first, then software/runtime.
 
@@ -207,24 +237,38 @@ def format_system_report(
     repeated under Software. Disk free space is deliberately absent: it changes constantly and says nothing
     about whether this machine can run the app. Booleans read Yes/No, the backend list is humanised, and
     redundant TensorRT availability flags collapse into the selected version/flavor.
+
+    `tr` / `trf` are the injected translation seams (`i18n.translate` / `i18n.trf` at the UI boundary). The defaults
+    are identity/English so this module stays importable without Qt and produces byte-identical English output.
     """
-    lines = ["System Information:", f"  OS: {os_info}", f"  CPU: {cpu_info}"]
+    tr = tr or (lambda text: text)
+    if trf is None:
+        def trf(template: str, **fields) -> str:
+            rendered = tr(template)
+            return rendered.format(**fields) if fields else rendered
+
+    lines = [
+        tr(_REPORT_SYSTEM_HEADING),
+        trf(_REPORT_OS_TEMPLATE, os_info=os_info),
+        trf(_REPORT_CPU_TEMPLATE, cpu_info=cpu_info),
+    ]
     gpus = _gpu_names(backend_output)
     if not gpus:
-        lines.append("  GPU: Not detected")
+        lines.append(tr(_REPORT_GPU_NONE))
     elif len(gpus) == 1:
-        lines.append(f"  GPU: {gpus[0]}")
+        lines.append(trf(_REPORT_GPU_TEMPLATE, gpu=gpus[0]))
     else:
-        lines.extend(f"  GPU {index}: {name}" for index, name in enumerate(gpus))
-    lines.append(f"  RAM: {ram_info}")
+        lines.extend(trf(_REPORT_GPU_INDEXED_TEMPLATE, index=index, name=name)
+                     for index, name in enumerate(gpus))
+    lines.append(trf(_REPORT_RAM_TEMPLATE, ram_info=ram_info))
 
     lines.extend([
         "",
-        "Software Information:",
-        f"  REAL Video Enhancer: {app_version}",
-        f"  Python: {python_version}",
-        f"  Local backend: {'Yes' if local_backend else 'No'}",
-        f"  Working directory: {working_directory}",
+        tr(_REPORT_SOFTWARE_HEADING),
+        trf(_REPORT_APP_VERSION_TEMPLATE, app_version=app_version),
+        trf(_REPORT_PYTHON_TEMPLATE, python_version=python_version),
+        trf(_REPORT_LOCAL_BACKEND_TEMPLATE, value=_format_yes_no(local_backend, tr=tr)),
+        trf(_REPORT_WORKING_DIR_TEMPLATE, working_directory=working_directory),
     ])
 
     fields: dict[str, str] = {}
@@ -263,24 +307,26 @@ def format_system_report(
             extras.append(raw.strip())
 
     if fields.get("rve_backend"):
-        lines.append(f"  RVE Backend: {fields['rve_backend']}")
+        lines.append(trf(_REPORT_RVE_BACKEND_TEMPLATE, version=fields["rve_backend"]))
     if fields.get("tensorrt"):
         tensorrt = fields["tensorrt"]
         if fields.get("tensorrt_flavor"):
             tensorrt += f" ({fields['tensorrt_flavor']})"
-        lines.append(f"  TensorRT: {tensorrt}")
+        lines.append(trf(_REPORT_TENSORRT_TEMPLATE, tensorrt=tensorrt))
     if fields.get("torch_tensorrt"):
-        lines.append(f"  Torch-TensorRT: {fields['torch_tensorrt']}")
+        lines.append(trf(_REPORT_TORCH_TENSORRT_TEMPLATE, torch_tensorrt=fields["torch_tensorrt"]))
     if fields.get("tensorrt_flavors"):
-        lines.append(f"  TensorRT flavors: {_format_flavor_list(fields['tensorrt_flavors'])}")
+        lines.append(trf(_REPORT_TENSORRT_FLAVORS_TEMPLATE,
+                         flavors=_format_flavor_list(fields["tensorrt_flavors"])))
     if fields.get("pytorch"):
-        lines.append(f"  PyTorch: {fields['pytorch']}")
+        lines.append(trf(_REPORT_PYTORCH_TEMPLATE, pytorch=fields["pytorch"]))
     if fields.get("ncnn"):
-        lines.append(f"  NCNN: {fields['ncnn']}")
+        lines.append(trf(_REPORT_NCNN_TEMPLATE, ncnn=fields["ncnn"]))
     if fields.get("fp16"):
-        lines.append(f"  FP16 support: {_format_yes_no(fields['fp16'])}")
+        lines.append(trf(_REPORT_FP16_SUPPORT_TEMPLATE,
+                         value=_format_yes_no(fields["fp16"], tr=tr)))
     if fields.get("backends"):
-        lines.append(f"  Backends: {_format_backends(fields['backends'])}")
+        lines.append(trf(_REPORT_BACKENDS_TEMPLATE, backends=_format_backends(fields["backends"])))
     lines.extend(f"  {line}" for line in extras)
     return "\n".join(lines)
 
