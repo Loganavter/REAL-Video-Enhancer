@@ -24,7 +24,7 @@ import subprocess
 import time
 from dataclasses import dataclass
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QCoreApplication, QObject
 
 from ..preview.diagnostics import log
 from ..constants import PLATFORM
@@ -570,13 +570,13 @@ class RenderJobController(QObject):
                     frames = self._host_field("currentFrame", None)
                 if isinstance(frames, int) and frames < int(expected_frames):
                     ok = False
-                    render_failure = f"renderer stopped after {frames} of {int(expected_frames)} frames"
+                    render_failure = _trf("renderer stopped after {frames} of {expected} frames", frames=frames, expected=int(expected_frames))
                     host.setStatus("Failed")
             if not ok and not stopped and not render_failure:
                 # The MEANING of the code, not the number: `-15` is "killed by SIGTERM (stopped from outside - on this
                 # machine that is usually the memory killer)", and the backend's own last error line follows it.
                 render_failure = describe_exit(code, self._host_field("_backend_reason")
-                                               or self._host_field("_backend_last_error"))
+                                               or self._host_field("_backend_last_error"), tr=_tr, trf=_trf)
                 host.setStatus("Failed")
             if not ok and not stopped:
                 # Whatever the exit code, the row's hover line and the popup both read this: the
@@ -640,9 +640,9 @@ class RenderJobController(QObject):
             # WHAT, not "check the logs": the sentence names the exit code's meaning (a signal death says which signal
             # and the usual cause) and carries the backend's own last error line. Measured on the user's own failure
             # (2026-11-27): `-15` was the system's memory killer, and nothing on screen said so.
-            host.notify_failure("Rendering failed: " + describe_failure(
+            host.notify_failure(_tr("Rendering failed: ") + describe_failure(
                 self.return_codes, self._host_field("_render_failures", ()),
-                self._host_field("_backend_reason", "") or self._host_field("_backend_last_error", "")))
+                self._host_field("_backend_reason", "") or self._host_field("_backend_last_error", ""), tr=_tr, trf=_trf))
         # The row goes back to its idle state: start usable, the cancel pair visible but disabled.
         host._set_render_controls("idle")
         host.page_handles.general.outputFileText.setEnabled(True)
@@ -795,3 +795,21 @@ class RenderJobController(QObject):
             # Nothing is asked when the block is absent, the process is gone or the clip length is unknown - the
             # request says so and leaves the seek slot alone.
             host._request_display_seek(0.0, hold=True)
+
+
+
+def _tr(key: str) -> str:
+    """Translate one catalogue key through the installed Qt translator (no upward import from src.ui)."""
+    return QCoreApplication.translate("MainWindow", key)
+
+
+def _trf(template: str, **fields) -> str:
+    """Translate a template and fill its fields; a missing key falls back to the English template."""
+    translated = _tr(template)
+    try:
+        return translated.format(**fields)
+    except (KeyError, IndexError, ValueError):
+        try:
+            return template.format(**fields)
+        except (KeyError, IndexError, ValueError):
+            return template

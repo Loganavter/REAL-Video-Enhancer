@@ -22,18 +22,29 @@ from ...render_jobs import failure_reason, fps_number, fps_text, percentage, sho
 __all__ = ["fps_number", "fps_text", "task_rate", "percentage", "short_duration", "state_text", "failure_reason"]
 
 
-def missing_input(jobs) -> str:
+#: Catalogue keys for `missing_input` (Qt-free: the injectable translator defaults to identity English).
+_KEY_NO_INPUT = "a job has no input file"
+_KEY_MISSING_INPUT = "the input file is missing: {name}"
+
+
+def _identity(text: str, **fields) -> str:
+    return text.format(**fields) if fields else text
+
+
+def missing_input(jobs, *, tr=None, trf=None) -> str:
     """The first job whose input cannot be read, named for the reader - or an empty string when every job has one.
 
     `""` (nothing chosen) and a path that is not a file are both refusals: the backend cannot probe either, and its
     failure reads as a crash. A directory is not a file here either, so a mistyped folder is refused the same way.
     """
+    tr = tr or _identity
+    trf = trf or _identity
     for job in jobs or ():
         path = str(getattr(job, "inputFile", "") or "").strip()
         if not path:
-            return "a job has no input file"
+            return tr(_KEY_NO_INPUT)
         if not pathlib.Path(path).is_file():
-            return f"the input file is missing: {pathlib.Path(path).name}"
+            return trf(_KEY_MISSING_INPUT, name=pathlib.Path(path).name)
     return ""
 
 
@@ -108,13 +119,17 @@ def queue_row_painter(queue):
     return paint
 
 
-def queue_tooltip(queue):
-    """A `TextListWidget` tooltip provider: the job's state line for the row under the cursor."""
+def queue_tooltip(queue, *, tr=None, trf=None):
+    """A `TextListWidget` tooltip provider: the job's state line for the row under the cursor.
+
+    `tr`/`trf` are the injected catalogue translators (the UI passes `i18n.translate`/`i18n.trf`); the default is
+    English identity, so the portable helper stays Qt-free.
+    """
 
     def tip(index: int) -> str:
         jobs = queue.getQueue()
         if not 0 <= int(index) < len(jobs):
             return ""
-        return state_text(getattr(jobs[int(index)], "state", None))
+        return state_text(getattr(jobs[int(index)], "state", None), tr=tr, trf=trf)
 
     return tip
