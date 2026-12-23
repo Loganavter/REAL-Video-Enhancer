@@ -542,13 +542,71 @@ def test_apply_backends_switches_download_and_uninstall_icons(tab_env):
     assert download.downloadTensorRTBtn.visible is True
 
 
-def test_button_state_uses_backend_tokens_for_legacy_installs_too(tab_env):
+def test_button_state_ignores_legacy_backend_tokens_without_managed_roots(tab_env):
     tab, _manager, _popups, _network, _logs = tab_env(status=FakeStatus())
     download = tab.page_handles.download
-    tab.apply_backends(["ncnn", "tensorrt"])
-    assert download.uninstallNCNNBtn.visible is True
-    assert download.uninstallTensorRTBtn.visible is True
+    tab.apply_backends(["ncnn", "tensorrt", "pytorch (cuda)"])
+    assert download.downloadTorchBtn.visible is True
+    assert download.downloadNCNNBtn.visible is True
+    assert download.downloadTensorRTBtn.visible is True
     assert download.uninstallTorchBtn.visible is False
+    assert download.uninstallNCNNBtn.visible is False
+    assert download.uninstallTensorRTBtn.visible is False
+
+
+@pytest.mark.parametrize(
+    ("token", "download_name", "uninstall_name"),
+    [
+        ("pytorch (cuda)", "downloadTorchBtn", "uninstallTorchBtn"),
+        ("ncnn", "downloadNCNNBtn", "uninstallNCNNBtn"),
+        ("tensorrt", "downloadTensorRTBtn", "uninstallTensorRTBtn"),
+    ],
+)
+def test_legacy_token_alone_shows_download_and_hides_uninstall(
+    tab_env, token, download_name, uninstall_name
+):
+    tab, _manager, _popups, _network, _logs = tab_env(status=FakeStatus())
+    download = tab.page_handles.download
+    tab.apply_backends([token])
+    assert getattr(download, download_name).visible is True
+    assert getattr(download, uninstall_name).visible is False
+
+
+def test_installed_flags_require_status_and_ignore_backend_tokens(tab_env):
+    tab, _manager, _popups, _network, _logs = tab_env(status=None)
+    expected = {"torch": False, "ncnn": False, "tensorrt": False}
+    assert tab._installed_flags(["pytorch (cuda)", "ncnn", "tensorrt"], None) == expected
+    assert tab._installed_flags(["pytorch (cuda)", "ncnn", "tensorrt"], FakeStatus()) == expected
+
+
+def test_status_alone_shows_uninstall_even_without_backend_tokens(tab_env):
+    status = FakeStatus(channels=("pytorch-cuda-cu132", "ncnn"), stacks=("trt-standard",))
+    tab, _manager, _popups, _network, _logs = tab_env(status=status)
+    download = tab.page_handles.download
+    tab.apply_backends([])
+    assert download.downloadTorchBtn.visible is False
+    assert download.uninstallTorchBtn.visible is True
+    assert download.downloadNCNNBtn.visible is False
+    assert download.uninstallNCNNBtn.visible is True
+    assert download.downloadTensorRTBtn.visible is False
+    assert download.uninstallTensorRTBtn.visible is True
+
+
+def test_legacy_pytorch_token_cannot_expose_uninstall_popup_path(tab_env):
+    tab, manager, popups, _network, _logs = tab_env(
+        status=FakeStatus(), skip_info_popup=False
+    )
+    download = tab.page_handles.download
+    tab.apply_backends(["pytorch (cuda)"])
+    assert download.downloadTorchBtn.visible is True
+    assert download.uninstallTorchBtn.visible is False
+    assert manager.calls == []
+
+    assert tab.download("torch", False) is False
+    assert manager.calls == []
+    assert popups == [
+        "Uninstall Failed!\nRuntime installation failed\nNo PyTorch runtime is installed."
+    ]
 
 
 # -- manifest stack availability tooltip ----------------------------------------------------------------
