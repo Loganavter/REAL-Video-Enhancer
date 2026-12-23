@@ -132,6 +132,33 @@ def report_borders(width, height, x, y):
     print(format_borders_line(*box), file=sys.stderr, flush=True)
 
 
+def needs_upscale_hot_reload(extra_restoration_models, interpolate_model) -> bool:
+    """Whether the upscale option must be unloaded while the other models build.
+
+    The upscale model is loaded first only to learn its scale; unloading it frees VRAM while the
+    extra-restoration and interpolation models build, and it is reloaded afterwards. A single-upscale
+    render has no other model to make room for, so the unload/reload would just rebuild an engine
+    already loaded in this process.
+    """
+    return bool(extra_restoration_models) or bool(interpolate_model)
+
+
+def maybe_hot_unload_upscale(upscale_option, extra_restoration_models, interpolate_model) -> bool:
+    """Unload the upscale option only when another model is about to build; returns the reload flag."""
+    if not needs_upscale_hot_reload(extra_restoration_models, interpolate_model):
+        return False
+    upscale_option.hotUnload()
+    return True
+
+
+def maybe_hot_reload_upscale(upscale_option, reload_upscale: bool) -> bool:
+    """Reload the upscale option only when it was unloaded for another model."""
+    if not reload_upscale:
+        return False
+    upscale_option.hotReload()
+    return True
+
+
 class Render:
     """
     Subclass of FFmpegRender
@@ -491,10 +518,12 @@ class Render:
         # "This may take a while": the slot says it in the phase byte (the log line is untouched).
         self._write_status(0, phase=PHASE_BUILDING_ENGINE)
         # upscale has to be called first to get the scale of the upscale model
+        _reload_upscale = False
         if upscaleModel:
             _t_model = _perf_counter()
             self.setupUpscale()
-            self.upscaleOption.hotUnload()  # unload model to free up memory for trt enging building
+            _reload_upscale = maybe_hot_unload_upscale(
+                self.upscaleOption, extraRestorationModels, interpolateModel)
             log(f"phase: model load upscale '{os.path.basename(str(self.upscaleModel))}' "
                 f"{(_perf_counter() - _t_model) * 1000.0:.0f} ms")
             log("Using Upscaling Model: " + self.upscaleModel)
@@ -525,8 +554,8 @@ class Render:
                 f"{(_perf_counter() - _t_model) * 1000.0:.0f} ms")
             log("Using Interpolation Model: " + self.interpolateModel)
 
-        if upscaleModel: # load model after interpolation model is loaded, this saves on vram if the user builds 2 separate engines
-            self.upscaleOption.hotReload()
+        if upscaleModel and _reload_upscale: # reload after the other models built (unloaded only for that)
+            maybe_hot_reload_upscale(self.upscaleOption, _reload_upscale)
             log(f"debug: after hotReload option={id(self.upscaleOption)} int8Fit={getattr(self.upscaleOption,'int8Fit','<unset>')}",
                 level=LEVEL_DEBUG)
 

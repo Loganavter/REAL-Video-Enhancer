@@ -2,14 +2,31 @@ import torch
 import torch.nn.functional as F
 import sys
 import threading
-from ..utils.backend_detect import BackendDetect
-# Device/precision queries need torch only. Constructing a full BackendDetect here imported
-# torch_tensorrt/tensorrt at torch_utils import time, which locked --preflight auto to the
-# conservative stack before the model loader could pick a flavor.
-backendDetect = BackendDetect(probe_tensorrt=False)
 
 from ..utils.util import log, CudaChecker
 HAS_PYTORCH_CUDA = CudaChecker().HAS_PYTORCH_CUDA
+
+# Device/precision queries need torch only. Constructing BackendDetect probes TensorRT/torchvision/
+# ncnn (~1 s on the startup path), so it is built on first use, not at torch_utils import time.
+_backend_detect_instance = None
+_backend_detect_lock = threading.Lock()
+
+
+def _backend_detect():
+    global _backend_detect_instance
+    if _backend_detect_instance is None:
+        with _backend_detect_lock:
+            if _backend_detect_instance is None:
+                from ..utils.backend_detect import BackendDetect
+                _backend_detect_instance = BackendDetect(probe_tensorrt=False)
+    return _backend_detect_instance
+
+
+def __getattr__(name):
+    if name == "backendDetect":
+        return _backend_detect()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 import numpy as np
 import os
 
@@ -188,7 +205,7 @@ class TorchUtils:
         else:
             torchdevice = torch.device(device)
     
-        device = backendDetect.get_gpus_torch()[gpu_id]
+        device = _backend_detect().get_gpus_torch()[gpu_id]
         print("Using Device: " + str(device), file=sys.stderr)
         return torchdevice
 
@@ -196,7 +213,7 @@ class TorchUtils:
     def handle_precision(precision) -> torch.dtype:
         log(f"Handling precision: {precision}")
         if precision == "auto":
-            return torch.float16 if backendDetect.get_half_precision() else torch.float32
+            return torch.float16 if _backend_detect().get_half_precision() else torch.float32
         if precision == "float32":
             return torch.float32
         if precision == "float16":

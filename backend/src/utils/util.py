@@ -630,8 +630,17 @@ class subprocess_popen_without_terminal(subprocess.Popen):
 
 class CudaChecker:
     def __init__(self):
-        self.HAS_SYSTEM_CUDA = self.checkForCUDA()
+        # The system CUDA check imports torchvision and cupy (~1 s on the startup path). Keep it on
+        # first access so a render that never asks about system CUDA does not pay for those imports.
+        self._has_system_cuda = None
         self.HAS_PYTORCH_CUDA = self.checkForCUDAPytorch()
+
+    @property
+    def HAS_SYSTEM_CUDA(self) -> bool:
+        if self._has_system_cuda is None:
+            self._has_system_cuda = self.checkForCUDA()
+        return self._has_system_cuda
+
     @staticmethod
     def checkForCUDA() -> bool:
         try:

@@ -10,9 +10,14 @@ Model adapted from advimman's lama project: https://github.com/advimman/lama
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torchvision.transforms.functional import InterpolationMode, rotate
 
 from ....util import store_hyperparameters
+
+
+def _tv_rotate():
+    """Import torchvision's rotate lazily (only this wrapper needs it)."""
+    from torchvision.transforms.functional import InterpolationMode, rotate
+    return InterpolationMode, rotate
 
 
 class LearnableSpatialTransformWrapper(nn.Module):
@@ -37,6 +42,7 @@ class LearnableSpatialTransformWrapper(nn.Module):
             raise ValueError(f"Unexpected input type {type(x)}")
 
     def transform(self, x):
+        InterpolationMode, rotate = _tv_rotate()
         height, width = x.shape[2:]
         pad_h, pad_w = int(height * self.pad_coef), int(width * self.pad_coef)
         x_padded = F.pad(x, [pad_w, pad_w, pad_h, pad_h], mode="reflect")
@@ -47,6 +53,7 @@ class LearnableSpatialTransformWrapper(nn.Module):
         return x_padded_rotated
 
     def inverse_transform(self, y_padded_rotated, orig_x):
+        InterpolationMode, rotate = _tv_rotate()
         height, width = orig_x.shape[2:]
         pad_h, pad_w = int(height * self.pad_coef), int(width * self.pad_coef)
 
