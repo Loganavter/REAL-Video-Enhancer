@@ -1026,6 +1026,9 @@ _MODEL_KINDS = {
 #: Cache of raw-label lookup per display language and of translated model-table views.
 _RAW_LABEL_INDEX: dict[str, dict[str, str]] = {}
 _DISPLAY_MODEL_VIEWS: dict[tuple[int, str], tuple[dict, dict]] = {}
+#: One shared empty table for model kinds a backend does not offer (e.g. directml's missing slots), so repeated
+#: lookups return a stable mapping and never allocate fresh dicts that would turn into cache keys.
+_EMPTY_MODEL_TABLE: dict = {}
 
 
 def display_model_label(label: str) -> str:
@@ -1090,6 +1093,8 @@ def _model_table_for_display(table: dict) -> dict:
     language = i18n.current_language()
     if language == "en":
         return table
+    if not table:
+        return _EMPTY_MODEL_TABLE
     key = (id(table), language)
     entry = _DISPLAY_MODEL_VIEWS.get(key)
     if entry is None:
@@ -1244,10 +1249,10 @@ def getModels(backend:str):
         case "directml":
             interpolateModels = onnxInterpolateModels
             upscaleModels = onnxUpscaleModels
-            deblurModels = {}
-            denoiseModels = {}
-            decompressModels = {}
-            sceneChangeModels = {}
+            deblurModels = _EMPTY_MODEL_TABLE
+            denoiseModels = _EMPTY_MODEL_TABLE
+            decompressModels = _EMPTY_MODEL_TABLE
+            sceneChangeModels = _EMPTY_MODEL_TABLE
         case _:
             RegularQTPopup(
                 i18n.tr("Failed to import any backends!, please try to reinstall the app!")

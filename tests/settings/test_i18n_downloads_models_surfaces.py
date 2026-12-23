@@ -359,6 +359,42 @@ def test_get_model_display_name_is_language_stable_for_displayed_labels(handler_
     assert ModelHandler.getModelDisplayName("2x-Custom-Anime.pth") == "2x-custom-anime.pth"
 
 
+def test_getmodels_directml_empty_tables_do_not_grow_view_cache(handler_env):
+    language, ModelHandler = handler_env
+    language.configure_i18n("ru")
+    size_before = len(ModelHandler._DISPLAY_MODEL_VIEWS)
+
+    first = ModelHandler.getModels("directml")
+    assert len(first) == 6
+    assert first[2] is first[3] is first[4] is first[5] is ModelHandler._EMPTY_MODEL_TABLE
+    size_after_first = len(ModelHandler._DISPLAY_MODEL_VIEWS)
+    assert size_after_first - size_before <= 2, "only the two non-empty onnx tables may enter the view cache"
+    assert not [
+        table for table, _view in ModelHandler._DISPLAY_MODEL_VIEWS.values() if not table
+    ], "empty model tables must not enter the view cache"
+
+    for _ in range(100):
+        again = ModelHandler.getModels("directml")
+        assert len(again) == 6
+        assert again[0] is first[0] and again[1] is first[1]
+        assert again[2] is again[3] is again[4] is again[5] is ModelHandler._EMPTY_MODEL_TABLE
+        assert again[2] is first[2]
+    assert len(ModelHandler._DISPLAY_MODEL_VIEWS) == size_after_first
+
+    # Non-empty backend tables still cache a stable live translated view under RU.
+    pytorch_one = ModelHandler.getModels("pytorch (cuda)")
+    pytorch_two = ModelHandler.getModels("pytorch (cuda)")
+    assert pytorch_one[1] is pytorch_two[1]
+    assert len(pytorch_one) == 6 and pytorch_one[1]
+
+    # English still returns the raw catalogue tables by identity, including the shared empty table.
+    language.configure_i18n("en")
+    en_directml = ModelHandler.getModels("directml")
+    assert len(en_directml) == 6
+    assert en_directml[2] is ModelHandler._EMPTY_MODEL_TABLE
+    assert ModelHandler.getModels("pytorch (cuda)")[1] is ModelHandler.pytorchUpscaleModels
+
+
 def test_getmodels_unknown_backend_popup_is_translated_and_log_stays_raw(handler_env, monkeypatch):
     language, ModelHandler = handler_env
     popups: list[str] = []
