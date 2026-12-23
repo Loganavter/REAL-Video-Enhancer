@@ -72,24 +72,43 @@ def _probe(**overrides):
 
 
 class FakeStatus:
-    def __init__(self, channels=(), stacks=()):
+    def __init__(self, channels=(), stacks=(), legacy_installs=()):
         self.installed_channels = tuple(
             SimpleNamespace(id=channel_id) for channel_id in channels
         )
         self.installed_stacks = tuple(
             SimpleNamespace(id=stack_id) for stack_id in stacks
         )
+        self.legacy_installs = tuple(legacy_installs)
         self._channels = set(channels)
+
+    @property
+    def has_legacy_installs(self):
+        return any(
+            bool(getattr(item, "in_legacy_cleanup", False))
+            for item in self.legacy_installs
+        )
 
     def is_channel_installed(self, channel_id):
         return channel_id in self._channels
 
 
 class FakeManager:
-    def __init__(self, manifest, *, status=None, action=None, events=()):
+    def __init__(
+        self,
+        manifest,
+        *,
+        status=None,
+        action=None,
+        events=(),
+        cleanup_action=None,
+        cleanup_exception=None,
+    ):
         self.manifest = manifest
         self.status_obj = status or FakeStatus()
         self.action = action or RuntimeAction(True, "", "ok")
+        self.cleanup_action = cleanup_action or RuntimeAction(True, "", "ok")
+        self.cleanup_exception = cleanup_exception
         self.events = list(events)
         self.calls: list[tuple] = []
         self.cancelled = 0
@@ -120,8 +139,23 @@ class FakeManager:
         self.calls.append(("uninstall_stack", stack_id))
         return self.action
 
+    def migrate_legacy_cleanup(self, channel_id, *, dry_run=False):
+        self.calls.append(("migrate_legacy_cleanup", channel_id))
+        if self.cleanup_exception is not None:
+            raise self.cleanup_exception
+        return self.cleanup_action
+
     def cancel(self):
         self.cancelled += 1
+
+
+def _legacy_target(name="torch", version="2.15.0", *, in_legacy_cleanup=True):
+    return SimpleNamespace(
+        name=name,
+        version=version,
+        path=f"/site-packages/{name}-{version}.dist-info",
+        in_legacy_cleanup=in_legacy_cleanup,
+    )
 
 
 class FakeButton:
@@ -395,6 +429,130 @@ def test_tensorrt_install_refuses_before_network_when_no_stack_matches(tab_env, 
     assert manager.calls == []
     assert network_calls == []
     assert "Python" in popups[0]
+
+
+# -- explicit legacy cleanup after verified managed installs ----------------------------------------------
+
+
+def test_channel_install_with_cleanup_targets_calls_migration_once(tab_env):
+    status = FakeStatus(
+        legacy_installs=(
+            _legacy_target("torch", "2.15.0"),
+            _legacy_target("numpy", "2.2.2", in_legacy_cleanup=False),
+        )
+    )
+    tab, manager, popups, _network, logs = tab_env(status=status, skip_info_popup=False)
+    assert tab.download("torch", True) is True
+    assert manager.calls == [
+        ("install_channel", "pytorch-cuda-cu132"),
+        ("migrate_legacy_cleanup", "pytorch-cuda-cu132"),
+    ]
+    assert popups == ["Installation Complete"]
+    assert not any("legacy cleanup failed" in line for line in logs)
+
+
+def test_install_recommended_triggers_legacy_cleanup_with_selected_channel(tab_env):
+    status = FakeStatus(legacy_installs=(_legacy_target(),))
+    tab, manager, _popups, _network, _logs = tab_env(status=status)
+    assert tab.installRecommended() is True
+    assert manager.calls == [
+        ("install_channel", "pytorch-cuda-cu132"),
+        ("migrate_legacy_cleanup", "pytorch-cuda-cu132"),
+    ]
+
+
+def test_channel_install_without_cleanup_targets_skips_migration(tab_env):
+    status = FakeStatus(
+        legacy_installs=(_legacy_target("numpy", "2.2.2", in_legacy_cleanup=False),)
+    )
+    tab, manager, _popups, _network, _logs = tab_env(status=status)
+    assert tab.download("torch", True) is True
+    assert manager.calls == [("install_channel", "pytorch-cuda-cu132")]
+
+
+def test_failed_install_skips_legacy_cleanup(tab_env):
+    status = FakeStatus(legacy_installs=(_legacy_target(),))
+    action = RuntimeAction(False, "installation_error", "install failed")
+    manager = FakeManager(_manifest(), status=status, action=action)
+    tab, manager, popups, _network, _logs = tab_env(manager=manager)
+    assert tab.download("torch", True) is False
+    assert manager.calls == [("install_channel", "pytorch-cuda-cu132")]
+    assert len(popups) == 1
+
+
+def test_cleanup_failure_is_logged_and_install_still_succeeds(tab_env):
+    status = FakeStatus(legacy_installs=(_legacy_target(),))
+    cleanup_action = RuntimeAction(False, "installation_error", "cleanup refused")
+    manager = FakeManager(_manifest(), status=status, cleanup_action=cleanup_action)
+    tab, manager, popups, _network, logs = tab_env(manager=manager, skip_info_popup=False)
+    assert tab.download("torch", True) is True
+    assert manager.calls == [
+        ("install_channel", "pytorch-cuda-cu132"),
+        ("migrate_legacy_cleanup", "pytorch-cuda-cu132"),
+    ]
+    assert popups == ["Installation Complete"]
+    cleanup_logs = [line for line in logs if line.startswith("legacy cleanup failed: ")]
+    assert len(cleanup_logs) == 1
+    assert "installation_error" in cleanup_logs[0]
+    assert "cleanup refused" in cleanup_logs[0]
+
+
+def test_cleanup_exception_is_logged_and_install_still_succeeds(tab_env):
+    status = FakeStatus(legacy_installs=(_legacy_target(),))
+    manager = FakeManager(_manifest(), status=status, cleanup_exception=RuntimeError("disk gone"))
+    tab, manager, popups, _network, logs = tab_env(manager=manager, skip_info_popup=False)
+    assert tab.download("torch", True) is True
+    assert manager.calls == [
+        ("install_channel", "pytorch-cuda-cu132"),
+        ("migrate_legacy_cleanup", "pytorch-cuda-cu132"),
+    ]
+    assert popups == ["Installation Complete"]
+    assert any(
+        line.startswith("legacy cleanup failed: ") and "RuntimeError: disk gone" in line
+        for line in logs
+    )
+
+
+def test_stack_install_with_cleanup_targets_migrates_required_channel_after_stacks(tab_env):
+    status = FakeStatus(legacy_installs=(_legacy_target(),))
+    tab, manager, _popups, _network, _logs = tab_env(status=status)
+    assert tab.download("tensorrt", True) is True
+    assert manager.calls == [
+        ("install_stack", "trt-standard"),
+        ("install_stack", "trt-rtx"),
+        ("migrate_legacy_cleanup", "pytorch-cuda-cu132"),
+    ]
+
+
+def test_ncnn_install_migrates_ncnn_channel(tab_env):
+    status = FakeStatus(legacy_installs=(_legacy_target(),))
+    tab, manager, _popups, _network, _logs = tab_env(status=status)
+    assert tab.download("ncnn", True) is True
+    assert manager.calls == [
+        ("install_channel", "ncnn"),
+        ("migrate_legacy_cleanup", "ncnn"),
+    ]
+
+
+def test_uninstall_calls_no_legacy_cleanup(tab_env):
+    status = FakeStatus(
+        channels=("pytorch-cuda-cu132",),
+        legacy_installs=(_legacy_target(),),
+    )
+    tab, manager, _popups, _network, _logs = tab_env(status=status)
+    assert tab.download("torch", False) is True
+    assert manager.calls == [("uninstall_channel", "pytorch-cuda-cu132")]
+
+
+def test_cleanup_helper_guards_missing_manager_migration_and_channel(tab_env):
+    status = FakeStatus(legacy_installs=(_legacy_target(),))
+    tab, manager, _popups, _network, _logs = tab_env(status=status)
+    assert tab._cleanup_legacy_after_install("") is None
+    assert manager.calls == []
+    tab.manager = None
+    assert tab._cleanup_legacy_after_install("pytorch-cuda-cu132") is None
+    tab.manager = SimpleNamespace(status=lambda: status)
+    assert tab._cleanup_legacy_after_install("pytorch-cuda-cu132") is None
 
 
 # -- structured error popup contract (approved contract #4) -----------------------------------------------

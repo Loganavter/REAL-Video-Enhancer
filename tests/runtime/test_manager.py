@@ -275,6 +275,39 @@ def _write_dist(site_packages: Path, name: str, version: str, *, module=None):
     return meta
 
 
+def _write_record_dist(
+    site_packages: Path,
+    name: str,
+    version: str,
+    *,
+    files,
+    extra_files=None,
+    record_lines=(),
+):
+    """Write a legacy dist with a RECORD file.
+
+    ``files`` maps site-relative paths to text content and is listed in RECORD;
+    ``extra_files`` are written on disk without RECORD entries; ``record_lines``
+    are additional raw RECORD lines (for malicious/corrupted metadata tests).
+    """
+    site_packages.mkdir(parents=True, exist_ok=True)
+    canonical = re.sub(r"[-_.]+", "-", name).lower()
+    meta = site_packages / f"{canonical.replace('-', '_')}-{version}.dist-info"
+    meta.mkdir(parents=True, exist_ok=True)
+    (meta / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {canonical}\nVersion: {version}\n", encoding="utf-8")
+    for rel, content in files.items():
+        path = site_packages / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    for rel, content in (extra_files or {}).items():
+        path = site_packages / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    lines = [f"{rel},," for rel in files] + list(record_lines)
+    (meta / "RECORD").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return meta
+
+
 def _snapshot(root: Path) -> dict[str, bytes]:
     if not root.exists():
         return {}
@@ -1089,6 +1122,367 @@ def test_legacy_cleanup_refuses_symlinked_metadata(tmp_path):
     assert action.ok is False
     assert action.error_kind == "installation_error"
     assert external.is_dir()
+
+
+def test_legacy_cleanup_record_dists_removes_runtime_only_roots_and_keeps_shared(tmp_path):
+    site = tmp_path / "site-packages"
+    _write_record_dist(
+        site,
+        "torch",
+        "2.15.0",
+        files={
+            "torch/__init__.py": "TORCH = 1\n",
+            "torch/nn/module.py": "class Module: pass\n",
+            "torchgen/__init__.py": "GEN = 1\n",
+            "functorch/__init__.py": "FUN = 1\n",
+        },
+        extra_files={
+            "torch/__pycache__/__init__.cpython-312.pyc": "pyc",
+            "torch/include/untracked.h": "hdr",
+        },
+    )
+    _write_record_dist(
+        site,
+        "torchvision",
+        "0.29.1",
+        files={
+            "torchvision/__init__.py": "TV = 1\n",
+            "torchvision/libs/lib.so": "so",
+        },
+    )
+    _write_record_dist(
+        site,
+        "triton",
+        "3.9.0",
+        files={
+            "triton/__init__.py": "TR = 1\n",
+            "triton/_C/libtriton.so": "so",
+        },
+    )
+    _write_record_dist(
+        site,
+        "cupy-cuda12x",
+        "13.3.0",
+        files={
+            "cupy/__init__.py": "C = 1\n",
+            "cupy_backends/__init__.py": "CB = 1\n",
+            "cupyx/__init__.py": "CX = 1\n",
+        },
+    )
+    _write_record_dist(
+        site,
+        "sympy",
+        "1.14.0",
+        files={
+            "sympy/__init__.py": "S = 1\n",
+            "isympy.py": "S = 1\n",
+        },
+    )
+    _write_record_dist(site, "mpmath", "1.3.0", files={"mpmath/__init__.py": "M = 1\n"})
+    _write_dist(site, "numpy", "2.2.2", module="numpy")
+    _write_dist(site, "opencv-python-headless", "4.11.0.86", module="cv2")
+    cleanup_names = (
+        "torch",
+        "torchvision",
+        "triton",
+        "cupy-cuda12x",
+        "sympy",
+        "mpmath",
+    )
+    cell = _build_cell(
+        tmp_path,
+        site_packages_dir=site,
+        channel_pins=("numpy==2.2.2", "opencv-python-headless==4.11.0.86"),
+        legacy_cleanup=cleanup_names,
+        files={"numpy.py": "VALUE = 1\n", "cv2.py": "VALUE = 1\n"},
+    )
+
+    status = cell.manager.status()
+    by_name = {item.name: item for item in status.legacy_installs}
+    for name in cleanup_names:
+        assert by_name[name].in_legacy_cleanup is True
+    assert by_name["numpy"].in_legacy_cleanup is False
+    assert by_name["opencv-python-headless"].in_legacy_cleanup is False
+
+    assert cell.manager.install_channel("demo-channel").ok is True
+    before = _snapshot(site)
+    dry = cell.manager.migrate_legacy_cleanup("demo-channel", dry_run=True)
+    assert dry.ok is True
+    assert "would remove" in dry.message
+    for name in cleanup_names:
+        assert name in dry.message
+    assert _snapshot(site) == before
+
+    cleaned = cell.manager.migrate_legacy_cleanup("demo-channel")
+    assert cleaned.ok is True, cleaned.message
+    for removed in (
+        "torch",
+        "torchgen",
+        "functorch",
+        "torchvision",
+        "triton",
+        "cupy",
+        "cupy_backends",
+        "cupyx",
+        "sympy",
+        "isympy.py",
+        "mpmath",
+    ):
+        assert not (site / removed).exists(), removed
+    for pattern in (
+        "torch-*.dist-info",
+        "torchvision-*.dist-info",
+        "triton-*.dist-info",
+        "cupy_cuda12x-*.dist-info",
+        "sympy-*.dist-info",
+        "mpmath-*.dist-info",
+    ):
+        assert not list(site.glob(pattern)), pattern
+    assert (site / "numpy" / "__init__.py").is_file()
+    assert list(site.glob("numpy-*.dist-info"))
+    assert (site / "cv2" / "__init__.py").is_file()
+    assert list(site.glob("opencv_python_headless-*.dist-info"))
+    status_after = cell.manager.status()
+    assert {item.name for item in status_after.legacy_installs} == {
+        "numpy",
+        "opencv-python-headless",
+    }
+
+
+def test_legacy_cleanup_nvidia_namespace_removes_only_target_record_files(tmp_path):
+    site = tmp_path / "site-packages"
+    _write_record_dist(
+        site,
+        "nvidia-cublas",
+        "13.4.1.3",
+        files={
+            "nvidia/cublas/__init__.py": "B = 1\n",
+            "nvidia/cublas/lib/libcublas.so": "so",
+            "nvidia/cublas/include/cublas.h": "h",
+        },
+        extra_files={"nvidia/cublas/__pycache__/__init__.cpython-312.pyc": "pyc"},
+    )
+    _write_record_dist(
+        site,
+        "nvidia-cudnn-cu13",
+        "9.26.0.51",
+        files={
+            "nvidia/cudnn/__init__.py": "C = 1\n",
+            "nvidia/cudnn/lib/libcudnn.so": "so",
+        },
+    )
+    cell = _build_cell(tmp_path, site_packages_dir=site, legacy_cleanup=("nvidia-cublas",))
+
+    assert cell.manager.install_channel("demo-channel").ok is True
+    cleaned = cell.manager.migrate_legacy_cleanup("demo-channel")
+    assert cleaned.ok is True, cleaned.message
+    assert "nvidia-cublas" in cleaned.message
+    assert not (site / "nvidia" / "cublas").exists()
+    assert not list(site.glob("nvidia_cublas-*.dist-info"))
+    assert (site / "nvidia").is_dir()
+    assert (site / "nvidia" / "cudnn" / "__init__.py").is_file()
+    assert (site / "nvidia" / "cudnn" / "lib" / "libcudnn.so").is_file()
+    assert list(site.glob("nvidia_cudnn_cu13-*.dist-info"))
+
+
+def test_legacy_cleanup_nvidia_namespace_pruned_when_all_files_gone(tmp_path):
+    site = tmp_path / "site-packages"
+    _write_record_dist(
+        site,
+        "nvidia-cublas",
+        "13.4.1.3",
+        files={
+            "nvidia/cublas/__init__.py": "B = 1\n",
+            "nvidia/cublas/lib/libcublas.so": "so",
+        },
+        extra_files={"nvidia/cublas/__pycache__/__init__.cpython-312.pyc": "pyc"},
+    )
+    _write_record_dist(
+        site,
+        "nvidia-cudnn-cu13",
+        "9.26.0.51",
+        files={
+            "nvidia/cudnn/__init__.py": "C = 1\n",
+            "nvidia/cudnn/lib/libcudnn.so": "so",
+        },
+    )
+    cell = _build_cell(
+        tmp_path,
+        site_packages_dir=site,
+        legacy_cleanup=("nvidia-cublas", "nvidia-cudnn-cu13"),
+    )
+    assert cell.manager.install_channel("demo-channel").ok is True
+    cleaned = cell.manager.migrate_legacy_cleanup("demo-channel")
+    assert cleaned.ok is True, cleaned.message
+    assert "nvidia-cublas" in cleaned.message
+    assert "nvidia-cudnn-cu13" in cleaned.message
+    assert not (site / "nvidia").exists()
+    assert not list(site.glob("nvidia_cublas-*.dist-info"))
+    assert not list(site.glob("nvidia_cudnn_cu13-*.dist-info"))
+
+
+def test_legacy_cleanup_keeps_namespace_when_unrelated_sibling_remains(tmp_path):
+    site = tmp_path / "site-packages"
+    _write_record_dist(
+        site,
+        "nvidia-cublas",
+        "13.4.1.3",
+        files={"nvidia/cublas/__init__.py": "B = 1\n"},
+    )
+    unrelated = site / "nvidia" / "other" / "keep.txt"
+    unrelated.parent.mkdir(parents=True, exist_ok=True)
+    unrelated.write_text("keep", encoding="utf-8")
+    cell = _build_cell(tmp_path, site_packages_dir=site, legacy_cleanup=("nvidia-cublas",))
+    assert cell.manager.install_channel("demo-channel").ok is True
+    cleaned = cell.manager.migrate_legacy_cleanup("demo-channel")
+    assert cleaned.ok is True, cleaned.message
+    assert not (site / "nvidia" / "cublas").exists()
+    assert unrelated.is_file()
+    assert (site / "nvidia").is_dir()
+
+
+def test_legacy_cleanup_cuda_namespace_preserves_sibling_package_when_only_one_target(tmp_path):
+    site = tmp_path / "site-packages"
+    _write_record_dist(
+        site,
+        "cuda-bindings",
+        "13.5.1",
+        files={
+            "cuda/bindings/__init__.py": "B = 1\n",
+            "cuda/bindings/_bindings.so": "so",
+        },
+    )
+    _write_record_dist(
+        site,
+        "cuda-pathfinder",
+        "1.10.1",
+        files={
+            "cuda/__init__.py": "P = 1\n",
+            "cuda/pathfinder/__init__.py": "P = 1\n",
+            "cuda/pathfinder/_loader.py": "L = 1\n",
+        },
+        extra_files={"cuda/pathfinder/__pycache__/_loader.cpython-312.pyc": "pyc"},
+    )
+    cell = _build_cell(tmp_path, site_packages_dir=site, legacy_cleanup=("cuda-bindings",))
+    assert cell.manager.install_channel("demo-channel").ok is True
+    cleaned = cell.manager.migrate_legacy_cleanup("demo-channel")
+    assert cleaned.ok is True, cleaned.message
+    assert "cuda-bindings" in cleaned.message
+    assert not (site / "cuda" / "bindings").exists()
+    assert not list(site.glob("cuda_bindings-*.dist-info"))
+    assert (site / "cuda").is_dir()
+    assert (site / "cuda" / "__init__.py").is_file()
+    assert (site / "cuda" / "pathfinder" / "__init__.py").is_file()
+    assert (site / "cuda" / "pathfinder" / "_loader.py").is_file()
+    assert list(site.glob("cuda_pathfinder-*.dist-info"))
+
+
+def test_legacy_cleanup_cuda_namespace_pruned_after_both_packages_cleaned(tmp_path):
+    site = tmp_path / "site-packages"
+    _write_record_dist(
+        site,
+        "cuda-bindings",
+        "13.5.1",
+        files={
+            "cuda/bindings/__init__.py": "B = 1\n",
+            "cuda/bindings/_bindings.so": "so",
+        },
+        extra_files={"cuda/bindings/__pycache__/__init__.cpython-312.pyc": "pyc"},
+    )
+    _write_record_dist(
+        site,
+        "cuda-pathfinder",
+        "1.10.1",
+        files={
+            "cuda/__init__.py": "P = 1\n",
+            "cuda/pathfinder/__init__.py": "P = 1\n",
+            "cuda/pathfinder/_loader.py": "L = 1\n",
+        },
+        extra_files={"cuda/pathfinder/__pycache__/_loader.cpython-312.pyc": "pyc"},
+    )
+    cell = _build_cell(
+        tmp_path,
+        site_packages_dir=site,
+        legacy_cleanup=("cuda-bindings", "cuda-pathfinder"),
+    )
+    assert cell.manager.install_channel("demo-channel").ok is True
+    cleaned = cell.manager.migrate_legacy_cleanup("demo-channel")
+    assert cleaned.ok is True, cleaned.message
+    assert not (site / "cuda").exists()
+    assert not list(site.glob("cuda_bindings-*.dist-info"))
+    assert not list(site.glob("cuda_pathfinder-*.dist-info"))
+
+
+def test_legacy_cleanup_record_top_level_gate_ignores_foreign_and_unsafe_lines(tmp_path):
+    site = tmp_path / "site-packages"
+    escape = tmp_path / "escape.py"
+    escape.write_text("keep", encoding="utf-8")
+    _write_record_dist(
+        site,
+        "torch",
+        "2.15.0",
+        files={"torch/__init__.py": "T = 1\n"},
+        record_lines=[
+            "numpy/__init__.py,,",
+            "cv2/__init__.py,,",
+            "numpy-2.2.2.dist-info/RECORD,,",
+            "/etc/passwd,,",
+            "../escape.py,,",
+            "torch/../../escape.py,,",
+            "torch\\..\\escape.py,,",
+            ",,",
+        ],
+    )
+    _write_dist(site, "numpy", "2.2.2", module="numpy")
+    _write_dist(site, "opencv-python-headless", "4.11.0.86", module="cv2")
+    cell = _build_cell(tmp_path, site_packages_dir=site, legacy_cleanup=("torch",))
+    assert cell.manager.install_channel("demo-channel").ok is True
+    cleaned = cell.manager.migrate_legacy_cleanup("demo-channel")
+    assert cleaned.ok is True, cleaned.message
+    assert not (site / "torch").exists()
+    assert not list(site.glob("torch-*.dist-info"))
+    assert (site / "numpy" / "__init__.py").is_file()
+    assert list(site.glob("numpy-*.dist-info"))
+    assert (site / "cv2" / "__init__.py").is_file()
+    assert list(site.glob("opencv_python_headless-*.dist-info"))
+    assert escape.is_file()
+
+
+def test_legacy_cleanup_messages_summarize_names_and_counts_not_every_path(tmp_path):
+    site = tmp_path / "site-packages"
+    files = {f"nvidia/cublas/file_{index:03d}.txt": "x" for index in range(150)}
+    files["nvidia/cublas/__init__.py"] = "B = 1\n"
+    _write_record_dist(site, "nvidia-cublas", "13.4.1.3", files=files)
+    cell = _build_cell(tmp_path, site_packages_dir=site, legacy_cleanup=("nvidia-cublas",))
+    assert cell.manager.install_channel("demo-channel").ok is True
+    dry = cell.manager.migrate_legacy_cleanup("demo-channel", dry_run=True)
+    assert dry.ok is True
+    assert "would remove" in dry.message
+    assert "nvidia-cublas" in dry.message
+    assert "path(s)" in dry.message
+    assert "file_000.txt" not in dry.message
+    assert len(dry.message) < 500
+    cleaned = cell.manager.migrate_legacy_cleanup("demo-channel")
+    assert cleaned.ok is True, cleaned.message
+    assert "nvidia-cublas" in cleaned.message
+    assert "path(s)" in cleaned.message
+    assert "file_000.txt" not in cleaned.message
+    assert len(cleaned.message) < 500
+    assert not (site / "nvidia").exists()
+
+
+def test_legacy_cleanup_without_legacy_targets_reports_nothing_to_remove(tmp_path):
+    site = tmp_path / "site-packages"
+    _write_dist(site, "numpy", "2.2.2", module="numpy")
+    cell = _build_cell(tmp_path, site_packages_dir=site, legacy_cleanup=("torch",))
+    assert cell.manager.install_channel("demo-channel").ok is True
+    dry = cell.manager.migrate_legacy_cleanup("demo-channel", dry_run=True)
+    assert dry.ok is True
+    assert "nothing to remove" in dry.message
+    cleaned = cell.manager.migrate_legacy_cleanup("demo-channel")
+    assert cleaned.ok is True
+    assert "no legacy distributions found" in cleaned.message
+    assert (site / "numpy" / "__init__.py").is_file()
 
 
 # --- verify helpers and source allowlist/parsing ---------------------------------------

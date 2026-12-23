@@ -602,6 +602,9 @@ def _lock_targets_for_host(manifest: RuntimeManifest, platform_token: str, arch_
     return tuple(candidates)
 
 
+SHARED_NAMESPACE_ROOTS = frozenset({"cuda", "nvidia"})
+
+
 def _legacy_module_names(dist_name: str) -> tuple[str, ...]:
     canonical = canonicalize_name(dist_name)
     mapping = {
@@ -618,9 +621,32 @@ def _legacy_module_names(dist_name: str) -> tuple[str, ...]:
         "tensorrt-rtx-cu13": ("tensorrt_rtx",),
         "tensorrt-rtx-cu13-libs": ("tensorrt_rtx_libs",),
         "tensorrt-rtx-cu13-bindings": ("tensorrt_rtx_bindings",),
+        "torch": ("torch", "torchgen", "functorch"),
+        "torchvision": ("torchvision", "torchvision.libs"),
+        "triton": ("triton",),
+        "cupy-cuda12x": ("cupy", "cupy_backends", "cupyx"),
+        "fastrlock": ("fastrlock",),
+        "safetensors": ("safetensors",),
+        "einops": ("einops",),
+        "sympy": ("sympy", "isympy.py"),
+        "mpmath": ("mpmath",),
+        "networkx": ("networkx",),
+        "jinja2": ("jinja2",),
+        "markupsafe": ("markupsafe",),
+        "fsspec": ("fsspec",),
+        "filelock": ("filelock",),
+        "dllist": ("dllist",),
+        "cuda-bindings": ("cuda",),
+        "cuda-pathfinder": ("cuda",),
+        "cuda-toolkit": ("cuda_toolkit",),
+        "ncnn": ("ncnn",),
+        "rife-ncnn-vulkan-python-tntwise": ("rife_ncnn_vulkan_python",),
+        "upscale-ncnn-py": ("upscale_ncnn_py",),
     }
     if canonical in mapping:
         return mapping[canonical]
+    if canonical.startswith("nvidia-"):
+        return ("nvidia",)
     fallback = canonical.replace("-", "_")
     return (fallback,) if fallback else ()
 
@@ -2153,6 +2179,8 @@ class RuntimeManager:
 
             planned: list[str] = []
             planned_seen: set[str] = set()
+            planned_target_names: set[str] = set()
+            site_abs = os.path.abspath(site)
 
             def add_planned(path: str) -> None:
                 abs_path = os.path.abspath(path)
@@ -2166,7 +2194,18 @@ class RuntimeManager:
                     planned_seen.add(abs_path)
                     planned.append(abs_path)
 
+            def add_pycache_sibling(path: str) -> None:
+                if not path.lower().endswith(".py"):
+                    return
+                cache_dir = os.path.join(os.path.dirname(path), "__pycache__")
+                if os.path.abspath(cache_dir) == site_abs:
+                    return
+                if os.path.islink(cache_dir) or not os.path.isdir(cache_dir):
+                    return
+                add_planned(cache_dir)
+
             for canonical, _version, meta_path in targets_meta:
+                planned_target_names.add(canonical)
                 add_planned(meta_path)
                 allowed_modules = set(_legacy_module_names(canonical))
                 if not allowed_modules:
@@ -2187,22 +2226,41 @@ class RuntimeManager:
                         parts = rel.split("/")
                         if any(part in ("", ".", "..") for part in parts):
                             continue
-                        if parts[0] not in allowed_modules:
+                        top = parts[0]
+                        if top not in allowed_modules:
                             continue
-                        candidate = _validate_relative_path(site, rel)
-                        add_planned(candidate)
-                for module_name in sorted(allowed_modules):
-                    candidate = os.path.join(site, module_name)
-                    if os.path.lexists(candidate):
-                        add_planned(candidate)
+                        if top in SHARED_NAMESPACE_ROOTS:
+                            try:
+                                candidate = _validate_relative_path(site, rel)
+                            except _PathError:
+                                continue
+                            add_planned(candidate)
+                            add_pycache_sibling(candidate)
+                    for module_name in sorted(allowed_modules):
+                        top = module_name.split(".", 1)[0]
+                        if top in SHARED_NAMESPACE_ROOTS:
+                            continue
+                        candidate = os.path.join(site, module_name)
+                        if os.path.lexists(candidate):
+                            add_planned(candidate)
+                else:
+                    for module_name in sorted(allowed_modules):
+                        top = module_name.split(".", 1)[0]
+                        if top in SHARED_NAMESPACE_ROOTS:
+                            continue
+                        candidate = os.path.join(site, module_name)
+                        if os.path.lexists(candidate):
+                            add_planned(candidate)
 
+            summary_names = ", ".join(sorted(planned_target_names))
             if dry_run:
                 if not planned:
                     return RuntimeAction(True, "", "legacy cleanup dry-run: nothing to remove")
                 return RuntimeAction(
                     True,
                     "",
-                    "legacy cleanup dry-run would remove: " + ", ".join(sorted(planned)),
+                    f"legacy cleanup dry-run would remove {len(planned)} path(s) from "
+                    f"{len(planned_target_names)} distribution(s): {summary_names}",
                 )
             for path in sorted(planned, key=lambda item: item.count(os.sep), reverse=True):
                 if os.path.islink(path):
@@ -2210,11 +2268,32 @@ class RuntimeManager:
                 self._safe_remove_tree_or_file(path, containment_root=self.site_packages_dir)
             if not planned:
                 return RuntimeAction(True, "", "legacy cleanup: no legacy distributions found")
+            prune_candidates: set[str] = set()
+            for path in planned:
+                parent = os.path.dirname(os.path.abspath(path))
+                while parent and parent != site_abs:
+                    try:
+                        inside = os.path.commonpath([site_abs, parent]) == site_abs
+                    except ValueError:
+                        inside = False
+                    if not inside or parent == os.path.dirname(parent):
+                        break
+                    prune_candidates.add(parent)
+                    parent = os.path.dirname(parent)
+            for directory in sorted(
+                prune_candidates, key=lambda item: item.count(os.sep), reverse=True
+            ):
+                if os.path.islink(directory) or not os.path.isdir(directory):
+                    continue
+                try:
+                    os.rmdir(directory)
+                except OSError:
+                    pass
             return RuntimeAction(
                 True,
                 "",
-                f"legacy cleanup removed {len(planned)} path(s): "
-                + ", ".join(sorted(os.path.basename(item) for item in planned)),
+                f"legacy cleanup removed {len(planned)} path(s) from "
+                f"{len(planned_target_names)} distribution(s): {summary_names}",
             )
         except (_OperationError, _PathError) as exc:
             message = exc.message if isinstance(exc, _OperationError) else str(exc)
