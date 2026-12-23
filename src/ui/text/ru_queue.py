@@ -71,8 +71,6 @@ RU: dict[str, str] = {
         'Пауза',
     'Resume':
         'Продолжить',
-    'Cancel':
-        'Отмена',
     'Put back to work':
         'Вернуть в работу',
     'Remove from queue':
@@ -83,10 +81,6 @@ RU: dict[str, str] = {
         'Ниже',
     'Output files in render queue already exist, do you want to overwrite?':
         'Выходные файлы в очереди рендера уже существуют, перезаписать их?',
-    'Yes':
-        'Да',
-    'No':
-        'Нет',
     '(no file)':
         '(нет файла)',
     'probe: {source}':
