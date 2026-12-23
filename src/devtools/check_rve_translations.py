@@ -7,7 +7,7 @@ table maps it, and a missing key falls back to English. This module is the stati
   painted text, app text-bearing dataclasses) that flags raw prose literals and f-strings;
 * a catalogue pass over ``TRANSLATIONS["ru"]`` (missing static keys, placeholder parity, empty values, duplicate
   source keys, markup in translated prose) plus a few known dynamic translation domains (run-state words, encoder
-  speed rungs, tune labels);
+  speed rungs and tune labels as catalogue keys);
 * a baseline ratchet stored in ``src/devtools/i18n_allowlist.txt``. Current debt is accepted by per-rule/per-file
   counts; missing keys and other catalogue findings are accepted only as explicit entries with a reason. New raw
   sites, new missing keys or a baseline count increase fail.
@@ -54,7 +54,6 @@ RULE_RAW_BINDING = "raw-binding"
 RULE_RAW_HELPER = "raw-helper"
 RULE_MISSING_KEY = "missing-key"
 RULE_DOMAIN_KEY = "domain-key"
-RULE_DOMAIN_RAW = "domain-raw"
 RULE_PLACEHOLDER_MISMATCH = "placeholder-mismatch"
 RULE_EMPTY_TRANSLATION = "empty-translation"
 RULE_DUPLICATE_KEY = "duplicate-key"
@@ -63,7 +62,7 @@ RULE_SUPPRESSION_NO_REASON = "suppression-no-reason"
 
 BASELINE_RULES = frozenset({RULE_RAW_SINK, RULE_RAW_BINDING, RULE_RAW_HELPER})
 ALL_RULES = frozenset({
-    RULE_RAW_SINK, RULE_RAW_BINDING, RULE_RAW_HELPER, RULE_MISSING_KEY, RULE_DOMAIN_KEY, RULE_DOMAIN_RAW,
+    RULE_RAW_SINK, RULE_RAW_BINDING, RULE_RAW_HELPER, RULE_MISSING_KEY, RULE_DOMAIN_KEY,
     RULE_PLACEHOLDER_MISMATCH, RULE_EMPTY_TRANSLATION, RULE_DUPLICATE_KEY, RULE_MARKUP,
     RULE_SUPPRESSION_NO_REASON,
 })
@@ -1368,7 +1367,8 @@ def _domain_findings(root: Path, catalogue: Catalogue) -> list[Finding]:
                                         f'{table_map[target.id]} key "{key}" is missing from ru catalogue',
                                         table_map[target.id],
                                     )
-    # 2. Encoder speed rungs (translated via QCoreApplication.translate(label)) and tune labels (added raw).
+    # 2. Encoder speed rungs and tune labels (both translated via QCoreApplication.translate(label) in
+    #    encoder_options.populate_video_encoder_speed / populate_video_tune): every word label is a catalogue key.
     for rel in _SPEED_RUNG_FILES:
         path = root / rel
         if not path.is_file():
@@ -1401,11 +1401,12 @@ def _domain_findings(root: Path, catalogue: Catalogue) -> list[Finding]:
                         f"{table_name}",
                     )
         for value, line in [("default", 1)] + tune_labels:
-            _emit(
-                RULE_DOMAIN_RAW, rel, line, value,
-                f'encoder tune label "{value}" is added without a translation seam',
-                "encoder-tune",
-            )
+            if value not in catalogue.keys:
+                _emit(
+                    RULE_DOMAIN_KEY, rel, line, value,
+                    f'encoder tune label "{value}" is missing from ru catalogue',
+                    "encoder-tune",
+                )
     return findings
 
 
