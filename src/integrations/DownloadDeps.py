@@ -22,6 +22,7 @@ from ..Util import (
     subprocess_popen_without_terminal
 )
 from ..ui.render.render_command import frozen_child_environment
+from ..ui.text import i18n
 from ..ui.dialogs.QTcustom import (
     DownloadProgressPopup,
     RegularQTPopup,
@@ -78,7 +79,7 @@ class Backend(Dependency):
             return
         needs_network_else_exit()
         download_link = self.get_download_link()
-        DownloadProgressPopup(link=download_link, downloadLocation=self.download_path, title="Downloading Backend")
+        DownloadProgressPopup(link=download_link, downloadLocation=self.download_path, title=i18n.tr("Downloading Backend"))
         extractTarGZ(self.download_path)
 
     def download_job(self):
@@ -86,7 +87,7 @@ class Backend(Dependency):
             return None
         needs_network_else_exit()
         path = self.download_path
-        return ("Downloading Backend", self.get_download_link(), path, lambda: extractTarGZ(path))
+        return (i18n.tr("Downloading Backend"), self.get_download_link(), path, lambda: extractTarGZ(path))
     
     def get_if_update_available(self) -> bool:
         try:
@@ -143,14 +144,14 @@ class Python(Dependency):
         needs_network_else_exit()
         download_link = self.get_download_link()
         FileHandler.createDirectory(os.path.dirname(self.download_path))
-        DownloadProgressPopup(link = download_link, downloadLocation=self.download_path, title = f"Downloading Python {PYTHON_VERSION}")
+        DownloadProgressPopup(link = download_link, downloadLocation=self.download_path, title = i18n.trf("Downloading Python {version}", version=PYTHON_VERSION))
         extractTarGZ(self.download_path)
 
     def download_job(self):
         needs_network_else_exit()
         path = self.download_path
         return (
-            f"Downloading Python {PYTHON_VERSION}",
+            i18n.trf("Downloading Python {version}", version=PYTHON_VERSION),
             self.get_download_link(),
             path,
             lambda: extractTarGZ(path),
@@ -179,8 +180,8 @@ class Python(Dependency):
 
             if confirm(
                 None,
-                "The installed version of Python is older than the current version of RVE. Update?",
-                title="Update Python?",
+                i18n.tr("The installed version of Python is older than the current version of RVE. Update?"),
+                title=i18n.tr("Update Python?"),
             ):
                 self.is_update_available = True
                 print("Updating Python")
@@ -215,7 +216,7 @@ class FFMpeg(Dependency):
         needs_network_else_exit()
 
         download_link = self.get_download_link()
-        DownloadProgressPopup(link=download_link, downloadLocation=self.download_path, title="Downloading FFMpeg")
+        DownloadProgressPopup(link=download_link, downloadLocation=self.download_path, title=i18n.tr("Downloading FFMpeg"))
         FileHandler.createDirectory(os.path.dirname(self.installed_path))
         FileHandler.moveFile(self.download_path, self.installed_path)
         FileHandler.makeExecutable(self.installed_path)
@@ -229,7 +230,7 @@ class FFMpeg(Dependency):
             FileHandler.moveFile(self.download_path, self.installed_path)
             FileHandler.makeExecutable(self.installed_path)
 
-        return ("Downloading FFMpeg", self.get_download_link(), path, finish)
+        return (i18n.tr("Downloading FFMpeg"), self.get_download_link(), path, finish)
 
 
 #: The ffprobe archives per (platform, normalised architecture). Every supported RVE target is pinned here;
@@ -329,7 +330,7 @@ class FFProbe(Dependency):
         DownloadProgressPopup(
             link=download_link,
             downloadLocation=self.download_path,
-            title="Downloading FFProbe",
+            title=i18n.tr("Downloading FFProbe"),
         )
         extract_ffprobe_from_archive(self.download_path, self.installed_path)
         if PLATFORM != "win32":
@@ -346,7 +347,7 @@ class FFProbe(Dependency):
             if PLATFORM != "win32":
                 FileHandler.makeExecutable(self.installed_path)
 
-        return ("Downloading FFProbe", download_link, path, finish)
+        return (i18n.tr("Downloading FFProbe"), download_link, path, finish)
 
 
 class VCRedList(Dependency):
@@ -379,14 +380,14 @@ class VCRedList(Dependency):
             except Exception as e:
                 log(f"Error launching VCRedist installer: {str(e)}")
 
-        return ("Downloading VCRedist", self.get_download_link(), self.download_path, finish)
+        return (i18n.tr("Downloading VCRedist"), self.get_download_link(), self.download_path, finish)
     
     def download(self):
         if PLATFORM == 'win32':
             needs_network_else_exit()
 
             download_link = self.get_download_link()
-            DownloadProgressPopup(link=download_link, downloadLocation=self.download_path, title="Downloading VCRedist")
+            DownloadProgressPopup(link=download_link, downloadLocation=self.download_path, title=i18n.tr("Downloading VCRedist"))
             
             # Use ShellExecute to properly handle admin elevation
             import ctypes
@@ -401,10 +402,13 @@ class VCRedList(Dependency):
                 )
                 if result <= 32:  # Error codes are <= 32
                     RegularQTPopup(
-                        "Failed to launch VCRedist installer. Please run it manually."
+                        i18n.tr("Failed to launch VCRedist installer. Please run it manually.")
                     )
             except Exception as e:
                 RegularQTPopup(
-                    f"Error launching VCRedist installer: {str(e)}\nThe installer will now close."
+                    i18n.trf(
+                        "Error launching VCRedist installer: {error}\nThe installer will now close.",
+                        error=str(e),
+                    )
                 )
 

@@ -96,13 +96,25 @@ def _dotted_ge(actual: object, minimum: str) -> bool:
 def _when_rejection(when, probe) -> str | None:
     platform = normalize_platform(probe.platform)
     if platform not in when.platforms:
-        return f"platform {platform or '<empty>'} is not supported (supports {list(when.platforms)})"
+        return i18n.trf(
+            "platform {platform} is not supported (supports {supports})",
+            platform=platform or "<empty>",
+            supports=list(when.platforms),
+        )
     arch = normalize_arch(probe.arch)
     if arch not in when.arches:
-        return f"architecture {arch or '<empty>'} is not supported (supports {list(when.arches)})"
+        return i18n.trf(
+            "architecture {arch} is not supported (supports {supports})",
+            arch=arch or "<empty>",
+            supports=list(when.arches),
+        )
     python_mm = _python_major_minor(probe.python_version)
     if when.python != python_mm:
-        return f"Python {python_mm or '<empty>'} does not match required {when.python}"
+        return i18n.trf(
+            "Python {version} does not match required {required}",
+            version=python_mm or "<empty>",
+            required=when.python,
+        )
     if when.gpu_vendors:
         probe_vendors = {
             str(vendor).strip().lower() for vendor in probe.gpu_vendors if str(vendor).strip()
@@ -110,12 +122,22 @@ def _when_rejection(when, probe) -> str | None:
         gpu_vendors = {vendor for vendor in probe_vendors if vendor != "cpu"}
         if tuple(when.gpu_vendors) == ("cpu",):
             if gpu_vendors:
-                return f"requires a CPU-only host but GPU vendors are present: {', '.join(sorted(gpu_vendors))}"
+                return i18n.trf(
+                    "requires a CPU-only host but GPU vendors are present: {vendors}",
+                    vendors=", ".join(sorted(gpu_vendors)),
+                )
         elif not (set(when.gpu_vendors) & probe_vendors):
-            return f"requires GPU vendor {'/'.join(when.gpu_vendors)}"
+            return i18n.trf(
+                "requires GPU vendor {vendors}",
+                vendors="/".join(when.gpu_vendors),
+            )
     if when.min_driver is not None:
         if not probe.driver_version or not _dotted_ge(probe.driver_version, when.min_driver):
-            return f"driver {probe.driver_version or 'unknown'} is below minimum {when.min_driver}"
+            return i18n.trf(
+                "driver {driver} is below minimum {minimum}",
+                driver=probe.driver_version or "unknown",
+                minimum=when.min_driver,
+            )
     if when.min_compute_capability is not None:
         minimum = when.min_compute_capability
         if probe.compute_capability is None or tuple(probe.compute_capability) < tuple(minimum):
@@ -124,7 +146,11 @@ def _when_rejection(when, probe) -> str | None:
                 if probe.compute_capability is not None
                 else "unknown"
             )
-            return f"compute capability {current} is below minimum {minimum[0]}.{minimum[1]}"
+            return i18n.trf(
+                "compute capability {current} is below minimum {minimum}",
+                current=current,
+                minimum=f"{minimum[0]}.{minimum[1]}",
+            )
     return None
 
 
@@ -317,9 +343,30 @@ class DownloadTab:
 
         download.ApplicationUpdateContainer.setVisible(False)
         self._apply_tensorrt_stack_availability()
+        page = self._download_page()
+        if page is not None:
+            try:
+                page._download_tab = self
+            except Exception:  # noqa: BLE001 - a read-only test stand needs no hook
+                pass
         self.QButtonConnect()
         self.refresh_runtime_summary()
         self.apply_backends(self.backends)
+
+    def retranslate(self, language: str | None = None) -> None:
+        """Re-state the Download page's stateful tooltips in the language now in force.
+
+        The status tooltip on `downloadTensorRTBtn`/`label_8` is host state (which stacks answer this
+        machine), not a static document: it is built from `tensorrt_stack_status_text` and must be rebuilt on
+        a language switch instead of staying in the language the tab was created in. The Download page's own
+        `retranslate()` calls this when it has a tab; calling it directly is harmless.
+        """
+        if getattr(self, "page_handles", None) is None:
+            return
+        try:
+            self._apply_tensorrt_stack_availability()
+        except Exception:  # noqa: BLE001 - a missing/synthetic page must not break the language pass
+            pass
 
     # -- host probe / selector summary ---------------------------------------------------------
 
@@ -444,6 +491,9 @@ class DownloadTab:
         if hasattr(button, "setToolTip"):
             button.setToolTip(status)
         label = getattr(download, "label_8", None)
+        if label is None:
+            page = self._download_page()
+            label = getattr(page, "label_8", None)
         if label is not None and hasattr(label, "setToolTip"):
             label.setToolTip(status)
         manifest = getattr(self, "manifest", None)

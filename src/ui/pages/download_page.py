@@ -631,3 +631,10 @@ class DownloadPagePage:
         )
         self.label_8.setToolTip(trt_tooltip)
         self.downloadTensorRTBtn.setToolTip(trt_tooltip)
+        # The Download coordinator owns the stateful TensorRT availability tooltip (which stacks answer this
+        # host) and rewrites it from the host probe; refreshing it here keeps the status text in the language in
+        # force instead of the generic document or the language the tab was built in.
+        tab = getattr(self, "_download_tab", None)
+        refresh = getattr(tab, "retranslate", None)
+        if callable(refresh):
+            refresh(language)
