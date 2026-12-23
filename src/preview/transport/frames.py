@@ -261,7 +261,8 @@ def frame_pts(frame) -> float:
 
 def pack_frame(frame, index: int, pixel_format: str = "rgb24",
                pts: float | None = None, size: tuple[int, int] | None = None,
-               color_space: str | None = None, color_range: str | None = None) -> FrameRef:
+               color_space: str | None = None, color_range: str | None = None,
+               materialize_buffer: bool = True) -> FrameRef:
     """A :class:`FrameRef` from one decoded PyAV-style frame, with no copy beyond the pack itself.
 
     ``rgb24`` asks for a packed RGB picture - through the H.273 arithmetic in :func:`rgb24_buffer`
@@ -318,9 +319,11 @@ def pack_frame(frame, index: int, pixel_format: str = "rgb24",
         )
 
     planes, strides = pack_planes(frame, pixel_format)
-    # The STACKED buffer stays as it was: the queue pane and the display channel read one flat picture,
-    # and the renderer reads `planes` - so a caller that only wants bytes keeps working unchanged.
-    stacked = b"".join(bytes(plane) for plane in planes)
+    # The STACKED buffer stays the default (the queue pane's legacy callers and the display channel read one flat
+    # picture). A GPU consumer that uploads `planes` passes `materialize_buffer=False`: the stacked join is two
+    # copies of the whole frame under the GIL (50 MB per 4K 10-bit frame), and its omission was measured to take
+    # 4K playback from 24 to 32 fps before the other hot-path costs were removed.
+    stacked = b"".join(bytes(plane) for plane in planes) if materialize_buffer else None
     return FrameRef(
         buffer=stacked,
         width=width,

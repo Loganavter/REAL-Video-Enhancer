@@ -32,9 +32,12 @@ widget's per-pass draw callback, independently of the line's dedupe (the rendere
 which has no draw callback).
 
 The lines go to the pane's OWN file - `preview-log.txt` next to the app's `log.txt` (or `RVE_PREVIEW_LOG_FILE`) -
-one line per record, flushed as it is written. The file belongs to ONE session: the first write of a process erases the
-previous run's file (and its `.1`) and writes a session header. That file is the thing to paste into a report; the
-app's `log.txt` stays clean.
+one line per record, written as it is produced and flushed at the documented observation points: an action record,
+the per-second `stats`/`snapshot` aggregate, a verbosity level change, rotation/path change, and the explicit
+`flush()`/`close()` helpers. High-rate per-frame records (`draw`, `source frame`, `pair hand`, `arbitrate`) ride a
+bounded write buffer instead of paying a file flush syscall per frame on the GUI thread. The file belongs to ONE
+session: the first write of a process erases the previous run's file (and its `.1`) and writes a session header. That
+file is the thing to paste into a report; the app's `log.txt` stays clean.
 
 The lines are `key=value` tokens separated by spaces. A value that carries a space, a quote or a backslash is
 double-quoted and escaped (`reason="queue-decode-failed: boom happened"`), and a newline in a value is written as the
@@ -80,10 +83,29 @@ ROTATE_BYTES = 32 * 1024 * 1024
 #: the frame counters: one `snapshot` line per second regardless of which counter has a sample.
 SNAPSHOT_PERIOD_S = 1.0
 
+#: Event kinds emitted per frame or per paint pass. Their lines share the pane's write buffer and are flushed at the
+#: observation points (see the module docstring) instead of one `flush()` syscall per record on the GUI thread.
+BATCHED_EVENT_KINDS = frozenset({
+    "draw", "frame", "original upload", "source frame", "tail frame",
+    "pair hand", "pair commit", "pair hold", "engine event",
+    "queue decoder", "scrub apply", "payload",
+    "compare walk", "compare put", "pan apply", "pan",
+})
+
+#: Bound on buffered bytes before a flush: a long burst cannot grow the pending window without limit. One second
+#: at 60 fps is ~4-8 KiB of `draw` lines, so the per-second aggregate is the usual flush point and this is the cap.
+BUFFER_BYTES = 16 * 1024
+
 _writer: Callable[[str, str], None] | None = None
 _clock: Callable[[], float] = time.monotonic
 _open_file = None
 _opened_path: str | None = None
+#: Bytes in `_open_file` (header + writes this run), so the rotation check does not call `os.path.getsize` per line.
+_open_bytes = 0
+#: Bytes written since the last `flush()` of `_open_file`, and the verbosity they were written at, so the bounded
+#: buffer flushes on size or level change.
+_pending_bytes = 0
+_pending_level: int | None = None
 #: Paths this PROCESS has already started a session file for. The first open erases the previous session's file (and
 #: the `.1` a size rotation left); later writes append within this run.
 _session_paths: set[str] = set()
@@ -123,17 +145,18 @@ def log_path() -> str:
     return explicit or os.path.join(os.getcwd(), FILE_NAME)
 
 
-def _rotate_if_oversized(path: str) -> bool:
+def _rotate_if_oversized(path: str, size: int | None = None) -> bool:
     """Rename ``path`` to ``path.1`` once when it is past :data:`ROTATE_BYTES`; True when it rotated.
 
     The open handle is closed first: a writer still holding the old inode must not append to the renamed file after
     the rotation. A path that cannot be measured or renamed is left alone - logging never breaks on a read-only tree.
     """
-    global _open_file, _opened_path
+    global _open_file, _opened_path, _open_bytes, _pending_bytes, _pending_level
     import os
 
     try:
-        if os.path.getsize(path) <= ROTATE_BYTES:
+        measured = os.path.getsize(path) if size is None else int(size)
+        if measured <= ROTATE_BYTES:
             return False
     except OSError:
         return False
@@ -144,6 +167,9 @@ def _rotate_if_oversized(path: str) -> bool:
             pass
         _open_file = None
         _opened_path = None
+        _open_bytes = 0
+        _pending_bytes = 0
+        _pending_level = None
     try:
         os.replace(path, path + ".1")
     except OSError:
@@ -159,7 +185,7 @@ def _handle():
     (before the already-open early return): a long session that keeps the handle open still rotates once at
     `ROTATE_BYTES`, and that `.1` belongs to THIS session.
     """
-    global _open_file, _opened_path
+    global _open_file, _opened_path, _open_bytes, _pending_bytes, _pending_level
 
     path = log_path()
     if _open_file is not None and _opened_path != path:
@@ -170,6 +196,9 @@ def _handle():
             pass
         _open_file = None
         _opened_path = None
+        _open_bytes = 0
+        _pending_bytes = 0
+        _pending_level = None
     first = _open_file is None and path not in _session_paths
     if first:
         _session_paths.add(path)
@@ -180,26 +209,94 @@ def _handle():
         except Exception:
             pass                    # a read-only tree still gets a fresh attempt from the open below
     elif _open_file is not None:
-        _rotate_if_oversized(path)  # every write of an open handle: the long-session guard
+        if _open_bytes >= ROTATE_BYTES:
+            _rotate_if_oversized(path, _open_bytes)  # the long-session guard, without a stat per line
     if _open_file is not None:
         return _open_file
     try:
         _open_file = open(path, "w" if first else "a", encoding="utf-8")
         _opened_path = path
+        _pending_bytes = 0
+        _pending_level = None
         import datetime
 
-        _open_file.write(
+        header = (
             f"# preview telemetry session {datetime.datetime.now().isoformat(timespec='seconds')} "
             f"level={level()} pid={__import__('os').getpid()}\n")
+        _open_file.write(header)
         _open_file.flush()
+        if first:
+            _open_bytes = len(header)
+        else:
+            try:
+                import os as _os
+                _open_bytes = _os.path.getsize(path)
+            except OSError:
+                _open_bytes = len(header)
     except OSError as exc:  # a read-only tree still gets the numbers, on the console
         print(f"preview: log file unavailable ({exc}); writing to stdout", flush=True)
         _open_file = None
+        _open_bytes = 0
     return _open_file
 
 
-def _write(line: str, which: str) -> None:
-    """One record: to the injected writer (tests), else the pane's file, else the console. Never the app log."""
+def flush() -> None:
+    """Push buffered file records to the pane's file (a no-op for an injected test writer or a closed file).
+
+    The per-second aggregates, decision/action records, level changes and rotation already call this; a caller that
+    needs the file readable right now (a test, or a shutdown hook) calls it explicitly.
+    """
+    global _pending_bytes, _pending_level
+    if _writer is not None or _open_file is None:
+        _pending_bytes = 0
+        _pending_level = None
+        return
+    try:
+        _open_file.flush()
+    except OSError:
+        pass
+    _pending_bytes = 0
+    _pending_level = None
+
+
+def close() -> None:
+    """Flush and close the open preview file; the next record opens a fresh handle (used by shutdown/tests)."""
+    global _open_file, _opened_path, _open_bytes, _pending_bytes, _pending_level
+    if _open_file is not None:
+        try:
+            _open_file.flush()
+        except OSError:
+            pass
+        try:
+            _open_file.close()
+        except OSError:
+            pass
+    _open_file = None
+    _opened_path = None
+    _open_bytes = 0
+    _pending_bytes = 0
+    _pending_level = None
+
+
+def _flush_handle(handle) -> None:
+    """Flush the file handle and clear the pending-buffer accounting."""
+    global _pending_bytes, _pending_level
+    if handle is not None:
+        try:
+            handle.flush()
+        except OSError:
+            pass
+    _pending_bytes = 0
+    _pending_level = None
+
+
+def _write(line: str, which: str, *, flush_now: bool = True) -> None:
+    """One record: to the injected writer (tests), else the pane's file, else the console. Never the app log.
+
+    A high-rate record passes ``flush_now=False`` and rides the bounded write buffer: the line is written into the
+    handle's buffer now, and the flush syscall waits for the next observation point, a level change, or
+    :data:`BUFFER_BYTES`. Every other record flushes the buffer after writing, in line order.
+    """
     if _writer is not None:
         _writer(line, which)
         return
@@ -207,8 +304,21 @@ def _write(line: str, which: str) -> None:
     if handle is None:
         print(line, flush=True)
         return
-    handle.write(line + "\n")
-    handle.flush()
+    global _open_bytes, _pending_bytes, _pending_level
+    payload = line + "\n"
+    current_level = level()
+    if not flush_now and _pending_level is not None and _pending_level != current_level:
+        _flush_handle(handle)
+    handle.write(payload)
+    _open_bytes += len(payload)
+    if flush_now:
+        _flush_handle(handle)
+        return
+    if _pending_level is None:
+        _pending_level = current_level
+    _pending_bytes += len(payload)
+    if _pending_bytes >= BUFFER_BYTES:
+        _flush_handle(handle)
 
 
 def _fmt(value: float | None) -> str:
@@ -283,11 +393,16 @@ def event(kind: str, **fields) -> None:
 
 
 def _raw_event(kind: str, **fields) -> None:
-    """The unconditional writer behind `event` (and behind the change helpers)."""
+    """The unconditional writer behind `event` (and behind the change helpers).
+
+    Per-frame/per-pass kinds ride the bounded write buffer; decisions, actions and everything else flush at once so a
+    reader sees them as complete lines at the documented observation points.
+    """
     parts = [_field(key, value) for key, value in fields.items() if value is not None]
     if kind == "draw":
         parts.append(_field("record", "paint" if level() >= 2 else "delta"))
-    _write(f"preview: {kind} {' '.join(parts)}".rstrip(), "info")
+    _write(f"preview: {kind} {' '.join(parts)}".rstrip(), "info",
+           flush_now=kind not in BATCHED_EVENT_KINDS)
 
 
 # --- one line per decision, one line per change ------------------------------------------------------
@@ -329,7 +444,9 @@ def arbitrate(subject: str, *, inputs: Mapping[str, object], candidates=(),
             + (f" {named}" if named else "")
             + f" | candidates: {losers or '-'}"
             + f" | winner={winner} code={code}")
-    _write(line, "decision")
+    # `arbitrate` is emitted per pane/sink tick at level 1/0; it rides the same bounded buffer as other per-frame
+    # records and is flushed at the observation points (stats/snapshot, action records, level change, size, close).
+    _write(line, "decision", flush_now=False)
     return True
 
 

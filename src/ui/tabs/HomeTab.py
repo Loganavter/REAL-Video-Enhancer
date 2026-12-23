@@ -123,8 +123,12 @@ class HomeTab:
         panel = self.page_handles.home.changeLogText
         panel.setVisible(True)
         home = self.page_handles.home
-        if callable(getattr(home, "add_retranslate_hook", None)):
-            home.add_retranslate_hook(self.retranslate)
+        home_page = getattr(getattr(self.parent, "shell", None), "homePage_page", None)
+        if home_page is None and callable(getattr(home, "add_retranslate_hook", None)):
+            # Hosts/doubles that expose the page builder in the handle slot still bind the hook.
+            home_page = home
+        if callable(getattr(home_page, "add_retranslate_hook", None)):
+            home_page.add_retranslate_hook(self.retranslate)
         self._apply_changelog(self.getChangelog())
         QtCore.QTimer.singleShot(NOTES_FETCH_DELAY_MS, self._start_notes_fetch)
 

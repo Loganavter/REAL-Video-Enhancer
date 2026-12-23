@@ -4981,6 +4981,12 @@ class ProcessTab:
         controller.stateChanged.connect(self._on_preview_state_changed)
         controller.status.connect(self._on_preview_status)
         self._preview_controls = controls
+        # The pane is a QRhiWidget: a raster child updating over it makes Qt repaint every widget in the pane's
+        # rect (measured 2026-12-21: 25 fps with the bars in the backing store, 60 fps with them composited in the
+        # RHI pass). `enable_surface_compositing` is a no-op for a plain QWidget pane.
+        enable_overlay = getattr(controls, "enable_surface_compositing", None)
+        if callable(enable_overlay):
+            enable_overlay()
         self._push_preview_state()
 
     def _on_preview_state_changed(self, state) -> None:

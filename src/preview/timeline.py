@@ -585,7 +585,8 @@ class PreviewTimeline(Slider):
         """Record one action twice: the preview's own file (greppable, beside the preview's lines) and the widget's
         ring, which `state:preview_timeline` reads back."""
         clean = {key: value for key, value in fields.items() if value is not None}
-        _telemetry.event(f"scrub {kind}", **clean)
+        if not (kind == "apply" and _telemetry.level() < 2):
+            _telemetry.event(f"scrub {kind}", **clean)
         entry = {"kind": kind, "age_ms": 0.0}
         entry.update({key: (round(value, 4) if isinstance(value, float) else value) for key, value in clean.items()})
         now = time.monotonic()
@@ -622,12 +623,15 @@ class PreviewTimeline(Slider):
         tolerance = max(0.05, state.frame_interval())
         shown = float(self._playhead_fraction) * float(self._duration)
         if age <= SNAP_BACK_WINDOW_S and abs(shown - asked_s) > tolerance:
-            ceiling = state.seekable_ceiling()
-            self._note("snapback", asked_s=round(float(asked_s), 3), shown_s=round(shown, 3),
-                       age_ms=round(age * 1000.0, 1),
-                       ceiling_s=None if ceiling is None else round(float(ceiling), 3),
-                       produced_s=round(float(self._produced_fraction) * float(self._duration), 3),
-                       why="ask-not-shown")
+            snap_key = (asked_s, asked_at)
+            if getattr(self, "_snapback_key", None) != snap_key:
+                self._snapback_key = snap_key
+                ceiling = state.seekable_ceiling()
+                self._note("snapback", asked_s=round(float(asked_s), 3), shown_s=round(shown, 3),
+                           age_ms=round(age * 1000.0, 1),
+                           ceiling_s=None if ceiling is None else round(float(ceiling), 3),
+                           produced_s=round(float(self._produced_fraction) * float(self._duration), 3),
+                           why="ask-not-shown")
 
     # -- keyboard: the focused timeline owns the transport keys ---------------------------------------
 
