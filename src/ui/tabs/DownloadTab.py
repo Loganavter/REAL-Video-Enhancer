@@ -481,33 +481,33 @@ class DownloadTab:
     # -- install/uninstall button state --------------------------------------------------------
 
     def _installed_flags(self, backends=None, status=None) -> dict[str, bool]:
-        tokens = {
-            str(token).strip().lower()
-            for token in (self.backends if backends is None else backends)
-            if str(token).strip()
-        }
-        flags = {
-            "torch": any(token.startswith("pytorch") or token.startswith("torch") for token in tokens),
-            "ncnn": "ncnn" in tokens,
-            "tensorrt": any("tensorrt" in token for token in tokens),
-        }
-        if status is not None:
-            manifest = getattr(self, "manifest", None)
-            for installed in getattr(status, "installed_channels", ()) or ():
-                channel = manifest.channel(installed.id) if manifest is not None else None
-                if channel is not None:
-                    kind = channel.kind
-                else:
-                    kind = "ncnn" if "ncnn" in str(installed.id).lower() else "pytorch"
-                if kind == "ncnn":
-                    flags["ncnn"] = True
-                elif kind == "pytorch":
-                    flags["torch"] = True
-            for installed in getattr(status, "installed_stacks", ()) or ():
-                manifest_stack = manifest.stack(installed.id) if manifest is not None else None
-                provides = tuple(getattr(manifest_stack, "provides", ()) or ())
-                if not provides or any("tensorrt" in str(token).lower() for token in provides):
-                    flags["tensorrt"] = True
+        """Uninstall affordance comes from manifest-managed RuntimeStatus only.
+
+        ``backends`` is kept for signature compatibility with the existing
+        callers and tests but is deliberately unused: legacy backend probe
+        tokens (for example ``pytorch (cuda)`` from embedded site-packages)
+        are not installed roots and RuntimeManager cannot uninstall them.
+        """
+        del backends
+        flags = {"torch": False, "ncnn": False, "tensorrt": False}
+        if status is None:
+            return flags
+        manifest = getattr(self, "manifest", None)
+        for installed in getattr(status, "installed_channels", ()) or ():
+            channel = manifest.channel(installed.id) if manifest is not None else None
+            if channel is not None:
+                kind = channel.kind
+            else:
+                kind = "ncnn" if "ncnn" in str(installed.id).lower() else "pytorch"
+            if kind == "ncnn":
+                flags["ncnn"] = True
+            elif kind == "pytorch":
+                flags["torch"] = True
+        for installed in getattr(status, "installed_stacks", ()) or ():
+            manifest_stack = manifest.stack(installed.id) if manifest is not None else None
+            provides = tuple(getattr(manifest_stack, "provides", ()) or ())
+            if not provides or any("tensorrt" in str(token).lower() for token in provides):
+                flags["tensorrt"] = True
         return flags
 
     def _sync_button_visibility(self, backends=None, status=None) -> None:
