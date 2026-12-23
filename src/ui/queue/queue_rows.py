@@ -511,7 +511,9 @@ class QueueRowText:
     status_top: str = ""
     status_bottom: str = ""
     percent: str = ""
-    tooltip: str = ""
+    # The tooltip is compared by the row's own `set_row_text` (it only calls QWidget.setToolTip), never by
+    # `QueueRowText` equality: a language switch that changes only the hover line does not rebuild a row.
+    tooltip: str = dataclasses.field(default="", compare=False)
     #: Per-REGION tooltip facts: `(region_id, text)` pairs, the second line of the title block addressed as
     #: `QUEUE_REGION_META`. A region that is not in the map states the row's own `tooltip` (the job's state line),
     #: which is what the whole cell showed before the user asked each region to state its own fact.
@@ -809,11 +811,14 @@ def queue_row_status(job: Any, state: Any, *, translate: Callable[[str], str] | 
 
 
 def queue_row_text(job: Any, *, untitled: str = QUEUE_UNTITLED, translate: Callable[[str], str] | None = None,
-                   selected: bool = False, tooltip: str | None = None) -> QueueRowText:
+                   selected: bool = False, tooltip: str | None = None,
+                   tr: Callable[[str], str] | None = None,
+                   trf: Callable[..., str] | None = None) -> QueueRowText:
     """One row's whole text, from the job and its own state.
 
     `tooltip` is the caller's state line when it has one (the card reads the tab's ONE tooltip provider); omitted, the
-    row spells the state out itself, which is what a card built without the glue has.
+    row spells the state out itself through the injected `tr`/`trf` translators, which is what a card built without
+    the glue has (English identity when none is given).
     """
     path = str(getattr(job, "inputFile", "") or "")
     state = getattr(job, "state", None)
@@ -835,7 +840,7 @@ def queue_row_text(job: Any, *, untitled: str = QUEUE_UNTITLED, translate: Calla
         status_top=top,
         status_bottom=bottom,
         percent=percent,
-        tooltip=state_text(state) if tooltip is None else str(tooltip),
+        tooltip=state_text(state, tr=tr, trf=trf) if tooltip is None else str(tooltip),
         selected=bool(selected),
         key=path,
     )
@@ -1177,14 +1182,28 @@ def queue_row_painter(queue) -> QueueRowPainter:
     return QueueRowPainter(queue)
 
 
-def queue_tooltip(queue):
-    """A `TextListWidget` tooltip provider: the job's state line for the row under the cursor."""
+def queue_tooltip(queue, *, tr: Callable[[str], str] | None = None,
+                  trf: Callable[..., str] | None = None):
+    """A `TextListWidget` tooltip provider: the job's state line for the row under the cursor.
+
+    The provider resolves the catalogue on every call: with no explicit translator it uses the app's i18n seam in the
+    language currently in force, so an en -> ru -> en switch changes and restores the row's hover line.
+    """
 
     def tip(index: int) -> str:
         jobs = queue.getQueue()
         if not 0 <= int(index) < len(jobs):
             return ""
-        return state_text(getattr(jobs[int(index)], "state", None))
+        translate = tr
+        translate_template = trf
+        if translate is None or translate_template is None:
+            from ..text import i18n
+
+            if translate is None:
+                translate = i18n.translate
+            if translate_template is None:
+                translate_template = i18n.trf
+        return state_text(getattr(jobs[int(index)], "state", None), tr=translate, trf=translate_template)
 
     return tip
 
@@ -2124,7 +2143,7 @@ class QueueRowButton(Button):
         path ignores the answer (its own `update()` is what repaints).
         """
         previous = self._text
-        if text == previous:
+        if text == previous and text.tooltip == previous.tooltip:
             return False
         self._text = text
         changes: dict = {}
@@ -3346,13 +3365,26 @@ class QueueRowsView(SurfaceScrollArea):
             except Exception:  # pragma: no cover - a provider double
                 tooltip = None
         return queue_row_text(job, untitled=self._translate(QUEUE_UNTITLED), translate=self._translate,
-                              selected=selected, tooltip=tooltip)
+                              selected=selected, tooltip=tooltip, tr=self._translate,
+                              trf=self._translate_template)
 
 
     def _translate(self, key: str) -> str:
         from ..text import i18n
 
         return i18n.translate(key, self._language)
+
+    def _translate_template(self, template: str, **fields) -> str:
+        from ..text import i18n
+
+        translated = i18n.translate(template, self._language)
+        try:
+            return translated.format(**fields)
+        except (KeyError, IndexError, ValueError):
+            try:
+                return template.format(**fields)
+            except (KeyError, IndexError, ValueError):
+                return template
 
 
 class QueueHeaderStrip(QWidget):
