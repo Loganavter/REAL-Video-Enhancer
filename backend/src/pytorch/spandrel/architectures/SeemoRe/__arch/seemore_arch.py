@@ -5,9 +5,14 @@ from typing import Literal
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from einops.layers.torch import Rearrange
 
 from ....util import store_hyperparameters
+
+
+def _lazy_einops_rearrange():
+    from einops.layers.torch import Rearrange
+
+    return Rearrange
 
 
 ######################
@@ -336,6 +341,7 @@ class Router(nn.Module):
     def __init__(self, in_ch: int, num_experts: int):
         super().__init__()
 
+        Rearrange = _lazy_einops_rearrange()
         self.body = nn.Sequential(
             nn.AdaptiveAvgPool2d(1),
             Rearrange("b c 1 1 -> b c"),

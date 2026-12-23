@@ -13,10 +13,16 @@
 import torch
 import torch.nn.functional as F
 from einops import rearrange
-from einops.layers.torch import Rearrange, Reduce
 from torch import einsum, nn
 
 from .layernorm import LayerNorm2d
+
+
+def _lazy_einops_layers():
+    from einops.layers.torch import Rearrange, Reduce
+
+    return Rearrange, Reduce
+
 
 # helpers
 
@@ -124,6 +130,7 @@ class SqueezeExcitation(nn.Module):
         super().__init__()
         hidden_dim = int(dim * shrinkage_rate)
 
+        Rearrange, Reduce = _lazy_einops_layers()
         self.gate = nn.Sequential(
             Reduce("b c h w -> b c", "mean"),
             nn.Linear(dim, hidden_dim, bias=False),
@@ -506,6 +513,7 @@ class OSA_Block(nn.Module):
 
         w = window_size
 
+        Rearrange, _ = _lazy_einops_layers()
         self.layer = nn.Sequential(
             MBConv(
                 channel_num,
