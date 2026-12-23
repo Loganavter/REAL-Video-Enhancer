@@ -210,6 +210,45 @@ def test_committed_manifest_loads_with_initial_channels_and_stacks():
     assert "tensorrt_cu13" in manifest.legacy_cleanup
 
 
+def test_committed_manifest_legacy_cleanup_covers_runtime_only_and_excludes_shared():
+    manifest = load_manifest(str(MANIFEST_PATH))
+    cleanup = set(manifest.legacy_cleanup)
+
+    for name in (
+        "torch",
+        "torchvision",
+        "triton",
+        "cupy-cuda12x",
+        "nvidia-cublas",
+        "cuda-bindings",
+        "cuda-pathfinder",
+        "ncnn",
+        "rife-ncnn-vulkan-python-tntwise",
+        "upscale_ncnn_py",
+        "sympy",
+        "mpmath",
+        "safetensors",
+        "einops",
+    ):
+        assert name in cleanup, name
+
+    for shared in (
+        "numpy",
+        "opencv-python-headless",
+        "pillow",
+        "requests",
+        "psutil",
+        "pypresence",
+        "scenedetect",
+        "tqdm",
+        "typing-extensions",
+        "packaging",
+        "testresources",
+        "setuptools",
+    ):
+        assert shared not in cleanup, shared
+
+
 def test_manifest_promises_only_targets_that_have_lock_files():
     manifest = load_manifest(str(MANIFEST_PATH))
     entries = list(manifest.channels) + list(manifest.stacks)
