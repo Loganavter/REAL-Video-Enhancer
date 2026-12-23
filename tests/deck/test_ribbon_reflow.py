@@ -79,6 +79,8 @@ from src.ui.pages.general_settings import (  # noqa: E402
     ribbon_row_spans,
 )
 from sli_ui_toolkit.managers import scaled_px  # noqa: E402
+from sli_ui_toolkit.ui.widgets.buttons.content import RowsContent  # noqa: E402
+from sli_ui_toolkit.ui.widgets.text.plain import wrapped_line_count  # noqa: E402
 
 #: The user's own pipeline: a 2x interpolation, a denoiser and a 2x upscale model - the screenshot's ribbon.
 CONFIGURED = PipelineFacts(
@@ -176,6 +178,42 @@ def _row_width(page, key: str, row: int) -> int:
     return metrics.horizontalAdvance(spec.text or "")
 
 
+def _row_font(spec):
+    from sli_ui_toolkit.managers import ui_font
+
+    return ui_font(pixel_size=spec.size, bold=(spec.weight == "bold"), family=spec.family)
+
+
+def _name_lines(page, key: str, *, reserve: bool = True) -> int:
+    """Lines the name row needs in the cell's `main` region (with its reserved lines, or natural lines)."""
+    spec = page.infoStageRows[key][NAME_ROW]
+    return wrapped_line_count(
+        _row_font(spec),
+        spec.text or "",
+        max(1, int(_text_width(page, key))),
+        wrap_anywhere=spec.wrap_anywhere,
+        reserve_lines=spec.reserve_lines if reserve else 0,
+    )
+
+
+def _assert_name_wrap_contract(page, key: str) -> None:
+    """The approved name-row contract: wrap anywhere into two reserved lines, never elide."""
+    spec = page.infoStageRows[key][NAME_ROW]
+    assert spec.wrap is True and spec.wrap_anywhere is True, f"{key}'s name row does not wrap"
+    assert spec.reserve_lines == 2, f"{key}'s name row does not reserve two lines"
+    assert spec.elide is False, f"{key}'s name row still elides"
+    assert "\u2026" not in (spec.text or ""), f"{key}'s name row carries an ellipsis"
+    assert _name_lines(page, key) <= spec.reserve_lines, f"{key}'s name row needs more than two lines"
+
+
+def _value_row_y(page, key: str) -> int:
+    """The y the toolkit's own row layout gives the value row inside this cell's `main` region."""
+    main = page.infoStages[key]["button"].region_rect(MAIN_REGION).toAlignedRect()
+    rows = list(RowsContent(rows=page.infoStageRows[key], compact=True)._row_layout(main, main.height()))
+    assert rows[VALUE_ROW][0] is page.infoStageRows[key][VALUE_ROW]
+    return rows[VALUE_ROW][1]
+
+
 def _cell(page, key: str, part: str = "button") -> tuple[int, int, int, int]:
     """`(row, column, row_span, column_span)` of one painted part in the ribbon's grid."""
     layout = page.infoRibbonLayout
@@ -271,7 +309,7 @@ def test_the_shipped_column_keeps_one_row_of_five_with_every_name_whole(language
         needed = _row_width(page, key, NAME_ROW)
         assert needed <= _text_width(page, key), (
             f"{key}'s caption needs {needed} px and its cell gives it {_text_width(page, key)} px")
-        assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
+        _assert_name_wrap_contract(page, key)
 
     # Dots replace the per-cell chevron: every cell carries the rows and the accent region (ring/dot + underline);
     # no connecting line, no frame anchors/count/pictograms, host starts at the strip's padding.
@@ -436,7 +474,7 @@ def test_a_card_resize_reflows_even_when_the_ribbon_host_width_is_pinned(languag
         needed = _row_width(page, key, NAME_ROW)
         assert needed <= _text_width(page, key), (
             f"{key} is squeezed: {needed} > {_text_width(page, key)}")
-        assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
+        _assert_name_wrap_contract(page, key)
 
 
 # --- 4c. the actual card at a narrow splitter: three rows' worth of names, none elided -------------
@@ -465,7 +503,7 @@ def test_the_narrow_card_keeps_every_name_whole(language, qapp):
             needed = _row_width(page, key, NAME_ROW)
             assert needed <= _text_width(page, key), (
                 f"{key}'s caption needs {needed} px and its {card} px card gave it {_text_width(page, key)} px")
-            assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
+            _assert_name_wrap_contract(page, key)
     page = _page(qapp)
     _at(page, qapp, 270)
     assert _bands(page) == [["Interpolate", "Decompress"], ["Denoise", "Deblur"], ["Upscale"]], (
@@ -808,3 +846,106 @@ def test_the_rail_states_the_live_theme_colour(language, qapp):
         if track_before is not None:
             theme.set_color(INFO_STAGE_TRACK_TOKEN, track_before)
         _settle(qapp)
+
+
+# --- 9. Russian captions wrap; the two-line caption slot keeps every cell aligned -------------------
+
+
+@pytest.mark.parametrize("width", [667, 448, 350, 270])
+def test_russian_captions_wrap_into_two_reserved_lines_at_every_card_width(language, qapp, width):
+    """Every Russian stage caption wraps instead of eliding, and all five cells keep one height and value baseline.
+
+    The caption slot is always two line boxes tall (`INFO_STAGE_NAME_RESERVE_LINES`), so a caption that fits on one
+    line leaves its second line blank while `Шумоподавление` and `Устранение размытия` use it when their cell is
+    narrower than the full word. Because `_stage_rows_height` reserves the same boxes for every cell, the value rows
+    paint at the same y whether a name wraps or not.
+    """
+    from PySide6.QtGui import QFontMetrics
+
+    from sli_ui_toolkit.managers import ui_font
+    from src.ui.pages.general_settings import (
+        INFO_STAGE_FONT_PX,
+        INFO_STAGE_NAME_RESERVE_LINES,
+        INFO_TRACK_GAP_PX,
+        MONO_ROLE,
+        stage_track_height_px,
+    )
+
+    page = _page(qapp)
+    language.emit_language_changed("ru")
+    _settle(qapp)
+    page.set_pipeline(PipelineFacts(
+        stages=(
+            PipelineStage("Interpolate", True, "", 2),
+            PipelineStage("Decompress", True),
+            PipelineStage("Denoise", True),
+            PipelineStage("Deblur", True),
+            PipelineStage("Upscale", True, "2x_ModernSpanimationV1.pth", 2),
+        ),
+        backend="tensorrt", preset="fast", reuse=True, by_cel=True,
+    ))
+    _at(page, qapp, width)
+
+    cell_height = page._stage_cell_height()
+    rows_height = page._stage_rows_height()
+    name_line = QFontMetrics(ui_font(pixel_size=INFO_STAGE_FONT_PX)).lineSpacing()
+    mono_line = QFontMetrics(ui_font(pixel_size=INFO_STAGE_FONT_PX, family=MONO_ROLE)).lineSpacing()
+    assert rows_height == INFO_STAGE_NAME_RESERVE_LINES * name_line + 2 * mono_line + 2 * RowsContent.row_gap
+    assert cell_height == stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX)) + rows_height
+
+    value_ys = []
+    wrapped_long = []
+    for key, _share in INFO_STAGE_ORDER:
+        spec = page.infoStageRows[key][NAME_ROW]
+        assert spec.text == i18n.translate(key, "ru"), f"{key}'s name row is not the Russian catalogue text"
+        _assert_name_wrap_contract(page, key)
+        assert _name_lines(page, key) <= INFO_STAGE_NAME_RESERVE_LINES
+        assert _name_lines(page, key, reserve=False) <= INFO_STAGE_NAME_RESERVE_LINES
+
+        button = page.infoStages[key]["button"]
+        assert button.height() == cell_height, f"{key}'s cell does not use the one reserved height"
+        assert button.region_rect(MAIN_REGION).height() == rows_height
+        value_ys.append(_value_row_y(page, key))
+
+        if key in ("Denoise", "Deblur"):
+            font = _row_font(spec)
+            full_width = QFontMetrics(font).horizontalAdvance(spec.text)
+            room = int(_text_width(page, key))
+            natural = wrapped_line_count(font, spec.text, room, wrap_anywhere=True)
+            # Check the reserved row layout agrees with the natural wrap count whenever the cell is narrower.
+            if room < full_width:
+                assert natural == 2, (
+                    f"{key}'s {spec.text} is wider than its cell ({full_width} > {room}) but did not wrap to 2 lines")
+                assert RowsContent(rows=[spec], compact=True).measure_height(room) == 2 * name_line
+                wrapped_long.append(key)
+            else:
+                assert natural == 1
+
+    assert len(set(value_ys)) == 1, f"the value rows are not aligned across the five cells: {value_ys}"
+    # At the shipped 448 px card, both long Russian captions actually use the second line.
+    if width == 448:
+        assert set(wrapped_long) == {"Denoise", "Deblur"}, (
+            f"the long Russian captions did not both wrap at 448 px: {wrapped_long}")
+
+
+def test_english_captions_use_one_line_of_the_same_reserved_height(language, qapp):
+    """Short English names still need one natural line, yet every cell reserves the same two-line slot."""
+    page = _page(qapp)
+    _at(page, qapp, SHIPPED_PX)
+    english_height = page._stage_cell_height()
+    english_ys = []
+    for key, _share in INFO_STAGE_ORDER:
+        spec = page.infoStageRows[key][NAME_ROW]
+        assert spec.text == i18n.translate(key, "en")
+        _assert_name_wrap_contract(page, key)
+        assert _name_lines(page, key, reserve=False) == 1, f"{key}'s English name needs more than one natural line"
+        assert page.infoStages[key]["button"].height() == english_height
+        english_ys.append(_value_row_y(page, key))
+    assert len(set(english_ys)) == 1, f"the value rows are not aligned in English: {english_ys}"
+
+    language.emit_language_changed("ru")
+    _settle(qapp)
+    assert page._stage_cell_height() == english_height, "the Russian captions changed the shared cell height"
+    for key, _share in INFO_STAGE_ORDER:
+        assert page.infoStages[key]["button"].height() == english_height
+        assert _value_row_y(page, key) == english_ys[0], f"{key}'s value row moved on the language switch"

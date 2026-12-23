@@ -175,6 +175,14 @@ INFO_STAGE_MIN_PX = 82
 #: `label_px`), while `ButtonRow.size` is a pixel size. 10 pt -> 13 px at the design DPI, which is the size the three
 #: Text labels painted at factor 1.0 before the cell became one Button.
 INFO_STAGE_FONT_PX = label_px(CAPTION_PT)
+#: How many caption line boxes every stage cell reserves. A longer locale (ru: "Устранение размытия") wraps onto a second
+#: line instead of eliding, and a short name leaves its second line blank - reserving the same two boxes on all five
+#: cells keeps one cell height and the value rows aligned at every width.
+INFO_STAGE_NAME_RESERVE_LINES = 2
+#: A generous width for measuring the reserved row height: at this width a wrapping name row occupies one natural line,
+#: so `RowsContent.measure_height` answers exactly `reserve_lines` caption boxes + value + sub + gaps, never a narrower
+#: cell's actual wrap count.
+INFO_STAGE_ROWS_MEASURE_WIDTH_PX = 10_000
 
 #: A ribbon band is ONE widget per stage: the stage's Button carries the WHOLE cell - its track band, its gap and its
 #: three text rows - as REGIONS (`ButtonRegion.rect_fn`), so a band is the button row and the gutter between two bands
@@ -2529,7 +2537,8 @@ class GeneralSettingsPage:
             stage_color = None if stage.enabled else muted
             value_color = accent if stage.enabled else muted
             rows = [
-                ButtonRow(text=i18n.translate(key, language), size=INFO_STAGE_FONT_PX, elide=True,
+                ButtonRow(text=i18n.translate(key, language), size=INFO_STAGE_FONT_PX,
+                          wrap=True, wrap_anywhere=True, reserve_lines=INFO_STAGE_NAME_RESERVE_LINES, elide=False,
                           h_align=Qt.AlignmentFlag.AlignHCenter, color=stage_color),
                 ButtonRow(text=value, size=INFO_STAGE_FONT_PX, elide=True, h_align=Qt.AlignmentFlag.AlignHCenter,
                           family=MONO_ROLE, color=value_color),
@@ -2601,19 +2610,21 @@ class GeneralSettingsPage:
     def _stage_rows_height(self) -> int:
         """The pixel height the three rows need at the live factor - what the cell spends below its rail gap.
 
-        `RowsContent.measure_height` is the toolkit's own answer to "how tall are these rows", so the cell grows to fit
-        its text by construction instead of being pinned to a scaled design constant (which is what clipped a 13 px
-        box around an 18 px glyph at 1.0). The rows are single-line (`elide`, never `wrap`), so the answer does not
-        depend on width; before the first paint the placeholder rows below stand in and measure exactly the same.
+        Every stage reserves `INFO_STAGE_NAME_RESERVE_LINES` caption boxes plus one value and one sub line and the two
+        row gaps, at every width and before the first paint. Measuring the rows at `INFO_STAGE_ROWS_MEASURE_WIDTH_PX`
+        makes `RowsContent.measure_height` (the toolkit's own height answer) report exactly the reserved two caption
+        lines instead of the caption's width-dependent wrap count, so all five cells keep one height and their value
+        rows paint at the same y.
         """
         rows = next(iter(self.infoStageRows.values()), None)
         if not rows:
             rows = [
-                ButtonRow(text="", size=INFO_STAGE_FONT_PX),
+                ButtonRow(text="", size=INFO_STAGE_FONT_PX, wrap=True, wrap_anywhere=True,
+                          reserve_lines=INFO_STAGE_NAME_RESERVE_LINES, elide=False),
                 ButtonRow(text="", size=INFO_STAGE_FONT_PX, family=MONO_ROLE),
                 ButtonRow(text="", size=INFO_STAGE_FONT_PX, family=MONO_ROLE),
             ]
-        return RowsContent(rows=rows, compact=True).measure_height(0)
+        return RowsContent(rows=rows, compact=True).measure_height(INFO_STAGE_ROWS_MEASURE_WIDTH_PX)
 
     def _stage_cell_height(self) -> int:
         """The height of the WHOLE cell: the track band (16 px), its gap (4 px) and the three text rows."""

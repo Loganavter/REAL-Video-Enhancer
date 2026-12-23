@@ -24,6 +24,7 @@ pytest.importorskip("sli_ui_toolkit")
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QMainWindow  # noqa: E402
+from sli_ui_toolkit.ui.widgets.text.plain import wrapped_line_count  # noqa: E402
 
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
@@ -211,7 +212,15 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
             room = button.region_rect("main").width()
             assert needed <= room, (
                 f"{key}'s caption needs {needed} px, its card cell gives it {room} px")
-            assert row.elide, f"{key}'s name row cannot elide"
+            assert row.wrap is True and row.wrap_anywhere is True, f"{key}'s name row does not wrap"
+            assert row.reserve_lines == 2, f"{key}'s name row does not reserve two lines"
+            assert row.elide is False, f"{key}'s name row still elides"
+            assert "\u2026" not in (row.text or ""), f"{key}'s name row carries an ellipsis"
+            assert wrapped_line_count(
+                ui_font(pixel_size=row.size, bold=(row.weight == "bold"), family=row.family),
+                row.text or "", max(1, int(room)),
+                wrap_anywhere=row.wrap_anywhere, reserve_lines=row.reserve_lines,
+            ) <= row.reserve_lines, f"{key}'s name row needs more than two lines"
     finally:
         window.close()
 
