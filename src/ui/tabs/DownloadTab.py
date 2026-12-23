@@ -282,6 +282,7 @@ class DownloadTab:
                         app_root=CWD,
                         manifest=self.manifest,
                         python_executable=PYTHON_EXECUTABLE_PATH,
+                        wait_hook=self._pump_ui_events,
                     )
                 except Exception as exc:  # noqa: BLE001 - an unavailable manager is shown, never a crash at startup
                     log(f"runtime manager unavailable: {exc}")
@@ -591,10 +592,16 @@ class DownloadTab:
                 push_button.clicked.connect(self.cancel_operation)
             except Exception:
                 pass
-        show = getattr(popup, "show", None)
-        if callable(show):
-            show()
         return popup
+
+    def _pump_ui_events(self) -> None:
+        app = QApplication.instance()
+        if app is None:
+            return
+        try:
+            app.processEvents()
+        except Exception:  # noqa: BLE001 - a pump failure must never abort an install
+            pass
 
     def _update_progress_popup(self, popup, event: RuntimeEvent) -> None:
         if popup is None:
@@ -627,6 +634,17 @@ class DownloadTab:
                 try:
                     setattr(popup, "_rve_last_stage", event.stage)
                 except Exception:
+                    pass
+        if not getattr(popup, "_rve_shown", False):
+            show = getattr(popup, "show", None)
+            if callable(show):
+                try:
+                    setattr(popup, "_rve_shown", True)
+                except Exception:
+                    pass
+                try:
+                    show()
+                except Exception:  # noqa: BLE001 - a popup failure must not abort the install
                     pass
         app = QApplication.instance()
         if app is not None:
