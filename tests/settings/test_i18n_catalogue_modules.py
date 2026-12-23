@@ -34,9 +34,9 @@ DOMAIN_MODULES = (
 )
 _QT_ROOTS = frozenset({"PySide6", "PySide2", "PyQt5", "PyQt6", "sli_ui_toolkit"})
 
-#: Base literal unique entries on base 6ec1d6b13 (302 source occurrences before the duplicate ``Reuse`` was removed
-#: -> 302 unique keys remain; the duplicate never added a key).
-BASE_RU_KEY_COUNT = 302
+#: Base literal unique entries on base 6ec1d6b13 (302 unique keys); the runtime summary no longer renders the
+#: Download size/installed lines, so 3 dead catalogue keys were removed (299).
+BASE_RU_KEY_COUNT = 299
 
 
 def _load_scanner():

@@ -134,15 +134,6 @@ def render_runtime_summary(summary: RuntimeSummary | None) -> str:
     lines = [i18n.trf("Detected GPU: {gpu}", gpu=gpu_text)]
     if summary.channel_id:
         lines.append(i18n.trf("Selected runtime: {channel}", channel=summary.channel_label))
-        if summary.required_bytes > 0:
-            size_line = i18n.trf(
-                "Download size: {size}", size=format_download_size(summary.required_bytes)
-            )
-        else:
-            size_line = i18n.tr("Download size: unavailable")
-        if summary.installed:
-            size_line += f" ({i18n.tr('installed')})"
-        lines.append(size_line)
     else:
         lines.append(i18n.tr("Selected runtime: unavailable"))
         lines.append(i18n.trf("Runtime selection refused: {reason}", reason=summary.reason))
@@ -364,9 +355,9 @@ class DownloadPagePage:
         self.horizontalLayout_46.setObjectName(u"horizontalLayout_46")
         self.gridLayout_9 = QGridLayout()
         self.gridLayout_9.setObjectName(u"gridLayout_9")
-        # The retired version/backend pickers are replaced by one read-only summary (vendor/GPU,
-        # manifest-selected channel label, download size) filled by `DownloadTab` through the pure
-        # selector; no persisted channel setting exists in v1.
+        # The retired version/backend pickers are replaced by one read-only summary (vendor/GPU and
+        # manifest-selected channel label) filled by `DownloadTab` through the pure selector; no
+        # persisted channel setting exists in v1.
         self.runtimeSummaryLabel = Text(parent=self.scrollAreaWidgetContents_2, word_wrap=True)
         self.runtimeSummaryLabel.setObjectName(u"runtimeSummaryLabel")
         self.gridLayout_9.addWidget(self.runtimeSummaryLabel, 1, 0, 3, 3)
