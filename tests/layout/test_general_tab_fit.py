@@ -229,8 +229,10 @@ def test_stage_model_label_yields_to_its_combo(shell, qapp, tile_id, label_name,
     assert original.startswith("Модель"), f"{tile_id}: unexpected label text {original!r}"
     assert label.toolTip() == original, "the elided label must keep its full text in the tooltip"
     assert label.width() >= label.minimumWidth()
-    assert label.minimumWidth() >= QFontMetrics(label.font()).horizontalAdvance(original[:3]), (
-        f"{tile_id}: the label floor is below its first three letters")
+    sample = original[:2] + "…" if len(original) > 3 else original
+    assert len(sample) == 3
+    assert label.minimumWidth() >= QFontMetrics(label.font()).horizontalAdvance(sample), (
+        f"{tile_id}: the label floor is below its three-character minimum ({sample!r})")
     assert label.width() < label.sizeHint().width(), (
         f"{tile_id}: the label kept its full {label.sizeHint().width()} px hint and squeezed the combo")
     assert label._display_text != original and label._display_text.endswith("…"), (

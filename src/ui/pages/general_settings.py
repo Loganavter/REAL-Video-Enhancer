@@ -50,9 +50,9 @@ STOCK_SCROLLBAR_WIDTH = 8
 #: DESIGN px: a painted line still grows with the factor, or it turns into a hairline against a 45 px row.
 SEPARATOR_HEIGHT = 3
 
-#: Stage-card model labels yield their width to the combo: they elide down to the first three letters plus an
-#: ellipsis (the card header already names the stage; the full label stays in the tooltip).
-MODEL_LABEL_MIN_LETTERS = 3
+#: Stage-card model labels yield their width to the combo: they elide down to three characters in total, the first
+#: two letters plus an ellipsis (the card header already names the stage; the full label stays in the tooltip).
+MODEL_LABEL_MIN_CHARS = 3
 
 #: The settings row's height in DESIGN px (measured 2026-11-24): the rows, the path fields, the combo boxes and the value
 #: spin boxes all state this one row. It is the toolkit's combobox height (`COMBO_HEIGHT_PX`, the control's own
@@ -1141,8 +1141,9 @@ class GeneralSettingsPage:
         self.upscaleModelComboBox.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self.upscaleModelComboBox.setMinimumSize(QSize(0, 0))
         self.horizontalLayout.addWidget(self.upscaleModelComboBox)
-        #: The five stage-card model labels: `Ignored` horizontally (they take what the combo leaves), eliding to the
-        #: first `MODEL_LABEL_MIN_LETTERS` letters so the combo keeps its own content width instead of being squeezed.
+        #: The five stage-card model labels: `Ignored` horizontally (they take what the combo leaves), eliding to
+        #: three characters inclusive (`MODEL_LABEL_MIN_CHARS`: two letters plus the ellipsis) so the combo keeps its
+        #: own content width instead of being squeezed.
         self._model_row_labels = (
             self.label_14, self.label_87, self.label_83, self.label_79, self.label_7,
         )
@@ -3254,11 +3255,12 @@ class GeneralSettingsPage:
         self._render_video_info(i18n.current_language())
 
     def _fit_model_row_labels(self) -> None:
-        """Keep each stage-card model label readable at its three-letter floor and elide the rest.
+        """Keep each stage-card model label readable at its three-character floor and elide the rest.
 
         The five model rows share a label and a combo. The label is horizontally `Ignored` so the layout gives the
-        combo its content width first; this width is the floor the label keeps (the first three letters plus the
-        ellipsis, with `Text`'s 10 px elision padding). The full translated text lives in the tooltip.
+        combo its content width first; this width is the floor the label keeps (three characters inclusive: the first
+        two letters plus the ellipsis, with `Text`'s 10 px elision padding). The full translated text lives in the
+        tooltip.
         """
         for label in self._model_row_labels:
             original = label.get_original_text() or ""
@@ -3268,9 +3270,10 @@ class GeneralSettingsPage:
             if not original:
                 label.setMinimumWidth(0)
                 continue
-            sample = original[:MODEL_LABEL_MIN_LETTERS]
-            if len(original) > MODEL_LABEL_MIN_LETTERS:
-                sample += "…"
+            if len(original) > MODEL_LABEL_MIN_CHARS:
+                sample = original[: MODEL_LABEL_MIN_CHARS - 1] + "…"
+            else:
+                sample = original
             label.setMinimumWidth(label.fontMetrics().horizontalAdvance(sample) + 10)
 
     def _reflow_custom_model_row(self) -> None:
