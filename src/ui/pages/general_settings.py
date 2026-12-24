@@ -54,6 +54,10 @@ SEPARATOR_HEIGHT = 3
 #: ellipsis (the card header already names the stage; the full label stays in the tooltip).
 MODEL_LABEL_MIN_LETTERS = 3
 
+#: Stage-card model combos reserve width for at most this many characters; longer model names elide inside the field
+#: (the full name stays in the field tooltip and the combo stays bounded by the row cap).
+MODEL_COMBO_MAX_CHARS = 20
+
 #: The settings row's height in DESIGN px (measured 2026-11-24): the rows, the path fields, the combo boxes and the value
 #: spin boxes all state this one row. It is the toolkit's combobox height (`COMBO_HEIGHT_PX`, the control's own
 #: minimum) because the row must never be shorter than the tallest control it hosts: at 30 the six combos this page
@@ -1151,6 +1155,14 @@ class GeneralSettingsPage:
             label.setElide(True)
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             label.setProperty("sliYieldsToCombo", True)
+        #: The five stage-card model combos share the 20-character width reservation: a long filename elides in the
+        #: field instead of stretching the card.
+        self._model_row_combos = (
+            self.interpolateModelComboBox, self.decompressModelComboBox, self.denoiseModelComboBox,
+            self.deblurModelComboBox, self.upscaleModelComboBox,
+        )
+        for combo in self._model_row_combos:
+            combo.setMaximumContentsLength(MODEL_COMBO_MAX_CHARS)
         self.verticalLayout_39.addWidget(self.widget)
         # -- the custom-model import row: the upscale stage's own, under the model combo --------------------
         # (measured 2026-12-04) ("это нужно переместить на страницу инференса внутрь окна апскейлинга"): the row was
