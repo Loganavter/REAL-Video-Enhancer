@@ -244,6 +244,41 @@ def test_stage_model_label_yields_to_its_combo(shell, qapp, tile_id, label_name,
     assert combo.width() <= combo.maximumWidth()
 
 
+def test_stage_model_combo_reserves_at_most_twenty_characters(shell, qapp):
+    """A long model filename is capped at the 20-character reservation; the field elides and keeps the tooltip."""
+    from PySide6.QtGui import QFontMetrics
+    from sli_ui_toolkit.managers import paint_font, scaled_px
+    from sli_ui_toolkit.widgets import measure_text_width
+
+    _shell, _window, page = shell
+    general = page.generalSettings_page
+    combo = general.upscaleModelComboBox
+    long_model = "2x_ModernSpanimationV1.pth"
+    combo.addItems([long_model, "4x_Nomos2.pth"])
+    combo.setCurrentIndex(0)
+    general.pipelineDeck.open("upscale")
+    _settle(qapp)
+
+    fm = QFontMetrics(paint_font(combo))
+    expected = (
+        measure_text_width(fm, long_model[:20])
+        + scaled_px(combo.TEXT_HORIZONTAL_PADDING)
+        + scaled_px(combo.ARROW_AREA)
+    )
+    full = (
+        measure_text_width(fm, long_model)
+        + scaled_px(combo.TEXT_HORIZONTAL_PADDING)
+        + scaled_px(combo.ARROW_AREA)
+    )
+    assert full > expected
+    assert combo.sizeHint().width() == expected, (
+        f"the combo hint is {combo.sizeHint().width()} px, not the 20-character cap ({expected} px)")
+    assert combo.width() == min(expected, combo.maximumWidth()), (
+        f"the combo reserved {combo.width()} px for a {expected} px cap and {combo.maximumWidth()} px row room")
+    assert combo.width() < full
+    assert combo.toolTip() == long_model, "the elided long model must keep its full name in the tooltip"
+
+
 def test_the_queue_button_is_as_wide_as_its_own_text(shell, qapp):
     """(2026-11-28) the label rendered "Add to Render Que…".
 
