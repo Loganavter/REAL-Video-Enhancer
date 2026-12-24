@@ -214,8 +214,6 @@ def test_stage_model_label_yields_to_its_combo(shell, qapp, tile_id, label_name,
     The label is `Ignored` horizontally and its floor is the first three letters plus the ellipsis; the combo's row
     cap counts that floor, not the full label hint. The full translated label stays in the tooltip.
     """
-    from PySide6.QtGui import QFontMetrics
-
     _shell, _window, page = shell
     general = page.generalSettings_page
     label = getattr(general, label_name)
@@ -230,8 +228,8 @@ def test_stage_model_label_yields_to_its_combo(shell, qapp, tile_id, label_name,
     assert label.toolTip() == original, "the elided label must keep its full text in the tooltip"
     assert label.width() >= label.minimumWidth()
     sample = original[:3] + "…" if len(original) > 3 else original
-    assert label.minimumWidth() >= QFontMetrics(label.font()).horizontalAdvance(sample), (
-        f"{tile_id}: the label floor is below its first three letters plus the ellipsis ({sample!r})")
+    assert label.minimumWidth() == label.elided_width_for(sample), (
+        f"{tile_id}: the label floor is not the toolkit's exact elided width for {sample!r}")
     label.resize(label.minimumWidth(), label.height())
     qapp.processEvents()
     assert label.text() == sample, (
