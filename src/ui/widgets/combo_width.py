@@ -100,7 +100,15 @@ class _RowWidthCap(QObject):
             if widget is self._combo or widget is None:
                 continue
             others += 1
-            occupied += item.sizeHint().width()
+            if (
+                bool(widget.property("sliYieldsToCombo"))
+                or widget.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Ignored
+            ):
+                # A yielding label (the stage-card model captions) keeps its own floor and lets the combo take its
+                # content width first: count the floor, not the full label hint that used to squeeze the field.
+                occupied += max(0, widget.minimumWidth())
+            else:
+                occupied += item.sizeHint().width()
         spacing = layout.spacing() * max(0, others)
         frame = margins.left() + margins.right() + occupied + spacing
         row_room = parent.width() - frame

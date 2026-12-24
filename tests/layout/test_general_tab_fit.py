@@ -198,6 +198,49 @@ def test_the_upscale_combo_cap_does_not_grow_across_page_returns(shell, qapp):
         "the capped row still does not fit the pane's viewport")
 
 
+@pytest.mark.parametrize(
+    ("tile_id", "label_name", "combo_name"),
+    (
+        ("interpolate", "label_14", "interpolateModelComboBox"),
+        ("decompress", "label_87", "decompressModelComboBox"),
+        ("denoise", "label_83", "denoiseModelComboBox"),
+        ("deblur", "label_79", "deblurModelComboBox"),
+        ("upscale", "label_7", "upscaleModelComboBox"),
+    ),
+)
+def test_stage_model_label_yields_to_its_combo(shell, qapp, tile_id, label_name, combo_name):
+    """The card's model label elides so the combo keeps its content width; it never squeezes the field.
+
+    The label is `Ignored` horizontally and its floor is the first three letters plus the ellipsis; the combo's row
+    cap counts that floor, not the full label hint. The full translated label stays in the tooltip.
+    """
+    from PySide6.QtGui import QFontMetrics
+
+    _shell, _window, page = shell
+    general = page.generalSettings_page
+    label = getattr(general, label_name)
+    combo = getattr(general, combo_name)
+    combo.addItems(["DRUNET (medium)", "NAFNet (fast)"])
+    combo.setCurrentIndex(0)
+    general.pipelineDeck.open(tile_id)
+    _settle(qapp)
+
+    original = label.get_original_text()
+    assert original.startswith("Модель"), f"{tile_id}: unexpected label text {original!r}"
+    assert label.toolTip() == original, "the elided label must keep its full text in the tooltip"
+    assert label.width() >= label.minimumWidth()
+    assert label.minimumWidth() >= QFontMetrics(label.font()).horizontalAdvance(original[:3]), (
+        f"{tile_id}: the label floor is below its first three letters")
+    assert label.width() < label.sizeHint().width(), (
+        f"{tile_id}: the label kept its full {label.sizeHint().width()} px hint and squeezed the combo")
+    assert label._display_text != original and label._display_text.endswith("…"), (
+        f"{tile_id}: the squeezed label did not elide ({label._display_text!r})")
+    assert combo.width() == combo.sizeHint().width(), (
+        f"{tile_id}: the combo lost its {combo.sizeHint().width()} px content width to the label "
+        f"(got {combo.width()} px)")
+    assert combo.width() <= combo.maximumWidth()
+
+
 def test_the_queue_button_is_as_wide_as_its_own_text(shell, qapp):
     """(2026-11-28) the label rendered "Add to Render Que…".
 
