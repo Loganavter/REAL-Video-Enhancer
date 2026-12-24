@@ -25,6 +25,29 @@ def test_no_correction_without_a_seeded_pair():
     assert c.refused == 1
 
 
+def test_default_alpha_is_unit_gain_on_flat_blocks():
+    """alpha > 1 amplified LR codec noise in clean-digital static reuses past the bar (measured 2026-12-25)."""
+    assert ReferenceFrameCorrector().alpha == 1.0
+
+
+def test_warp_runs_in_float32_and_keeps_the_frame_dtype():
+    """A 4K fp16 normalized grid quantises coordinates by up to ~0.47 px; the shared grid must stay fp32."""
+    import torch.nn.functional as F
+    h, w = 2, 2048
+    x = torch.zeros(1, 1, h, w, dtype=torch.float16)
+    x[..., ::2] = 1.0
+    ys = torch.arange(h, dtype=torch.float32) - 0.0
+    xs = torch.arange(w, dtype=torch.float32) - 0.001
+    gy, gx = torch.meshgrid(ys, xs, indexing="ij")
+    grid = torch.stack(((gx / (w - 1)) * 2.0 - 1.0, (gy / (h - 1)) * 2.0 - 1.0),
+                       dim=-1).unsqueeze(0)
+    expected = F.grid_sample(x.float(), grid, mode="bilinear", padding_mode="border",
+                             align_corners=True).to(torch.float16)
+    out = ReferenceFrameCorrector()._warp(x, 0.001, 0.0)
+    assert out.dtype == torch.float16
+    assert torch.equal(out, expected)
+
+
 def test_unchanged_frame_is_not_modified():
     c = ReferenceFrameCorrector()
     hr, lr = pair()

@@ -176,6 +176,16 @@ COARSE_REGISTER_DIVISOR = 1     # registration grid: the statistic grid itself (
                                 # accuracy on larger shifts (9.15 -> 4.10 levels against 9.15 -> 2.59)
 COARSE_MIN_RESPONSE = 0.2       # below this the correlation has no peak (a flat frame) and the shift is refused
 COARSE_MAX_SHIFT_FRAC = 0.06    # a shift beyond this fraction of the frame is a cut or a bad estimate
+COARSE_MAX_REUSE_SHIFT = 1.0    # LR pixels: a larger translation is content motion, not the wobble coarse mode serves
+                                # (measured 2026-12-25 on clip_d: a 4.66 px pan read delta 2.87 < threshold and emitted
+                                # 2.3% HR pixels >8 levels after alignment + correction; a 1.89 px shot read 0.32%.
+                                # Rejecting the frame renders it fresh. A synthetic 2 px increment stays inside only
+                                # when max_reuse_shift is disabled or raised.)
+COARSE_MAX_RESIDUAL_SHARE = 1.5 # percent of LR pixels differing > share_level levels from the aligned previous
+                                # frame: a coherent/structural change (foreground motion, heavy grain) that the
+                                # low-pass statistic can hide. Measured 2026-12-25: a 0.4 px synthetic wobble reads
+                                # 1.08%, clip_c grain 1.5-35%, clip_d frame 225 foreground motion 2.37%, clean d
+                                # statics <=0.18%.
 
 
 def scaled_block(height: int) -> int:
@@ -260,6 +270,11 @@ class ReferenceFrameGate:
 
     ``max_chain = 0`` is unbounded reuse: a wrong decision can freeze the picture until the
     content moves. The default ``max_chain = 4`` matches TheAnimeScripter.
+
+    With ``statistic="coarse"`` two guards bound what the low-pass comparison cannot see:
+    ``max_reuse_shift`` (LR pixels) treats a larger registration as content motion rather than
+    scan wobble, and ``max_residual_share`` (percent of LR pixels) rejects a frame whose
+    aligned previous-frame residual already carries a coherent change or heavy grain.
     """
 
     def __init__(self, block: Optional[int] = None, threshold: float = REFERENCE_THRESHOLD,
@@ -269,7 +284,9 @@ class ReferenceFrameGate:
                  luma_taps: Sequence[float] = REFERENCE_LUMA_TAPS,
                  scene_threshold: float = REFERENCE_SCENE_CUT,
                  pixel_veto: Optional[float] = REFERENCE_PIXEL_VETO,
-                 coarse_sigma: float = COARSE_SIGMA) -> None:
+                 coarse_sigma: float = COARSE_SIGMA,
+                 max_reuse_shift: Optional[float] = COARSE_MAX_REUSE_SHIFT,
+                 max_residual_share: Optional[float] = COARSE_MAX_RESIDUAL_SHARE) -> None:
         if block is not None and block <= 0:
             raise ValueError(f"block must be positive (None = scale with the frame), "
                              f"got {block}")
@@ -279,12 +296,19 @@ class ReferenceFrameGate:
             raise ValueError(f"scene_threshold must be >= 0, got {scene_threshold}")
         if pixel_veto is not None and pixel_veto < 0:
             raise ValueError(f"pixel_veto must be >= 0 or None, got {pixel_veto}")
+        if max_reuse_shift is not None and max_reuse_shift < 0:
+            raise ValueError(f"max_reuse_shift must be >= 0 or None, got {max_reuse_shift}")
+        if max_residual_share is not None and max_residual_share < 0:
+            raise ValueError(f"max_residual_share must be >= 0 or None, got {max_residual_share}")
         self.block = None if block is None else int(block)   # None = scaled per frame
         self.threshold = float(threshold)          # in 8-bit luma levels (0..255)
         self.max_chain = int(max_chain)
         self.luma_taps = tuple(float(t) for t in luma_taps)
         self.scene_threshold = float(scene_threshold)
         self.pixel_veto = None if pixel_veto is None else float(pixel_veto)
+        self.max_reuse_shift = None if max_reuse_shift is None else float(max_reuse_shift)
+        self.max_residual_share = (None if max_residual_share is None
+                                   else float(max_residual_share))
         self._weights: Dict[object, "torch.Tensor"] = {}
         self._ref = None                # block grid of the last KEPT frame, 8-bit levels
         self._ref_mean = 0.0            # its global level (mean of the block-mean grid)
@@ -324,7 +348,12 @@ class ReferenceFrameGate:
         self.last_shift: Tuple[float, float] = (0.0, 0.0)
         self.last_shift_step: Tuple[float, float] = (0.0, 0.0)
         self._shift_prev: Tuple[float, float] = (0.0, 0.0)
+        self._shift_rejected = False
         self.registration_refusals = 0
+        self.shift_rejections = 0
+        self.residual_rejections = 0
+        self._prev_rgb = None
+        self.last_residual_share: Optional[float] = None
         # Whether the frame just observed dropped the reference as a scene cut. The gate resets
         # its own history there, and the auto tuner has to reset its HR history at the same
         # frames: otherwise its "two frames back" delta compares across the cut, which is
@@ -356,6 +385,9 @@ class ReferenceFrameGate:
         self.last_shift = (0.0, 0.0)
         self.last_shift_step = (0.0, 0.0)
         self._shift_prev = (0.0, 0.0)
+        self._shift_rejected = False
+        self._prev_rgb = None
+        self.last_residual_share = None
         self.resets += 1
 
     @property
@@ -393,6 +425,8 @@ class ReferenceFrameGate:
                  if self.statistic == "coarse" else "")
         return (f"reference reuse: {self.reused}/{self.processed} frames reused ({pct:.1f}%), "
                 f"{self.scene_cuts} scene cuts, {self.vetoes} pixel vetoes, "
+                f"{self.shift_rejections} shift rejections, "
+                f"{self.residual_rejections} residual rejections, "
                 f"threshold={self.threshold}/255 over "
                 f"{self.block or 'scaled'}px blocks ({self.statistic}{scale}), "
                 f"max chain={self.max_chain or 'unbounded'}, "
@@ -596,11 +630,15 @@ class ReferenceFrameGate:
         blurred = self._lowpass(half, self.coarse_sigma / 2.0)
         levels = self._blocks_half(blurred)
         self.last_shift = (0.0, 0.0)
+        self._shift_rejected = False
         decision = None
         if self._ref_blur is not None and tuple(self._ref_blur.shape) == tuple(blurred.shape):
             dx, dy, _response, trusted = self._register(self._ref_blur, blurred)
             if trusted:
                 self.last_shift = (dx, dy)
+                if (self.max_reuse_shift is not None
+                        and max(abs(dx), abs(dy)) > self.max_reuse_shift):
+                    self._shift_rejected = True
                 aligned = self._shift_tensor(self._ref_blur, dx / 2.0, dy / 2.0)
                 warped = self._blocks_half((aligned - blurred).abs())
                 plain = self._blocks_half((self._ref_blur - blurred).abs())
@@ -610,7 +648,27 @@ class ReferenceFrameGate:
                 decision = self._blocks_half((self._ref_blur - blurred).abs())
         return decision, levels, blurred
 
-    def observe(self, blocks, luma=None, decision=None, share=None, rgb=None, blur=None) -> bool:
+    @_no_grad
+    def _residual_share(self, frame_tensor, step: Tuple[float, float]) -> Optional[float]:
+        """Percent of LR pixels whose channel-max differs from the aligned previous frame by > share_level.
+
+        This is the residual the corrector will see on a reuse (except its base is the previous emitted frame,
+        not the reference): a low-pass statistic can accept a frame whose coherent motion or grain changed.
+        The check is measured against the *previous frame* moved by ``last_shift_step``, the same geometry the
+        emitter applies, so it prices the picture the reuse actually follows instead of the stale reference.
+        """
+        prev = self._prev_rgb
+        if prev is None or tuple(prev.shape) != tuple(frame_tensor.shape):
+            return None
+        dx, dy = float(step[0]), float(step[1])
+        aligned = prev.float()
+        if abs(dx) + abs(dy) >= 1e-4:
+            aligned = self._shift_tensor(aligned, dx, dy)
+        delta = (frame_tensor.float() - aligned).abs().amax(dim=1)
+        return float((delta > self.share_level / 255.0).float().mean().item()) * 100.0
+
+    def observe(self, blocks, luma=None, decision=None, share=None, rgb=None, blur=None,
+                residual_share: Optional[float] = None) -> bool:
         """The decision and the state update, given a block grid (torch or numpy).
 
         Kept separate from :meth:`blocks` so the state machine - reference keeping, chain
@@ -629,6 +687,7 @@ class ReferenceFrameGate:
         """
         self.processed += 1
         self.last_delta = float("inf")
+        self.last_residual_share = residual_share
         mean = float(blocks.mean().item())
         scene_cut = False
         delta = float("inf")
@@ -653,8 +712,17 @@ class ReferenceFrameGate:
         # `mean_abs`, so since then it has never executed.
         if self._ref is not None and abs(mean - self._ref_mean) > self.scene_threshold:
             scene_cut = True
+        shift_rejected = self._shift_rejected
+        self._shift_rejected = False
         reuse = bool(decide_reference(delta, self._chain, self.threshold, self.max_chain,
                                       scene_cut))
+        if reuse and shift_rejected:
+            reuse = False
+            self.shift_rejections += 1
+        if (reuse and residual_share is not None and self.max_residual_share is not None
+                and residual_share > self.max_residual_share):
+            reuse = False
+            self.residual_rejections += 1
         if reuse and self.pixel_veto is not None and luma is not None:
             if self._ref_luma is not None and tuple(luma.shape) == tuple(self._ref_luma.shape):
                 # luma is in [0, 1]; the veto threshold is in 8-bit levels
@@ -700,9 +768,18 @@ class ReferenceFrameGate:
         decision = None
         share = None
         blur = None
+        residual_share = None
         ref = self._ref_luma
         if self.statistic == "coarse":
             decision, levels, blur = self.coarse_decision(luma)
+            if (self.max_residual_share is not None and self._prev_rgb is not None
+                    and decision is not None):
+                delta = float(decision.max().item())
+                if (delta <= self.threshold and not self._shift_rejected
+                        and (self.max_chain == 0 or self._chain < self.max_chain)):
+                    step = (self.last_shift[0] - self._shift_prev[0],
+                            self.last_shift[1] - self._shift_prev[1])
+                    residual_share = self._residual_share(frame_tensor, step)
         elif self.statistic == "channel_max_share":
             ref_rgb = self._ref_rgb
             if ref_rgb is not None and tuple(ref_rgb.shape) == tuple(frame_tensor.shape):
@@ -720,9 +797,12 @@ class ReferenceFrameGate:
                 and tuple(ref.shape) == tuple(luma.shape)):
             # box(|I - ref|): one subtraction, one abs, one pool over the frame
             decision = self.blocks_of((luma - ref).abs())
-        return self.observe(levels, luma, decision, share=share,
-                            rgb=frame_tensor if self.statistic == "channel_max_share" else None,
-                            blur=blur)
+        reuse = self.observe(levels, luma, decision, share=share,
+                             rgb=frame_tensor if self.statistic == "channel_max_share" else None,
+                             blur=blur, residual_share=residual_share)
+        if self.statistic == "coarse" and self.max_residual_share is not None:
+            self._prev_rgb = frame_tensor.detach().clone()
+        return reuse
 
     def delta(self, frame_tensor) -> float:
         """Worst block-mean delta of ``frame_tensor`` against the current reference.

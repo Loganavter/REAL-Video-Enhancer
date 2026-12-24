@@ -14,6 +14,13 @@ jump k frames back. Measured in `harness/docs/wsp/verified/reuse-decision-statis
 mask, 0/130 over the bar at texture 1.001 on the calibration clip and 3/124 at 1.021 on the held-out one, for
 2.428 ms per reused frame on this GPU (`harness/scripts/reuse_correction_cost.py`).
 
+Measured 2026-12-25 on the clean-digital reuse corpus (`clip_d`, 2x fp16 models): alpha 1.35 amplified the LR
+codec noise in flat blocks more than a fresh model output followed it, pushing static coarse reuses over the 0.1%
+bar; alpha 1.0 brought those static reuses back under it (the remaining full-clip pixel-scale excess is
+dust-sized animated grain, with coarse-scale damage 0.000%). The alignment warp also sampled the
+fp16-normalized grid, which quantises subpixel positions to ~0.47 HR pixels at 4K; it now runs in float32 and casts
+the result back to the frame dtype.
+
 The scale `s` is read from the seeded pair, not assumed. 2x was the measured configuration, but 4x is the common
 model scale, and a corrector that only accepted `hr == 2*lr` refused exactly the configuration most users run: the
 gate would reuse a frame and emit the cached picture verbatim, which is the damage this file exists to remove.
@@ -81,7 +88,7 @@ class ReferenceFrameCorrector:
     take the tensors the upscyler already has, so no extra host round trip is involved.
     """
 
-    def __init__(self, alpha: float = 1.35, blur: int = 5,
+    def __init__(self, alpha: float = 1.0, blur: int = 5,
                  mask_tau: float = 3.0, mask_grad: float = 5.0) -> None:
         self.alpha = float(alpha)
         self.blur = int(blur) if int(blur) % 2 == 1 else int(blur) + 1
@@ -225,7 +232,12 @@ class ReferenceFrameCorrector:
         return True
 
     def _warp(self, x: torch.Tensor, dx: float, dy: float) -> torch.Tensor:
-        """Shift content by ``(dx, dy)`` pixels: one bilinear resample, replicated borders."""
+        """Shift content by ``(dx, dy)`` pixels: one bilinear resample, replicated borders.
+
+        The grid and the sample run in float32 even when the frame is fp16: the normalized coordinates of a 4K
+        grid quantise in fp16 by up to ~0.47 px, so a subpixel shift (even 0.001 px, which is above the
+        no-warp guard) turned into a visible resampling pattern. The result is cast back to the input dtype.
+        """
         h, w = int(x.shape[-2]), int(x.shape[-1])
         ys = torch.arange(h, dtype=torch.float32, device=x.device) - dy
         xs = torch.arange(w, dtype=torch.float32, device=x.device) - dx
@@ -235,8 +247,10 @@ class ReferenceFrameCorrector:
         # the shift is already in `ys`/`xs`; subtracting it here too moved the picture by twice the estimate
         # (measured: a 3 px align landed the dot 6 px away, and the rendered pair was over-warped)
         grid = torch.stack(((gx / max(1, w - 1)) * 2.0 - 1.0,
-                            (gy / max(1, h - 1)) * 2.0 - 1.0), dim=-1).unsqueeze(0).to(x.dtype)
-        return F.grid_sample(x, grid, mode="bilinear", padding_mode="border", align_corners=True)
+                            (gy / max(1, h - 1)) * 2.0 - 1.0), dim=-1).unsqueeze(0)
+        out = F.grid_sample(x.float(), grid, mode="bilinear", padding_mode="border",
+                            align_corners=True)
+        return out.to(x.dtype)
 
     # -- correction ----------------------------------------------------------------------
     def _correction_field(self, lr_tensor: torch.Tensor, scale: int) -> torch.Tensor:

@@ -733,7 +733,7 @@ class Render:
                 from .utils.TemporalCorrection import ReferenceFrameCorrector
                 self.temporalCorrection = ReferenceFrameCorrector()
                 log("Reference-frame reuse: the correction is ON (frequency split, recursive base, "
-                    "alpha 1.35 on flat static blocks)")
+                    f"alpha {self.temporalCorrection.alpha:g} on flat static blocks)")
             log(f"Reference-frame reuse enabled (threshold {temporal_reuse_threshold}/255, "
                 f"statistic {temporal_reuse_statistic}, "
                 f"max chain {temporal_reuse_max_chain}, pixel veto {temporal_reuse_pixel_veto})")

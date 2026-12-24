@@ -815,7 +815,8 @@ def test_coarse_shift_step_is_the_increment_for_the_emitter():
     """A reuse must move the picture by the increment against the previous frame, not against the reference."""
     torch = _torch()
     frame = _line_art(torch, 216, 288)
-    gate = TR.ReferenceFrameGate(statistic="coarse", threshold=12.0, max_chain=4, pixel_veto=None)
+    gate = TR.ReferenceFrameGate(statistic="coarse", threshold=12.0, max_chain=4, pixel_veto=None,
+                                 max_reuse_shift=None, max_residual_share=None)
     gate.is_duplicate(frame)                               # miss: the reference
     gate.is_duplicate(_shift_torch(torch, frame, 1.0, 0.0))
     first = gate.last_shift_step
@@ -825,6 +826,51 @@ def test_coarse_shift_step_is_the_increment_for_the_emitter():
     # the second step is one more pixel on top of the first, so the increment is ~1 not ~2
     assert second[0] == pytest.approx(1.0, abs=0.7)
     assert gate.last_shift[0] == pytest.approx(2.0, abs=0.7)
+
+
+def test_coarse_gate_refuses_a_translation_beyond_the_wobble_envelope():
+    """A pan is content motion, not scan wobble: coarse delta must not force reuse through it.
+
+    Measured on clip_d (2026-12-25): a 4.66 px pan read a coarse delta of 2.87, under the 5.0
+    threshold, and the reused frame still carried 2.3% of HR pixels over 8 levels after alignment
+    and correction. The gate now rejects a shift over ``max_reuse_shift`` LR pixels so the frame
+    is rendered fresh.
+    """
+    torch = _torch()
+    frame = _line_art(torch, 216, 288)
+    gate = TR.ReferenceFrameGate(statistic="coarse", threshold=12.0, max_chain=4, pixel_veto=None)
+    gate.is_duplicate(frame)
+    moved = _shift_torch(torch, frame, 4.0, -2.0)
+    assert gate.is_duplicate(moved) is False
+    assert gate.last_delta < gate.threshold          # the coarse statistic alone would have accepted it
+    assert gate.shift_rejections == 1
+    assert gate.last_shift_step == (0.0, 0.0)
+    assert gate.chain == 0
+
+    uncapped = TR.ReferenceFrameGate(statistic="coarse", threshold=12.0, max_chain=4,
+                                     pixel_veto=None, max_reuse_shift=None, max_residual_share=None)
+    uncapped.is_duplicate(frame)
+    assert uncapped.is_duplicate(moved) is True
+    assert uncapped.shift_rejections == 0
+
+
+def test_coarse_gate_refuses_a_large_residual_after_alignment():
+    """A 12-level shift over the whole frame is below a 20-level coarse threshold yet above the 1.5% residual cap."""
+    torch = _torch()
+    frame = torch.full((1, 3, 216, 288), 0.5)
+    changed = frame + 12.0 / 255.0
+    gate = TR.ReferenceFrameGate(statistic="coarse", threshold=20.0, max_chain=4, pixel_veto=None)
+    gate.is_duplicate(frame)
+    assert gate.is_duplicate(changed) is False
+    assert gate.residual_rejections == 1
+    assert gate.last_delta <= 20.0
+    assert gate.last_residual_share > 99.0
+
+    uncapped = TR.ReferenceFrameGate(statistic="coarse", threshold=20.0, max_chain=4,
+                                     pixel_veto=None, max_residual_share=None)
+    uncapped.is_duplicate(frame)
+    assert uncapped.is_duplicate(changed) is True
+    assert uncapped.residual_rejections == 0
 
 
 def test_progress_reports_the_share_while_the_render_runs():
