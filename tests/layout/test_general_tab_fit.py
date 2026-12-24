@@ -232,6 +232,10 @@ def test_stage_model_label_yields_to_its_combo(shell, qapp, tile_id, label_name,
     sample = original[:3] + "…" if len(original) > 3 else original
     assert label.minimumWidth() >= QFontMetrics(label.font()).horizontalAdvance(sample), (
         f"{tile_id}: the label floor is below its first three letters plus the ellipsis ({sample!r})")
+    label.resize(label.minimumWidth(), label.height())
+    qapp.processEvents()
+    assert label.text() == sample, (
+        f"{tile_id}: at its minimum width the label shows {label.text()!r}, not {sample!r}")
     assert label.width() < label.sizeHint().width(), (
         f"{tile_id}: the label kept its full {label.sizeHint().width()} px hint and squeezed the combo")
     assert label._display_text != original and label._display_text.endswith("…"), (

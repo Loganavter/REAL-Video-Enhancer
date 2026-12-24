@@ -3259,7 +3259,8 @@ class GeneralSettingsPage:
 
         The five model rows share a label and a combo. The label is horizontally `Ignored` so the layout gives the
         combo its content width first; this width is the floor the label keeps (the first three letters plus the
-        ellipsis, with `Text`'s 10 px elision padding). The full translated text lives in the tooltip.
+        ellipsis, `Text`'s 10 px elision padding plus 2 px so Qt's `elidedText` keeps all three letters at that exact
+        width). The full translated text lives in the tooltip.
         """
         for label in self._model_row_labels:
             original = label.get_original_text() or ""
@@ -3272,7 +3273,7 @@ class GeneralSettingsPage:
             sample = original[:MODEL_LABEL_MIN_LETTERS]
             if len(original) > MODEL_LABEL_MIN_LETTERS:
                 sample += "…"
-            label.setMinimumWidth(label.fontMetrics().horizontalAdvance(sample) + 10)
+            label.setMinimumWidth(label.fontMetrics().horizontalAdvance(sample) + 12)
 
     def _reflow_custom_model_row(self) -> None:
         """Place the two import buttons on ONE line when their full captions fit it, one per line when they do not.
