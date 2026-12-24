@@ -24,6 +24,7 @@ pytest.importorskip("sli_ui_toolkit")
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QMainWindow  # noqa: E402
+from sli_ui_toolkit.ui.widgets.text.plain import wrapped_line_count  # noqa: E402
 
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
@@ -211,7 +212,15 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
             room = button.region_rect("main").width()
             assert needed <= room, (
                 f"{key}'s caption needs {needed} px, its card cell gives it {room} px")
-            assert row.elide, f"{key}'s name row cannot elide"
+            assert row.wrap is True and row.wrap_anywhere is True, f"{key}'s name row does not wrap"
+            assert row.reserve_lines == 2, f"{key}'s name row does not reserve two lines"
+            assert row.elide is False, f"{key}'s name row still elides"
+            assert "\u2026" not in (row.text or ""), f"{key}'s name row carries an ellipsis"
+            assert wrapped_line_count(
+                ui_font(pixel_size=row.size, bold=(row.weight == "bold"), family=row.family),
+                row.text or "", max(1, int(room)),
+                wrap_anywhere=row.wrap_anywhere, reserve_lines=row.reserve_lines,
+            ) <= row.reserve_lines, f"{key}'s name row needs more than two lines"
     finally:
         window.close()
 
@@ -288,5 +297,61 @@ def test_the_run_card_stays_with_the_transport_when_no_clip_is_loaded(qapp, fact
         _settle(qapp)
         assert page.startRenderButton.isVisible() and page.killRenderButton.isVisible(), (
             "switching settings tabs hid the transport - it belongs to the page, not to the General tab")
+    finally:
+        window.close()
+
+
+@pytest.mark.parametrize("factor,card_width", [
+    (1.0, 372), (1.0, 460), (1.25, 460), (1.25, 580), (1.5, 560), (1.5, 692),
+])
+def test_long_russian_captions_grow_the_shared_cell_height_in_the_real_shell(
+        qapp, factor_state, factor, card_width):
+    """Inside the full shell, a 3+ line caption grows all five cells without widening the column or clipping rows.
+
+    The verifier's red case: at 1.0 / 372 px the Russian Deblur name needs 3 natural lines while the fixed 90 px
+    cell reserved only 2, so its value/sub rows painted past the cell bottom.
+    """
+    from sli_ui_toolkit.managers import scaled_px, ui_font
+    from sli_ui_toolkit.ui.widgets.buttons.content import RowsContent
+    from src.ui.pages.general_settings import INFO_STAGE_ORDER, INFO_TRACK_GAP_PX, stage_track_height_px
+
+    shell, window, page = _shell(qapp, factor)
+    try:
+        general = page.generalSettings_page
+        general.videoInfoPane.setFixedWidth(card_width)
+        _settle(qapp)
+        assert general.scrollArea_4.widget().width() <= general.scrollArea_4.viewport().width(), (
+            f"at factor {factor} the taller ribbon widened the settings content")
+
+        heights = [general.infoStages[key]["button"].height() for key, _ in INFO_STAGE_ORDER]
+        assert len(set(heights)) == 1, f"the five cells do not share one height: {heights}"
+        natural_lines = {}
+        for key, _ in INFO_STAGE_ORDER:
+            spec = general.infoStageRows[key][0]
+            main = general.infoStages[key]["button"].region_rect("main").toAlignedRect()
+            natural_lines[key] = wrapped_line_count(
+                ui_font(pixel_size=spec.size, family=spec.family), spec.text or "", main.width(),
+                wrap_anywhere=spec.wrap_anywhere, reserve_lines=0,
+            )
+        shared_reserve = max(2, max(natural_lines.values()))
+        value_ys = []
+        for key, _ in INFO_STAGE_ORDER:
+            button = general.infoStages[key]["button"]
+            spec = general.infoStageRows[key][0]
+            assert spec.wrap and spec.wrap_anywhere and not spec.elide
+            assert spec.reserve_lines >= 2 and spec.reserve_lines == shared_reserve
+            assert "\u2026" not in (spec.text or "")
+            assert general.infoStageRows[key][1].elide and general.infoStageRows[key][2].elide
+            main = button.region_rect("main").toAlignedRect()
+            needed = RowsContent(rows=general.infoStageRows[key], compact=True).measure_height(main.width())
+            assert button.height() >= stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX)) + needed, (
+                f"{key}'s rows need {needed} px at {main.width()} px, the cell gives {main.height()} px")
+            rowlist = list(RowsContent(rows=general.infoStageRows[key], compact=True)._row_layout(main, main.height()))
+            for _row, y, h in rowlist:
+                assert y >= main.y() and y + h <= main.y() + main.height(), (
+                    f"{key}'s rows paint outside the main region at factor {factor} / {card_width} px")
+            assert rowlist[1][1] + rowlist[1][2] <= button.height()
+            value_ys.append(rowlist[1][1])
+        assert len(set(value_ys)) == 1, f"the value rows are not aligned: {value_ys}"
     finally:
         window.close()
