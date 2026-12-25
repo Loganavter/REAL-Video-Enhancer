@@ -542,7 +542,10 @@ def test_calibrate_gate_shares_artefacts_between_both_candidates():
     assert not video._auto_statistic_dual
     assert video._auto_selected_statistic is not None
     assert video.temporalCorrection is corrector
-    assert not hasattr(video, "_hr_rgb8") and not hasattr(video, "_calib_gates")
+    for _buf in ("_hr_rgb8", "_hr_history", "_accept_pixel", "_accept_emitted",
+                 "_hr_shift_steps", "_lr_hist", "_accept_kernels"):
+        assert not hasattr(video, _buf), _buf
+    assert video._calib_gates == {} and video._calib_tuners == {} and video._calib_shared == []
 
 
 def test_default_mean_abs_run_reports_no_selected_statistic_or_candidates():
