@@ -1522,3 +1522,81 @@ def test_pre_scan_model_time_uses_warm_second_call(monkeypatch, fake_torch):
     monkeypatch.setattr(RV, "_perf_counter", lambda: next(clock))
     assert video._measure_calibration_probe_model_seconds() == pytest.approx(0.045)
     assert len(calls) == 2
+
+
+def test_w4_pre_scan_refuses_when_restoration_models_are_active(fake_torch, capsys):
+    """Restoration runs before the gate in the render loop, so a raw-LR pre-scan must not run."""
+    video = _prescan_video()
+    video.extraRestorationModels = [object()]
+
+    touched = []
+
+    def refuse(*args, **kwargs):
+        touched.append(1)
+        raise AssertionError("pre-scan work must not run with restoration models active")
+
+    video._decode_probe_frames = refuse
+    video._measure_calibration_probe_model_seconds = refuse
+    video._lr_guided_probe_plan = refuse
+    video._extract_calibration_probe_bursts = refuse
+    video._calib_probe_extractor = refuse
+    video._run_calibration_pre_scan()
+    info = video._calib_pre_scan
+    assert info["attempted"] is True and info["enabled"] is False
+    assert info["reason"] == "restoration_models"
+    assert info["fallback_used"] is True
+    assert info["budget_s"] is None and info["model_seconds_per_frame"] is None
+    assert info["estimated_render_s"] is None and info["burst_frames"] is None
+    assert video._calib_pre_scan_tried is True
+    assert video._auto_statistic_dual is True
+    assert video._calib_coverage.observed == 0
+    assert video.upscaleOption.calls == 0
+    assert touched == []
+    err = capsys.readouterr().err
+    assert "pre-scan summary" in err and "restoration_models" in err
+    assert video._run_report()["autotuner"]["pre_scan"] == info
+
+    # W3 streaming calibration still sees rendered frames after the pre-scan refusal.
+    observed = 0
+    for index in range(20):
+        if not video._auto_statistic_dual:
+            break
+        video._calib_gates["mean_abs"].last_delta = 1.0
+        video._calib_gates["coarse"].last_delta = 3.0
+        video._calibrate_gate(_hr_frame(_noir_y(index)))
+        coverage = getattr(video, "_calib_coverage", None)
+        if coverage is not None:
+            observed = max(observed, coverage.observed)
+    assert observed > 0
+    assert video._auto_statistic_dual is False and video._auto_dual_settled
+
+    # The explicit pre-scan disable check wins over restoration_models.
+    disabled = _prescan_video()
+    disabled.extraRestorationModels = [object()]
+    disabled._calib_pre_scan_enabled = False
+    disabled._decode_probe_frames = refuse
+    disabled._run_calibration_pre_scan()
+    assert disabled._calib_pre_scan["reason"] == "disabled"
+    assert disabled._calib_pre_scan["fallback_used"] is True
+
+    # An empty restoration list (or absent attribute) keeps the existing pre-scan behaviour.
+    absent = _prescan_video()
+    assert not hasattr(absent, "extraRestorationModels")
+    plan, reason = absent._plan_calibration_pre_scan()
+    assert plan is not None and plan.enabled and reason == "ok"
+
+    empty = _prescan_video()
+    empty.extraRestorationModels = []
+    plan, reason = empty._plan_calibration_pre_scan()
+    assert plan is not None and plan.enabled and reason == "ok"
+
+
+def test_w4_pre_scan_disabled_by_restoration_models_exact_reason(fake_torch):
+    """A single active restoration model is enough to refuse pre-scan before any source work."""
+    video = _prescan_video()
+    video.extraRestorationModels = [object()]
+    assert video._plan_calibration_pre_scan() == (None, "restoration_models")
+    assert video.upscaleOption.calls == 0
+    assert video._calib_pre_scan_plan is None
+    assert video._calib_pre_scan["budget_s"] is None
+
