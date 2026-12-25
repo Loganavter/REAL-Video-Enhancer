@@ -289,8 +289,7 @@ def test_reset_is_one_restore_and_the_file_dict_and_controls_agree(qapp, tmp_pat
 
     # A session that changed several places, including the three that are not simple combos.
     handles.output.scene_change_detection_threshold.setValue(8.0)
-    handles.general.frameReuse.setChecked(False)
-    handles.general.celReuse.setChecked(True)
+    handles.general.reuseMode.setCurrentIndex(2)  # Reuse cel
     handles.render_settings.precision.setCurrentText("float32")
     handles.encoder.EncoderCommand.setText(USER_COMMAND)
     tab.onEncoderCommandEdited()
@@ -350,51 +349,68 @@ def test_discarding_a_taken_back_command_restores_the_manual_line(qapp, tmp_path
     assert tab.encoder_command_cleared is False
 
 
-# --- F7: a mode inside reuse cannot stand without its parent -------------------------------------------------------
+# --- W2: one four-state reuse selector mirrors two stored keys ---------------------------------------------------
 
-def test_a_stored_cel_mode_is_withdrawn_when_reuse_starts_off(qapp, tmp_path, monkeypatch):
-    """A stored `coarse` under an OFF parent is a mode nothing runs, and it used to be consumed by the next
-    parent toggle. Red on the base tree: the box was enabled and checked beside an unchecked Reuse, and the file
-    kept `coarse` for a session that never asked for it again.
-    """
+@pytest.mark.parametrize("index,expected", [
+    (0, ("False", "mean_abs")),
+    (1, ("True", "mean_abs")),
+    (2, ("True", "coarse")),
+    (3, ("True", "auto")),
+])
+def test_the_selector_maps_every_state_onto_the_stored_pair(qapp, tmp_path, monkeypatch, index, expected):
+    """One combo index carries both `temporal_reuse` and `temporal_reuse_statistic`; Apply writes them together."""
+    tab, store, _general = _glue(qapp, tmp_path, monkeypatch)
+    combo = tab.page_handles.general.reuseMode
+    assert [combo.itemData(i) for i in range(combo.count())] == ["off", "mean_abs", "coarse", "auto"]
+
+    combo.setCurrentIndex(index)
+    assert store.settings["temporal_reuse"] == "True", "a widget change wrote the store before Apply"
+    assert store.settings["temporal_reuse_statistic"] == "auto", "a widget change wrote the store before Apply"
+    expected_changes = {}
+    if expected[0] != "True":
+        expected_changes["temporal_reuse"] = expected[0]
+    if expected[1] != "auto":
+        expected_changes["temporal_reuse_statistic"] = expected[1]
+    assert tab.pending_changes() == expected_changes
+    tab.applySettings()
+    assert (store.settings["temporal_reuse"], store.settings["temporal_reuse_statistic"]) == expected
+    assert tab.setting_mirror_mismatches() == []
+
+
+def test_an_old_off_plus_coarse_file_normalizes_to_off_plus_mean_abs(qapp, tmp_path, monkeypatch):
+    """The startup correction that the old parent/child gate performed belongs to the store and the restore."""
     tab, store, _general = _glue(
         qapp, tmp_path, monkeypatch,
         stored_values={"temporal_reuse": "False", "temporal_reuse_statistic": "coarse"})
-    handles = tab.page_handles.general
+    combo = tab.page_handles.general.reuseMode
 
-    assert handles.frameReuse.isChecked() is False
-    assert handles.celReuse.isEnabled() is False, "a mode of reuse was selectable while reuse was off"
-    assert handles.celReuse.isChecked() is False, "the stored mode survived a parent that never asked for it"
-    assert store.settings["temporal_reuse_statistic"] == "mean_abs"
-    assert tab.setting_mirror_mismatches() == [], "the withdrawal must leave the three answers agreeing"
+    assert combo.currentData() == "off"
+    assert (store.settings["temporal_reuse"], store.settings["temporal_reuse_statistic"]) == ("False", "mean_abs")
+    assert _file_values(tmp_path / "settings.txt")["temporal_reuse_statistic"] == "mean_abs"
+    assert tab.setting_mirror_mismatches() == []
 
 
-def test_the_cel_box_follows_its_parent_and_the_parents_return_does_not_reapply_it(qapp, tmp_path, monkeypatch):
-    """The lifecycle: chosen under an ON parent, withdrawn when it goes off, and NOT restored by the parent's
-    return. Red on the base tree at the first and the last assertion (the box never disabled, and `coarse` came
-    back with the parent's switch).
-    """
+@pytest.mark.parametrize("stored,expected_data", [
+    ({"temporal_reuse": "True", "temporal_reuse_statistic": "mean_abs"}, "mean_abs"),
+    ({"temporal_reuse": "True", "temporal_reuse_statistic": "coarse"}, "coarse"),
+    ({"temporal_reuse": "True", "temporal_reuse_statistic": "auto"}, "auto"),
+    ({"temporal_reuse": "False", "temporal_reuse_statistic": "mean_abs"}, "off"),
+])
+def test_existing_stored_pairs_restore_to_the_matching_selector_state(
+        qapp, tmp_path, monkeypatch, stored, expected_data):
+    tab, store, _general = _glue(qapp, tmp_path, monkeypatch, stored_values=stored)
+    assert tab.page_handles.general.reuseMode.currentData() == expected_data
+    assert tab.setting_mirror_mismatches() == []
+
+
+def test_the_default_selector_state_is_auto_and_discard_restores_it(qapp, tmp_path, monkeypatch):
     tab, store, _general = _glue(qapp, tmp_path, monkeypatch)
-    handles = tab.page_handles.general
+    combo = tab.page_handles.general.reuseMode
 
-    assert handles.frameReuse.isChecked() is True, "the shipped default is reuse ON"
-    assert handles.celReuse.isEnabled() is True
-
-    # The box is the pending value now: the store moves only when the form is applied.
-    handles.celReuse.setChecked(True)
-    assert store.settings["temporal_reuse_statistic"] == "mean_abs", (
-        "a row handler wrote the store before Apply")
-    tab.applySettings()
-    assert store.settings["temporal_reuse_statistic"] == "coarse"
-
-    handles.frameReuse.setChecked(False)
-    assert handles.celReuse.isEnabled() is False, "the child stayed live under an OFF parent"
-    assert handles.celReuse.isChecked() is False, "the child's mode was kept for later"
-    tab.applySettings()
-    assert store.settings["temporal_reuse_statistic"] == "mean_abs"
-
-    handles.frameReuse.setChecked(True)
-    assert handles.celReuse.isEnabled() is True
-    assert handles.celReuse.isChecked() is False, "re-enabling reuse silently re-applied the cel mode"
-    tab.applySettings()
-    assert store.settings["temporal_reuse_statistic"] == "mean_abs"
+    assert store.settings["temporal_reuse_statistic"] == "auto"
+    assert combo.currentData() == "auto"
+    combo.setCurrentIndex(0)
+    assert tab.is_dirty()
+    tab.connectSettingText()
+    assert combo.currentData() == "auto"
+    assert not tab.is_dirty()

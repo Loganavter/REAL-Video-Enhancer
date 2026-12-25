@@ -17,6 +17,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
 # `src.*` or `backend.src.*` does not build its own path any more.
 
@@ -74,7 +76,7 @@ SETTINGS_BYTES = ('precision,auto\n'
  'gpu_yield_percent,5\n'
  'encoder_command,\n'
  'temporal_reuse,True\n'
- 'temporal_reuse_statistic,mean_abs\n'
+ 'temporal_reuse_statistic,auto\n'
  'language,en\n'
  'output_file_path,\n'
  'window_x,\n'
@@ -253,3 +255,46 @@ def test_retired_pytorch_selector_keys_are_gone_and_old_files_load_and_ignore_th
     assert "precision,float16\n" in rewritten
     assert "video_container,mp4\n" in rewritten
     assert "language,ru\n" in rewritten
+
+
+# --- W2: the four-state reuse selector's stored pair and old-settings migration ----------------------------
+
+
+def test_default_reuse_pair_is_on_and_auto(tmp_path):
+    """D2 product default: reuse on, statistic auto; explicit mean_abs/coarse stay allowed."""
+    settings = make(tmp_path)
+    assert settings.settings["temporal_reuse"] == "True"
+    assert settings.settings["temporal_reuse_statistic"] == "auto"
+    assert set(settings.allowedSettings["temporal_reuse_statistic"]) == {"auto", "mean_abs", "coarse"}
+
+
+@pytest.mark.parametrize("pair,expected", [
+    (("True", "mean_abs"), ("True", "mean_abs")),
+    (("True", "coarse"), ("True", "coarse")),
+    (("True", "auto"), ("True", "auto")),
+    (("False", "mean_abs"), ("False", "mean_abs")),
+    (("False", "coarse"), ("False", "mean_abs")),
+    (("False", "auto"), ("False", "mean_abs")),
+])
+def test_old_settings_pairs_map_and_off_normalizes_to_mean_abs(tmp_path, pair, expected):
+    """An existing settings.txt keeps its explicit statistic; an Off + coarse/auto pair normalizes on load."""
+    path = tmp_path / "settings.txt"
+    path.write_text(f"temporal_reuse,{pair[0]}\ntemporal_reuse_statistic,{pair[1]}\n", encoding="utf-8")
+    loaded = Settings(settings_file=str(path), default_output_folder="/fixed/Videos")
+    assert (loaded.settings["temporal_reuse"], loaded.settings["temporal_reuse_statistic"]) == expected
+
+
+def test_settings_without_reuse_keys_get_the_auto_default(tmp_path):
+    """A file written before the reuse keys appeared gets the shipped (True, auto) pair."""
+    path = tmp_path / "settings.txt"
+    path.write_text("precision,float16\nlanguage,en\n", encoding="utf-8")
+    loaded = Settings(settings_file=str(path), default_output_folder="/fixed/Videos")
+    assert (loaded.settings["temporal_reuse"], loaded.settings["temporal_reuse_statistic"]) == ("True", "auto")
+
+
+def test_an_unknown_statistic_reads_as_auto(tmp_path):
+    path = tmp_path / "settings.txt"
+    path.write_text("temporal_reuse,True\ntemporal_reuse_statistic,median\n", encoding="utf-8")
+    loaded = Settings(settings_file=str(path), default_output_folder="/fixed/Videos")
+    assert loaded.settings["temporal_reuse_statistic"] == "auto"
+    assert "temporal_reuse_statistic" in loaded.invalidValues

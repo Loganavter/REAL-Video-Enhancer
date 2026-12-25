@@ -58,6 +58,12 @@ MODEL_LABEL_MIN_LETTERS = 3
 #: (the full name stays in the field tooltip and the combo stays bounded by the row cap).
 MODEL_COMBO_MAX_CHARS = 20
 
+#: The four states of the reuse selector, in combo index order. The item DATA is the statistic the settings
+#: store and `build_command` use; "off" maps onto ("False", "mean_abs") and the other three onto "True" with
+#: their statistic. Labels are catalogue keys translated in `retranslate()`.
+REUSE_MODE_VALUES = ("off", "mean_abs", "coarse", "auto")
+REUSE_MODE_LABELS = ("Off", "Reuse", "Reuse cel", "Auto (calibrate)")
+
 #: The settings row's height in DESIGN px (measured 2026-11-24): the rows, the path fields, the combo boxes and the value
 #: spin boxes all state this one row. It is the toolkit's combobox height (`COMBO_HEIGHT_PX`, the control's own
 #: minimum) because the row must never be shorter than the tallest control it hosts: at 30 the six combos this page
@@ -439,9 +445,9 @@ class PipelineFacts:
     stages: tuple[PipelineStage, ...] = ()
     backend: str = ""
     preset: str = ""
-    #: `reuse`/`by_cel` are a DISPLAY of the two stored switches, for the ribbon's hover. They are not the gate:
-    #: nothing is enabled, disabled or executed from them - the render obeys `src/ui/render/render_command.py`, and the
-    #: widget rule (a mode may not be selected without its parent) lives in `SettingsTab.apply_reuse_child_gate`.
+    #: `reuse`/`by_cel` are a DISPLAY of the stored pair for the ribbon's hover. They are not the gate:
+    #: nothing is enabled, disabled or executed from them - the render obeys `src/ui/render/render_command.py`,
+    #: and the four-state selector maps onto that pair in `SettingsTab`.
     reuse: bool = False
     by_cel: bool = False
     #: The interpolate stage's own switches. They live on two tabs (SloMo on General, Ensemble and Dynamic scaled flow
@@ -488,7 +494,7 @@ class PipelineFacts:
         if preset not in allowed.get("quality_preset", (preset,)):
             preset = "best"
         reuse = str(stored.get("temporal_reuse", "True")) != "False"
-        by_cel = reuse and str(stored.get("temporal_reuse_statistic", "mean_abs")) == "coarse"
+        by_cel = reuse and str(stored.get("temporal_reuse_statistic", "auto")) == "coarse"
         return cls(
             stages=stages,
             backend=str(options.backend or "").split(" ")[0].strip().lower(),
@@ -1412,15 +1418,16 @@ class GeneralSettingsPage:
         self.qualityPresetComboBox.setMinimumSize(QSize(0, 0))
         self.horizontalLayout_qualityPresetRow.addWidget(self.qualityPresetComboBox)
         self.verticalLayout_qualityPreset.addWidget(self.qualityPresetRow)
-        self.frameReuse = _row_checkbox(self.qualityPresetContainer)
-        self.frameReuse.setObjectName(u"frameReuse")
-        self.frameReuse.setChecked(True)
-        self.verticalLayout_qualityPreset.addWidget(self.frameReuse)
-        self.celReuse = _row_checkbox(self.qualityPresetContainer)
-        self.celReuse.setObjectName(u"celReuse")
-        self.celReuse.setChecked(False)
-        self.verticalLayout_qualityPreset.addWidget(self.celReuse)
-        # The quality preset and the two reuse switches belong to the UPSCALE stage ((measured 2026-12-04)
+        self.reuseMode = ComboBox(self.qualityPresetContainer)
+        self.reuseMode.setObjectName(u"reuseMode")
+        self.reuseMode.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        cap_combo_to_row(self.reuseMode)
+        for index, value in enumerate(REUSE_MODE_VALUES):
+            self.reuseMode.addItem("")
+            self.reuseMode.setItemData(index, value)
+        self.reuseMode.setCurrentIndex(REUSE_MODE_VALUES.index("auto"))
+        self.verticalLayout_qualityPreset.addWidget(self.reuseMode)
+        # The quality preset and the reuse selector belong to the UPSCALE stage ((measured 2026-12-04)
         # you threw the reuse settings out of the upscale card"). They used to sit BELOW the deck, which after the deck
         # wave read as removed - and the app hides the block while upscale is off, so it simply was not there. It is a
         # third card in the upscale panel now; the page keeps the attribute and the hide rule (`REAL-Video-Enhancer.py`
@@ -1529,8 +1536,7 @@ class GeneralSettingsPage:
             upscaleScaleSpinBox=self.upscaleScaleSpinBox,
             qualityPresetComboBox=self.qualityPresetComboBox,
             qualityPresetRow=self.qualityPresetRow,
-            frameReuse=self.frameReuse,
-            celReuse=self.celReuse,
+            reuseMode=self.reuseMode,
             addToRenderQueueButton=self.addToRenderQueueButton,
             generalSettings=self.generalSettings,
             widget_5=self.widget_5,
@@ -3540,8 +3546,13 @@ class GeneralSettingsPage:
         # VALUE for the backend (`--quality_preset`); the text is a catalogue label.
         self.qualityPresetComboBox.setItemData(0, "best")
         self.qualityPresetComboBox.setItemData(1, "fast")
-        self.frameReuse.setText(QCoreApplication.translate("MainWindow", u"Reuse unchanged frames", None))
-        self.celReuse.setText(QCoreApplication.translate("MainWindow", u"By cel (ignore grain, dust and scan wobble)", None))
+        for index, label in enumerate((
+            QCoreApplication.translate("MainWindow", u"Off", None),
+            QCoreApplication.translate("MainWindow", u"Reuse", None),
+            QCoreApplication.translate("MainWindow", u"Reuse cel", None),
+            QCoreApplication.translate("MainWindow", u"Auto (calibrate)", None),
+        )):
+            self.reuseMode.setItemText(index, label)
         self.addToRenderQueueButton.setText(QCoreApplication.translate("MainWindow", u" Add to Render Queue", None))
         # The queue card's button states two catalogue keys; the four-row list below it is data, not text.
         self.infoQueuePin.setText(QCoreApplication.translate("MainWindow", u"all", None))

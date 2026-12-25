@@ -115,8 +115,7 @@ class GeneralSettingsHandles:
     upscaleScaleSpinBox: "DoubleSpinBox"
     qualityPresetComboBox: "ComboBox"
     qualityPresetRow: "QWidget"
-    frameReuse: "CheckBox"
-    celReuse: "CheckBox"
+    reuseMode: "ComboBox"
     addToRenderQueueButton: "Button"
     # The tab itself and the containers the window enables/disables as one group (`disableProcessPage`) or shows and
     # hides as a section. They are widgets, so they belong on the typed edge rather than on the window.

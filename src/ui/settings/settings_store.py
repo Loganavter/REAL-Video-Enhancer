@@ -307,11 +307,12 @@ class Settings:
             # reuse of unchanged frames: on by default since 2026-11-20 (the gate refuses material it
             # cannot certify, so the default is safe; this switch is for people who want it off entirely)
             "temporal_reuse": "True",
-            # what the gate compares. "mean_abs" is the shipped statistic; "coarse" decides on a 3 px low-pass
-            # with the translation compensated, i.e. on the drawing rather than on the film's grain, dust and
-            # scan wobble (harness/docs/wsp/verified/reuse-structural-gate.txt). Not the default: it certifies
-            # its own acceptance at that same coarse scale, which is a picture judgement the user makes.
-            "temporal_reuse_statistic": "mean_abs",
+            # what the gate compares, paired with `temporal_reuse` to form the four-state reuse selector.
+            # "auto" (the product default) calibrates on the first rendered frames and selects between
+            # "mean_abs" and "coarse"; "mean_abs" is the pixel-preserving statistic; "coarse" decides on a
+            # 3 px low-pass with the translation compensated, i.e. on the drawing rather than on the film's
+            # grain, dust and scan wobble (harness/docs/wsp/verified/reuse-structural-gate.txt).
+            "temporal_reuse_statistic": "auto",
             # The interface language (`src.ui.text.i18n`). English is the source language of every UI string; `ru` is the
             # one translated language the app ships. Appended, not prepended: an existing `settings.txt` keeps its
             # first 30 lines and gains this one at the end on the next write, so nothing a user hand-edited moves.
@@ -418,7 +419,7 @@ class Settings:
             "quality_preset": ("best", "fast"),
             "gpu_yield_percent": ("0", "5", "10", "20"),
             "temporal_reuse": ("True", "False"),
-            "temporal_reuse_statistic": ("mean_abs", "coarse"),
+            "temporal_reuse_statistic": ("auto", "mean_abs", "coarse"),
             "language": SUPPORTED_LANGUAGES,
             "output_file_path": "ANY",
             # Screen coordinates may be negative (a monitor left of the primary one) and the size is whatever the
@@ -480,6 +481,18 @@ class Settings:
         # `len(defaults) != len(settings)` wiped five custom values because of one foreign line).
         for key in self.defaultSettings:
             self.settings.setdefault(key, self.defaultSettings[key])
+        self._normalize_reuse_pair()
+
+    def _normalize_reuse_pair(self) -> None:
+        """`Off` has one statistic: a stored `False` beside `coarse`/`auto` reads as `False` + `mean_abs`.
+
+        The four-state selector maps Off onto ("False", "mean_abs"); the older two-checkbox UI could
+        leave `temporal_reuse_statistic=coarse` under an OFF parent. Normalizing on load keeps the file,
+        the store, the selector and the command bytes in agreement.
+        """
+        if (str(self.settings.get("temporal_reuse", "True")) == "False"
+                and str(self.settings.get("temporal_reuse_statistic", "auto")) != "mean_abs"):
+            self.settings["temporal_reuse_statistic"] = "mean_abs"
 
     def readSettings(self):
         """
@@ -541,6 +554,7 @@ class Settings:
             self._recoverFromBackup()
             return
         self.readError = None
+        self._normalize_reuse_pair()
         if seen == 0:
             # A zero-length file reads as no values at all, which is indistinguishable from damage; the previous copy
             # is the only honest source. With no copy this stays the old behaviour: defaults in memory, no rewrite.
@@ -601,6 +615,7 @@ class Settings:
         if not recovered:
             return False
         self.settings.update(recovered)
+        self._normalize_reuse_pair()
         self.recoveredFromBackup = backup
         log(f"settings: {self.settingsFile} is unusable; read {len(recovered)} values from {backup}")
         return True
