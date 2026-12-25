@@ -479,6 +479,10 @@ def test_calibrate_gate_shares_artefacts_between_both_candidates():
     from src.utils.TemporalReuse import ReferenceFrameGate
 
     video = _dual_video(settle_at=4)
+    # _dual_video prefills placeholder buffers for the offscreen gate doubles; real
+    # _calibrate_gate needs to allocate torch tensors from empty lists instead.
+    for _buf in ("_hr_rgb8", "_hr_history", "_accept_pixel"):
+        delattr(video, _buf)
     video.modelScale = 1
     video.upscaleOption = _ModelDouble()
     gates = {
