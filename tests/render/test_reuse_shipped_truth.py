@@ -1015,3 +1015,330 @@ def test_w3_render_init_creates_shared_sampling_state_for_dual_auto():
     assert "CalibrationCoverage(" in source
     assert "self._calib_prev_luma = None" in source
 
+
+# --- W4: bounded LR-guided pre-scan, shared HR bursts, wide LR D1 share, streaming fallback ------------------------
+
+def _prescan_video(*, quality_preset="fast", settle_at=16):
+    """Dual auto Render double with W4 pre-scan state, source info and a controller."""
+    video = _dual_stream_video(quality_preset=quality_preset, settle_at=settle_at)
+    video.modelScale = 2                # HR probe frames are 2x the 64x64 LR frames
+    for gate in video._calib_gates.values():
+        gate.max_chain = 4
+    video.inputFile = __file__
+    video.fps = 24.0
+    video.totalOutputFrames = 1440          # 60 s
+    video.temporalReuseMaxChain = 4
+    video._calib_pre_scan_enabled = True
+    video._calib_pre_scan = None
+    video._calib_pre_scan_plan = None
+    video._calib_pre_scan_tried = False
+    video._calib_probe_extractor = None
+    video._calib_model_seconds_per_frame = 0.23
+    video._calib_lr_share_rows = []
+    video._calib_rgb_acceptance_available = False
+    video._calib_tuner_common_kwargs = dict(
+        seed=5.0, budget=2.0,
+        fallback="off" if quality_preset == "best" else "strictest",
+        chain_policy="certified" if quality_preset == "best" else "max",
+        certify_on="acceptance", auto_settle=False,
+    )
+    video._auto_candidates = {}
+    video._calib_sampling_summary = None
+    video._reuseController = RV.FrameReuseController(
+        video.temporalReuse, video.temporalCorrection, warp=True, render=video)
+    return video
+
+
+class _ProbeTensor(_FTensor):
+    """The W3 fake tensor with a working ``clone()`` (np.reshape needs a shape, not a type)."""
+
+    def clone(self):
+        return self.copy()
+
+
+def _probe_bursts(count=4, burst_len=5, *, dark=False):
+    """Injectable extractor output: consecutive LR tensors and matching 2x HR frames."""
+    bursts = []
+    for b in range(count):
+        start = 100 + b * 300
+        lr, hr = [], []
+        for j in range(burst_len):
+            y = np.zeros((64, 64)) if dark else _noir_y(b * 10 + j)
+            lr.append(_ProbeTensor(np.broadcast_to((y / 255.0)[None, None, :, :],
+                                                   (1, 3, 64, 64)).copy()))
+            hr.append(_hr_frame(y))
+        bursts.append({"indices": tuple(range(start, start + burst_len)), "lr": lr, "hr": hr})
+    return bursts
+
+
+def test_w4_pre_scan_skips_cleanly_when_no_extractor_or_budget(fake_torch, capsys):
+    """No extra model calls, no coverage consumed, explicit reason and streaming still active."""
+    video = _prescan_video()
+    video._run_calibration_pre_scan()
+    info = video._calib_pre_scan
+    assert info["attempted"] is True and info["enabled"] is False
+    assert info["reason"] == "probe_extractor_unavailable"
+    assert info["fallback_used"] is True and info["budget_s"] == pytest.approx(6.624, abs=1e-3)
+    assert info["model_seconds_per_frame"] == 0.23
+    assert video._calib_pre_scan_tried is True
+    assert video._auto_statistic_dual is True
+    assert video._calib_coverage.observed == 0
+    assert video.upscaleOption.calls == 0
+    err = capsys.readouterr().err
+    assert "pre-scan summary" in err and "probe_extractor_unavailable" in err
+    report = video._run_report()
+    assert report["autotuner"]["pre_scan"] == info
+    assert "calibration_sampling" not in report["autotuner"]
+
+    # every disable reason leaves the W3 streaming path untouched and reports why
+    for setup, reason in (
+        (lambda v: setattr(v, "totalOutputFrames", 240), "short_clip"),
+        (lambda v: setattr(v, "_calib_model_seconds_per_frame", 5.0), "budget"),
+        (lambda v: setattr(v, "_calib_model_seconds_per_frame", None), "model_time_unavailable"),
+        (lambda v: setattr(v, "_calib_pre_scan_enabled", False), "disabled"),
+        (lambda v: setattr(v, "inputFile", "pipe:0"), "non_seekable_source"),
+    ):
+        v = _prescan_video()
+        setup(v)
+        v._run_calibration_pre_scan()
+        assert v._calib_pre_scan["reason"] == reason, reason
+        assert v._calib_pre_scan["fallback_used"] is True
+        assert v._auto_statistic_dual is True
+        assert v._calib_coverage.observed == 0
+        assert v.upscaleOption.calls == 0
+
+
+def test_w4_shared_hr_bursts_certify_both_candidates_at_chain_four(fake_torch, capsys):
+    """4 bursts x 5 frames: both gates see force_miss on shared LR, tuners get depth-4 samples."""
+    video = _prescan_video(quality_preset="fast", settle_at=16)
+    corrector = video.temporalCorrection
+    video._lastRenderedFrame = None
+    video._calib_probe_extractor = lambda plan: _probe_bursts(len(plan.bursts), plan.burst_frames)
+    gate_calls = {"mean_abs": [], "coarse": []}
+    for stat, gate in video._calib_gates.items():
+        original = gate.is_duplicate
+
+        def counted(frame_tensor, *, force_miss=False, _orig=original, _stat=stat,
+                    _gate=gate):
+            assert force_miss is True
+            gate_calls[_stat].append(frame_tensor)
+            # _GateDouble does not compute a real statistic: emulate the real gate's
+            # per-frame LR deltas so both tuners and the wide LR share receive samples.
+            _gate.last_delta = (1.0 if _stat == "mean_abs" else 3.0) + 0.01 * len(gate_calls[_stat])
+            _gate.last_guard_rejected = False
+            _gate.last_scene_cut = False
+            return _orig(frame_tensor, force_miss=force_miss)
+        gate.is_duplicate = counted
+    dual_calls = []
+    orig_dual = video._calibrate_dual
+
+    def capture(deltas, accept_mean, accept_coarse, **kwargs):
+        dual_calls.append((list(deltas), list(accept_mean), list(accept_coarse)))
+        return orig_dual(deltas, accept_mean, accept_coarse, **kwargs)
+    video._calibrate_dual = capture
+    settles = []
+    orig_finish = video._finish_auto_dual_switch
+
+    def counted_finish(**kwargs):
+        settles.append(kwargs)
+        return orig_finish(**kwargs)
+    video._finish_auto_dual_switch = counted_finish
+
+    video._run_calibration_pre_scan()
+
+    assert settles == [{"pre_scan": True}], "one settle/switch before the main loop"
+    assert len(gate_calls["mean_abs"]) == len(gate_calls["coarse"]) == 20
+    assert all(a is b for a, b in zip(gate_calls["mean_abs"], gate_calls["coarse"]))
+    assert len(dual_calls) == 16, "4 chain-capable frames per burst x 4 bursts"
+    assert max(len(d) for d, _, _ in dual_calls) == 4
+    assert any(len(m) == len(c) == 4 for _, m, c in dual_calls)
+    summary = video._calib_sampling_summary
+    assert (summary["accepted"], summary["observed"]) == (20, 20)
+    assert len(video._calib_lr_share_rows) == 20
+    assert video._auto_statistic_dual is False and video._auto_dual_settled
+    assert video._auto_selected_statistic in ("mean_abs", "coarse")
+    assert video._lastRenderedFrame is None and video.temporalCorrection is corrector
+    assert video.upscaleOption.calls == 0, "pre-scan never runs extra model inference via the render loop"
+    assert video._calib_gates == {} and video._calib_tuners == {}
+
+    info = video._calib_pre_scan
+    assert info["enabled"] is True and info["reason"] == "ok" and info["fallback_used"] is False
+    assert info["probe_frames"] == 20 and info["model_frames_used"] == 20
+    assert info["bursts"] == 4 and info["burst_frames"] == 5
+    assert set(info["candidates"]) == {"mean_abs", "coarse"}
+    assert info["lr_share"]["n"] == 20 and "ci_low" in info["lr_share"]
+    assert info["winner"] == video._auto_selected_statistic
+    err = capsys.readouterr().err
+    assert "wide LR D1 share" in err and "pre-scan summary" in err
+    assert "mean_abs" in err and "coarse" in err and f"winner {info['winner']}" in err
+    report = video._run_report()
+    assert report["autotuner"]["pre_scan"] == info
+    assert report["autotuner"]["calibration_sampling"]["accepted"] == 20
+    assert report["autotuner"]["selected_statistic"] == info["winner"]
+    assert set(report["autotuner"]["candidates"]) == {"mean_abs", "coarse"}
+
+
+def test_w4_wide_lr_share_and_proxy_only_rgb_selection(fake_torch, capsys):
+    """Confident wide LR share picks coarse; insufficient rows or proxy-only RGB stay mean_abs."""
+    discordant = (9.0, True, 1.0, True)
+    tied = (1.0, True, 1.0, True)
+    for rows, rgb_available, expected in (
+        ([discordant] * 4 + [tied] * 12, True, "coarse"),
+        ([discordant] * 8, True, "mean_abs"),
+        ([discordant] * 4 + [tied] * 12, False, "mean_abs"),
+    ):
+        video = _prescan_video(quality_preset="fast")
+        video._calib_pre_scan = video._pre_scan_info()
+        video._calib_lr_share_rows = rows
+        video._calib_rgb_acceptance_available = rgb_available
+        for tuner in video._calib_tuners.values():
+            tuner.chosen = 4.0
+            tuner.chosen_chain = 4
+        video._finish_auto_dual_switch(pre_scan=True)
+        assert video._auto_selected_statistic == expected
+        share = video._calib_pre_scan["lr_share"]
+        assert share["winner"] == expected
+        assert share["n"] == len(rows)
+        if not rgb_available:
+            assert video._effective_reuse_statistic() == "mean_abs" or expected == "coarse"
+    assert "pre-scan summary" in capsys.readouterr().err
+
+
+def test_w4_insufficient_probe_eligibility_falls_back_to_streaming(fake_torch, capsys):
+    """Dark bursts cannot certify: coverage/tuners reset and the W3 streaming path takes over."""
+    video = _prescan_video(quality_preset="fast", settle_at=4)
+    corrector = video.temporalCorrection
+    video._calib_probe_extractor = lambda plan: _probe_bursts(
+        len(plan.bursts), plan.burst_frames, dark=True)
+    video._run_calibration_pre_scan()
+    assert video._calib_pre_scan["enabled"] is False
+    assert video._calib_pre_scan["reason"] == "too_few_eligible_probe_frames"
+    assert video._calib_pre_scan["fallback_used"] is True
+    assert video._auto_statistic_dual is True
+    assert video._calib_coverage.observed == 0 and video._calib_shared == []
+    assert "too_few_eligible_probe_frames" in capsys.readouterr().err
+    assert video.temporalCorrection is corrector
+
+    # streaming calibration still settles normally on real rendered frames
+    for index in range(10):
+        if not video._auto_statistic_dual:
+            break
+        video._calib_gates["mean_abs"].last_delta = 1.0
+        video._calib_gates["coarse"].last_delta = 3.0
+        video._calibrate_gate(_hr_frame(_noir_y(index)))
+    assert not video._auto_statistic_dual and video._auto_dual_settled
+    assert video._calib_pre_scan["winner"] == video._auto_selected_statistic
+    report = video._run_report()
+    assert report["autotuner"]["pre_scan"]["fallback_used"] is True
+    assert report["autotuner"]["calibration_sampling"]["accepted"] >= 4
+    assert video.upscaleOption.calls == 0
+
+
+def test_w4_pre_scan_leaves_reuse_cache_and_corrector_seed_untouched(fake_torch):
+    """Probe frames never become `_lastRenderedFrame`, the corrector seed, or a live gate reference."""
+    video = _prescan_video(quality_preset="best", settle_at=16)
+    controller = video._reuseController
+    seeds = []
+
+    class _CorrectorDouble:
+        def seed(self, *args, **kwargs):
+            seeds.append(1)
+            return True
+
+        def reset(self):
+            pass
+
+    video.temporalCorrection = _CorrectorDouble()
+    force_miss_flags = []
+    for stat, gate in video._calib_gates.items():
+        original = gate.is_duplicate
+
+        def counted(frame_tensor, *, force_miss=False, _orig=original, _stat=stat,
+                    _gate=gate):
+            force_miss_flags.append(force_miss)
+            _gate.last_delta = 1.0 if _stat == "mean_abs" else 3.0
+            _gate.last_guard_rejected = False
+            _gate.last_scene_cut = False
+            return _orig(frame_tensor, force_miss=force_miss)
+        gate.is_duplicate = counted
+    video._calib_probe_extractor = lambda plan: _probe_bursts(
+        len(plan.bursts), plan.burst_frames)
+    video._run_calibration_pre_scan()
+
+    assert len(force_miss_flags) == 40 and all(force_miss_flags)
+    assert video._auto_dual_settled and video._auto_selected_statistic in ("mean_abs", "coarse")
+    assert controller.cached_final is None and controller._lastRenderedFrame is None
+    assert controller.emitted == 0 and controller.remembers == 0 and seeds == []
+    # probe references were cleared before the switch: the first real frame renders fresh
+    assert getattr(video.temporalReuse, "_ref", None) is None
+    assert video.temporalReuse.processed == 0 and video.temporalReuse.reused == 0
+    lr = _ProbeTensor(np.broadcast_to((_noir_y(99) / 255.0)[None, None, :, :],
+                                      (1, 3, 64, 64)).copy())
+    assert controller.decide(None, lr, calibrating=False) is False
+
+
+def test_w4_explicit_statistics_and_cli_lever_keep_existing_contract(fake_torch):
+    """Explicit paths never gain pre-scan state; the internal CLI lever is documented."""
+    help_text = _backend_help()
+    assert "--no_temporal_reuse_prescan" in help_text
+    assert "{mean_abs,channel_max_share,coarse,auto}" in help_text
+    assert "mean_abs (default)" in help_text
+    for stat in ("mean_abs", "coarse", "channel_max_share"):
+        video = object.__new__(RV.Render)
+        video.upscaleModel = "model"
+        video.temporalReuseStatistic = stat
+        video.temporalReuseCorrection = False
+        video._reuse_statistic_effective = stat
+        video._auto_statistic_dual = False
+        video._auto_selected_statistic = None
+        video._auto_candidates = {}
+        video._calib_sampling_summary = None
+        video._profile = {"frames": 10}
+        video.temporalReuse = SimpleNamespace(threshold=5.0, max_chain=4, pixel_veto=None,
+                                             processed=10, reused=0, depth_counts={},
+                                             vetoes=0, scene_cuts=0,
+                                             registration_refusals=None)
+        video.autoTuner = None
+        video._run_calibration_pre_scan()
+        report = video._run_report()
+        assert "calibration_sampling" not in report and "pre_scan" not in report
+        assert report["autotuner"] is None
+        assert report["settings"]["temporal_reuse_statistic_effective"] == stat
+
+
+@pytest.mark.parametrize("quality_preset", ["best", "fast"])
+def test_v3_persistent_unusable_luma_reaches_bounded_fallback(fake_torch, capsys, quality_preset):
+    """64 unusable HR luma observations must settle via bounded patience, never hang (V3)."""
+    video = _dual_stream_video(quality_preset=quality_preset, settle_at=16)
+    snapshots = []
+    orig_snapshot = video._snapshot_calibration_sampling
+
+    def capture(**kwargs):
+        summary = orig_snapshot(**kwargs)
+        snapshots.append(dict(summary))
+        return summary
+    video._snapshot_calibration_sampling = capture
+    bad = SimpleNamespace(_tensor=["not", "a", "tensor"], _is_raw_payload=lambda: False)
+    for _ in range(CS.CalibrationSamplingConfig().max_observed):
+        calibrating = video.autoTuner is not None and not video.autoTuner.ready
+        if not calibrating:
+            break
+        video._calibrate_gate(bad)
+    assert video._calib_luma_fallbacks == 64
+    assert snapshots and snapshots[-1]["observed"] == 64
+    assert snapshots[-1]["luma_fallbacks"] == 64
+    assert snapshots[-1]["fallback"] is True
+    assert video._auto_statistic_dual is False and video._auto_dual_settled
+    assert not (video.autoTuner is not None and not video.autoTuner.ready)
+    if quality_preset == "best":
+        assert video.autoTuner is None and video.temporalReuse is None  # reuse OFF
+    else:
+        assert video.autoTuner is not None and video.autoTuner.ready
+        assert video.temporalReuse is not None and video.temporalReuse.threshold == 2.0
+    assert video._auto_selected_statistic == "mean_abs"
+    err = capsys.readouterr().err
+    assert "bounded patience reached with too few eligible samples" in err
+    assert "treating frames as eligible" in err
+    report = video._run_report()
+    assert report["autotuner"]["calibration_sampling"] == snapshots[-1]
+

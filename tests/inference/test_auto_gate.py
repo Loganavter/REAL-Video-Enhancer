@@ -794,3 +794,140 @@ def test_streaming_filter_feeds_only_eligible_frames_to_tuner_and_updates_fade_r
     assert np.array_equal(video._calib_prev_luma, fade)
     assert video._calib_sampling_config.max_observed == 64
 
+
+# --- W4: bounded pre-scan planning, wide LR D1 share, V3 luma patience -------------------------------------------
+
+def _prescan_video():
+    """A bare Render object with W3/W4 sampling state, no torch and no render."""
+    from types import SimpleNamespace
+
+    _, _, video = _streaming_video()
+    video.inputFile = __file__
+    video.fps = 24.0
+    video.totalOutputFrames = 1440          # 60 s of source
+    video.temporalReuseMaxChain = 4
+    video._calib_pre_scan_enabled = True
+    video._calib_pre_scan = None
+    video._calib_pre_scan_plan = None
+    video._calib_pre_scan_tried = False
+    video._calib_probe_extractor = None
+    video._calib_model_seconds_per_frame = 0.23
+    video._calib_lr_share_rows = []
+    video._calib_rgb_acceptance_available = True
+    video._calib_tuners = {
+        "mean_abs": SimpleNamespace(chosen=4.0, chosen_chain=4),
+        "coarse": SimpleNamespace(chosen=4.0, chosen_chain=4),
+    }
+    video._auto_candidates = {}
+    video._calib_shared = []
+    video._calib_sampling_summary = None
+    video.upscaleOption = None
+    video._profile = None
+    return video
+
+
+def test_w4_pre_scan_plan_respects_measured_budget_and_chain_depth():
+    video = _prescan_video()
+    plan, reason = video._plan_calibration_pre_scan()
+    assert reason == "ok" and plan.enabled
+    assert plan.burst_frames == 5            # max(5, max_chain 4 + 1)
+    assert len(plan.bursts) == 4             # 24 model-frame cap; 2% of 331.2 s = 6.624 s
+    assert plan.budget_s == pytest.approx(6.624, abs=1e-3)
+    assert plan.model_seconds_per_frame == 0.23
+    assert all(len(burst) == 5 for burst in plan.bursts)
+    assert 0 <= min(plan.positions_s) and max(plan.positions_s) <= 60.0
+    # deeper max_chain lengthens the burst so depth >= max_chain is certifiable
+    video.temporalReuseMaxChain = 6
+    deep_plan, reason = video._plan_calibration_pre_scan()
+    assert reason == "ok" and deep_plan.burst_frames == 7
+    assert all(len(burst) == 7 for burst in deep_plan.bursts)
+    # measured engine time is used when no explicit override is set
+    video._calib_model_seconds_per_frame = None
+    from types import SimpleNamespace
+    video.upscaleOption = SimpleNamespace(last_model_ms=310.0, last_inference_ms=0.0)
+    assert video._calib_pre_scan_model_seconds_per_frame() == pytest.approx(0.31)
+    measured_plan, reason = video._plan_calibration_pre_scan()
+    assert reason == "ok" and measured_plan.model_seconds_per_frame == pytest.approx(0.31)
+
+
+@pytest.mark.parametrize("setup,expected_reason", [
+    (lambda v: setattr(v, "totalOutputFrames", 240), "short_clip"),
+    (lambda v: setattr(v, "_calib_model_seconds_per_frame", 5.0), "budget"),
+    (lambda v: setattr(v, "_calib_model_seconds_per_frame", None), "model_time_unavailable"),
+    (lambda v: setattr(v, "_calib_pre_scan_enabled", False), "disabled"),
+    (lambda v: setattr(v, "inputFile", "pipe:0"), "non_seekable_source"),
+])
+def test_w4_pre_scan_plan_disables_with_explicit_reason(setup, expected_reason):
+    video = _prescan_video()
+    setup(video)
+    plan, reason = video._plan_calibration_pre_scan()
+    assert reason == expected_reason
+    assert plan is None
+    assert video._pre_scan_info()["attempted"] is True
+
+
+def test_w4_wide_lr_share_selects_coarse_only_when_confident():
+    video = _prescan_video()
+    discordant = (9.0, True, 1.0, True)
+    tied = (1.0, True, 1.0, True)
+    shared = [discordant] * 4 + [tied] * 12      # n=16, delta=0.25, ci_low~0.031 > 0
+
+    video._calib_lr_share_rows = shared
+    winner = video._apply_prescan_lr_share("mean_abs")
+    share = video._pre_scan_info()["lr_share"]
+    assert winner == "coarse"
+    assert share["n"] == 16 and share["delta"] == pytest.approx(0.25)
+    assert share["ci_low"] > 0 and share["ci_high"] > 0.05
+    assert share["recommend_coarse"] is True and share["confident"] is True
+
+    # tie / under the 5pp margin -> mean_abs
+    video._calib_lr_share_rows = [tied] * 16
+    assert video._apply_prescan_lr_share("coarse") == "mean_abs"
+    assert video._pre_scan_info()["lr_share"]["delta"] == 0.0
+
+    # insufficient rows -> mean_abs even with full discordance
+    video._calib_lr_share_rows = [discordant] * 8
+    assert video._apply_prescan_lr_share("coarse") == "mean_abs"
+    assert video._pre_scan_info()["lr_share"]["confident"] is False
+
+    # CI crossing zero (1 discordant of 16) -> uncertain -> mean_abs
+    video._calib_lr_share_rows = [discordant] + [tied] * 15
+    assert video._apply_prescan_lr_share("coarse") == "mean_abs"
+    assert video._pre_scan_info()["lr_share"]["ci_low"] < 0
+
+    # proxy-only / unavailable RGB acceptance never upgrades to coarse
+    video._calib_rgb_acceptance_available = False
+    video._calib_lr_share_rows = shared
+    assert video._apply_prescan_lr_share("coarse") == "coarse"
+    assert video._pre_scan_info()["lr_share"]["confident"] is False
+
+
+def test_w4_extract_probe_bursts_fails_open_through_the_injectable_seam():
+    video = _prescan_video()
+    plan, _ = video._plan_calibration_pre_scan()
+    assert video._extract_calibration_probe_bursts(plan) is None
+    assert video._pre_scan_info()["reason"] == "not_attempted"   # caller sets the fallback reason
+
+    def broken(plan):
+        raise RuntimeError("seek failed")
+
+    video._calib_probe_extractor = broken
+    assert video._extract_calibration_probe_bursts(plan) is None
+    # malformed bursts are rejected without touching calibration state
+    video._calib_probe_extractor = lambda p: [{"indices": (1, 3), "lr": [1, 2], "hr": [1, 2]}]
+    assert video._validate_calibration_probe_bursts(
+        video._calib_probe_extractor(plan), plan) is None
+
+
+def test_v3_persistent_unusable_luma_counts_observations_and_never_hangs():
+    """Unusable luma fails open on eligibility but still spends bounded patience (V3 fix)."""
+    _, _, video = _streaming_video()
+    config = video._calib_sampling_config
+    for _ in range(config.max_observed):
+        assert video._calib_sample_frame(None) is None
+    cov = video._calib_coverage
+    assert cov.observed == config.max_observed
+    assert cov.accepted == config.max_observed          # fail open
+    assert cov.fallback_allowed() and not cov.exhausted()
+    assert video._calib_prev_luma is None
+

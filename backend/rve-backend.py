@@ -430,6 +430,7 @@ class HandleApplication:
             temporal_reuse_warp=not getattr(self.args, "no_temporal_reuse_warp", False),
             temporal_reuse_pixel_veto=self.args.temporal_reuse_pixel_veto,
             temporal_reuse_auto=not self.args.no_temporal_reuse_auto,
+            temporal_reuse_prescan=not getattr(self.args, "no_temporal_reuse_prescan", False),
             quality_preset=self.args.quality_preset,
             preflight=self.args.preflight,
             preflight_extra_frames=self.args.preflight_extra_frames,
@@ -834,6 +835,15 @@ class HandleApplication:
                  "measurement runs in harness/docs/wsp use.",
             choices=("auto", "int8", "fp16"),
             default=None,
+        )
+        parser.add_argument(
+            "--no_temporal_reuse_prescan",
+            help="Internal measurement lever (no UI): disable the bounded LR-guided calibration "
+                 "pre-scan and use the W3 streaming eligibility filter only. The pre-scan is "
+                 "already skipped automatically on short/non-seekable inputs or when no "
+                 "measured model frame time and probe extractor are available.",
+            action="store_true",
+            default=False,
         )
         parser.add_argument(
             "--temporal_reuse_statistic",
