@@ -680,6 +680,47 @@ def test_a_scene_cut_is_reported_so_callers_can_reset_their_histories():
     assert gate.last_scene_cut is False           # the new reference is now stable
 
 
+def test_force_miss_records_the_guard_flag_without_moving_counters():
+    """Calibration advances both candidate gates with force_miss=True.
+
+    The reference must become the current frame, the chain and shift step reset, and
+    ``last_guard_rejected`` must still report what the guards would have decided - while
+    processed/reused and both rejection counters stay untouched.
+    """
+    np = pytest.importorskip("numpy")
+    gate = TR.ReferenceFrameGate(statistic="mean_abs", threshold=4.0, pixel_veto=None,
+                                 max_residual_share=1.5)
+    first = np_cel(1)
+    changed = np_cel(1) + 0.05
+    feed(gate, first)
+    assert (gate.processed, gate.reused, gate.residual_rejections) == (1, 0, 0)
+
+    zero = np.zeros_like(np_blocks(first))
+    rejected = gate.observe(np_blocks(changed), np_luma_batch(changed), decision=zero,
+                            residual_share=42.0, force_miss=True)
+    assert rejected is False
+    assert gate.last_guard_rejected is True
+    assert gate.last_delta == pytest.approx(0.0)
+    assert gate.chain == 0
+    assert gate.last_shift_step == (0.0, 0.0)
+    assert (gate.processed, gate.reused, gate.residual_rejections) == (1, 0, 0)
+    assert np.allclose(gate._ref, np_blocks(changed)), "reference must be the current frame"
+
+    allowed = gate.observe(np_blocks(changed), np_luma_batch(changed), decision=zero,
+                           residual_share=0.0, force_miss=True)
+    assert allowed is False
+    assert gate.last_guard_rejected is False
+    assert (gate.processed, gate.reused, gate.residual_rejections) == (1, 0, 0)
+
+    # a normal call still counts a guard rejection and exposes the same flag
+    feed(gate, first)
+    normal = gate.observe(np_blocks(changed), np_luma_batch(changed), decision=zero,
+                          residual_share=42.0)
+    assert normal is False
+    assert gate.last_guard_rejected is True
+    assert gate.residual_rejections == 1
+
+
 # --------------------------------------------------------------------------------------
 # torch layer: the coarse statistic (decide on the drawing, not on the scan's registration)
 # --------------------------------------------------------------------------------------
@@ -883,3 +924,33 @@ def test_progress_reports_the_share_while_the_render_runs():
     line = gate.progress()
     assert line.startswith("42.6% of 1000 frames (426 reused)")
     assert "depth up to 3" in line and "3 scene cuts" in line and "threshold 4/255" in line
+
+
+def test_force_miss_on_the_coarse_gate_keeps_both_guard_flags_and_the_live_reference():
+    """is_duplicate(..., force_miss=True) computes shift/residual guards but keeps a miss."""
+    torch = _torch()
+    frame = _line_art(torch, 216, 288)
+    gate = TR.ReferenceFrameGate(statistic="coarse", threshold=12.0, max_chain=4, pixel_veto=None)
+    assert gate.is_duplicate(frame, force_miss=True) is False
+    assert gate.processed == 0 and gate.reused == 0
+
+    # a pan beyond max_reuse_shift trips the shift guard without moving any counter
+    panned = _shift_torch(torch, frame, 4.0, -2.0)
+    assert gate.is_duplicate(panned, force_miss=True) is False
+    assert gate.last_guard_rejected is True
+    assert gate.shift_rejections == 0
+    assert gate.chain == 0
+    assert gate.last_shift_step == (0.0, 0.0)
+    assert gate._ref_blur is not None
+    assert gate._prev_rgb is not None and torch.equal(gate._prev_rgb, panned)
+
+    # a flat 12-level change trips the residual guard under force_miss too
+    flat = torch.full((1, 3, 216, 288), 0.5)
+    bright = flat + 12.0 / 255.0
+    assert gate.is_duplicate(flat, force_miss=True) is False
+    assert gate.is_duplicate(bright, force_miss=True) is False
+    assert gate.last_guard_rejected is True
+    assert gate.residual_rejections == 0
+    assert (gate.processed, gate.reused) == (0, 0)
+    assert torch.equal(gate._ref_blur, gate._lowpass(torch.nn.functional.avg_pool2d(gate.luma(bright), 2),
+                                                      gate.coarse_sigma / 2.0))

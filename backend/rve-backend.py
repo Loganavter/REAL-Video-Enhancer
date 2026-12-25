@@ -845,8 +845,11 @@ class HandleApplication:
                  "estimated translation compensated, then the minimum of the warped and un-warped "
                  "comparison - the same threshold unit as mean_abs, and the mode that measures the "
                  "drawing instead of the scan's registration (see harness/docs/wsp/verified/"
-                 "reuse-structural-gate.txt). It also moves the reused frame by the estimate.",
-            choices=("mean_abs", "channel_max_share", "coarse"),
+                 "reuse-structural-gate.txt). It also moves the reused frame by the estimate. "
+                 "auto: run both mean_abs and coarse on the same forced-render calibration frames "
+                 "with no extra model calls and select one statistic once before the first reuse; "
+                 "when --no_temporal_reuse_auto is set, auto falls back to mean_abs.",
+            choices=("mean_abs", "channel_max_share", "coarse", "auto"),
             default="mean_abs",
         )
         parser.add_argument(

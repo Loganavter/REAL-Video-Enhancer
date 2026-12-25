@@ -349,3 +349,75 @@ def test_without_min_informative_the_window_is_unchanged():
     for _ in range(4):
         tuner.add(0.01, (0.0,), (0.0,))
     assert tuner.ready, "no filtering means the window fills on any frames, as before"
+
+
+# --- guard-aware samples and dual-candidate settle (W1) ------------------------------------------------------------
+
+def test_guard_rejected_samples_are_excluded_from_certification_floor_and_would_reuse():
+    """A sample the gate's guards would refuse cannot certify a threshold or move the noise floor."""
+    common = dict(min_pairs=4, calibration_window=8, patience=64, fallback="off",
+                  certify_on="acceptance", accept_bar=0.1, noise_floor_refuse=1.5)
+    guarded = AutoGateTuner(**common)
+    unguarded = AutoGateTuner(**common)
+    for index in range(8):
+        # three frames have a large measured acceptance error, but the guards would have
+        # refused to reuse them, so they must never reach the tuner's population
+        bad = index in (2, 5, 7)
+        accept = (50.0,) if bad else (0.01,)
+        guarded.add(1.0, (0.2,), accept, reuse_allowed=not bad)
+        unguarded.add(1.0, (0.2,), accept)
+    guarded.settle()
+    unguarded.settle()
+    assert guarded.ready and unguarded.ready
+    assert guarded.chosen is not None, "guard-rejected frames must not veto a safe threshold"
+    assert unguarded.chosen is None, "the same frames unfiltered refuse to certify"
+    assert guarded._guard_excluded == 3
+    assert guarded.reuse_share() == pytest.approx(1.0)
+    assert unguarded.candidate_summary()["guard_excluded_frames"] == 0
+    summary = guarded.candidate_summary()
+    assert summary["eligible_frames"] == 5
+    assert summary["guard_excluded_frames"] == 3
+    assert summary["chosen_threshold"] == guarded.chosen
+    assert "would reuse" in summary["stats"]
+
+
+def test_guard_rejected_calm_frames_do_not_lower_the_noise_floor():
+    """Excluded samples are absent from `_all`, so they cannot game the noise-floor guard."""
+    tuner = AutoGateTuner(min_pairs=4, calibration_window=8, patience=64,
+                          noise_floor_refuse=1.5)
+    for _ in range(4):
+        tuner.add(0.01, (0.0,), reuse_allowed=False)   # calm, but guard-rejected
+    for _ in range(4):
+        tuner.add(3.0, (0.1,), (0.01,))
+    tuner.settle()
+    assert tuner.ready
+    assert tuner.chosen is None, "eligible frames sit at floor 3.0 > 1.5"
+    assert "above the" in tuner.stats()
+
+
+def test_auto_settle_false_defers_settlement_to_the_driver():
+    """A dual tuner records samples but waits for one shared driver call to settle."""
+    tuner = AutoGateTuner(min_pairs=4, calibration_window=4, auto_settle=False)
+    for _ in range(12):
+        tuner.add(1.0, (0.1,), (0.01,))
+    assert not tuner.ready, "auto_settle=False must not settle on its own counts"
+    tuner.settle()
+    assert tuner.ready and tuner.chosen is not None
+
+
+def test_settle_on_an_empty_eligible_pool_uses_the_configured_fallback():
+    """Every sample guard-rejected (or none added): settle safely to off/strictest, never hang."""
+    off = AutoGateTuner(fallback="off", auto_settle=False, min_pairs=4)
+    off.settle()
+    assert off.ready
+    assert off.chosen is None and off.chosen_chain is None
+    assert "reuse is OFF" in off.stats()
+
+    strictest = AutoGateTuner(fallback="strictest", auto_settle=False, min_pairs=4)
+    for _ in range(6):
+        strictest.add(1.0, (0.1,), (0.01,), reuse_allowed=False)
+    strictest.settle()
+    assert strictest.ready
+    assert strictest.chosen == min(strictest.candidates)
+    assert strictest.chosen_chain == 1
+    assert "threshold" in strictest.stats()
