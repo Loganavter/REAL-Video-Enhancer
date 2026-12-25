@@ -310,6 +310,11 @@ class ReferenceFrameGate:
         self.max_residual_share = (None if max_residual_share is None
                                    else float(max_residual_share))
         self._weights: Dict[object, "torch.Tensor"] = {}
+        self._register_indices_cache: Dict[object, Tuple["torch.Tensor", "torch.Tensor"]] = {}
+        # Cached max of the current frame's decision grid: coarse_decision, the residual precheck
+        # and observe all read the same maximum of the same tensor within one is_duplicate step.
+        self._decision_max_for = None
+        self._decision_max_value = None
         self._ref = None                # block grid of the last KEPT frame, 8-bit levels
         self._ref_mean = 0.0            # its global level (mean of the block-mean grid)
         # "block_mean": max |box(I) - box(ref)| - invariant to a permutation of pixels inside a
@@ -392,6 +397,8 @@ class ReferenceFrameGate:
         self._prev_rgb = None
         self.last_residual_share = None
         self.last_guard_rejected = False
+        self._decision_max_for = None
+        self._decision_max_value = None
         self.resets += 1
 
     @property
@@ -507,6 +514,21 @@ class ReferenceFrameGate:
         xp = F.pad(xp, (0, 0, radius, radius), mode="replicate")
         return F.conv2d(xp, k.view(1, 1, -1, 1))
 
+    def _decision_max(self, decision) -> float:
+        """Worst value of ``decision``, cached for the duration of one ``is_duplicate`` step.
+
+        ``coarse_decision`` computes ``warped.max()``/``plain.max()`` to pick the cheaper of the two
+        fields; ``is_duplicate`` and ``observe`` then read the chosen field's maximum again. Keying
+        the cache by object identity and clearing it in ``observe`` keeps the three reads to one
+        device reduction without risking a stale value from a previous frame.
+        """
+        if decision is self._decision_max_for:
+            return self._decision_max_value
+        value = float(decision.max().item())
+        self._decision_max_for = decision
+        self._decision_max_value = value
+        return value
+
     def _hann(self, h: int, w: int, device, dtype) -> "torch.Tensor":
         """Separable Hann window for the correlation, cached per shape (a border step is not registration)."""
         key = ("hann", h, w, str(device), str(dtype))
@@ -549,6 +571,23 @@ class ReferenceFrameGate:
         grid[..., 1] -= 2.0 * dy / max(1, h - 1)
         return F.grid_sample(x, grid, mode="bilinear", padding_mode="border", align_corners=True)
 
+    def _register_indices(self, h: int, w: int, device) -> Tuple["torch.Tensor", "torch.Tensor"]:
+        """Wrapped row/column index tables for the 3x3 parabola patch, cached per shape.
+
+        Avoids two small GPU ``torch.tensor`` allocations (and host-to-device copies) per frame;
+        ``rows[iy]``/``cols[ix]`` are bit-identical to the per-frame index tensors they replace.
+        """
+        key = (h, w, str(device))
+        indices = self._register_indices_cache.get(key)
+        if indices is None:
+            ys = torch.arange(h, device=device)
+            xs = torch.arange(w, device=device)
+            rows = torch.stack(((ys - 1) % h, ys, (ys + 1) % h), dim=1)
+            cols = torch.stack(((xs - 1) % w, xs, (xs + 1) % w), dim=1)
+            indices = (rows, cols)
+            self._register_indices_cache[key] = indices
+        return indices
+
     @_no_grad
     def _register(self, ref_small, cur_small) -> Tuple[float, float, float, bool]:
         """Translation putting ``cur`` on top of ``ref``: ``(dx, dy, response, trusted)``.
@@ -564,8 +603,13 @@ class ReferenceFrameGate:
         ``COARSE_MAX_SHIFT_FRAC`` of the frame is a cut, not registration.
         """
         _require_torch()
-        ref = F.avg_pool2d(ref_small, COARSE_REGISTER_DIVISOR)
-        cur = F.avg_pool2d(cur_small, COARSE_REGISTER_DIVISOR)
+        # divisor=1 is the identity pooling: skipping it removes two kernel launches per frame
+        # without changing a single bit of the correlation input.
+        if COARSE_REGISTER_DIVISOR == 1:
+            ref, cur = ref_small, cur_small
+        else:
+            ref = F.avg_pool2d(ref_small, COARSE_REGISTER_DIVISOR)
+            cur = F.avg_pool2d(cur_small, COARSE_REGISTER_DIVISOR)
         hh, ww = int(ref.shape[-2]), int(ref.shape[-1])
         if hh < 4 or ww < 4:
             return 0.0, 0.0, 0.0, False
@@ -576,9 +620,8 @@ class ReferenceFrameGate:
         flat = int(corr.flatten().argmax())
         iy, ix = divmod(flat, ww)
         # 3x3 neighbourhood on the wrapped surface, then a parabola through each axis
-        rows = torch.tensor([(iy - 1) % hh, iy, (iy + 1) % hh], device=corr.device)
-        cols = torch.tensor([(ix - 1) % ww, ix, (ix + 1) % ww], device=corr.device)
-        patch = corr[0, 0][rows][:, cols].float()
+        rows_all, cols_all = self._register_indices(hh, ww, corr.device)
+        patch = corr[0, 0][rows_all[iy]][:, cols_all[ix]].float()
         centre, up, down = float(patch[1, 1]), float(patch[2, 1]), float(patch[0, 1])
         left, right = float(patch[1, 0]), float(patch[1, 2])
         den_y = up - 2.0 * centre + down
@@ -644,9 +687,19 @@ class ReferenceFrameGate:
                         and max(abs(dx), abs(dy)) > self.max_reuse_shift):
                     self._shift_rejected = True
                 aligned = self._shift_tensor(self._ref_blur, dx / 2.0, dy / 2.0)
+                # Kept as two _blocks_half calls rather than one batched pool: avg_pool2d is
+                # per-batch-element, but CUDA reduction order for a batched call is not proven
+                # bit-identical on every backend, and one extra half-res launch is not worth the risk.
                 warped = self._blocks_half((aligned - blurred).abs())
                 plain = self._blocks_half((self._ref_blur - blurred).abs())
-                decision = warped if float(warped.max()) <= float(plain.max()) else plain
+                warped_max = float(warped.max())
+                plain_max = float(plain.max())
+                if warped_max <= plain_max:
+                    decision, decision_max = warped, warped_max
+                else:
+                    decision, decision_max = plain, plain_max
+                self._decision_max_for = decision
+                self._decision_max_value = decision_max
             else:
                 self.registration_refusals += 1
                 decision = self._blocks_half((self._ref_blur - blurred).abs())
@@ -710,7 +763,7 @@ class ReferenceFrameGate:
             self.last_delta = delta
         elif decision is not None:
             # the error field is already relative to the reference
-            delta = float(decision.max().item())
+            delta = self._decision_max(decision)
             self.last_delta = delta
         elif self._ref is not None:
             if tuple(blocks.shape) == tuple(self._ref.shape):
@@ -776,6 +829,8 @@ class ReferenceFrameGate:
             if self.statistic == "channel_max_share":
                 self._ref_rgb = rgb.detach().clone() if rgb is not None else None
             self._chain = 0
+        self._decision_max_for = None
+        self._decision_max_value = None
         return reuse
 
     def is_duplicate(self, frame_tensor, *, force_miss: bool = False) -> bool:
@@ -796,7 +851,7 @@ class ReferenceFrameGate:
             decision, levels, blur = self.coarse_decision(luma)
             if (self.max_residual_share is not None and self._prev_rgb is not None
                     and decision is not None):
-                delta = float(decision.max().item())
+                delta = self._decision_max(decision)
                 if (delta <= self.threshold and not self._shift_rejected
                         and (self.max_chain == 0 or self._chain < self.max_chain)):
                     step = (self.last_shift[0] - self._shift_prev[0],
@@ -823,7 +878,13 @@ class ReferenceFrameGate:
                              rgb=frame_tensor if self.statistic == "channel_max_share" else None,
                              blur=blur, residual_share=residual_share, force_miss=force_miss)
         if self.statistic == "coarse" and self.max_residual_share is not None:
-            self._prev_rgb = frame_tensor.detach().clone()
+            # Borrow the frame tensor instead of cloning it. Frame.get_frame_tensor() returns a
+            # fresh clone (or a fresh prefetch tensor), set_frame_tensor() documents that callers
+            # hand over freshly allocated tensors, and TemporalCorrection.seed() already stores
+            # this same frame_tensor by reference as its LR base for the whole reuse chain. A
+            # caller that mutates a frame tensor in place after feeding the gate would already
+            # break the corrector; the gate relies on the same immutability contract here.
+            self._prev_rgb = frame_tensor.detach()
         return reuse
 
     def delta(self, frame_tensor) -> float:
