@@ -16,6 +16,8 @@ SHIPPED_CHANGELOG = os.path.join(CWD, "CHANGELOG.md")
 
 def _changelog_cache_file() -> str:
     return CHANGELOG_CACHE or app_paths.changelog_cache_file()
+
+
 #: Leave the first frame alone: the notes are a background refresh for the NEXT start, and starting the
 #: request during window construction stole GIL time from the page warm-up (measured 2026-12-16).
 NOTES_FETCH_DELAY_MS = 1000
