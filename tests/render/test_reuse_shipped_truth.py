@@ -42,6 +42,7 @@ for _name in ("torch", "cv2"):
         _stubbed.append(_name)
 
 RV = pytest.importorskip("src.render_video")
+_REAL_PERF_COUNTER = RV._perf_counter
 
 for _name in _stubbed:
     sys.modules.pop(_name, None)
@@ -1538,69 +1539,171 @@ def test_pre_scan_model_time_uses_warm_second_call(monkeypatch, fake_torch):
     assert len(calls) == 2
 
 
-def test_w4_pre_scan_refuses_when_restoration_models_are_active(fake_torch, capsys):
-    """Restoration runs before the gate in the render loop, so a raw-LR pre-scan must not run."""
-    video = _prescan_video()
-    video.extraRestorationModels = [object()]
+class _RestorationProbeFrame:
+    """Independent decoded probe frame with raw 10-bit luma and a recording tensor getter."""
 
-    touched = []
+    def __init__(self, y, trace, tag="source"):
+        self.y = np.asarray(y, dtype=np.float64)
+        self.tag = tag
+        self.trace = trace
+        self.clones = 0
+        codes = np.round(self.y / 255.0 * 1023.0).astype("<u2")
+        self._bytes = codes.tobytes() + b"\0" * int(codes.size)
+        self._tensor = _ProbeTensor(np.broadcast_to(
+            (np.clip(self.y, 0.0, 255.0) / 255.0)[None, None, :, :], (1, 3, 64, 64)).copy())
 
-    def refuse(*args, **kwargs):
-        touched.append(1)
-        raise AssertionError("pre-scan work must not run with restoration models active")
+    def get_frame_tensor(self):
+        self.trace.append(("lr", self.tag))
+        return self._tensor
 
-    video._decode_probe_frames = refuse
-    video._measure_calibration_probe_model_seconds = refuse
-    video._lr_guided_probe_plan = refuse
-    video._extract_calibration_probe_bursts = refuse
-    video._calib_probe_extractor = refuse
+    def clone(self):
+        self.clones += 1
+        return _RestorationProbeFrame(self.y, self.trace, self.tag)
+
+
+class _RestorationDouble:
+    """Recording restoration model: scales luma into a fresh probe frame."""
+
+    def __init__(self, name, trace, factor=1.0, fail=False):
+        self.name, self.trace, self.factor, self.fail = name, trace, factor, fail
+        self.calls = 0
+
+    def __call__(self, frame):
+        self.calls += 1
+        self.trace.append(self.name)
+        if self.fail:
+            return None
+        return _RestorationProbeFrame(
+            np.clip(frame.y * self.factor, 0.0, 255.0), self.trace, self.name)
+
+
+class _UpscaleChainDouble:
+    """Recording upscale double carrying the engine's upscale-only shortcut fields."""
+
+    def __init__(self, trace, *, last_model_ms=0.0):
+        self.trace = trace
+        self.calls = 0
+        self.last_model_ms = last_model_ms
+
+    def __call__(self, frame):
+        self.calls += 1
+        self.trace.append(("upscale", frame.tag))
+        return _hr_frame(np.clip(frame.y, 0.0, 255.0))
+
+
+def _restoration_prescan_video(monkeypatch, *, factors=(1.5, 1.25), clock=None,
+                               last_model_ms=50.0, fail=False, settle_at=16):
+    """Dual-auto pre-scan double with two recording restoration models and independent decodes."""
+    video = _prescan_video(settle_at=settle_at)
+    trace = []
+    models = [_RestorationDouble(f"r{i + 1}", trace, factor=factor, fail=fail)
+              for i, factor in enumerate(factors)]
+    video.extraRestorationModels = models
+    video.upscaleOption = _UpscaleChainDouble(trace, last_model_ms=last_model_ms)
+    video._calib_model_seconds_per_frame = None
+    video._profile = {"frames": 16, "model": 1280.0, "infer": 1280.0}
+    video._up_in = []
+    decoded = []
+
+    def decode(position_s, count):
+        start = int(round(float(position_s) * video.fps))
+        decoded.append((start, count))
+        return [_RestorationProbeFrame(_noir_y(start + j), trace) for j in range(count)]
+
+    monkeypatch.setattr(video, "_decode_probe_frames", decode)
+    monkeypatch.setattr(RV, "_perf_counter",
+                        (lambda: next(clock)) if clock is not None else _REAL_PERF_COUNTER)
+    return video, trace, decoded
+
+
+def _record_prescan_lr_gates(video):
+    """Record LR tensors fed to both candidate gates and emulate their per-frame deltas."""
+    lr_seen = {"mean_abs": [], "coarse": []}
+    for stat, gate in video._calib_gates.items():
+        original = gate.is_duplicate
+
+        def counted(frame_tensor, *, force_miss=False, _orig=original, _stat=stat, _gate=gate):
+            assert force_miss is True
+            lr_seen[_stat].append(frame_tensor)
+            _gate.last_delta = (1.0 if _stat == "mean_abs" else 3.0) + 0.01 * len(lr_seen[_stat])
+            _gate.last_guard_rejected = False
+            _gate.last_scene_cut = False
+            return _orig(frame_tensor, force_miss=force_miss)
+
+        gate.is_duplicate = counted
+    return lr_seen
+
+
+def test_w4_pre_scan_refuses_when_restoration_models_are_active(monkeypatch, fake_torch, capsys):
+    """Restoration-aware pre-scan runs the full chain and certifies on post-restoration LR."""
+    clock = iter([10.0, 11.014, 20.0, 20.45])
+    video, trace, decoded = _restoration_prescan_video(monkeypatch, clock=clock)
+    lr_seen = _record_prescan_lr_gates(video)
+    extra_sweeps = []
+    video._collect_extra_wide_lr_rows = lambda *a, **kw: extra_sweeps.append(1)
+
     video._run_calibration_pre_scan()
     info = video._calib_pre_scan
-    assert info["attempted"] is True and info["enabled"] is False
-    assert info["reason"] == "restoration_models"
-    assert info["fallback_used"] is True
-    assert info["budget_s"] is None and info["model_seconds_per_frame"] is None
-    assert info["estimated_render_s"] is None and info["burst_frames"] is None
+    assert info["attempted"] is True and info["enabled"] is True
+    assert info["reason"] == "ok" and info["fallback_used"] is False
+    assert info["model_seconds_per_frame"] == pytest.approx(0.45)
+    assert info["estimated_render_s"] == pytest.approx(648.0)
+    assert info["budget_s"] == pytest.approx(12.96, abs=1e-3)
+    assert info["model_measure_call"] is True and info["model_measure_frames"] == 2
+    assert info["probe_frames"] == 20 and info["model_frames_used"] == 22
     assert video._calib_pre_scan_tried is True
-    assert video._auto_statistic_dual is True
-    assert video._calib_coverage.observed == 0
-    assert video.upscaleOption.calls == 0
-    assert touched == []
+    assert video._auto_statistic_dual is False and video._auto_dual_settled
+    assert video.upscaleOption.calls == 22
+    assert all(model.calls == 22 for model in video.extraRestorationModels)
+    assert extra_sweeps == [] and video._up_in == []
+    assert video._calib_lr_share_rows and len(video._calib_lr_share_rows) >= RV._CALIB_PRESCAN_LR_MIN_ROWS
+    # Full chain timing: two warm-up/timed calls, each r1 -> r2 -> upscale.
+    assert trace[:6] == ["r1", "r2", ("upscale", "r2")] * 2
+    # Extraction: restoration in list order, post-restoration LR tensor, then upscale.
+    assert trace[6:] == ["r1", "r2", ("lr", "r2"), ("upscale", "r2")] * 20
+    assert len(lr_seen["mean_abs"]) == len(lr_seen["coarse"]) == 20
+    assert all(a is b for a, b in zip(lr_seen["mean_abs"], lr_seen["coarse"]))
+    raw_max = max(float(np.asarray(_noir_y(start + j)).max()) for start, _ in decoded
+                  for j in range(5)) / 255.0
+    assert raw_max < 0.35
+    assert max(float(np.asarray(t).max()) for t in lr_seen["mean_abs"]) > raw_max + 0.2
     err = capsys.readouterr().err
-    assert "pre-scan summary" in err and "restoration_models" in err
+    assert "pre-scan summary" in err and "reason ok" in err
     assert video._run_report()["autotuner"]["pre_scan"] == info
 
-    # W3 streaming calibration still sees rendered frames after the pre-scan refusal.
-    observed = 0
-    for index in range(20):
-        if not video._auto_statistic_dual:
-            break
-        video._calib_gates["mean_abs"].last_delta = 1.0
-        video._calib_gates["coarse"].last_delta = 3.0
-        video._calibrate_gate(_hr_frame(_noir_y(index)))
-        coverage = getattr(video, "_calib_coverage", None)
-        if coverage is not None:
-            observed = max(observed, coverage.observed)
-    assert observed > 0
-    assert video._auto_statistic_dual is False and video._auto_dual_settled
+    # The explicit disable and source/budget reasons are unchanged with restoration active.
+    for setup, reason in (
+        (lambda v: setattr(v, "_calib_pre_scan_enabled", False), "disabled"),
+        (lambda v: setattr(v, "totalOutputFrames", 240), "short_clip"),
+        (lambda v: setattr(v, "inputFile", "pipe:0"), "non_seekable_source"),
+        (lambda v: setattr(v, "_calib_model_seconds_per_frame", 5.0), "budget"),
+    ):
+        v, _, _ = _restoration_prescan_video(monkeypatch)
+        setup(v)
+        v._run_calibration_pre_scan()
+        assert v._calib_pre_scan["reason"] == reason, reason
+        assert v._calib_pre_scan["fallback_used"] is True
+        assert v._auto_statistic_dual is True
+    # Full-chain measurement failure never falls back to the upscale-only shortcut.
+    v, _, _ = _restoration_prescan_video(monkeypatch, fail=True)
+    v._run_calibration_pre_scan()
+    assert v._calib_pre_scan["reason"] == "model_time_unavailable"
+    assert v.upscaleOption.calls == 0
 
-    # The explicit pre-scan disable check wins over restoration_models.
-    disabled = _prescan_video()
-    disabled.extraRestorationModels = [object()]
-    disabled._calib_pre_scan_enabled = False
-    disabled._decode_probe_frames = refuse
-    disabled._run_calibration_pre_scan()
-    assert disabled._calib_pre_scan["reason"] == "disabled"
-    assert disabled._calib_pre_scan["fallback_used"] is True
-
-    # An empty restoration list (or absent attribute) keeps the existing pre-scan behaviour.
+    # An empty restoration list (or absent attribute) keeps the existing upscale-only behaviour.
     absent = _prescan_video()
     assert not hasattr(absent, "extraRestorationModels")
+    absent._calib_model_seconds_per_frame = None
+    absent.upscaleOption.last_model_ms = 310.0
+    assert absent._calib_pre_scan_model_seconds_per_frame() == pytest.approx(0.31)
     plan, reason = absent._plan_calibration_pre_scan()
     assert plan is not None and plan.enabled and reason == "ok"
 
     empty = _prescan_video()
     empty.extraRestorationModels = []
+    empty._calib_model_seconds_per_frame = None
+    empty.upscaleOption.last_model_ms = 310.0
+    assert empty._calib_pre_scan_model_seconds_per_frame() == pytest.approx(0.31)
     plan, reason = empty._plan_calibration_pre_scan()
     assert plan is not None and plan.enabled and reason == "ok"
 
@@ -1884,11 +1987,121 @@ def _packed_hr_frame(y, *, ten_bit=False, matrix="bt709", corrupt=False):
 
 
 def test_w4_pre_scan_disabled_by_restoration_models_exact_reason(fake_torch):
-    """A single active restoration model is enough to refuse pre-scan before any source work."""
+    """A single active restoration model enables a restoration-aware plan with the same reasons."""
     video = _prescan_video()
     video.extraRestorationModels = [object()]
-    assert video._plan_calibration_pre_scan() == (None, "restoration_models")
-    assert video.upscaleOption.calls == 0
-    assert video._calib_pre_scan_plan is None
-    assert video._calib_pre_scan["budget_s"] is None
+    plan, reason = video._plan_calibration_pre_scan()
+    assert plan is not None and plan.enabled and reason == "ok"
+    assert plan.model_seconds_per_frame == pytest.approx(0.23)
+    assert plan.budget_s == pytest.approx(6.624, abs=1e-3)
+    assert len(plan.bursts) == 4
+    assert video._calib_pre_scan_plan is plan
+    assert "model_measure_call" not in video._calib_pre_scan
+
+    # Restoration active bypasses the upscale-only last_model_ms / _profile shortcut and
+    # requires a full-chain measurement (which is unavailable here).
+    video2 = _prescan_video()
+    video2.extraRestorationModels = [object()]
+    video2._calib_model_seconds_per_frame = None
+    video2.upscaleOption = SimpleNamespace(last_model_ms=310.0, last_inference_ms=0.0)
+    video2._profile = {"frames": 16, "model": 1280.0, "infer": 1280.0}
+    assert video2._calib_pre_scan_model_seconds_per_frame() is None
+    assert video2._plan_calibration_pre_scan() == (None, "model_time_unavailable")
+    assert video2._calib_pre_scan["budget_s"] is None
+
+    # Without restoration the same engine shortcut still applies unchanged.
+    video2.extraRestorationModels = []
+    assert video2._calib_pre_scan_model_seconds_per_frame() == pytest.approx(0.31)
+    plain, reason = video2._plan_calibration_pre_scan()
+    assert plain is not None and plain.enabled and reason == "ok"
+    assert plain.model_seconds_per_frame == pytest.approx(0.31)
+
+
+def test_w3_restoration_prescan_full_chain_timing_warm_and_timed(monkeypatch, fake_torch):
+    """Warm-up + timed calls price the full restoration -> upscale chain, never upscale alone."""
+    clock = iter([10.0, 11.014, 20.0, 20.45])
+    video, trace, decoded = _restoration_prescan_video(monkeypatch, clock=clock)
+    assert video._calib_pre_scan_model_seconds_per_frame() is None
+    assert video._measure_calibration_probe_model_seconds() == pytest.approx(0.45)
+    assert decoded == [(720, 1)]
+    assert trace == ["r1", "r2", ("upscale", "r2")] * 2
+    assert video.upscaleOption.calls == 2
+    assert all(model.calls == 2 for model in video.extraRestorationModels)
+
+    # A timed call outside the sane range falls back to the full-chain cold time, not the shortcut.
+    cold_clock = iter([30.0, 31.0, 40.0, 51.0])
+    monkeypatch.setattr(RV, "_perf_counter", lambda: next(cold_clock))
+    trace.clear()
+    assert video._measure_calibration_probe_model_seconds() == pytest.approx(1.0)
+    assert trace == ["r1", "r2", ("upscale", "r2")] * 2
+
+    # A failing full chain returns None rather than an upscale-only measurement.
+    failed, _, _ = _restoration_prescan_video(monkeypatch, fail=True)
+    assert failed._measure_calibration_probe_model_seconds() is None
+    assert failed.upscaleOption.calls == 0
+
+
+def test_w3_restoration_prescan_extraction_order_lr_domain_and_extra_sweep_skipped(
+        monkeypatch, fake_torch, capsys):
+    """Default extractor applies restoration before upscale, emits post-restoration LR, no wide sweep."""
+    video, trace, _ = _restoration_prescan_video(monkeypatch)
+    lr_seen = _record_prescan_lr_gates(video)
+    extra_sweeps = []
+    video._collect_extra_wide_lr_rows = lambda *a, **kw: extra_sweeps.append(1)
+    guided_trace_lengths = []
+    orig_guided = video._lr_guided_probe_plan
+
+    def guided_with_probe_trace(plan):
+        before = len(trace)
+        result = orig_guided(plan)
+        guided_trace_lengths.append(len(trace) - before)
+        return result
+
+    video._lr_guided_probe_plan = guided_with_probe_trace
+    video._run_calibration_pre_scan()
+    info = video._calib_pre_scan
+    assert info["enabled"] is True and info["reason"] == "ok"
+    assert info["probe_frames"] == 20 and info["model_frames_used"] == 22
+    assert guided_trace_lengths and all(delta == 0 for delta in guided_trace_lengths)
+    assert extra_sweeps == []
+    assert trace[:6] == ["r1", "r2", ("upscale", "r2")] * 2
+    assert trace[6:] == ["r1", "r2", ("lr", "r2"), ("upscale", "r2")] * 20
+    assert len(lr_seen["mean_abs"]) == len(lr_seen["coarse"]) == 20
+    assert all(a is b for a, b in zip(lr_seen["mean_abs"], lr_seen["coarse"]))
+    assert min(float(np.asarray(t).min()) for t in lr_seen["mean_abs"]) >= 0.0
+    assert max(float(np.asarray(t).max()) for t in lr_seen["mean_abs"]) > 0.35
+    assert video.upscaleOption.calls == 22
+    assert all(model.calls == 22 for model in video.extraRestorationModels)
+    assert info["probe_frames"] <= video._calib_pre_scan_plan.max_model_frames
+    assert "reason ok" in capsys.readouterr().err
+
+
+def test_w3_restoration_prescan_fallback_when_restored_probes_ineligible(
+        monkeypatch, fake_torch, capsys):
+    """Eligibility is judged on restored LR/HR: dark-restored probes fall back to streaming."""
+    video, trace, _ = _restoration_prescan_video(monkeypatch, factors=(0.0, 1.0), settle_at=4)
+    extra_sweeps = []
+    video._collect_extra_wide_lr_rows = lambda *a, **kw: extra_sweeps.append(1)
+    corrector = video.temporalCorrection
+    video._run_calibration_pre_scan()
+    info = video._calib_pre_scan
+    assert info["enabled"] is False and info["reason"] == "too_few_eligible_probe_frames"
+    assert info["fallback_used"] is True
+    assert info["probe_frames"] == 20 and info["model_frames_used"] == 22
+    assert extra_sweeps == []
+    assert video._auto_statistic_dual is True and video._calib_coverage.observed == 0
+    assert video.temporalCorrection is corrector
+    assert video.upscaleOption.calls == 22
+    assert "too_few_eligible_probe_frames" in capsys.readouterr().err
+
+    # Streaming calibration still settles normally on real rendered frames.
+    for index in range(12):
+        if not video._auto_statistic_dual:
+            break
+        video._calib_gates["mean_abs"].last_delta = 1.0
+        video._calib_gates["coarse"].last_delta = 3.0
+        video._calibrate_gate(_hr_frame(_noir_y(index)))
+    assert not video._auto_statistic_dual and video._auto_dual_settled
+    assert video._calib_pre_scan["winner"] == video._auto_selected_statistic
+    assert video._run_report()["autotuner"]["pre_scan"]["fallback_used"] is True
 

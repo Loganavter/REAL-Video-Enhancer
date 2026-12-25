@@ -1631,6 +1631,8 @@ class Render:
         Never assumes a fixed frame time: the running engine's own last_model_ms /
         last_inference_ms or the render profile is used. An explicit internal override
         (``_calib_model_seconds_per_frame``) is allowed for measurement drivers.
+        With restoration active, those upscale-only shortcuts never describe the full
+        chain the pre-scan runs, so return None to force a full-chain probe measurement.
         """
         override = getattr(self, "_calib_model_seconds_per_frame", None)
         if override is not None:
@@ -1640,6 +1642,8 @@ class Render:
                     return value
             except (TypeError, ValueError):
                 pass
+        if getattr(self, "extraRestorationModels", None):
+            return None
         up = getattr(self, "upscaleOption", None)
         if up is not None:
             for key in ("last_model_ms", "last_inference_ms"):
@@ -1668,11 +1672,9 @@ class Render:
         info["attempted"] = True
         if not getattr(self, "_calib_pre_scan_enabled", True):
             return None, "disabled"
-        # The render loop applies restoration before the gate, so reuse sees restored LR frames;
-        # the W4 pre-scan only probes raw source LR and measures the upscale model alone. Refuse
-        # pre-scan with restoration active and let the W3 streaming path calibrate on restored frames.
-        if getattr(self, "extraRestorationModels", None):
-            return None, "restoration_models"
+        # With restoration active, the pre-scan applies the full restoration -> upscale chain to
+        # probe frames and prices the plan from full-chain timing, matching the render gate's LR
+        # domain. Explicit disable and source/budget checks still apply unchanged.
         source = getattr(self, "inputFile", None)
         if not source or not os.path.isfile(str(source)):
             return None, "non_seekable_source"
@@ -1732,8 +1734,10 @@ class Render:
 
         A burst is ``{"indices": (i0, ...), "lr": [lr_tensor, ...], "hr": [hr_frame, ...]}``,
         where ``lr_tensor`` has the same decode/crop/range/scale as ``frame.get_frame_tensor()``
-        and ``hr_frame`` is a model output usable by :meth:`_calibrate_gate` (``_tensor`` and
-        ``_is_raw_payload()``), all from the SAME ``upscaleOption``/postprocess path.
+        AFTER ``extraRestorationModels`` have been applied in list order (the exact post-
+        restoration LR domain the render gate consumes), and ``hr_frame`` is a model output
+        usable by :meth:`_calibrate_gate` (``_tensor`` and ``_is_raw_payload()``), all from
+        the SAME restoration -> ``upscaleOption``/postprocess chain.
         """
         if not bursts:
             log("auto gate: calibration probe extraction returned no bursts; "
@@ -1755,7 +1759,9 @@ class Render:
                 if indices[-1] >= plan.total_frames:
                     raise ValueError("probe index past the end of the source")
             except (KeyError, TypeError, ValueError) as exc:
-                log(f"auto gate: calibration probe burst rejected ({exc}); "
+                hint = (" (LR must be post-restoration)" if getattr(self, "extraRestorationModels", None)
+                        else "")
+                log(f"auto gate: calibration probe burst rejected ({exc}){hint}; "
                     "falling back to streaming calibration")
                 return None
             valid.append({"indices": indices, "lr": lr, "hr": hr})
@@ -1818,9 +1824,30 @@ class Render:
             raise RuntimeError(f"decoded {len(frames)} of {int(count)} probe frames at {position_s:.3f}s")
         return frames
 
+    def _apply_calibration_probe_restoration(self, frame):
+        """Apply ``extraRestorationModels`` in list order to a safe copy of a probe frame.
+
+        The render loop runs restoration before both the gate and upscale; probe frames are
+        independently decoded, so cloning keeps the source frame reusable for warm-up/timed
+        calls and never touches ``readBuffer``/``_up_in`` queues or render PTS state.
+        """
+        clone = getattr(frame, "clone", None)
+        if callable(clone):
+            try:
+                frame = clone()
+            except Exception:
+                pass
+        for restoration in getattr(self, "extraRestorationModels", None) or ():
+            frame = restoration(frame)
+            if frame is None:
+                raise RuntimeError("restoration model returned no output")
+        return frame
+
     def _measure_calibration_probe_model_seconds(self):
         """Steady-state model frame time: one warm-up call, then one timed call on the frame.
 
+        With restoration active both calls run the FULL chain (all extraRestorationModels in
+        list order, then upscaleOption); a failure returns None rather than upscale-only time.
         A freshly loaded engine's first call pays kernel/module warm-up (measured 1.014 s
         cold against ~45 ms steady state); pricing the plan from that cold call made a
         4-burst plan cost >20 s and disabled the pre-scan as "budget" on a 406 s clip.
@@ -1832,7 +1859,21 @@ class Render:
         if fps <= 0.0 or total <= 0:
             return None
         pos = max(0.0, (total * 0.5) / fps)
-        frames = self._decode_probe_frames(pos, 1)
+        try:
+            frames = self._decode_probe_frames(pos, 1)
+        except Exception:
+            return None
+        if not frames:
+            return None
+        restoration = getattr(self, "extraRestorationModels", None) or ()
+
+        def run_chain():
+            try:
+                frame = (self._apply_calibration_probe_restoration(frames[0])
+                         if restoration else frames[0])
+                return self.upscaleOption(frame)
+            except Exception:
+                return None
         try:
             import torch
             sync = getattr(getattr(torch, "cuda", None), "synchronize", None)
@@ -1840,7 +1881,7 @@ class Render:
         except Exception:
             sync, has_cuda = None, False
         t0 = _perf_counter()
-        out = self.upscaleOption(frames[0])
+        out = run_chain()
         if has_cuda and callable(sync):
             try:
                 sync()
@@ -1850,7 +1891,7 @@ class Render:
         if out is None or not (0.0 < dt_cold < 10.0):
             return None
         t0 = _perf_counter()
-        out = self.upscaleOption(frames[0])
+        out = run_chain()
         if has_cuda and callable(sync):
             try:
                 sync()
@@ -1900,9 +1941,12 @@ class Render:
 
         Decodes candidate bursts from the same source reader arguments as the HR probe
         extractor and scores each frame through the W1 eligibility filter, spending no
-        model calls. Up to two deterministic batches are scanned; only selected starts
-        ever reach ``upscaleOption`` in the HR extractor. A source whose luma layout or
-        decode cannot be read keeps the original deterministic plan untouched.
+        model calls. With restoration active this raw source luma is used ONLY to choose
+        candidate positions; final eligibility and threshold/chain certification happen
+        on restored probe LR/HR in :meth:`_certify_pre_scan_probes`. Up to two deterministic
+        batches are scanned; only selected starts ever reach ``upscaleOption`` in the HR
+        extractor. A source whose luma layout or decode cannot be read keeps the original
+        deterministic plan untouched.
         """
         from dataclasses import replace
         from .utils.CalibrationSampling import assess_calibration_frame
@@ -1966,16 +2010,19 @@ class Render:
     def _extract_calibration_probe_bursts(self, plan):
         """Seam for LR+HR burst extraction; returns ``None`` when unsupported or on error.
 
-        The default is intentionally unavailable: seeking the same input the render's reader
-        is already consuming, decoding with the identical crop/range/scale and running the
-        same ``upscaleOption``/postprocess cannot be proven in a torch-less cell. Override
-        this method or set ``_calib_probe_extractor = callable(plan)`` to a backend-specific
-        extractor that obeys the :meth:`_validate_calibration_probe_bursts` contract: it must
-        use an independent decode of the source (never consume ``readBuffer``'s or
-        ``_up_in``'s queue) with the same ``width``/``height``/``borderX``/``borderY``,
-        ``hdr_mode``, ``high_bitdepth``, colour matrix/range, ``start_time``/``end_time``,
-        ``modelScale`` and ``upscaleOption``/postprocess as the render path. A failure here
-        is never fatal: the render continues on the W3 streaming path.
+        The default decodes independent probe frames and applies every
+        ``extraRestorationModels`` entry in list order before ``upscaleOption(frame)``,
+        capturing the post-restoration ``frame.get_frame_tensor()`` as ``lr_tensor`` (the
+        exact domain the render gate consumes) and the upscale output as ``hr_frame``.
+        Override this method or set ``_calib_probe_extractor = callable(plan)`` to a
+        backend-specific extractor that obeys the :meth:`_validate_calibration_probe_bursts`
+        contract: it must use an independent decode of the source (never consume
+        ``readBuffer``'s or ``_up_in``'s queue) with the same ``width``/``height``/
+        ``borderX``/``borderY``, ``hdr_mode``, ``high_bitdepth``, colour matrix/range,
+        ``start_time``/``end_time``, ``modelScale``, ``extraRestorationModels`` in list
+        order and ``upscaleOption``/postprocess as the render path. A custom extractor is
+        responsible for emitting the post-restoration LR tensor. A failure here is never
+        fatal: the render continues on the W3 streaming path.
         """
         extractor = getattr(self, "_calib_probe_extractor", None)
         if extractor is None:
@@ -1984,14 +2031,17 @@ class Render:
                 fps = float(getattr(self, "fps", 0.0) or 0.0)
                 if fps <= 0.0:
                     raise ValueError("fps unavailable")
+                restoration = getattr(self, "extraRestorationModels", None) or ()
                 for indices in p.bursts:
                     if not indices:
                         continue
                     frames = self._decode_probe_frames(float(indices[0]) / fps, len(indices))
                     lr_list, hr_list = [], []
                     for frame in frames:
-                        lr_tensor = frame.get_frame_tensor()
-                        hr_frame = self.upscaleOption(frame)
+                        restored = (self._apply_calibration_probe_restoration(frame)
+                                    if restoration else frame)
+                        lr_tensor = restored.get_frame_tensor()
+                        hr_frame = self.upscaleOption(restored)
                         if hr_frame is None:
                             raise RuntimeError("probe model call returned no output")
                         lr_list.append(lr_tensor)
@@ -2001,7 +2051,9 @@ class Render:
         try:
             bursts = extractor(plan)
         except Exception as exc:
-            log(f"auto gate: calibration probe extraction failed ({exc}); "
+            restoration_hint = (" (restoration -> upscale chain)" if getattr(
+                self, "extraRestorationModels", None) else "")
+            log(f"auto gate: calibration probe extraction failed ({exc}){restoration_hint}; "
                 "falling back to streaming calibration")
             return None
         return self._validate_calibration_probe_bursts(bursts, plan)
@@ -2149,10 +2201,14 @@ class Render:
                         self._collect_prescan_lr_row()
                     if not self._calib_rgb_acceptance_available and getattr(self, "_hr_rgb8", None):
                         self._calib_rgb_acceptance_available = True
-            try:
-                self._collect_extra_wide_lr_rows(plan)
-            except Exception as exc:
-                log(f"auto gate: extra LR-only D1 sweep failed ({exc}); using shared probe rows")
+            if not getattr(self, "extraRestorationModels", None):
+                # With restoration active the raw source LR is out of the gate's post-restoration
+                # domain; applying restoration in a wide sweep would spend unbudgeted model calls.
+                # Shared restored probe rows remain the LR population (20 >= min 16 rows).
+                try:
+                    self._collect_extra_wide_lr_rows(plan)
+                except Exception as exc:
+                    log(f"auto gate: extra LR-only D1 sweep failed ({exc}); using shared probe rows")
             if not getattr(self, "_auto_statistic_dual", False):
                 return False, "rgb_acceptance_unavailable"
             coverage = getattr(self, "_calib_coverage", None)
