@@ -1830,13 +1830,19 @@ class Render:
         The render loop runs restoration before both the gate and upscale; probe frames are
         independently decoded, so cloning keeps the source frame reusable for warm-up/timed
         calls and never touches ``readBuffer``/``_up_in`` queues or render PTS state.
+        ``Frame.clone()`` does not copy the reader's ``yuv10_input`` flag, so carry it over
+        explicitly: 10-bit SDR probe bytes are packed yuv420p10le and the first restoration
+        model's ``get_frame_tensor()`` must take that conversion path.
         """
+        source = frame
         clone = getattr(frame, "clone", None)
         if callable(clone):
             try:
                 frame = clone()
+                if hasattr(source, "yuv10_input"):
+                    frame.yuv10_input = source.yuv10_input
             except Exception:
-                pass
+                frame = source
         for restoration in getattr(self, "extraRestorationModels", None) or ():
             frame = restoration(frame)
             if frame is None:

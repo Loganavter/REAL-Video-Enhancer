@@ -2105,3 +2105,111 @@ def test_w3_restoration_prescan_fallback_when_restored_probes_ineligible(
     assert video._calib_pre_scan["winner"] == video._auto_selected_statistic
     assert video._run_report()["autotuner"]["pre_scan"]["fallback_used"] is True
 
+
+class _TenBitSdrProbeFrame(_RestorationProbeFrame):
+    """Packed yuv420p10le 10-bit SDR probe frame whose clone() mirrors Frame.clone().
+
+    Like ``backend/src/utils/frame.py:644-665``, clone carries ``_bytes``/pts but resets
+    ``yuv10_input`` to False; the pre-scan helper must restore it explicitly.
+    """
+
+    def __init__(self, y, trace, tag="source"):
+        super().__init__(y, trace, tag)
+        self.high_bitdepth = True
+        self.hdr_mode = False
+        self.yuv10_input = True
+
+    def clone(self):
+        self.clones += 1
+        clone = _TenBitSdrProbeFrame(self.y, self.trace, self.tag)
+        clone._bytes = self._bytes
+        clone._tensor = None
+        clone.yuv10_input = False
+        return clone
+
+
+def _ten_bit_sdr_luma(frame):
+    """Mirror Frame.get_frame_tensor's packed yuv420p10le vs tensor input paths."""
+    raw = getattr(frame, "_bytes", None)
+    if raw is not None:
+        values = np.frombuffer(raw, dtype="<u2")
+        if not getattr(frame, "yuv10_input", False):
+            raise RuntimeError(
+                f"frame_to_tensor: expected {64 * 64 * 3} uint16 values for h*w*3, "
+                f"got {len(values)} packed yuv420p10le values")
+        return values[:64 * 64].reshape(64, 64).astype(np.float64) * (255.0 / 1023.0)
+    return np.asarray(frame._tensor)[0, 0] * 255.0
+
+
+class _TenBitSdrChainDouble:
+    """Model double that fails on packed 10-bit SDR input unless yuv10_input survived clone."""
+
+    def __init__(self, name, trace, *, factor=1.0, hr=False):
+        self.name, self.trace, self.factor, self.hr, self.calls = name, trace, factor, hr, 0
+
+    def __call__(self, frame):
+        self.calls += 1
+        self.trace.append((self.name, getattr(frame, "yuv10_input", False)))
+        y = np.clip(_ten_bit_sdr_luma(frame) * self.factor, 0.0, 255.0)
+        if self.hr:
+            return _hr_frame(y)
+        out = _RestorationProbeFrame(y, self.trace, self.name)
+        out._bytes = None
+        out.yuv10_input = False
+        return out
+
+
+def test_w3_restoration_prescan_carries_yuv10_input_through_probe_clone(
+        monkeypatch, fake_torch, capsys):
+    """10-bit SDR packed probe frames keep yuv10_input=True into the first restoration model."""
+    sanity = _TenBitSdrProbeFrame(_noir_y(0), [])
+    assert sanity.clone().yuv10_input is False, "stub mirrors Frame.clone() dropping yuv10_input"
+    with pytest.raises(RuntimeError, match="frame_to_tensor"):
+        _ten_bit_sdr_luma(sanity.clone())
+
+    clock = iter([10.0, 11.014, 20.0, 20.45])
+    video = _prescan_video()
+    trace = []
+    models = [_TenBitSdrChainDouble("r1", trace, factor=1.25),
+              _TenBitSdrChainDouble("r2", trace, factor=1.5)]
+    upscale = _TenBitSdrChainDouble("up", trace, hr=True)
+    upscale.last_model_ms = 50.0
+    video.extraRestorationModels = models
+    video.upscaleOption = upscale
+    video._calib_model_seconds_per_frame = None
+    video._profile = {"frames": 16, "model": 1280.0, "infer": 1280.0}
+    video.readBuffer = SimpleNamespace(width=64, height=64, high_bitdepth=True, hdr_mode=False)
+    monkeypatch.setattr(RV, "_perf_counter", lambda: next(clock))
+    decoded = []
+
+    def decode(position_s, count):
+        start = int(round(float(position_s) * video.fps))
+        frames = [_TenBitSdrProbeFrame(_noir_y(start + j), trace) for j in range(count)]
+        decoded.extend(frames)
+        return frames
+
+    monkeypatch.setattr(video, "_decode_probe_frames", decode)
+    lr_seen = _record_prescan_lr_gates(video)
+    extra_sweeps = []
+    video._collect_extra_wide_lr_rows = lambda *a, **kw: extra_sweeps.append(1)
+
+    video._run_calibration_pre_scan()
+    info = video._calib_pre_scan
+    assert info["enabled"] is True and info["reason"] == "ok" and info["fallback_used"] is False
+    assert info["model_seconds_per_frame"] == pytest.approx(0.45)
+    assert info["probe_frames"] == 20 and info["model_frames_used"] == 22
+    assert extra_sweeps == []
+    assert all(model.calls == 22 for model in models) and upscale.calls == 22
+    assert all(frame.yuv10_input is True for frame in decoded)
+    assert sum(frame.clones for frame in decoded) == 22
+    # The first model in both timing calls sees the cloned raw frame with yuv10_input=True;
+    # later models upscale the tensor output (yuv10_input=False), as in the render path.
+    assert trace[:6] == [("r1", True), ("r2", False), ("up", False)] * 2
+    assert trace[6:] == [("r1", True), ("r2", False), ("lr", "r2"), ("up", False)] * 20
+    assert len(lr_seen["mean_abs"]) == len(lr_seen["coarse"]) == 20
+    assert all(a is b for a, b in zip(lr_seen["mean_abs"], lr_seen["coarse"]))
+    raw_max = max(float(np.asarray(f.y).max()) for f in decoded) / 255.0
+    assert max(float(np.asarray(t).max()) for t in lr_seen["mean_abs"]) > raw_max + 0.2
+    assert "reason ok" in capsys.readouterr().err
+    assert video._run_report()["autotuner"]["pre_scan"] == info
+
