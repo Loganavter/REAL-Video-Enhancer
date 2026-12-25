@@ -483,7 +483,9 @@ def test_calibrate_gate_shares_artefacts_between_both_candidates():
     # _calibrate_gate needs to allocate torch tensors from empty lists instead.
     for _buf in ("_hr_rgb8", "_hr_history", "_accept_pixel"):
         delattr(video, _buf)
-    video.modelScale = 1
+    # The HR frame below is base.repeat(1, 1, 2, 2): 2x the 32x32 LR frame, so the
+    # stride-2 HR acceptance grid (32x32) matches the LR residual at modelScale=2.
+    video.modelScale = 2
     video.upscaleOption = _ModelDouble()
     gates = {
         "mean_abs": ReferenceFrameGate(statistic="mean_abs", threshold=5.0, pixel_veto=None),
