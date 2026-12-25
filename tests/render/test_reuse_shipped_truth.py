@@ -566,3 +566,452 @@ def test_default_mean_abs_run_reports_no_selected_statistic_or_candidates():
     assert report["settings"]["temporal_reuse_statistic_effective"] == "mean_abs"
     assert report["autotuner"]["selected_statistic"] is None
     assert report["autotuner"]["candidates"] == {}
+
+
+# --- W3: streaming eligibility filter, coverage and bounded dual patience ----------------------------------------
+
+import math  # noqa: E402
+
+np = pytest.importorskip("numpy")
+from src.utils import CalibrationSampling as CS  # noqa: E402
+
+
+class _FTensor(np.ndarray):
+    """A numpy array with the handful of torch methods `_calibrate_gate` uses offscreen."""
+
+    device = "cpu"
+
+    def __new__(cls, data, dtype=None):
+        return np.asarray(data, dtype=dtype).view(cls)
+
+    def detach(self):
+        return self
+
+    def float(self):
+        return np.asarray(self).astype(np.float32).view(_FTensor)
+
+    def cpu(self):
+        return self
+
+    def numpy(self):
+        return np.asarray(self)
+
+    def dim(self):
+        return self.ndim
+
+    def numel(self):
+        return self.size
+
+    def element_size(self):
+        return self.dtype.itemsize
+
+    def clone(self):
+        return self.copy().view(_FTensor)
+
+    def mean(self, dim=None, keepdim=False):
+        out = np.mean(np.asarray(self), axis=dim, keepdims=keepdim)
+        return float(out) if dim is None else _FTensor(out)
+
+    def clamp(self, lo, hi):
+        return _FTensor(np.clip(np.asarray(self), lo, hi))
+
+    def clamp_(self, lo, hi):
+        self[...] = np.clip(np.asarray(self), lo, hi)
+        return self
+
+    def round(self):
+        return _FTensor(np.round(np.asarray(self)))
+
+    def to(self, dtype):
+        return np.asarray(self).astype(dtype).view(_FTensor)
+
+    def view(self, *shape):
+        return _FTensor(np.reshape(np.asarray(self), shape))
+
+    def expand(self, *shape):
+        target = tuple(self.shape[i] if dim == -1 else dim for i, dim in enumerate(shape))
+        return _FTensor(np.broadcast_to(np.asarray(self), target))
+
+    def unsqueeze(self, dim):
+        return _FTensor(np.expand_dims(np.asarray(self), dim))
+
+    def abs(self):
+        return _FTensor(np.abs(np.asarray(self)))
+
+    def max(self, dim=None):
+        if dim is None:
+            return SimpleNamespace(item=lambda: float(np.max(np.asarray(self))))
+        return SimpleNamespace(values=_FTensor(np.max(np.asarray(self), axis=dim)))
+
+
+class _FScalar:
+    def __init__(self, value):
+        self.value = float(value)
+
+    def item(self):
+        return self.value
+
+
+class _FModule(types.ModuleType):
+    def __init__(self, name):
+        super().__init__(name)
+        self.uint8 = np.uint8
+        self.int16 = np.int16
+        self.float32 = np.float32
+
+    def arange(self, start, end=None, step=1, *, dtype=None, device=None):
+        return _FTensor(np.arange(start, end, step, dtype=dtype or np.float32))
+
+    def exp(self, x):
+        return _FTensor(np.exp(np.asarray(x)))
+
+
+def _fake_pool(x, k, ceil_mode=False):
+    a = np.asarray(x)
+    h, w = a.shape[-2], a.shape[-1]
+    oh = math.ceil(h / k) if ceil_mode else h // k
+    ow = math.ceil(w / k) if ceil_mode else w // k
+    out = np.zeros(a.shape[:-2] + (oh, ow), dtype=np.float32)
+    for i in range(oh):
+        for j in range(ow):
+            out[..., i, j] = a[..., i * k:min((i + 1) * k, h),
+                               j * k:min((j + 1) * k, w)].mean()
+    return _FTensor(out)
+
+
+def _fake_pad(x, pad, mode="replicate"):
+    left, right, top, bottom = pad
+    return _FTensor(np.pad(np.asarray(x),
+                           ((0, 0), (0, 0), (top, bottom), (left, right)), mode="edge"))
+
+
+def _fake_conv2d(x, weight, groups=1):
+    a = np.asarray(x).astype(np.float32)
+    w = np.asarray(weight).astype(np.float32)
+    kernel = w[0, 0, 0, :] if w.shape[-1] > 1 else w[0, 0, :, 0]
+    axis = -1 if w.shape[-1] > 1 else -2
+    pads = [(0, 0)] * a.ndim
+    pads[axis] = (len(kernel) // 2, len(kernel) // 2)
+    padded = np.pad(a, pads, mode="edge")
+    out = np.zeros_like(a)
+    for idx, coeff in enumerate(kernel):
+        sl = [slice(None)] * a.ndim
+        sl[axis] = slice(idx, idx + a.shape[axis])
+        out += coeff * padded[tuple(sl)]
+    return _FTensor(out)
+
+
+@pytest.fixture
+def fake_torch(monkeypatch):
+    """Just enough torch/nn.functional for `_calibrate_gate` on numpy arrays, no GPU."""
+    torch = _FModule("torch")
+    functional = types.ModuleType("torch.nn.functional")
+    functional.avg_pool2d = _fake_pool
+    functional.pad = _fake_pad
+    functional.conv2d = _fake_conv2d
+    nn = types.ModuleType("torch.nn")
+    nn.functional = functional
+    torch.nn = nn
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(sys.modules, "torch.nn", nn)
+    monkeypatch.setitem(sys.modules, "torch.nn.functional", functional)
+    monkeypatch.setattr(RV, "torch", torch, raising=False)
+    return torch
+
+
+def _noir_y(index, size=64):
+    """Structured dim scene (passes the eligibility filter), varying phase frame to frame."""
+    y, x = np.mgrid[0:size, 0:size]
+    rng = np.random.default_rng(7 + index)
+    highlights = np.sin((x + index) / 3.0) * np.cos(y / 4.0) > 0.55
+    frame = np.where(highlights,
+                     46.0 + 8.0 * np.sin((x + index) / 2.0),
+                     6.0 + 0.15 * y)
+    return np.clip(frame + rng.normal(0.0, 3.0, (size, size)), 0.0, 80.0)
+
+
+def _titles_y(size=64):
+    frame = np.zeros((size, size))
+    frame[2:5, 4:19] = 210.0
+    frame[7:10, 4:19] = 210.0
+    return frame
+
+
+def _hr_frame(y):
+    """A 2x HR frame whose stride-2 luma equals `y` in 0..1."""
+    rgb = np.repeat(np.repeat(y / 255.0, 2, axis=0), 2, axis=1)
+    tensor = _FTensor(np.broadcast_to(rgb[None, None, :, :], (1, 3, *rgb.shape)).copy())
+
+    class _Frame:
+        _tensor = tensor
+
+        def _is_raw_payload(self):
+            return False
+
+    return _Frame()
+
+
+def _dual_stream_video(*, quality_preset="best", settle_at=4):
+    """Dual auto Render double with W3 sampling state initialized as Render.__init__ does."""
+    video = _dual_video(quality_preset=quality_preset, settle_at=settle_at)
+    cfg = CS.CalibrationSamplingConfig()
+    video._calib_sampling_config = cfg
+    video._calib_coverage = CS.CalibrationCoverage(cfg)
+    video._calib_prev_luma = None
+    video._calib_sampling_summary = None
+    video._calib_luma_fallbacks = 0
+    video.modelScale = 1
+    video.upscaleOption = _ModelDouble()
+    for gate in video._calib_gates.values():
+        gate.max_chain = 1
+    # _dual_video's placeholder buffers are strings for the gate doubles; real
+    # _calibrate_gate allocates torch-backed buffers from empty lists instead.
+    for buf in ("_hr_rgb8", "_hr_history", "_accept_pixel"):
+        delattr(video, buf)
+    return video
+
+
+def _seed_buffers(video):
+    """Put identifiable cross-frame calibration buffers in place to prove a rejection clears them."""
+    video._hr_history = ["shared-grid"]
+    video._hr_rgb8 = ["shared-rgb"]
+    video._lr_hist = ["shared-lr"]
+    video._hr_shift_steps = [(0.0, 0.0)]
+    video._accept_pixel = [0.01]
+    video._accept_emitted = [0.01]
+
+
+def _assert_buffers_cleared(video):
+    for attr in ("_hr_history", "_hr_rgb8", "_lr_hist", "_hr_shift_steps",
+                 "_accept_pixel", "_accept_emitted"):
+        assert not hasattr(video, attr), attr
+
+
+def test_w3_rejected_frames_never_reach_tuners_and_reset_calibration_histories(fake_torch, capsys):
+    """Dark/flat/title/fade frames are excluded from both tuners, _calib_shared and histories."""
+    video = _dual_stream_video(quality_preset="fast", settle_at=4)
+    mean_tuner, coarse_tuner = video._calib_tuners["mean_abs"], video._calib_tuners["coarse"]
+    corrector = video.temporalCorrection
+    dual_calls = []
+    orig_dual = video._calibrate_dual
+
+    def capture(deltas, accept_mean, accept_coarse, **kwargs):
+        dual_calls.append((list(deltas), kwargs))
+        return orig_dual(deltas, accept_mean, accept_coarse, **kwargs)
+
+    video._calibrate_dual = capture
+    sequence = [
+        ("dark", np.zeros((64, 64))),
+        ("flat", np.full((64, 64), 128.0)),
+        ("titles", _titles_y()),
+        ("eligible", _noir_y(0)),
+        ("fade", np.clip(_noir_y(0) * 1.5, 0.0, 255.0)),
+        ("fade_back", _noir_y(1)),
+    ] + [("eligible", _noir_y(i)) for i in range(2, 8)]
+    last_hr = None
+    for label, y in sequence:
+        if not video._auto_statistic_dual:
+            break
+        # Mirror the render loop's gate observation (force_miss during calibration).
+        video._calib_gates["mean_abs"].last_delta = 1.0
+        video._calib_gates["coarse"].last_delta = 3.0
+        if label != "eligible":
+            _seed_buffers(video)
+        before = (len(dual_calls), len(mean_tuner._all), len(coarse_tuner._all),
+                  len(video._calib_shared))
+        hr = _hr_frame(y)
+        # On a fresh model frame the render loop sets the cached output before calibration.
+        video._lastRenderedFrame = hr
+        video._calibrate_gate(hr)
+        last_hr = hr
+        if label != "eligible":
+            assert (len(dual_calls), len(mean_tuner._all), len(coarse_tuner._all),
+                    len(video._calib_shared)) == before, label
+            _assert_buffers_cleared(video)
+        elif before[0]:
+            assert len(dual_calls) == before[0] + 1
+    summary = video._calib_sampling_summary
+    assert summary is not None
+    assert video._auto_selected_statistic in ("mean_abs", "coarse")
+    assert len(dual_calls) == 4, "one settle at the normal shared window"
+    assert summary["accepted"] == 6 and summary["observed"] == 11
+    assert set(summary["skipped_by_reason"]) == {"dark", "flat", "titles", "fade"}
+    assert summary["distinct_shots"] >= 1
+    assert not summary["ready"] and not summary["fallback_allowed"] and not summary["exhausted"]
+    assert not summary["fallback"]
+    assert "calibration sampling summary" in capsys.readouterr().err
+
+    assert video._auto_dual_settled
+    assert video._lastRenderedFrame is last_hr
+    assert video.temporalCorrection is corrector
+    assert video.upscaleOption.calls == 0, "no extra model calls"
+    assert not hasattr(video, "_calib_coverage") and not hasattr(video, "_calib_prev_luma")
+    report = video._run_report()
+    assert report["settings"]["temporal_reuse_statistic"] == "auto"
+    assert report["settings"]["temporal_reuse_statistic_effective"] in ("mean_abs", "coarse")
+    assert report["autotuner"]["selected_statistic"] == video._auto_selected_statistic
+    assert report["autotuner"]["calibration_sampling"] == summary
+
+
+def test_w3_clean_eligible_content_settles_at_the_normal_shared_window(fake_torch):
+    """max_observed=64 is a patience cap, not a shorter window: clean content settles at 16."""
+    video = _dual_stream_video(settle_at=16)
+    dual_calls = []
+    orig_dual = video._calibrate_dual
+
+    def capture(deltas, accept_mean, accept_coarse, **kwargs):
+        dual_calls.append(1)
+        return orig_dual(deltas, accept_mean, accept_coarse, **kwargs)
+
+    video._calibrate_dual = capture
+    for index in range(20):
+        if not video._auto_statistic_dual:
+            break
+        video._calib_gates["mean_abs"].last_delta = 1.0
+        video._calib_gates["coarse"].last_delta = 3.0
+        video._calibrate_gate(_hr_frame(_noir_y(index)))
+    assert len(dual_calls) == 16, "16 shared samples (the first eligible frame starts history)"
+    summary = video._calib_sampling_summary
+    assert (summary["accepted"], summary["observed"]) == (17, 17)
+    assert summary["skipped_by_reason"] == {}
+    assert summary["ready"] and not summary["exhausted"] and not summary["fallback"]
+    assert video._auto_selected_statistic in ("mean_abs", "coarse")
+
+
+@pytest.mark.parametrize("quality_preset", ["best", "fast"])
+def test_w3_zero_eligible_samples_falls_back_explicitly_at_max_observed(fake_torch, capsys,
+                                                                         quality_preset):
+    """All-black calibration never hangs: 64 observed frames settle the existing mean_abs fallback."""
+    video = _dual_stream_video(quality_preset=quality_preset, settle_at=16)
+    tuners = list(video._calib_tuners.values())
+    corrector = video.temporalCorrection
+    for _ in range(CS.CalibrationSamplingConfig().max_observed):
+        assert video._auto_statistic_dual
+        video._calibrate_gate(_hr_frame(np.zeros((64, 64))))
+    err = capsys.readouterr().err
+    summary = video._calib_sampling_summary
+    assert summary["observed"] == 64 and summary["accepted"] == 0
+    assert summary["exhausted"] and summary["fallback_allowed"] and summary["fallback"]
+    assert summary["skipped_by_reason"]["dark"] == 64
+    assert summary["distinct_shots"] == 0
+    assert "calibration sampling summary" in err
+    assert "no eligible calibration samples within max_observed" in err
+    assert tuners[0].ready, "the surviving mean_abs tuner must be settled"
+    assert video._auto_statistic_dual is False and video._auto_dual_settled
+    assert video._auto_selected_statistic == "mean_abs"
+    assert video._effective_reuse_statistic() == "mean_abs"
+    assert video._calib_shared == []
+    _assert_buffers_cleared(video)
+    assert not hasattr(video, "_calib_coverage")
+    # The render loop's `calibrating` flag is False: forced calibration stops.
+    assert not (video.autoTuner is not None and not video.autoTuner.ready)
+    if quality_preset == "best":
+        assert video.temporalReuse is None and video.autoTuner is None
+        assert video.temporalCorrection is None
+    else:
+        assert video.temporalReuse is not None
+        assert video.temporalReuse.threshold == 2.0
+        assert video.temporalReuse.max_chain == 1
+        assert video.temporalCorrection is corrector
+    report = video._run_report()
+    assert report["settings"]["temporal_reuse_statistic"] == "auto"
+    assert report["settings"]["temporal_reuse_statistic_effective"] == "mean_abs"
+    assert report["autotuner"]["selected_statistic"] == "mean_abs"
+    assert report["autotuner"]["calibration_sampling"] == summary
+
+
+def test_w3_too_few_eligible_samples_settle_both_tuners_on_available(fake_torch, capsys):
+    """64 observed with only a few eligible frames settles once via the existing selection path."""
+    video = _dual_stream_video(quality_preset="fast", settle_at=16)
+    mean_tuner, coarse_tuner = video._calib_tuners["mean_abs"], video._calib_tuners["coarse"]
+    settles = []
+    for tuner in (mean_tuner, coarse_tuner):
+        orig = tuner.settle
+
+        def wrapped(orig=orig, tuner=tuner):
+            settles.append(tuner)
+            orig()
+        tuner.settle = wrapped
+    corrector = video.temporalCorrection
+    for _ in range(59):
+        video._calibrate_gate(_hr_frame(np.zeros((64, 64))))
+    assert video._auto_statistic_dual
+    for index in range(4):
+        video._calib_gates["mean_abs"].last_delta = 1.0
+        video._calib_gates["coarse"].last_delta = 3.0
+        video._calibrate_gate(_hr_frame(_noir_y(index)))
+    assert video._auto_statistic_dual and len(video._calib_shared) == 2
+    # The 64th observed frame is rejected and trips the patience cap.
+    video._calibrate_gate(_hr_frame(np.zeros((64, 64))))
+    assert settles == [mean_tuner, coarse_tuner]
+    summary = video._calib_sampling_summary
+    assert (summary["accepted"], summary["observed"]) == (3, 64)
+    assert summary["exhausted"] and summary["fallback"] and summary["fallback_allowed"]
+    assert summary["distinct_shots"] >= 1
+    assert "bounded patience reached with too few eligible samples" in capsys.readouterr().err
+    assert video._auto_statistic_dual is False and video._auto_dual_settled
+    assert video._auto_selected_statistic in ("mean_abs", "coarse")
+    assert video.temporalCorrection is corrector
+    assert video._calib_gates == {} and video._calib_tuners == {} and video._calib_shared == []
+    _assert_buffers_cleared(video)
+    report = video._run_report()
+    assert report["autotuner"]["calibration_sampling"] == summary
+    assert report["autotuner"]["selected_statistic"] == video._auto_selected_statistic
+
+
+def test_w3_unsupported_hr_tensor_fails_open_as_eligible(fake_torch, capsys):
+    """A stub/unsupported tensor cannot crash the render or stall calibration."""
+    video = _dual_stream_video(settle_at=4)
+    dual_calls = []
+    orig_dual = video._calibrate_dual
+
+    def capture(deltas, accept_mean, accept_coarse, **kwargs):
+        dual_calls.append(1)
+        return orig_dual(deltas, accept_mean, accept_coarse, **kwargs)
+
+    video._calibrate_dual = capture
+    bad = SimpleNamespace(_tensor=["not", "a", "tensor"], _is_raw_payload=lambda: False)
+    video._calibrate_gate(bad)
+    err = capsys.readouterr().err
+    assert video._calib_luma_fallbacks == 1
+    assert len(dual_calls) == 1, "treated as eligible, not rejected"
+    assert err.count("treating frames as eligible") == 1
+    video._calibrate_gate(bad)
+    assert video._calib_luma_fallbacks == 2
+    assert capsys.readouterr().err.count("treating frames as eligible") == 0, "logged once"
+    assert video._calib_coverage is not None
+
+
+@pytest.mark.parametrize("stat", ["mean_abs", "coarse", "channel_max_share"])
+def test_w3_explicit_statistics_are_unaffected_by_the_sampling_filter(fake_torch, stat):
+    """Non-auto paths never touch coverage and keep every existing report field."""
+    video = object.__new__(RV.Render)
+    video.upscaleModel = "model"
+    video.temporalReuseStatistic = stat
+    video.temporalReuseCorrection = False
+    video._reuse_statistic_effective = stat
+    video._auto_statistic_dual = False
+    video._auto_selected_statistic = None
+    video._auto_candidates = {}
+    video._calib_sampling_summary = None
+    video._profile = {"frames": 10}
+    gate = SimpleNamespace(threshold=5.0, max_chain=4, pixel_veto=None,
+                           processed=10, reused=0, depth_counts={}, vetoes=0, scene_cuts=0,
+                           registration_refusals=None)
+    video.temporalReuse = gate
+    video.autoTuner = None
+    assert video._calib_sample_frame(np.zeros((64, 64))) is None
+    report = video._run_report()
+    assert report["settings"]["temporal_reuse_statistic"] == stat
+    assert report["settings"]["temporal_reuse_statistic_effective"] == stat
+    assert report["autotuner"] is None
+    assert "calibration_sampling" not in report
+
+
+def test_w3_render_init_creates_shared_sampling_state_for_dual_auto():
+    """The constructor's dual auto branch owns the config/coverage/previous-luma state."""
+    source = inspect.getsource(RV.Render.__init__)
+    assert "CalibrationSamplingConfig()" in source
+    assert "CalibrationCoverage(" in source
+    assert "self._calib_prev_luma = None" in source
+

@@ -702,3 +702,95 @@ def test_paired_share_summary_discordance_ci_and_d1_boundary():
     lost = cs.paired_share_summary(boundary + [(1.0, True, 1.0, True)], 4.0, 4.0)
     assert lost["delta"] < 0.05 and not lost["recommend_coarse"]
 
+
+# --- W3: streaming eligibility filter wired into the calibration driver -------------------------------------------
+
+def _streaming_video():
+    """A bare Render object with W3 sampling state, no torch and no render."""
+    import types
+    from types import SimpleNamespace
+
+    np, cs = _calibration_sampling()
+    stubbed = []
+    for name in ("torch", "cv2"):
+        try:
+            __import__(name)
+        except ImportError:
+            sys.modules[name] = types.ModuleType(name)
+            stubbed.append(name)
+    try:
+        rv = pytest.importorskip("src.render_video")
+        video = object.__new__(rv.Render)
+    finally:
+        for name in stubbed:
+            sys.modules.pop(name, None)
+        sys.modules.pop("src.render_video", None)
+    cfg = cs.CalibrationSamplingConfig()
+    video._auto_statistic_dual = True
+    video._calib_sampling_config = cfg
+    video._calib_coverage = cs.CalibrationCoverage(cfg)
+    video._calib_prev_luma = None
+    video._calib_luma_fallbacks = 0
+    video.temporalReuse = SimpleNamespace(last_scene_cut=False)
+    return np, cs, video
+
+
+def test_calibration_luma_to_numpy_scales_unit_range_and_rejects_garbage():
+    np, _, video = _streaming_video()
+    frame = np.linspace(0.0, 1.0, 64 * 64).reshape(1, 1, 64, 64)
+    y = video._calib_luma_to_numpy(frame)
+    assert y.shape == (64, 64)
+    assert y.min() == pytest.approx(0.0) and y.max() == pytest.approx(255.0)
+    # 8-bit luma is kept as-is; fake tensors with detach/float/cpu/numpy work too
+    eight_bit = np.full((64, 64), 128.0)
+
+    class _FakeTensor:
+        def detach(self):
+            return self
+
+        def float(self):
+            return self
+
+        def cpu(self):
+            return self
+
+        def numpy(self):
+            return eight_bit
+
+    assert video._calib_luma_to_numpy(_FakeTensor()).tolist() == eight_bit.tolist()
+    with pytest.raises(ValueError):
+        video._calib_luma_to_numpy(np.zeros((1, 3, 64, 64)))
+    with pytest.raises(ValueError):
+        video._calib_luma_to_numpy(np.full((64, 64), np.nan))
+    with pytest.raises(ValueError):
+        video._calib_luma_to_numpy(["not", "a", "tensor"])
+
+
+def test_streaming_filter_feeds_only_eligible_frames_to_tuner_and_updates_fade_reference():
+    np, cs, video = _streaming_video()
+    clean = _dark_detailed_scene(np)
+    dark = np.zeros((64, 64))
+    flat = np.full((64, 64), 128.0)
+    titles = np.zeros((64, 64))
+    titles[2:5, 4:19] = 210.0
+    titles[7:10, 4:19] = 210.0
+    fade = np.clip(clean * 1.5, 0.0, 255.0)
+    tuner = AutoGateTuner(seed=5.0, min_pairs=4, auto_settle=False)
+    admitted = []
+    for label, frame in (("dark", dark), ("flat", flat), ("titles", titles),
+                         ("clean", clean), ("fade", fade)):
+        ok = video._calib_sample_frame(frame)
+        assert ok is (label == "clean"), label
+        if ok:
+            admitted.append(frame)
+            tuner.add(3.0, (0.2,))
+    cov = video._calib_coverage
+    assert (cov.accepted, cov.observed, cov.distinct_shots) == (1, 5, 1)
+    reasons = cov.summary()["reason_counts"]
+    assert set(reasons) == {"dark", "flat", "titles", "fade"}
+    assert sum(reasons.values()) >= 4
+    assert len(tuner._all) == cov.accepted == 1, "rejected frames never reach the tuner"
+    # previous_y advances on rejected frames too: the fade is measured against `clean`, not `titles`
+    assert np.array_equal(video._calib_prev_luma, fade)
+    assert video._calib_sampling_config.max_observed == 64
+
