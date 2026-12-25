@@ -9,12 +9,12 @@ without `--debug`, so "why did Down go there" needed a harness run.
 `install(window)` adds a small click-through HUD in the window's top-right corner and one line per key:
 
     Down   Button#backendComboBox  ->  ComboBox#upscaleModelComboBox   [page-proc 11 -> 12]            OK
-    Down   StepButton              ->  CheckBox#celReuse               [stage:upscale 7 -> 8]          OFF-SCREEN(window)
+    Down   StepButton              ->  ComboBox#reuseMode               [stage:upscale 7 -> 8]          OFF-SCREEN(window)
     Escape -> panel closed, focus back on DeckTile#deckTile_upscale
 
 The `OFF-SCREEN` marker is the part a matrix cannot show: the focus DID move, but the landing control sits outside the
 window or outside its nearest scroll viewport, so a person sees nothing change and the zone is unreachable in practice
-(measured 2026-12-04: the deck's 359 px stage panel on a shorter window hides Quality Preset and the reuse switches).
+(measured 2026-12-04: the deck's 359 px stage panel on a shorter window hides Quality Preset and the reuse selector).
 
 Controls:
 

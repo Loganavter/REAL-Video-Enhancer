@@ -53,7 +53,7 @@ BASE_SETTINGS = {
     "dynamic_tensorrt_engine": "False",
     "quality_preset": "best",
     "temporal_reuse": "True",
-    "temporal_reuse_statistic": "mean_abs",
+    "temporal_reuse_statistic": "auto",
     "preview_enabled": "True",
     "scene_change_detection_enabled": "True",
     "scene_change_detection_method": "sudo_scene_detect",
@@ -113,6 +113,8 @@ MINIMAL = ['/opt/rve/python/bin/python',
  '/opt/rve/bin/ffmpeg',
  '--quality_preset',
  'best',
+ '--temporal_reuse_statistic',
+ 'auto',
  '--scene_detect_method',
  'sudo_scene_detect',
  '--scene_detect_threshold',
@@ -212,7 +214,7 @@ SETTINGS_BYTES = ('precision,auto\n'
  'quality_preset,best\n'
  'encoder_command,\n'
  'temporal_reuse,True\n'
- 'temporal_reuse_statistic,mean_abs\n')
+ 'temporal_reuse_statistic,auto\n')
 
 
 def test_minimal_command_is_byte_identical():
@@ -317,8 +319,29 @@ def test_coarse_reuse_is_passed_only_when_chosen():
         paths=PATHS, notice=lambda _m: None,
     )
     assert coarse[coarse.index("--temporal_reuse_statistic") + 1] == "coarse"
-    mean_abs = build_command(options(), FakeSettings(), paths=PATHS, notice=lambda _m: None)
+    mean_abs = build_command(
+        options(), FakeSettings(temporal_reuse="True", temporal_reuse_statistic="mean_abs"),
+        paths=PATHS, notice=lambda _m: None,
+    )
     assert "--temporal_reuse_statistic" not in mean_abs
+
+
+@pytest.mark.parametrize("pair,expected", [
+    (("False", "mean_abs"), ["--no_temporal_reuse"]),
+    (("True", "mean_abs"), []),
+    (("True", "coarse"), ["--temporal_reuse_statistic", "coarse"]),
+    (("True", "auto"), ["--temporal_reuse_statistic", "auto"]),
+])
+def test_four_selector_states_produce_exact_command_bytes(pair, expected):
+    """Off carries no statistic flag; mean_abs is the backend default; coarse/auto pass their statistic."""
+    command = build_command(
+        options(), FakeSettings(temporal_reuse=pair[0], temporal_reuse_statistic=pair[1]),
+        paths=PATHS, notice=lambda _m: None,
+    )
+    stat = MINIMAL.index("--temporal_reuse_statistic")
+    base = MINIMAL[:stat] + MINIMAL[stat + 2:]
+    tail = base.index("--scene_detect_method")
+    assert command == base[:tail] + expected + base[tail:]
 
 
 def test_uhd_mode_is_noticed_exactly_once_and_only_over_1080p():
@@ -368,6 +391,8 @@ CHANNEL_MINIMAL = ['/opt/rve/python/bin/python',
  '/opt/rve/bin/ffmpeg',
  '--quality_preset',
  'best',
+ '--temporal_reuse_statistic',
+ 'auto',
  '--scene_detect_method',
  'sudo_scene_detect',
  '--scene_detect_threshold',

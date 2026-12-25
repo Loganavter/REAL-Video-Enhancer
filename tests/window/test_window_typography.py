@@ -196,7 +196,7 @@ def test_controls_inside_opened_stage_cards_keep_the_control_scale(qapp, factor_
             general.selectPytorchCustomModel,
             general.upscaleModelComboBox,
             general.upscaleCheckBox,
-            general.frameReuse,
+            general.reuseMode,
         )
         for widget in inside:
             assert _px(widget) == CONTROL_PX, (

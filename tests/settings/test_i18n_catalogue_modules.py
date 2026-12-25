@@ -34,9 +34,9 @@ DOMAIN_MODULES = (
 )
 _QT_ROOTS = frozenset({"PySide6", "PySide2", "PyQt5", "PyQt6", "sli_ui_toolkit"})
 
-#: Base literal unique entries on base 6ec1d6b13 (302 unique keys); the runtime summary no longer renders the
-#: Download size/installed lines, so 3 dead catalogue keys were removed (299).
-BASE_RU_KEY_COUNT = 299
+#: Base literal unique entries: 299 after the 2026-11-24 dead-key cleanup; W2 replaced the two reuse-checkbox
+#: labels with "Reuse cel", "Auto (calibrate)" and the one selector tooltip (299 - 2 + 3 = 300).
+BASE_RU_KEY_COUNT = 300
 
 
 def _load_scanner():

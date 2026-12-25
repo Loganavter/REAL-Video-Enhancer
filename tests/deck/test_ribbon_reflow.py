@@ -717,7 +717,9 @@ def test_the_card_has_no_footer(language, qapp):
     # The controls themselves are untouched.
     assert page.qualityPresetComboBox.objectName() == "qualityPresetComboBox"
     assert page.qualityPresetComboBox.count() == 2
-    assert page.celReuse.objectName() == "celReuse"
+    assert page.reuseMode.objectName() == "reuseMode"
+    assert [page.reuseMode.itemData(i) for i in range(page.reuseMode.count())] == [
+        "off", "mean_abs", "coarse", "auto"]
 
 
 def test_a_hover_states_only_what_the_cell_cannot(language, qapp):
