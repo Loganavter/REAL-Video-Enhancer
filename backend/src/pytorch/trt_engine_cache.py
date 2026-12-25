@@ -87,6 +87,8 @@ class EngineIdentity:
     gpu: str = ""
     opt_level: int | str = ""
     tiling: str = ""
+    #: True when the engine was built with TF32 disabled (strict-fp32 path, e.g. NAFNet).
+    disable_tf32: bool = False
     headpad: int = 0
     prelu: str = ""
     workspace: int = 0
@@ -124,6 +126,8 @@ class EngineIdentity:
             parts.append(f"opt-{self.opt_level}")
         if self.tiling and str(self.tiling).lower() != "none":
             parts.append(f"tiling-{self.tiling}")
+        if self.disable_tf32:
+            parts.append("disable_tf32")
         if self.headpad:
             parts.append(f"headpad{int(self.headpad)}")
         if self.prelu:

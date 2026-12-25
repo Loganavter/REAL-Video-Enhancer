@@ -50,6 +50,10 @@ from .trt_engine_cache import (
     engine_appendix,
     prelu_rewrite_tag,
 )
+from .preflight import (
+    StrictFp32RefusalError,
+    strict_fp32_rtx_refusal,
+)
 from .unicode_paths import load_jit, save_torchscript
 
 
@@ -172,6 +176,7 @@ def build_compile_kwargs(
     min_block_size: int = 1,
     max_aux_streams: int | None = None,
     optimization_level: int = 5,
+    disable_tf32: bool = False,
     log_fn=None,
 ) -> dict:
     """The compile kwargs this torch_tensorrt build actually accepts.
@@ -197,6 +202,8 @@ def build_compile_kwargs(
         "max_aux_streams": max_aux_streams,
         "optimization_level": optimization_level,
     }
+    if disable_tf32:
+        wanted["disable_tf32"] = True
     explicit, var_kwargs, settings_fields, settings_cls = _compile_signature_info(
         torch_tensorrt_module
     )
@@ -225,6 +232,12 @@ def build_compile_kwargs(
         if key in explicit:
             kwargs[key] = value
             continue
+        if key == "disable_tf32":
+            raise RuntimeError(
+                f"torch_tensorrt {getattr(torch_tensorrt_module, '__version__', '?')} "
+                f"does not expose disable_tf32 on dynamo.compile or CompilationSettings; "
+                f"refusing a strict-fp32 engine build because TF32 would stay enabled."
+            )
         if key in precision_keys:
             if modern_graph_precision:
                 emit(
@@ -313,6 +326,7 @@ class TorchTensorRTHandler:
         flavor_decision: TrtFlavorDecision | None = None,
         app_root: str | None = None,
         env: dict | None = None,
+        strict_fp32: bool = False,
     ):
         self.tensorrt_version = trt.__version__  # can just grab version from here instead of importing trt and torch trt in all related files
         self.torch_tensorrt_version = torch_tensorrt.__version__
@@ -323,6 +337,7 @@ class TorchTensorRTHandler:
         )
         self.flavor = self.flavor_decision.resolved
         self.runtime_package = self.flavor_decision.runtime_package
+        self.strict_fp32 = bool(strict_fp32)
 
         self.trt_workspace_size = trt_workspace_size
         self.max_aux_streams = max_aux_streams
@@ -494,6 +509,14 @@ class TorchTensorRTHandler:
         self._note_preflight_runtime()
         TorchUtils.clear_cache()
         effective_kind = self._effective_kind(trt_engine_name, kind)
+        strict = bool(getattr(self, "strict_fp32", False))
+        disable_tf32_builder = strict and self.flavor == FLAVOR_STANDARD
+        if strict and self.flavor == FLAVOR_RTX:
+            refusal = strict_fp32_rtx_refusal(
+                None, FLAVOR_RTX, os.environ, strict_fp32=True,
+            )
+            if refusal is not None:
+                raise StrictFp32RefusalError(refusal)
         rewrite_prelu = bool(prelu_rewrite_tag(self.flavor))
         # The raw builder is faster on this graph (ledger E22: 11.01 s against 11.92 s on the same
         # clip, picture bit-identical). Engines are static per resolution by default (tensorrt_
@@ -513,7 +536,8 @@ class TorchTensorRTHandler:
                     export_onnx(model, example_inputs, onnx_path)
                 build_plan(onnx_path, raw_base + ".plan", fp16=(dtype == torch.float16),
                            tiling=tiling_optimization_level,
-                           optimization_level=self.optimization_level)
+                           optimization_level=self.optimization_level,
+                           disable_tf32=disable_tf32_builder)
                 self._kind_overrides[trt_engine_name] = KIND_RAW
                 build_s = time.time() - start_time
                 self.last_build_s = build_s
@@ -581,9 +605,20 @@ class TorchTensorRTHandler:
                 min_block_size=1,
                 max_aux_streams=self.max_aux_streams,
                 optimization_level=self.optimization_level,
+                disable_tf32=disable_tf32_builder,
                 log_fn=log,
             )
             settings_arg = compile_kwargs.get("settings")
+            if disable_tf32_builder:
+                tf32_disabled = bool(compile_kwargs.get("disable_tf32")) or bool(
+                    getattr(settings_arg, "disable_tf32", False)
+                )
+                if not tf32_disabled:
+                    raise RuntimeError(
+                        "strict-fp32 engine build requested TF32 disabled but the compile "
+                        "kwargs/CompilationSettings do not carry disable_tf32=True; refusing "
+                        "to build an engine with TF32 enabled for this model."
+                    )
             precision_explicit = (
                 "enabled_precisions" in compile_kwargs
                 or (settings_arg is not None and hasattr(settings_arg, "enabled_precisions"))
@@ -707,6 +742,12 @@ class TorchTensorRTHandler:
     def load_engine(self, trt_engine_name: str, kind: str | None = None) -> torch.jit.ScriptModule:
         """Loads a TensorRT engine from the specified path."""
 
+        if self.strict_fp32 and self.flavor == FLAVOR_RTX:
+            refusal = strict_fp32_rtx_refusal(
+                None, FLAVOR_RTX, os.environ, strict_fp32=True,
+            )
+            if refusal is not None:
+                raise StrictFp32RefusalError(refusal)
         effective = self._effective_kind(trt_engine_name, kind)
         trt_engine_path = self.engine_path(trt_engine_name, effective)
         if effective == KIND_RAW:
