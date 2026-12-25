@@ -507,3 +507,24 @@ def test_original_badge_updates_on_language_switch(language, qapp):
     assert badge.isHidden() is True
     language.emit_language_changed("en")
     assert badge.isHidden() is True
+
+
+def test_reuse_mode_row_has_label_left_of_combo_and_translates(language, qapp, settings_glue):
+    """The upscale card's reuse selector carries a left label naming frame reuse, following the language."""
+    _tab, _window, general = settings_glue
+    label = general.reuseModeLabel
+    layout = general.reuseModeRowLayout
+    assert label.text() == "Frame Reuse"
+    assert layout.indexOf(label) < layout.indexOf(general.reuseMode), (
+        "the reuse selector label must sit to the left of its combo box")
+    assert layout.itemAt(layout.indexOf(label)).widget() is label
+
+    language.emit_language_changed("ru")
+    _settle(qapp)
+    assert label.text() == "Переиспользование кадров"
+    assert [general.reuseMode.itemText(i) for i in range(general.reuseMode.count())] == [
+        "Выкл", "Переиспользование", "По целлу", "Авто (калибровка)"]
+
+    language.emit_language_changed("en")
+    _settle(qapp)
+    assert label.text() == "Frame Reuse"

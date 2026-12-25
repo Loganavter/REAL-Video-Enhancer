@@ -1418,6 +1418,13 @@ class GeneralSettingsPage:
         self.qualityPresetComboBox.setMinimumSize(QSize(0, 0))
         self.horizontalLayout_qualityPresetRow.addWidget(self.qualityPresetComboBox)
         self.verticalLayout_qualityPreset.addWidget(self.qualityPresetRow)
+        self.reuseModeRowLayout = QHBoxLayout()
+        scale_layout(self.reuseModeRowLayout, margins=(0, 0, 0, 0))
+        self.reuseModeLabel = Text(parent=self.qualityPresetContainer)
+        self.reuseModeLabel.setObjectName(u"reuseModeLabel")
+        apply(self.reuseModeLabel, BODY_PT)
+        self.reuseModeRowLayout.addWidget(self.reuseModeLabel)
+        self.reuseModeRowLayout.addStretch(1)
         self.reuseMode = ComboBox(self.qualityPresetContainer)
         self.reuseMode.setObjectName(u"reuseMode")
         self.reuseMode.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
@@ -1426,7 +1433,8 @@ class GeneralSettingsPage:
             self.reuseMode.addItem("")
             self.reuseMode.setItemData(index, value)
         self.reuseMode.setCurrentIndex(REUSE_MODE_VALUES.index("auto"))
-        self.verticalLayout_qualityPreset.addWidget(self.reuseMode)
+        self.reuseModeRowLayout.addWidget(self.reuseMode)
+        self.verticalLayout_qualityPreset.addLayout(self.reuseModeRowLayout)
         # The quality preset and the reuse selector belong to the UPSCALE stage ((measured 2026-12-04)
         # you threw the reuse settings out of the upscale card"). They used to sit BELOW the deck, which after the deck
         # wave read as removed - and the app hides the block while upscale is off, so it simply was not there. It is a
@@ -3541,6 +3549,7 @@ class GeneralSettingsPage:
             '- Custom output scale no matter the model. Will run AI on video frame once, and scale the image to match the multiplier. Useful for 4x models.'
         ))
         self.qualityPresetLabel.setText(QCoreApplication.translate("MainWindow", u"Quality Preset", None))
+        self.reuseModeLabel.setText(QCoreApplication.translate("MainWindow", u"Frame Reuse", None))
         self.qualityPresetComboBox.setItemText(0, QCoreApplication.translate("MainWindow", u"Best quality", None))
         self.qualityPresetComboBox.setItemText(1, QCoreApplication.translate("MainWindow", u"Fast", None))
         # VALUE for the backend (`--quality_preset`); the text is a catalogue label.
