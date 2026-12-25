@@ -280,9 +280,11 @@ def test_settings_tooltips_translate_and_refresh_in_place(language, qapp, settin
     quality = general.qualityPresetComboBox
     widget_ids = (id(reuse), id(quality))
 
-    assert "Skip re-upscaling frames" in reuse.toolTip()
-    assert "Reuse cel compares on the drawing" in reuse.toolTip()
-    assert "Auto calibrates from the first frames" in reuse.toolTip()
+    assert "Frame Reuse:" in reuse.toolTip()
+    assert "Reuses the previous upscaled frame" in reuse.toolTip()
+    assert "Reuse cel compares the drawing" in reuse.toolTip()
+    assert "Auto chooses between Reuse and Reuse cel" in reuse.toolTip()
+    assert "1.9" not in reuse.toolTip()
     assert [reuse.itemText(i) for i in range(reuse.count())] == [
         "Off", "Reuse", "Reuse cel", "Auto (calibrate)"]
     assert "Speed or fidelity." in quality.toolTip()
@@ -295,11 +297,13 @@ def test_settings_tooltips_translate_and_refresh_in_place(language, qapp, settin
     language.emit_language_changed("ru")
     _settle(qapp)
     assert (id(reuse), id(quality)) == widget_ids, "language pass rebuilt the settings rows"
-    assert "Пропускать повторное увеличение" in reuse.toolTip()
-    assert "Skip re-upscaling" not in reuse.toolTip()
+    assert "Переиспользование кадров:" in reuse.toolTip()
+    assert "Reuses the previous upscaled frame" not in reuse.toolTip()
+    assert "Переиспользует предыдущий увеличенный кадр" in reuse.toolTip()
     assert "«По целлу» сравнивает рисунок" in reuse.toolTip()
     assert "Reuse cel compares" not in reuse.toolTip()
-    assert "«Авто» калибруется по первым кадрам" in reuse.toolTip()
+    assert "«Авто» выбирает между" in reuse.toolTip()
+    assert "1,9" not in reuse.toolTip()
     assert [reuse.itemText(i) for i in range(reuse.count())] == [
         "Выкл", "Переиспользование", "По целлу", "Авто (калибровка)"]
     assert "Скорость или точность." in quality.toolTip()
@@ -328,8 +332,8 @@ def test_settings_tooltips_translate_and_refresh_in_place(language, qapp, settin
 
     language.emit_language_changed("en")
     _settle(qapp)
-    assert "Skip re-upscaling frames" in reuse.toolTip()
-    assert "Reuse cel compares on the drawing" in reuse.toolTip()
+    assert "Frame Reuse:" in reuse.toolTip()
+    assert "Reuse cel compares the drawing" in reuse.toolTip()
     assert [reuse.itemText(i) for i in range(reuse.count())] == [
         "Off", "Reuse", "Reuse cel", "Auto (calibrate)"]
     assert "Speed or fidelity." in quality.toolTip()
