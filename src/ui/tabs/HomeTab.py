@@ -2,14 +2,20 @@ import os
 
 from PySide6 import QtCore
 
+from ... import app_paths
 from ...Util import openLink
 from ...constants import CWD
 from ..text import i18n
 
 RELEASES_URL = "https://api.github.com/repos/tntwise/real-video-enhancer/releases"
-#: Not under TEMP_DOWNLOAD_PATH: the exit dialog wipes that folder, which made every start the first start.
-CHANGELOG_CACHE = os.path.join(os.path.expanduser("~"), ".cache", "REAL-Video-Enhancer", "changelog_cache.md")
+#: Compatibility/test override for the fetched-notes cache; when empty, `app_paths.changelog_cache_file()`
+#: owns the path. Not under TEMP_DOWNLOAD_PATH: the exit dialog wipes that folder.
+CHANGELOG_CACHE = ""
 SHIPPED_CHANGELOG = os.path.join(CWD, "CHANGELOG.md")
+
+
+def _changelog_cache_file() -> str:
+    return CHANGELOG_CACHE or app_paths.changelog_cache_file()
 #: Leave the first frame alone: the notes are a background refresh for the NEXT start, and starting the
 #: request during window construction stole GIL time from the page warm-up (measured 2026-12-16).
 NOTES_FETCH_DELAY_MS = 1000
@@ -76,7 +82,9 @@ class HomeTab:
         network froze the window before it appeared. The repository ships the same notes in
         `CHANGELOG.md`, so the network is an optional update, never the source.
         """
-        return read_notes(SHIPPED_CHANGELOG) or read_notes(CHANGELOG_CACHE)
+        return (read_notes(SHIPPED_CHANGELOG)
+                or read_notes(_changelog_cache_file())
+                or read_notes(app_paths.legacy_changelog_cache_file()))
 
     def applyFetchedNotes(self, notes: str) -> None:
         """Refresh the CACHE; never replace text the user is looking at.
@@ -86,8 +94,8 @@ class HomeTab:
         shipped changelog is what the panel shows; the fetched copy is what the NEXT start shows.
         """
         try:
-            os.makedirs(os.path.dirname(CHANGELOG_CACHE), exist_ok=True)
-            with open(CHANGELOG_CACHE, "w", encoding="utf-8") as fh:
+            path = app_paths.ensure_parent(_changelog_cache_file())
+            with open(path, "w", encoding="utf-8") as fh:
                 fh.write(notes)
         except OSError:
             pass

@@ -19,12 +19,15 @@ import os
 import sys
 
 APP_DIRNAME = "real-video-enhancer"
+#: The pre-W2 cache folder, kept ONLY as a fallback read path. Nothing is migrated or deleted.
+LEGACY_DIRNAME = "REAL-Video-Enhancer"
 
 #: Env names read by this module (and nowhere else in the app).
 CACHE_ROOT_ENV = "RVE_CACHE_ROOT"
 LOG_FILE_ENV = "RVE_LOG_FILE"
 TERMINAL_LOG_FILE_ENV = "RVE_TERMINAL_LOG_FILE"
 PREVIEW_LOG_FILE_ENV = "RVE_PREVIEW_LOG_FILE"
+INT8_CALIB_ENV = "RVE_INT8_CALIB_CACHE"
 
 
 def _env(name: str) -> str:
@@ -90,6 +93,78 @@ def layout_audit_path(stamp: str) -> str:
 def fault_stack_dir() -> str:
     """Directory holding the SIGUSR1 stack dumps, under `logs/`."""
     return os.path.join(logs_dir(), "fault-stack")
+
+
+def ffmpeg_log_file() -> str:
+    """FFmpeg stderr/stdout capture (`ffmpeg_log.txt` in the old app root), under `logs/`."""
+    return os.path.join(logs_dir(), "ffmpeg_log.txt")
+
+
+def mpv_log_file() -> str:
+    """mpv output log (`mpv_log.txt` in the old app root), under `logs/`."""
+    return os.path.join(logs_dir(), "mpv_log.txt")
+
+
+def backends_file() -> str:
+    """Probed backend list cache, under `<cache>/`."""
+    return os.path.join(cache_dir(), "backends.json")
+
+
+def changelog_cache_file() -> str:
+    """Fetched release-notes cache, under `<cache>/`."""
+    return os.path.join(cache_dir(), "changelog_cache.md")
+
+
+def engine_build_times_file() -> str:
+    """Measured TensorRT build durations, under `<state>/` (beside `settings.txt` was the old home)."""
+    return os.path.join(state_dir(), "engine-build-times.json")
+
+
+def gpu_profile_file() -> str:
+    """Per-GPU measured profile, under `<state>/`."""
+    return os.path.join(state_dir(), "gpu-profile.json")
+
+
+def int8_calib_dir() -> str:
+    """int8 calibration cache dir, or `""` when `RVE_INT8_CALIB_CACHE` disables caching (0/off).
+
+    Mirrors `backend/src/pytorch/compact/int8_body.py`: an explicit path wins, `"0"`/`"off"` turns the
+    cache off, and otherwise the cache lives under the service root's `<cache>/int8-calib`.
+    """
+    override = _env(INT8_CALIB_ENV)
+    if override.lower() in ("0", "off"):
+        return ""
+    return os.path.expanduser(override) if override else os.path.join(cache_dir(), "int8-calib")
+
+
+def legacy_cache_dir() -> str:
+    """The old `~/.cache/REAL-Video-Enhancer/` folder, for fallback reads only (never written)."""
+    return os.path.join(os.path.expanduser("~"), ".cache", LEGACY_DIRNAME)
+
+
+def legacy_backends_file() -> str:
+    return os.path.join(legacy_cache_dir(), "backends.json")
+
+
+def legacy_changelog_cache_file() -> str:
+    return os.path.join(legacy_cache_dir(), "changelog_cache.md")
+
+
+def legacy_app_root(settings_file: str | os.PathLike | None = None) -> str:
+    """The directory holding `settings.txt` (the app root), or cwd when the settings path is unknown."""
+    if settings_file:
+        return os.path.dirname(os.path.abspath(os.fspath(settings_file)))
+    return os.path.abspath(os.getcwd())
+
+
+def legacy_engine_build_times_file(settings_file: str | os.PathLike | None = None) -> str:
+    """The old `engine-build-times.json` beside `settings.txt` (fallback read only)."""
+    return os.path.join(legacy_app_root(settings_file), "engine-build-times.json")
+
+
+def legacy_gpu_profile_file(settings_file: str | os.PathLike | None = None) -> str:
+    """The old `gpu-profile.json` in the app root (fallback read only; W3 seam)."""
+    return os.path.join(legacy_app_root(settings_file), "gpu-profile.json")
 
 
 def _sidecar_name(output_path: str, suffix: str) -> str:

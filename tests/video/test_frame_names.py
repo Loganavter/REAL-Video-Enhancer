@@ -48,6 +48,44 @@ def test_no_sidecar_is_not_an_error(tmp_path):
     assert write_names(str(tmp_path / "empty.mkv"), []) is None, "an empty list writes no file"
 
 
+def test_sidecar_naming_preserves_the_legacy_hash_and_uses_call_time_env(tmp_path, monkeypatch):
+    """W2: sidecar_paths delegates to app_paths without changing the normcase(abspath)/sha1[:8] naming."""
+    import hashlib
+    import os
+
+    from src import app_paths, sidecar_paths
+
+    outputs = ["/out/clip.mkv", "/other/clip.mkv", "/out/renamed.mkv", "relative.mkv"]
+    names = {}
+    for output in outputs:
+        absolute = os.path.normcase(os.path.abspath(output))
+        stem = os.path.splitext(os.path.basename(absolute))[0] or "output"
+        digest = hashlib.sha1(absolute.encode("utf-8")).hexdigest()[:8]
+        report = sidecar_paths.report_path_for_output(output)
+        srcpts = sidecar_paths.srcpts_path_for_output(output)
+        assert os.path.basename(report) == f"{stem}-{digest}.report.json"
+        assert os.path.basename(srcpts) == f"{stem}-{digest}.srcpts"
+        names[output] = (report, srcpts)
+
+    assert os.path.basename(names["/out/clip.mkv"][0]) != os.path.basename(
+        names["/other/clip.mkv"][0]), "same stem in different dirs must not collide"
+
+    # Undo the fixture's REPORTS_PATH override to prove the call-time app_paths delegation.
+    monkeypatch.setattr(sidecar_paths, "REPORTS_PATH", sidecar_paths._DEFAULT_REPORTS_PATH)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("RVE_CACHE_ROOT", raising=False)
+    for output in outputs:
+        assert sidecar_paths.report_path_for_output(output) == app_paths.sidecar_report_path(output)
+        assert sidecar_paths.srcpts_path_for_output(output) == app_paths.sidecar_srcpts_path(output)
+    assert os.path.dirname(sidecar_paths.report_path_for_output("/out/clip.mkv")) == str(
+        tmp_path / "xdg" / "real-video-enhancer" / "reports")
+
+    explicit = tmp_path / "explicit-root"
+    monkeypatch.setenv("RVE_CACHE_ROOT", str(explicit))
+    assert sidecar_paths.report_path_for_output("/out/clip.mkv") == (
+        str(explicit / "reports" / os.path.basename(names["/out/clip.mkv"][0])))
+
+
 def test_a_still_writing_list_is_read_as_far_as_it_goes(tmp_path):
     output = str(tmp_path / "clip.mkv")
     write_names(output, [0.0, 0.042])

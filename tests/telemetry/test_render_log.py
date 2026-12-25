@@ -8,6 +8,9 @@ and nothing disappears without a counted closing line.
 
 from __future__ import annotations
 
+import json
+
+from src import app_paths
 from src.ui.render.render_log import (
     LEVEL_ERROR,
     LEVEL_INFO,
@@ -15,6 +18,11 @@ from src.ui.render.render_log import (
     LEVEL_WARN,
     PHASE_HEADER_WIDTH,
     RenderLogFilter,
+    annotate_build_line,
+    build_slot,
+    engine_build_history_file,
+    engine_build_history_path,
+    load_engine_build_history,
     phase_header,
 )
 
@@ -472,3 +480,46 @@ def test_concise_pane_keeps_events_phases_and_status_and_counts_each_reason():
     assert summary is not None and "3 telemetry lines hidden" in summary.text
     for reason in ("setup", "media-info", "auto-gate"):
         assert f"1 {reason}" in summary.text
+
+
+def test_build_history_uses_state_dir_and_reads_legacy_root_without_deleting_it(tmp_path, monkeypatch):
+    """W2: `<state>/engine-build-times.json` is the write target; the old root file is read on fallback."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("RVE_CACHE_ROOT", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    settings = tmp_path / "settings.txt"
+    settings.write_text("precision,auto\n", encoding="utf-8")
+    legacy = tmp_path / "engine-build-times.json"
+    state = tmp_path / "xdg" / "real-video-enhancer" / "state" / "engine-build-times.json"
+    assert engine_build_history_file() == state
+    assert engine_build_history_path(str(settings)) == legacy
+    assert app_paths.engine_build_times_file() == str(state)
+    assert app_paths.legacy_engine_build_times_file(str(settings)) == str(legacy)
+
+    engine = "dncnn_color_blind.pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.8.0.43.engine"
+    gpu = "NVIDIA GeForce RTX 4060 Ti"
+    key = build_slot(engine, gpu=gpu).key
+    legacy.write_text(json.dumps({"version": 1, "builds": {key: [250.0]}}, indent=1, sort_keys=True),
+                      encoding="utf-8")
+    legacy_before = legacy.read_bytes()
+    settings_before = settings.read_bytes()
+
+    history = load_engine_build_history(str(settings))
+    assert history.path == state
+    assert history.durations(key) == [250.0]
+    start = annotate_build_line(f"BACKEND: Building TensorRT engine {engine}.", history, now=0.0, gpu=gpu)
+    assert "(last 1 build: ~4 min 10 s)" in start
+
+    history.note_start(key, 0.0)
+    history.note_finished(300.0, seconds=240.0)
+    assert state.is_file()
+    assert json.loads(state.read_text(encoding="utf-8")) == {"version": 1, "builds": {key: [250.0, 240.0]}}
+    assert legacy.read_bytes() == legacy_before, "the legacy root file is untouched"
+    assert settings.read_bytes() == settings_before, "settings.txt is untouched"
+    assert not (tmp_path / "settings.txt.bak").exists()
+
+    reloaded = load_engine_build_history(str(settings))
+    assert reloaded.path == state
+    assert reloaded.durations(key) == [250.0, 240.0]
+    assert reloaded.median(key) == 245.0

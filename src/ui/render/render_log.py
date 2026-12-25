@@ -43,6 +43,7 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Sequence
 
+from ... import app_paths
 from ...render_jobs import task_rate
 
 #: Levels a line can carry; the host maps them to theme colours.
@@ -374,8 +375,9 @@ class LiveStatus:
 
 # -- engine builds: the estimate is a recorded median, never a guess ---------------------------------------------
 
-#: Beside `settings.txt` (the app's settings owner names the file's directory; machine timings do not belong in the
-#: key,value settings file itself - they are per GPU and would churn every write).
+#: Machine timings are per GPU and would churn every `settings.txt` write, so they live in their own JSON under the
+#: service root's `state/` (see :func:`engine_build_history_file`). This filename is also the legacy name beside
+#: `settings.txt`, read as a fallback when the state file does not exist yet.
 BUILD_HISTORY_FILE = "engine-build-times.json"
 #: Durations kept per GPU/precision/model slot, and slots kept overall. Five is enough for a median that ignores one
 #: bad build (a cold driver, a contended GPU) and small enough that the file stays a few hundred bytes.
@@ -396,11 +398,26 @@ _KIND_IN_ENGINE = re.compile(r"_kind-(?P<kind>torchscript|raw)(?:_|\.|$)")
 _RAW_MARKER_IN_ENGINE = re.compile(r"_raw(?:_|\.|$)")
 
 
-def engine_build_history_path(settings_file: str | os.PathLike | None) -> pathlib.Path:
-    """Where the build times live: next to `settings.txt`, or the working directory when no settings path is known."""
-    if settings_file:
-        return pathlib.Path(settings_file).with_name(BUILD_HISTORY_FILE)
-    return pathlib.Path(os.getcwd()) / BUILD_HISTORY_FILE
+def engine_build_history_path(settings_file: str | os.PathLike | None = None) -> pathlib.Path:
+    """The LEGACY build-times path beside `settings.txt` (cwd when unknown), kept for read fallback and compatibility."""
+    return pathlib.Path(app_paths.legacy_engine_build_times_file(settings_file))
+
+
+def engine_build_history_file() -> pathlib.Path:
+    """The current build-times file: under the service root's `state/`, created on first save."""
+    return pathlib.Path(app_paths.engine_build_times_file())
+
+
+def load_engine_build_history(settings_file: str | os.PathLike | None = None, *,
+                              cap: int = BUILD_HISTORY_CAP,
+                              slots: int = BUILD_HISTORY_SLOTS) -> "BuildHistory":
+    """Read the new state file, or the untouched legacy root file when the new one is absent; always save to new."""
+    new_path = engine_build_history_file()
+    legacy_path = engine_build_history_path(settings_file)
+    read_path = new_path if new_path.exists() or not legacy_path.exists() else legacy_path
+    history = BuildHistory.load(read_path, cap=cap, slots=slots)
+    history.path = new_path
+    return history
 
 
 def build_slot(engine_name: str, *, gpu: str = "") -> "BuildSlot":
@@ -542,10 +559,11 @@ def build_hint(*, cached: bool = False, fraction: float | None = None, elapsed: 
 class BuildHistory:
     """The build durations this machine actually measured, per GPU/precision/model slot.
 
-    Persisted as a small json beside `settings.txt` (see :func:`engine_build_history_path`) because a build is the one
-    part of a render whose duration is unknown before it happens and stable after it: the second build of the same
-    model on the same GPU is the first one's duration. An unreadable or absent file is an EMPTY history, never an
-    error - an estimate is allowed to be missing, a render is not allowed to fail over one.
+    Persisted as a small json under the service root's `state/` (see :func:`engine_build_history_file`), reading an
+    untouched legacy copy beside `settings.txt` when the state file is absent, because a build is the one part of a
+    render whose duration is unknown before it happens and stable after it: the second build of the same model on the
+    same GPU is the first one's duration. An unreadable or absent file is an EMPTY history, never an error - an
+    estimate is allowed to be missing, a render is not allowed to fail over one.
     """
 
     path: pathlib.Path | None = None

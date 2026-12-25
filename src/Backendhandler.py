@@ -1,6 +1,7 @@
 import json
 import os
 
+from . import app_paths
 from .constants import BACKEND_PATH, CWD, PYTHON_EXECUTABLE_PATH
 from .ui.render.render_command import frozen_child_environment
 
@@ -27,7 +28,12 @@ class BackendHandler:
         # cache cold on every launch - measured as a 3.3 s window for a list that had not changed.
         cache_path = BackendHandler._cache_path()
         stamp = self._backend_stamp()
-        cached = self._read_backends_cache(cache_path, stamp)
+        cached = BackendHandler._read_backends_cache(cache_path, stamp)
+        if cached is None and cache_path == app_paths.backends_file():
+            # A first run after the service-root move reads the old ~/.cache/REAL-Video-Enhancer copy
+            # (untouched), then writes future results to the new path. Tests that point _cache_path at a
+            # temp dir never read the host's legacy cache.
+            cached = BackendHandler._read_backends_cache(BackendHandler._legacy_cache_path(), stamp)
         if cached is not None:
             return cached
 
@@ -64,8 +70,13 @@ class BackendHandler:
 
     @staticmethod
     def _cache_path() -> str:
-        cache_dir = os.path.join(os.path.expanduser("~"), ".cache", "REAL-Video-Enhancer")
-        return os.path.join(cache_dir, "backends.json")
+        """The writable backend cache, under the service root's `cache/`."""
+        return app_paths.backends_file()
+
+    @staticmethod
+    def _legacy_cache_path() -> str:
+        """The old `~/.cache/REAL-Video-Enhancer/backends.json`, for fallback reads only."""
+        return app_paths.legacy_backends_file()
 
     @staticmethod
     def _filter_output(output: str) -> str:
@@ -362,7 +373,7 @@ class BackendHandler:
     @staticmethod
     def _write_backends_cache(path: str, stamp: str, backends: list, output: str) -> None:
         try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
+            app_paths.ensure_parent(path)
             with open(path, "w", encoding="utf-8") as handle:
                 json.dump({"stamp": stamp, "backends": backends, "output": output}, handle)
         except OSError:
