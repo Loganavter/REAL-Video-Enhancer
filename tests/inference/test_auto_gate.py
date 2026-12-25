@@ -421,3 +421,284 @@ def test_settle_on_an_empty_eligible_pool_uses_the_configured_fallback():
     assert strictest.chosen == min(strictest.candidates)
     assert strictest.chosen_chain == 1
     assert "threshold" in strictest.stats()
+
+
+# --- pure calibration sampling core (W1) ------------------------------------------------------------------------
+
+import math  # noqa: E402
+
+
+def _calibration_sampling():
+    """Import the pure numpy-only core where numpy is available (existing tests skip without it)."""
+    pytest.importorskip("numpy")
+    import numpy as np
+    from src.utils import CalibrationSampling as cs
+    return np, cs
+
+
+def _dark_detailed_scene(np, size: int = 64):
+    """A dim anime/noir-like frame: mostly near-black with structured highlights."""
+    y, x = np.mgrid[0:size, 0:size]
+    rng = np.random.default_rng(7)
+    highlights = np.sin(x / 3.0) * np.cos(y / 4.0) > 0.55
+    frame = np.where(highlights, 46.0 + 8.0 * np.sin(x / 2.0), 6.0 + 0.15 * y)
+    frame += rng.normal(0.0, 3.0, (size, size))
+    return np.clip(frame, 0.0, 80.0)
+
+
+def test_sampling_config_defaults_are_frozen():
+    _, cs = _calibration_sampling()
+    cfg = cs.CalibrationSamplingConfig()
+    assert (cfg.black_p95_max, cfg.black_pixel_max, cfg.black_frac_max) == (25.0, 16.0, 0.85)
+    assert (cfg.fade_ratio_min, cfg.flat_std_max, cfg.active_block) == (0.65, 12.0, 16)
+    assert (cfg.active_block_std_min, cfg.active_block_frac_min) == (6.0, 0.15)
+    assert (cfg.title_black_max, cfg.title_dark_frac_min) == (20.0, 0.75)
+    assert (cfg.title_active_frac_max, cfg.title_bright_gap_min) == (0.15, 40.0)
+    assert (cfg.min_samples, cfg.max_observed) == (16, 64)
+    with pytest.raises(Exception):
+        cfg.black_p95_max = 1.0
+
+
+def test_black_frame_is_rejected_and_shapes_are_validated():
+    np, cs = _calibration_sampling()
+    black = np.zeros((64, 64))
+    # singleton batch/channel dims squeeze to the same frame
+    for shaped in (black, black[None, ...], black[:, :, None], black[None, None, ...]):
+        q = cs.assess_calibration_frame(shaped)
+        assert not q.eligible
+        assert q.reasons == ("dark", "flat")
+        assert q.metrics["p95"] == 0.0
+        assert q.metrics["black_frac"] == 1.0
+        assert q.metrics["fade_ratio"] == 0.0
+    # 3-channel RGB, 1-D and mismatched previous frames are refused clearly
+    with pytest.raises(ValueError, match="2-D luma"):
+        cs.assess_calibration_frame(np.zeros((64, 64, 3)))
+    with pytest.raises(ValueError, match="2-D luma"):
+        cs.assess_calibration_frame(np.zeros((64,)))
+    with pytest.raises(ValueError, match="does not match"):
+        cs.assess_calibration_frame(black, np.zeros((32, 32)))
+
+
+def test_fade_is_rejected_only_with_a_previous_frame():
+    np, cs = _calibration_sampling()
+    y, x = np.mgrid[0:64, 0:64]
+    rng = np.random.default_rng(3)
+    base = 50.0 + 0.2 * x + 0.15 * y + 12.0 * np.sin(x / 5.0) * np.cos(y / 6.0)
+    base = np.clip(base + rng.normal(0.0, 10.0, (64, 64)), 10.0, 140.0)
+    faded = np.clip(base * 1.5, 0.0, 255.0)
+    alone = cs.assess_calibration_frame(faded)
+    assert alone.eligible and not alone.fade
+    paired = cs.assess_calibration_frame(faded, base)
+    assert not paired.eligible
+    assert paired.reasons == ("fade",)
+    assert paired.metrics["fade_ratio"] >= 0.99
+    # identical frames have ratio 0 even when previous_luma is supplied
+    identical = cs.assess_calibration_frame(base, base)
+    assert identical.eligible and not identical.fade
+    assert identical.metrics["fade_ratio"] == 0.0
+
+
+def test_flat_static_card_is_rejected():
+    np, cs = _calibration_sampling()
+    q = cs.assess_calibration_frame(np.full((64, 64), 128.0))
+    assert not q.eligible
+    assert q.reasons == ("flat",)
+    assert q.metrics["std"] == 0.0
+    assert q.metrics["active_block_fraction"] == 0.0
+    assert not q.dark and not q.titles
+
+
+def test_moving_titles_on_black_are_rejected():
+    np, cs = _calibration_sampling()
+    first = np.zeros((64, 64))
+    first[2:5, 4:19] = 210.0
+    first[7:10, 4:19] = 210.0
+    moved = np.zeros((64, 64))
+    moved[2:5, 10:25] = 210.0
+    moved[7:10, 10:25] = 210.0
+    for frame in (first, moved):
+        q = cs.assess_calibration_frame(frame)
+        assert not q.eligible
+        assert q.titles and "titles" in q.reasons
+        assert q.metrics["title_dark_frac"] > 0.75
+        assert q.metrics["active_block_fraction"] < 0.15
+        assert q.metrics["p99"] - q.metrics["p75"] >= 40.0
+        assert q.metrics["title_bright_gap"] == q.metrics["p99"] - q.metrics["p75"]
+    # a moving title is not mistaken for a fade on its own
+    assert not cs.assess_calibration_frame(moved, first).fade
+
+
+def test_dark_detailed_noir_content_passes():
+    np, cs = _calibration_sampling()
+    frame = _dark_detailed_scene(np)
+    q = cs.assess_calibration_frame(frame)
+    assert q.eligible and q.reasons == ()
+    assert q.metrics["p95"] >= cs.CalibrationSamplingConfig().black_p95_max
+    assert q.metrics["std"] >= cs.CalibrationSamplingConfig().flat_std_max
+    assert q.metrics["active_block_fraction"] >= cs.CalibrationSamplingConfig().active_block_frac_min
+    assert q.metrics["title_dark_frac"] > 0.75       # dark but structured: not titles
+    assert not q.dark and not q.flat and not q.titles
+
+
+def test_letterbox_and_pillarbox_content_passes():
+    np, cs = _calibration_sampling()
+    rng = np.random.default_rng(11)
+    # letterbox: black bars top and bottom
+    letterbox = np.zeros((128, 128))
+    cy, cx = np.mgrid[0:72, 0:128]
+    letterbox[28:100, :] = np.clip(
+        70.0 + 25.0 * np.sin(cx / 6.0) * np.cos(cy / 8.0) + rng.normal(0.0, 6.0, (72, 128)),
+        20.0, 180.0)
+    # pillarbox: black bars left and right
+    pillar = np.zeros((128, 128))
+    cy2, cx2 = np.mgrid[0:128, 0:72]
+    pillar[:, 28:100] = np.clip(
+        70.0 + 25.0 * np.sin(cx2 / 6.0) * np.cos(cy2 / 8.0) + rng.normal(0.0, 6.0, (128, 72)),
+        20.0, 180.0)
+    for frame in (letterbox, pillar):
+        q = cs.assess_calibration_frame(frame)
+        assert q.eligible and q.reasons == ()
+        assert q.metrics["black_frac"] > 0.35
+
+
+def test_grainy_scan_like_pattern_passes():
+    np, cs = _calibration_sampling()
+    rng = np.random.default_rng(19)
+    y, _ = np.mgrid[0:64, 0:64]
+    grain = np.clip(65.0 + rng.normal(0.0, 18.0, (64, 64)) + 6.0 * np.sin(y / 2.0), 5.0, 200.0)
+    q = cs.assess_calibration_frame(grain)
+    assert q.eligible and q.reasons == ()
+    assert q.metrics["std"] > 12.0
+    assert q.metrics["active_block_fraction"] > 0.5
+
+
+def test_coverage_ready_exhausted_fallback_and_distinct_shots():
+    np, cs = _calibration_sampling()
+    cfg = cs.CalibrationSamplingConfig(min_samples=3, max_observed=6)
+    cov = cs.CalibrationCoverage(cfg)
+    good = cs.CalibrationSamplingConfig()
+    ok = cs.assess_calibration_frame(_dark_detailed_scene(np))
+    dark = cs.assess_calibration_frame(np.zeros((64, 64)))
+    flat = cs.assess_calibration_frame(np.full((64, 64), 128.0))
+
+    # a rejected prefix does not consume a shot; the first admission opens one
+    assert cov.observe(dark) is False
+    assert cov.distinct_shots == 0
+    assert cov.observe(ok) is True
+    assert (cov.accepted, cov.observed, cov.distinct_shots) == (1, 2, 1)
+    assert not cov.ready() and not cov.fallback_allowed() and not cov.exhausted()
+
+    # a rejected gap followed by another admission is a second shot
+    assert cov.observe(flat) is False
+    assert cov.observe(ok) is True
+    assert cov.distinct_shots == 2
+    # an explicit scene cut opens a new segment even without a rejected gap
+    assert cov.observe(ok, scene_cut=True) is True
+    assert cov.distinct_shots == 3
+    assert cov.ready() and cov.observed == 5
+    summary = cov.summary()
+    assert summary["accepted"] == 3 and summary["observed"] == 5
+    assert summary["distinct_shots"] == 3
+    assert summary["reason_counts"] == {"dark": 1, "flat": 2}
+    assert summary["last_metrics"] == ok.metrics
+    assert summary["last_quality"] == ok
+
+    # fallback patience is reached with ready() already True -> not exhausted
+    cov.observe(flat)
+    assert cov.fallback_allowed() and not cov.exhausted()
+    assert cov.summary()["reason_counts"]["flat"] == 3
+
+    # default bounds and the exhausted (patience reached, never ready) path
+    default = cs.CalibrationCoverage()
+    for _ in range(63):
+        default.observe(dark)
+    assert default.observed == 63 and not default.ready() and not default.fallback_allowed()
+    default.observe(dark)
+    assert default.exhausted() and default.fallback_allowed() and not default.ready()
+    assert default.summary()["reason_counts"]["dark"] == 64
+    assert default.summary()["distinct_shots"] == 0
+
+
+def test_paired_share_summary_empty_single_ties_and_none_thresholds():
+    _, cs = _calibration_sampling()
+    empty = cs.paired_share_summary([], 4.0, 4.0)
+    assert empty == {
+        "n": 0, "share_mean_abs": 0.0, "share_coarse": 0.0, "delta": 0.0,
+        "discordant_coarse_only": 0, "discordant_mean_only": 0,
+        "se": 0.0, "ci_low": 0.0, "ci_high": 0.0, "recommend_coarse": False,
+    }
+    # None thresholds: neither statistic can reuse, regardless of lr_delta
+    none_thresholds = cs.paired_share_summary([(0.0, True, 0.0, True)] * 5, None, None)
+    assert none_thresholds["n"] == 5
+    assert (none_thresholds["share_mean_abs"], none_thresholds["share_coarse"],
+            none_thresholds["delta"], none_thresholds["se"]) == (0.0, 0.0, 0.0, 0.0)
+    assert none_thresholds["discordant_coarse_only"] == 0
+    assert none_thresholds["discordant_mean_only"] == 0
+    assert not none_thresholds["recommend_coarse"]
+    # one row: sample variance (n-1) is 0, CI collapses onto the point estimate
+    single_tie = cs.paired_share_summary([(1.0, True, 1.0, True)], 4.0, 4.0)
+    assert single_tie["n"] == 1
+    assert (single_tie["share_mean_abs"], single_tie["share_coarse"]) == (1.0, 1.0)
+    assert (single_tie["delta"], single_tie["se"], single_tie["ci_low"],
+            single_tie["ci_high"]) == (0.0, 0.0, 0.0, 0.0)
+    single_mean_only = cs.paired_share_summary([(3.0, True, 3.0, True)], 4.0, 2.0)
+    assert (single_mean_only["delta"], single_mean_only["discordant_mean_only"],
+            single_mean_only["se"]) == (-1.0, 1, 0.0)
+    assert (single_mean_only["ci_low"], single_mean_only["ci_high"]) == (-1.0, -1.0)
+    single_coarse = cs.paired_share_summary([(9.0, True, 1.0, True)], 4.0, 4.0)
+    assert (single_coarse["delta"], single_coarse["discordant_coarse_only"],
+            single_coarse["se"]) == (1.0, 1, 0.0)
+    assert (single_coarse["ci_low"], single_coarse["ci_high"]) == (1.0, 1.0)
+    # allowed=False never counts as reuse
+    blocked = cs.paired_share_summary([(0.0, False, 0.0, False)], 4.0, 4.0)
+    assert (blocked["share_mean_abs"], blocked["share_coarse"], blocked["delta"]) == (0.0, 0.0, 0.0)
+
+
+def test_paired_share_summary_discordance_ci_and_d1_boundary():
+    _, cs = _calibration_sampling()
+    # d_i = [0, 1, 1, 1, -1]: delta = 0.4, sample var = (0.16 + 3*0.36 + 1.96)/4 = 0.8,
+    # se = sqrt(0.8/5) = 0.4, CI = 0.4 +/- 1.96*0.4 = (-0.384, 1.184)
+    rows = [
+        (1.0, True, 1.0, True),      # both reuse (d = 0)
+        (9.0, True, 1.0, True),      # coarse only (d = +1)
+        (9.0, True, 1.0, True),      # coarse only (d = +1)
+        (9.0, True, 1.0, True),      # coarse only (d = +1)
+        (1.0, True, 9.0, True),      # mean_abs only (d = -1)
+    ]
+    s = cs.paired_share_summary(rows, 4.0, 4.0)
+    assert s["n"] == 5
+    assert s["share_mean_abs"] == 2 / 5 and s["share_coarse"] == 4 / 5
+    assert s["delta"] == 2 / 5
+    assert (s["discordant_coarse_only"], s["discordant_mean_only"]) == (3, 1)
+    assert s["se"] == pytest.approx(0.4)
+    assert (s["ci_low"], s["ci_high"]) == pytest.approx((-0.384, 1.184))
+    assert s["ci_low"] == pytest.approx(s["delta"] - 1.96 * s["se"])
+    assert s["ci_high"] == pytest.approx(s["delta"] + 1.96 * s["se"])
+
+    # exact hand-computed four-row case: d = [1, 1, 1, -1]
+    four = cs.paired_share_summary([
+        (9.0, True, 1.0, True), (9.0, True, 1.0, True),
+        (9.0, True, 1.0, True), (1.0, True, 9.0, True),
+    ], 4.0, 4.0)
+    assert four["delta"] == 0.5
+    assert four["se"] == pytest.approx(0.5)
+    assert four["ci_low"] == pytest.approx(-0.48)
+    assert four["ci_high"] == pytest.approx(1.48)
+    assert four["recommend_coarse"]
+
+    # all-discordant in the negative direction rejects coarse
+    mean_only = cs.paired_share_summary([(1.0, True, 9.0, True)] * 4, 4.0, 4.0)
+    assert (mean_only["delta"], mean_only["se"], mean_only["discordant_mean_only"]) == (-1.0, 0.0, 4)
+    assert not mean_only["recommend_coarse"]
+
+    # D1 5pp boundary: 1/20 = 0.05 recommends coarse; 1/21 < 0.05 does not.
+    # For n=20, var(d) = (20/19)*0.05*0.95 = 0.05, so se = sqrt(0.05/20) = 0.05 exactly.
+    boundary = [(9.0, True, 1.0, True)] + [(1.0, True, 1.0, True)] * 19
+    won = cs.paired_share_summary(boundary, 4.0, 4.0)
+    assert won["delta"] == pytest.approx(0.05)
+    assert won["se"] == pytest.approx(0.05)
+    assert (won["ci_low"], won["ci_high"]) == pytest.approx((-0.048, 0.148))
+    assert won["recommend_coarse"]
+    lost = cs.paired_share_summary(boundary + [(1.0, True, 1.0, True)], 4.0, 4.0)
+    assert lost["delta"] < 0.05 and not lost["recommend_coarse"]
+
