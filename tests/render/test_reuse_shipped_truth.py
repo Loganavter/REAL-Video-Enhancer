@@ -460,17 +460,25 @@ def test_neither_certified_turns_reuse_off_under_best_but_fast_keeps_strictest()
 
 
 def test_rgb_acceptance_unavailable_disables_auto_selection_and_falls_back_to_mean_abs():
-    """Packed int8 payload / no _tensor: never select coarse on proxy-only evidence."""
-    video = _dual_video()
+    """Packed int8 payload / no _tensor: non-destructive downgrade, filter intact until settle."""
+    video = _dual_stream_video()
+    video._hr_rgb8 = ["shared-rgb"]
     mean_tuner = video._calib_tuners["mean_abs"]
+    coverage = video._calib_coverage
+    config = video._calib_sampling_config
     video._disable_auto_selection("RGB acceptance samples are unavailable")
     assert video._auto_statistic_dual is False
     assert video._effective_reuse_statistic() == "mean_abs"
     assert video.temporalReuse is video._calib_gates.get("mean_abs") or video.temporalReuse.statistic == "mean_abs"
     assert video.autoTuner is mean_tuner
     assert mean_tuner.auto_settle is True, "the surviving mean_abs tuner must still settle on its own"
-    assert not hasattr(video, "_hr_rgb8")
-    assert video._run_report()["settings"]["temporal_reuse_statistic_effective"] == "mean_abs"
+    assert video._calib_coverage is coverage and video._calib_sampling_config is config
+    assert video._hr_rgb8 == ["shared-rgb"] and video._calib_gates and video._calib_tuners
+    report = video._run_report()
+    assert report["settings"]["temporal_reuse_statistic"] == "auto"
+    assert report["settings"]["temporal_reuse_statistic_effective"] == "mean_abs"
+    assert report["autotuner"]["auto_mode"] == "mean_abs_fallback"
+    assert report["autotuner"]["auto_fallback_reason"] == "RGB acceptance samples are unavailable"
 
 
 def test_calibrate_gate_shares_artefacts_between_both_candidates():
@@ -623,6 +631,8 @@ class _FTensor(np.ndarray):
         return _FTensor(np.round(np.asarray(self)))
 
     def to(self, dtype):
+        if isinstance(dtype, str):
+            return self.copy()
         return np.asarray(self).astype(dtype).view(_FTensor)
 
     def view(self, *shape):
@@ -656,8 +666,12 @@ class _FModule(types.ModuleType):
     def __init__(self, name):
         super().__init__(name)
         self.uint8 = np.uint8
+        self.uint16 = np.uint16
         self.int16 = np.int16
         self.float32 = np.float32
+
+    def from_numpy(self, array):
+        return _FTensor(array)
 
     def arange(self, start, end=None, step=1, *, dtype=None, device=None):
         return _FTensor(np.arange(start, end, step, dtype=dtype or np.float32))
@@ -1589,6 +1603,213 @@ def test_w4_pre_scan_refuses_when_restoration_models_are_active(fake_torch, caps
     empty.extraRestorationModels = []
     plan, reason = empty._plan_calibration_pre_scan()
     assert plan is not None and plan.enabled and reason == "ok"
+
+
+def test_w2_packed_yuv_payload_decodes_to_rgb_acceptance_and_keeps_dual_auto(fake_torch, capsys):
+    """1-D uint8/uint16 packed payloads feed the same stride-2 RGB acceptance as 4-D RGB."""
+    y = _noir_y(0)
+    video = _dual_stream_video(settle_at=4)
+    frame8 = _packed_hr_frame(y)
+    rgb8 = video._calib_packed_rgb8(frame8._tensor, frame8)
+    assert tuple(rgb8.shape) == (1, 3, 64, 64) and rgb8.dtype == np.uint8
+    # Limited-range decode reverses the packing: neutral chroma recovers the 0..255 Y picture.
+    assert np.abs(np.asarray(rgb8)[0, 0].astype(np.float64) - np.rint(y)).max() <= 1
+    frame10 = _packed_hr_frame(y, ten_bit=True, matrix="bt2020")
+    rgb10 = video._calib_packed_rgb8(frame10._tensor, frame10)
+    assert np.abs(np.asarray(rgb10)[0, 0].astype(np.float64) - np.rint(y)).max() <= 1
+    corrupt = _packed_hr_frame(y, corrupt=True)
+    assert video._calib_packed_rgb8(corrupt._tensor, corrupt) is None
+    assert video._calib_packed_rgb_fallbacks == 1
+    assert "could not be decoded" in capsys.readouterr().err
+
+    video = _dual_stream_video(settle_at=4)
+    video.modelScale = 2
+    video._calib_packed_rgb_fallbacks = 0
+    for gate in video._calib_gates.values():
+        gate.max_chain = 1
+    for index in range(8):
+        if not video._auto_statistic_dual:
+            break
+        video._calib_gates["mean_abs"].last_delta = 1.0
+        video._calib_gates["coarse"].last_delta = 3.0
+        # Brighter than _noir_y: the packed luma proxy path carries limited-range scaling.
+        video._calibrate_gate(_packed_hr_frame(np.clip(_noir_y(index) * 2.0, 0, 255)))
+    assert video._auto_statistic_dual is False and video._auto_dual_settled
+    assert video._calib_rgb_acceptance_available is True
+    assert video._auto_selected_statistic in ("mean_abs", "coarse")
+    assert video._calib_packed_rgb_fallbacks == 0
+    report = video._run_report()
+    assert report["autotuner"]["auto_mode"] == "dual"
+    assert report["autotuner"]["auto_fallback_reason"] is None
+    assert report["autotuner"]["calibration_sampling"]["accepted"] >= 4
+    assert not hasattr(video, "_calib_coverage")
+
+
+def test_w2_proxy_only_downgrade_keeps_eligibility_filter_and_settles_once(fake_torch, capsys):
+    """Corrupt/unknown payload: non-destructive downgrade, eligible-only mean settling."""
+    video = _dual_stream_video(settle_at=16)
+    video.modelScale = 2
+    mean_tuner = video._calib_tuners["mean_abs"]
+    corrupt = _packed_hr_frame(_noir_y(0), corrupt=True)
+    video._calibrate_gate(corrupt)
+    assert video._auto_statistic_dual is False and video._auto_dual_settled
+    assert video._auto_mode == "mean_abs_fallback"
+    assert video._auto_fallback_reason == "RGB acceptance samples are unavailable"
+    assert video._calib_coverage is not None and video._calib_sampling_config is not None
+    assert mean_tuner.auto_settle is True and not mean_tuner.ready
+    assert video._calib_packed_rgb_fallbacks == 1
+    assert "statistic 'auto' disabled" in capsys.readouterr().err
+
+    # A rejected frame is excluded from the tuner and clears cross-frame buffers.
+    _seed_buffers(video)
+    observed = video._calib_coverage.observed
+    video._calibrate_gate(_packed_hr_frame(np.zeros((64, 64)), corrupt=True))
+    assert len(mean_tuner._all) == 0
+    _assert_buffers_cleared(video)
+    assert video._calib_coverage.observed == observed + 1
+    assert video._calib_coverage.accepted == 1
+
+    # Eligible frames settle the mean tuner once and release only after its choice is applied.
+    applies = []
+    orig_apply = video._apply_auto_gate_choice
+
+    def counted_apply():
+        if video.autoTuner is not None and video.autoTuner.ready:
+            applies.append(1)
+        return orig_apply()
+    video._apply_auto_gate_choice = counted_apply
+    for index in range(25):
+        if getattr(video, "_calib_coverage", None) is None:
+            break
+        video.temporalReuse.last_delta = 1.0
+        video._calibrate_gate(_hr_frame(_noir_y(index + 10)))
+    assert len(applies) == 1, "applied once at settle"
+    assert mean_tuner.ready and video._auto_selected_statistic == "mean_abs"
+    assert video._effective_reuse_statistic() == "mean_abs"
+    assert getattr(video, "_calib_coverage", None) is None
+    assert not hasattr(video, "_calib_sampling_config")
+    _assert_buffers_cleared(video)
+    report = video._run_report()
+    assert report["settings"]["temporal_reuse_statistic"] == "auto"
+    assert report["settings"]["temporal_reuse_statistic_effective"] == "mean_abs"
+    assert report["autotuner"]["auto_mode"] == "mean_abs_fallback"
+    assert report["autotuner"]["auto_fallback_reason"] == "RGB acceptance samples are unavailable"
+    assert report["autotuner"]["calibration_sampling"]["observed"] >= 2
+    assert report["autotuner"]["calibration_sampling"]["skipped_by_reason"].get("dark") == 1
+
+
+@pytest.mark.parametrize("quality_preset", ["best", "fast"])
+def test_w2_downgraded_patience_exhaustion_settles_and_releases(fake_torch, capsys, quality_preset):
+    """No eligible samples at max_observed in downgraded mean mode applies best/fast policy."""
+    video = _dual_stream_video(quality_preset=quality_preset, settle_at=16)
+    video.modelScale = 2
+    tuner = video._calib_tuners["mean_abs"]
+    video._calibrate_gate(_packed_hr_frame(_noir_y(0), corrupt=True))
+    assert video._auto_mode == "mean_abs_fallback" and video._calib_coverage is not None
+    for _ in range(CS.CalibrationSamplingConfig().max_observed - 2):
+        video._calibrate_gate(_packed_hr_frame(np.zeros((64, 64)), corrupt=True))
+        assert video._calib_coverage is not None
+    assert not tuner.ready
+    video._calibrate_gate(_packed_hr_frame(np.zeros((64, 64)), corrupt=True))
+    assert tuner.ready and video._auto_dual_settled
+    assert getattr(video, "_calib_coverage", None) is None
+    assert not hasattr(video, "_calib_sampling_config")
+    _assert_buffers_cleared(video)
+    summary = video._calib_sampling_summary
+    assert summary["fallback"] is True and summary["fallback_allowed"] is True
+    assert summary["accepted"] == 1 and summary["observed"] == CS.CalibrationSamplingConfig().max_observed
+    assert "no eligible calibration samples within max_observed" in capsys.readouterr().err
+    report = video._run_report()
+    assert report["autotuner"]["auto_mode"] == "mean_abs_fallback"
+    assert report["autotuner"]["calibration_sampling"] == summary
+    if quality_preset == "best":
+        assert video.temporalReuse is None and video.autoTuner is None
+    else:
+        assert video.temporalReuse is not None and video.temporalReuse.threshold == 2.0
+        assert video.temporalReuse.max_chain == 1
+
+
+def test_w2_pre_scan_missing_coverage_reports_reason_and_model_frames(fake_torch, capsys):
+    """Missing coverage never raises AttributeError; probe/model counts still name model calls."""
+    video = _prescan_video()
+    video._calib_probe_extractor = lambda plan: _probe_bursts(len(plan.bursts), plan.burst_frames)
+    del video._calib_coverage
+    video._run_calibration_pre_scan()
+    info = video._calib_pre_scan
+    assert info["enabled"] is False and info["reason"] == "coverage_unavailable"
+    assert info["fallback_used"] is True
+    assert info["probe_frames"] == 20 and info["model_frames_used"] == 20
+    assert video._auto_statistic_dual is True
+    assert video._calib_coverage is not None and video._calib_coverage.observed == 0
+    assert "coverage_unavailable" in capsys.readouterr().err
+    assert video._run_report()["autotuner"]["pre_scan"] == info
+
+
+def test_w2_pre_scan_downgrade_rebuilds_streaming_state_for_mean_mode(fake_torch, capsys):
+    """Pre-scan downgrade reports accurate counts and rebuilds clean mean-mode streaming state."""
+    video = _prescan_video(quality_preset="fast", settle_at=16)
+    video._lastRenderedFrame = None
+    video._calib_probe_extractor = lambda plan: [
+        {"indices": burst["indices"], "lr": burst["lr"],
+         "hr": [_packed_hr_frame(_noir_y(100 + j), corrupt=True)
+                for j in range(len(burst["hr"]))]}
+        for burst in _probe_bursts(len(plan.bursts), plan.burst_frames)]
+    video._run_calibration_pre_scan()
+    info = video._calib_pre_scan
+    assert info["enabled"] is False and info["reason"] == "rgb_acceptance_unavailable"
+    assert info["probe_frames"] == 20 and info["model_frames_used"] == 20
+    assert video._auto_statistic_dual is False
+    assert video._auto_mode == "mean_abs_fallback"
+    assert video._reuse_statistic_effective == "mean_abs"
+    assert video._calib_tuners["mean_abs"].auto_settle is True
+    assert video._calib_coverage is not None and video._calib_coverage.observed == 0
+    assert video._calib_sampling_config is not None and video._calib_prev_luma is None
+    assert video._calib_lr_share_rows == [] and not hasattr(video, "_hr_rgb8")
+    assert video._lastRenderedFrame is None
+    assert "rgb_acceptance_unavailable" in capsys.readouterr().err
+
+    # Streaming calibration continues with the eligibility filter active and settles once.
+    mean_tuner = video._calib_tuners["mean_abs"]
+    for index in range(25):
+        if getattr(video, "_calib_coverage", None) is None:
+            break
+        video.temporalReuse.last_delta = 1.0
+        video._calibrate_gate(_hr_frame(_noir_y(index + 20)))
+    assert mean_tuner.ready
+    assert video._auto_dual_settled and video._calib_pre_scan["winner"] == "mean_abs"
+    report = video._run_report()
+    assert report["autotuner"]["auto_mode"] == "mean_abs_fallback"
+    assert report["autotuner"]["pre_scan"]["fallback_used"] is True
+    assert report["autotuner"]["calibration_sampling"]["accepted"] >= 16
+
+
+def _packed_hr_frame(y, *, ten_bit=False, matrix="bt709", corrupt=False):
+    """A 2x HR frame carrying a flat yuv420p / yuv420p10le pipe payload instead of RGB."""
+    y2 = np.repeat(np.repeat(np.asarray(y, dtype=np.float64), 2, axis=0), 2, axis=1)
+    h, w = y2.shape
+    ch, cw = (h + 1) // 2, (w + 1) // 2
+    if ten_bit:
+        dtype, u_val, v_val = np.uint16, 512, 512
+        y_plane = np.rint(64.0 + y2 / 255.0 * 876.0).astype(dtype)
+    else:
+        dtype, u_val, v_val = np.uint8, 128, 128
+        y_plane = np.rint(16.0 + y2 / 255.0 * 219.0).astype(dtype)
+    u_plane = np.full((ch, cw), u_val, dtype=dtype)
+    v_plane = np.full((ch, cw), v_val, dtype=dtype)
+    samples = np.concatenate((y_plane.ravel(), u_plane.ravel(), v_plane.ravel()))
+    if corrupt:
+        samples = samples[:h * w]
+
+    class _Frame:
+        _tensor = _FTensor(samples)
+        height = h
+        width = w
+        yuv10_matrix = matrix
+
+        def _is_raw_payload(self):
+            return True
+
+    return _Frame()
 
 
 def test_w4_pre_scan_disabled_by_restoration_models_exact_reason(fake_torch):
