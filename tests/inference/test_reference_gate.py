@@ -1093,3 +1093,212 @@ def test_coarse_prev_rgb_borrows_the_frame_tensor_without_changing_results():
         assert borrowed.last_guard_rejected == copied.last_guard_rejected
         assert borrowed.shift_rejections == copied.shift_rejections
         assert borrowed.residual_rejections == copied.residual_rejections
+
+
+# --------------------------------------------------------------------------------------
+# W2: pure calibration probe planner (backend/src/utils/CalibrationProbes.py)
+# --------------------------------------------------------------------------------------
+import dataclasses  # noqa: E402
+
+from src.utils import CalibrationProbes as CP  # noqa: E402
+
+
+def test_probe_plan_is_frozen_with_the_frozen_seam_fields():
+    fields = tuple(f.name for f in dataclasses.fields(CP.ProbePlan))
+    assert fields == (
+        "enabled", "reason", "duration_s", "fps", "total_frames", "burst_frames",
+        "bursts", "positions_s", "max_model_frames", "budget_s",
+        "model_seconds_per_frame",
+    )
+    plan = CP.plan_calibration_probes(60.0, 30.0, 1800)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        plan.enabled = False
+
+
+def test_plan_for_1080p_60s_is_enabled_with_four_chain4_bursts():
+    plan = CP.plan_calibration_probes(60.0, 60.0, 3600)
+    assert plan.enabled is True
+    assert plan.reason == "ok"
+    assert (plan.duration_s, plan.fps, plan.total_frames) == (60.0, 60.0, 3600)
+    assert plan.burst_frames == 5
+    assert plan.max_model_frames == 24
+    assert plan.budget_s is None
+    assert plan.model_seconds_per_frame is None
+    assert len(plan.bursts) == 24 // 5 == 4
+    assert len(plan.positions_s) == len(plan.bursts)
+    assert all(len(burst) == 5 for burst in plan.bursts)
+    assert all(burst == tuple(range(burst[0], burst[0] + 5)) for burst in plan.bursts)
+    assert all(0 <= index < 3600 for burst in plan.bursts for index in burst)
+    # Half-step spacing over [0.05*60, 0.95*60] = [3.0, 57.0]: step 13.5.
+    assert plan.positions_s == pytest.approx((9.75, 23.25, 36.75, 50.25))
+    assert tuple(burst[0] for burst in plan.bursts) == (585, 1395, 2205, 3015)
+    assert plan.positions_s == tuple(burst[0] / 60.0 for burst in plan.bursts)
+    steps = [b - a for a, b in zip(plan.positions_s, plan.positions_s[1:])]
+    assert steps == pytest.approx([13.5, 13.5, 13.5])
+    assert all(3.0 <= pos <= 57.0 for pos in plan.positions_s)
+
+
+def test_burst_frames_five_yields_five_consecutive_frames_and_longer_bursts_work():
+    plan = CP.plan_calibration_probes(60.0, 24.0, 1440, burst_frames=5)
+    assert plan.enabled is True
+    assert all(len(burst) == 5 and burst == tuple(range(burst[0], burst[0] + 5))
+               for burst in plan.bursts)
+    longer = CP.plan_calibration_probes(60.0, 24.0, 1440, burst_frames=8,
+                                        max_model_frames=24)
+    assert len(longer.bursts) == 3
+    assert all(len(burst) == 8 and burst == tuple(range(burst[0], burst[0] + 8))
+               for burst in longer.bursts)
+
+
+def test_short_clip_is_disabled():
+    plan = CP.plan_calibration_probes(12.0, 24.0, 288)
+    assert plan.enabled is False
+    assert plan.reason == "short_clip"
+    assert plan.bursts == ()
+    assert plan.positions_s == ()
+    assert (plan.duration_s, plan.fps, plan.total_frames) == (12.0, 24.0, 288)
+    assert CP.plan_calibration_probes(20.0, 24.0, 480, min_duration_s=20.0).enabled is True
+
+
+def test_too_few_frames_is_disabled():
+    plan = CP.plan_calibration_probes(60.0, 24.0, 4)
+    assert plan.enabled is False
+    assert plan.reason == "too_few_frames"
+    assert plan.bursts == ()
+    assert plan.positions_s == ()
+    assert plan.total_frames == 4
+    assert CP.plan_calibration_probes(60.0, 24.0, 5).enabled is True
+
+
+def test_max_model_frames_below_burst_is_disabled():
+    plan = CP.plan_calibration_probes(60.0, 24.0, 1440, max_model_frames=4, burst_frames=5)
+    assert plan.enabled is False
+    assert plan.reason == "no_bursts"
+    assert plan.bursts == () and plan.positions_s == ()
+    assert plan.max_model_frames == 4
+    assert CP.plan_calibration_probes(60.0, 24.0, 1440, max_model_frames=0).reason == "no_bursts"
+
+
+def test_budget_cap_allows_one_burst_and_zero_disables():
+    one = CP.plan_calibration_probes(60.0, 24.0, 1440, budget_s=2.0,
+                                     model_seconds_per_frame=0.25)
+    assert one.enabled is True and one.reason == "ok"
+    assert len(one.bursts) == 1 and len(one.bursts[0]) == 5
+    assert one.budget_s == 2.0 and one.model_seconds_per_frame == 0.25
+    # Single burst sits at the midpoint of [3.0, 57.0] = 30.0 s -> frame 720.
+    assert tuple(one.bursts[0]) == tuple(range(720, 725))
+    assert one.positions_s == pytest.approx((30.0,))
+
+    zero = CP.plan_calibration_probes(60.0, 24.0, 1440, budget_s=1.0,
+                                      model_seconds_per_frame=0.25)
+    assert zero.enabled is False and zero.reason == "budget"
+    assert zero.bursts == () and zero.positions_s == ()
+    assert (zero.budget_s, zero.model_seconds_per_frame) == (1.0, 0.25)
+
+    # A cost input alone does not cap the burst count.
+    assert len(CP.plan_calibration_probes(60.0, 24.0, 1440, budget_s=0.0).bursts) == 4
+    assert len(CP.plan_calibration_probes(60.0, 24.0, 1440,
+                                          model_seconds_per_frame=100.0).bursts) == 4
+
+
+def test_disable_check_order_is_stable():
+    # short_clip -> too_few_frames -> no_bursts -> budget
+    p = CP.plan_calibration_probes(5.0, 24.0, 2, max_model_frames=0,
+                                   budget_s=0.0, model_seconds_per_frame=0.25)
+    assert p.reason == "short_clip"
+    p = CP.plan_calibration_probes(60.0, 24.0, 2, max_model_frames=0,
+                                   budget_s=0.0, model_seconds_per_frame=0.25)
+    assert p.reason == "too_few_frames"
+    p = CP.plan_calibration_probes(60.0, 24.0, 1440, max_model_frames=4,
+                                   budget_s=0.0, model_seconds_per_frame=0.25)
+    assert p.reason == "no_bursts"
+
+
+def test_positions_clamp_near_end_and_content_hi():
+    # Last burst would start past the last legal frame (frame_count - burst_frames = 1495).
+    plan = CP.plan_calibration_probes(60.0, 30.0, 1500, max_model_frames=24,
+                                      burst_frames=5)
+    assert plan.enabled is True and len(plan.bursts) == 4
+    assert plan.bursts[-1] == tuple(range(1495, 1500))
+    assert plan.positions_s[-1] == pytest.approx(1495 / 30.0)
+    assert all(0 <= b[0] <= 1495 and b[-1] <= 1499 for b in plan.bursts)
+    assert plan.positions_s == tuple(b[0] / 30.0 for b in plan.bursts)
+
+    # content_hi near 1.0 still clamps every burst inside the frame array.
+    hi = CP.plan_calibration_probes(60.0, 30.0, 100, content_lo=0.90, content_hi=0.99,
+                                    max_model_frames=20, burst_frames=5)
+    assert hi.enabled is True and len(hi.bursts) == 4
+    assert all(b == tuple(range(95, 100)) for b in hi.bursts)
+    assert hi.positions_s == pytest.approx((95 / 30.0,) * 4)
+
+
+@pytest.mark.parametrize("override", [
+    {"duration_s": 0.0},
+    {"duration_s": -1.0},
+    {"duration_s": float("nan")},
+    {"duration_s": float("inf")},
+    {"fps": 0.0},
+    {"fps": -24.0},
+    {"fps": float("nan")},
+    {"fps": float("inf")},
+    {"frame_count": 0},
+    {"frame_count": -10},
+    {"frame_count": 10.5},
+    {"frame_count": float("nan")},
+    {"min_duration_s": -1.0},
+    {"min_duration_s": float("inf")},
+    {"max_model_frames": -1},
+    {"burst_frames": 1},
+    {"burst_frames": 0},
+    {"burst_frames": -5},
+    {"content_lo": -0.01},
+    {"content_hi": 1.01},
+    {"content_lo": 0.5, "content_hi": 0.5},
+    {"content_lo": 0.6, "content_hi": 0.4},
+    {"content_lo": float("nan")},
+    {"content_hi": float("inf")},
+    {"budget_s": -0.1},
+    {"budget_s": float("nan")},
+    {"model_seconds_per_frame": 0.0},
+    {"model_seconds_per_frame": -0.25},
+    {"model_seconds_per_frame": float("nan")},
+    {"model_seconds_per_frame": float("inf")},
+])
+def test_invalid_probe_inputs_raise_value_error(override):
+    args = {"duration_s": 60.0, "fps": 24.0, "frame_count": 1440}
+    args.update(override)
+    with pytest.raises(ValueError):
+        CP.plan_calibration_probes(**args)
+
+
+def test_repeated_probe_calls_are_identical():
+    kwargs = {"duration_s": 60.0, "fps": 24.0, "frame_count": 1440,
+              "budget_s": 2.0, "model_seconds_per_frame": 0.25}
+    first = CP.plan_calibration_probes(**kwargs)
+    assert [CP.plan_calibration_probes(**kwargs) for _ in range(5)] == [first] * 5
+    assert CP.plan_calibration_probes(**kwargs) == CP.plan_calibration_probes(**kwargs)
+
+
+def test_positions_s_and_bursts_stay_consistent_across_configs():
+    configs = [
+        {"duration_s": 60.0, "fps": 60.0, "frame_count": 3600},
+        {"duration_s": 30.0, "fps": 23.976, "frame_count": 719},
+        {"duration_s": 120.0, "fps": 30.0, "frame_count": 3600, "max_model_frames": 25,
+         "burst_frames": 6, "content_lo": 0.1, "content_hi": 0.9},
+        {"duration_s": 60.0, "fps": 30.0, "frame_count": 1500, "burst_frames": 5},
+        {"duration_s": 60.0, "fps": 30.0, "frame_count": 100, "content_lo": 0.9,
+         "content_hi": 0.99},
+        {"duration_s": 60.0, "fps": 24.0, "frame_count": 1440, "budget_s": 2.0,
+         "model_seconds_per_frame": 0.25},
+        {"duration_s": 12.0, "fps": 24.0, "frame_count": 288},
+    ]
+    for kwargs in configs:
+        plan = CP.plan_calibration_probes(**kwargs)
+        assert len(plan.positions_s) == len(plan.bursts)
+        assert plan.positions_s == tuple(burst[0] / plan.fps for burst in plan.bursts)
+        for burst in plan.bursts:
+            assert len(burst) == plan.burst_frames
+            assert burst == tuple(range(burst[0], burst[0] + plan.burst_frames))
+            assert 0 <= burst[0] and burst[-1] < plan.total_frames
+            assert burst[0] <= plan.total_frames - plan.burst_frames
+            assert 0.0 <= burst[0] / plan.fps <= plan.duration_s
