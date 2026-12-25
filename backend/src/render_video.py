@@ -441,6 +441,8 @@ class Render:
         self._auto_dual_settled = False
         self._auto_selected_statistic = None
         self._auto_candidates = {}
+        self._auto_mode = None
+        self._auto_fallback_reason = None
         self._calib_gates = {}
         self._calib_tuners = {}
         self._calib_shared = []
@@ -951,6 +953,7 @@ class Render:
                 }
                 self.autoTuner = self._calib_tuners["mean_abs"]
                 self._auto_statistic_dual = True
+                self._auto_mode = "dual"
                 self._calib_settle_at = max(t.calibration_window
                                             for t in self._calib_tuners.values())
                 from .utils.CalibrationSampling import CalibrationCoverage, CalibrationSamplingConfig
@@ -1478,15 +1481,13 @@ class Render:
                                       titles=False, reasons=(), metrics={}))
 
     def _calib_sample_frame(self, luma):
-        """W3 streaming eligibility filter/coverage for dual auto calibration.
+        """W3 streaming eligibility filter/coverage for auto calibration (dual or downgraded mean).
 
         Returns True for an eligible frame, False for a rejected one (the caller must not
         feed it to a tuner and must reset cross-frame calibration histories), and None when
         sampling is inactive or the luma could not be read (fail open: treat as eligible,
         but still count the observation so bounded patience cannot hang).
         """
-        if not getattr(self, "_auto_statistic_dual", False):
-            return None
         coverage = getattr(self, "_calib_coverage", None)
         config = getattr(self, "_calib_sampling_config", None)
         if coverage is None or config is None:
@@ -1541,6 +1542,7 @@ class Render:
         summary["fallback"] = bool(fallback)
         summary["fallback_reason"] = reason
         summary["luma_fallbacks"] = int(getattr(self, "_calib_luma_fallbacks", 0))
+        summary["packed_rgb_fallbacks"] = int(getattr(self, "_calib_packed_rgb_fallbacks", 0))
         self._calib_sampling_summary = summary
         return summary
 
@@ -1565,24 +1567,36 @@ class Render:
             # An unsettled tuner would leave `calibrating` True for the rest of the render.
             mean_tuner.settle()
         self._apply_auto_gate_choice()
+        self._release_auto_calibration()
 
     def _calib_resolve_patience_if_exhausted(self) -> bool:
         """At config.max_observed without enough eligible samples, settle or fall back once."""
         coverage = getattr(self, "_calib_coverage", None)
         config = getattr(self, "_calib_sampling_config", None)
-        if (coverage is None or config is None
-                or not getattr(self, "_auto_statistic_dual", False)
-                or not coverage.fallback_allowed()):
+        if coverage is None or config is None or not coverage.fallback_allowed():
             return False
-        if coverage.accepted > 0:
-            # Too few eligible samples for the normal window, but some exist: settle both
-            # tuners on what arrived and use the existing selection/apply path.
-            self._calibrate_dual((), (), (), patience_exhausted=True)
-            self._apply_auto_gate_choice()
-            self._release_auto_calibration()
-        else:
-            self._fallback_auto_dual_without_samples(
-                "no eligible calibration samples within max_observed")
+        if getattr(self, "_auto_statistic_dual", False):
+            if coverage.accepted > 0:
+                # Too few eligible samples for the normal window, but some exist: settle both
+                # tuners on what arrived and use the existing selection/apply path.
+                self._calibrate_dual((), (), (), patience_exhausted=True)
+                self._apply_auto_gate_choice()
+                self._release_auto_calibration()
+            else:
+                self._fallback_auto_dual_without_samples(
+                    "no eligible calibration samples within max_observed")
+            return True
+        # Downgraded mean mode: the eligibility filter is still active, so with no eligible
+        # samples the mean tuner never reaches its own window. Settle/apply the preset policy
+        # (best: reuse OFF; fast: strictest) and release buffers once, after settlement.
+        tuner = getattr(self, "autoTuner", None)
+        if tuner is None or tuner.ready:
+            return False
+        reason = "no eligible calibration samples within max_observed"
+        self._log_calibration_sampling_summary(fallback=True, reason=reason)
+        tuner.settle()
+        self._apply_auto_gate_choice()
+        self._release_auto_calibration()
         return True
 
     # -- W4 bounded LR-guided pre-scan ---------------------------------------------------------
@@ -2012,15 +2026,19 @@ class Render:
                      coarse_lr, not bool(getattr(coarse_gate, "last_guard_rejected", False))))
 
     def _reset_pre_scan_tuners(self):
-        """Rebuild clean dual tuners when a partial pre-scan has to fall back to streaming."""
+        """Rebuild clean tuners for the current mode after a partial pre-scan falls back."""
         common = getattr(self, "_calib_tuner_common_kwargs", None)
         tuners = getattr(self, "_calib_tuners", None)
         if common is None or not tuners or "mean_abs" not in tuners:
             return
         tuner_type = tuners["mean_abs"].__class__
+        downgraded = getattr(self, "_auto_mode", None) == "mean_abs_fallback"
+        common = {k: v for k, v in common.items() if k != "auto_settle"}
         self._calib_tuners = {
-            "mean_abs": tuner_type(noise_floor_refuse=1.5, min_informative=None, **common),
-            "coarse": tuner_type(noise_floor_refuse=None, min_informative=2.0, **common),
+            "mean_abs": tuner_type(noise_floor_refuse=1.5, min_informative=None,
+                                   auto_settle=downgraded, **common),
+            "coarse": tuner_type(noise_floor_refuse=None, min_informative=2.0,
+                                 auto_settle=False, **common),
         }
         self.autoTuner = self._calib_tuners["mean_abs"]
         self._calib_shared = []
@@ -2086,15 +2104,25 @@ class Render:
         config = getattr(self, "_calib_sampling_config", None)
         if config is None:
             return False, "sampling_config_unavailable"
-        from .utils.CalibrationSampling import CalibrationCoverage
-
-        self._calib_coverage = CalibrationCoverage(config)
+        extracted = sum(len(burst.get("hr", ())) for burst in bursts)
+        measure_frames = int(info.get("model_measure_frames",
+                                     1 if info.get("model_measure_call") else 0))
+        coverage = getattr(self, "_calib_coverage", None)
+        if coverage is None:
+            info["probe_frames"] = extracted
+            info["model_frames_used"] = extracted + measure_frames
+            return False, "coverage_unavailable"
         self._calib_prev_luma = None
         self._calib_lr_share_rows = []
         self._calib_rgb_acceptance_available = False
+        self._calib_packed_rgb_fallbacks = 0
         saved_settle_at = getattr(self, "_calib_settle_at", 16)
+        mean_tuner = getattr(self, "_calib_tuners", {}).get("mean_abs")
+        saved_auto_settle = getattr(mean_tuner, "auto_settle", None)
         # Defer settling until all shared bursts (and their chain-4 depths) have been scored.
         self._calib_settle_at = 10 ** 9
+        if mean_tuner is not None:
+            mean_tuner.auto_settle = False
         info["bursts"] = len(bursts)
         info["burst_frames"] = plan.burst_frames
         info["positions_s"] = list(plan.positions_s)
@@ -2107,11 +2135,16 @@ class Render:
                     if hasattr(gate, "reset"):
                         gate.reset()
                 for lr_tensor, hr_frame in zip(burst["lr"], burst["hr"]):
+                    coverage = getattr(self, "_calib_coverage", None)
+                    if coverage is None:
+                        return False, "coverage_unavailable"
+                    if not getattr(self, "_auto_statistic_dual", False):
+                        return False, "rgb_acceptance_unavailable"
                     for gate in self._calib_gates.values():
                         gate.is_duplicate(lr_tensor, force_miss=True)
                     self._calibrate_gate(hr_frame, lr_tensor)
                     info["probe_frames"] += 1
-                    quality = self._calib_coverage.summary().get("last_quality")
+                    quality = coverage.summary().get("last_quality")
                     if quality is not None and quality.eligible:
                         self._collect_prescan_lr_row()
                     if not self._calib_rgb_acceptance_available and getattr(self, "_hr_rgb8", None):
@@ -2120,13 +2153,11 @@ class Render:
                 self._collect_extra_wide_lr_rows(plan)
             except Exception as exc:
                 log(f"auto gate: extra LR-only D1 sweep failed ({exc}); using shared probe rows")
-            info["model_frames_used"] = (
-                info["probe_frames"]
-                + int(info.get("model_measure_frames",
-                              1 if info.get("model_measure_call") else 0)))
             if not getattr(self, "_auto_statistic_dual", False):
-                return False, "RGB acceptance samples are unavailable"
-            coverage = self._calib_coverage
+                return False, "rgb_acceptance_unavailable"
+            coverage = getattr(self, "_calib_coverage", None)
+            if coverage is None:
+                return False, "coverage_unavailable"
             if not coverage.ready() or len(self._calib_shared) < max(4, min(16, len(bursts) * 2)):
                 return False, "too_few_eligible_probe_frames"
             if len(self._calib_lr_share_rows) < _CALIB_PRESCAN_LR_MIN_ROWS:
@@ -2150,8 +2181,16 @@ class Render:
         except Exception as exc:
             return False, f"probe_certification_failed: {exc}"
         finally:
-            if getattr(self, "_auto_statistic_dual", False):
-                self._calib_settle_at = saved_settle_at
+            self._calib_settle_at = saved_settle_at
+            if mean_tuner is not None and saved_auto_settle is not None:
+                mean_tuner.auto_settle = saved_auto_settle
+            # Probe/model-frame counts must name the model calls extraction actually made,
+            # even when certification fails or raises before its own counters finish.
+            info["probe_frames"] = max(int(info.get("probe_frames", 0)), extracted)
+            info["model_frames_used"] = (
+                info["probe_frames"]
+                + int(info.get("model_measure_frames",
+                               1 if info.get("model_measure_call") else 0)))
 
     def _pre_scan_fallback(self, reason: str):
         """Record the streaming fallback and log one pre-scan summary line."""
@@ -2164,18 +2203,33 @@ class Render:
             info["burst_frames"] = plan.burst_frames
             info["budget_s"] = plan.budget_s
             info["model_seconds_per_frame"] = plan.model_seconds_per_frame
-        if getattr(self, "_auto_statistic_dual", False) and info.get("probe_frames", 0) > 0:
+        downgraded = getattr(self, "_auto_mode", None) == "mean_abs_fallback"
+        if (getattr(self, "_calib_pre_scan_tried", False)
+                and (info.get("probe_frames", 0) > 0 or downgraded)):
             self._reset_pre_scan_tuners()
+            if downgraded:
+                self._auto_statistic_dual = False
+                self._auto_dual_settled = True
+                self._reuse_statistic_effective = "mean_abs"
+                self.temporalReuse = self._calib_gates.get("mean_abs", self.temporalReuse)
+                self._calib_settle_at = self._calib_tuners["mean_abs"].calibration_window
+                info["winner"] = "mean_abs"
             for gate in getattr(self, "_calib_gates", {}).values():
                 if hasattr(gate, "reset"):
                     gate.reset()
             self._calib_reset_histories()
             config = getattr(self, "_calib_sampling_config", None)
-            if config is not None:
-                from .utils.CalibrationSampling import CalibrationCoverage
-                self._calib_coverage = CalibrationCoverage(config)
+            if config is None:
+                from .utils.CalibrationSampling import CalibrationSamplingConfig
+                config = self._calib_sampling_config = _calibration_stream_config(
+                    CalibrationSamplingConfig())
+            from .utils.CalibrationSampling import CalibrationCoverage
+            self._calib_coverage = CalibrationCoverage(config)
             self._calib_prev_luma = None
             self._calib_lr_share_rows = []
+            self._calib_sampling_summary = None
+            self._calib_rgb_acceptance_available = False
+            self._calib_packed_rgb_fallbacks = 0
         self._log_pre_scan_summary()
 
     def _run_calibration_pre_scan(self):
@@ -2263,6 +2317,40 @@ class Render:
             f"LR share {lr_text}, candidates {cand_text}, winner {info['winner']}, "
             f"fallback_used {info['fallback_used']})")
 
+    def _calib_packed_rgb8(self, tensor, hr_frame):
+        """Decode a 1-D packed YUV calibration payload to the stride-2 uint8 RGB grid.
+
+        The int8 tail can hand over the pipe payload itself (yuv420p uint8 or yuv420p10le
+        uint16) instead of an RGB tensor. Copy only that flat payload to the host and decode
+        it with the pure-numpy helper into the same ``(1, 3, H/2, W/2)`` uint8 grid the RGB
+        path feeds to the acceptance statistic. Any unsupported/corrupt payload returns None
+        (never crash a render) and is counted once for the report.
+        """
+        try:
+            from .utils.CalibrationYuv import packed_yuv_to_rgb8
+
+            high_bitdepth = tensor.dtype == getattr(torch, "uint16", None)
+            matrix = str(getattr(hr_frame, "yuv10_matrix", None)
+                         or ("bt2020" if (high_bitdepth and getattr(self, "hdr_mode", False))
+                             else "bt709")).lower()
+            if not high_bitdepth and matrix != "bt709":
+                matrix = "bt709"
+            samples = tensor.detach().reshape(-1).cpu().numpy()
+            rgb = packed_yuv_to_rgb8(
+                samples, int(hr_frame.height), int(hr_frame.width),
+                high_bitdepth=high_bitdepth, matrix=matrix, stride=2)
+            out = torch.from_numpy(rgb)
+            device = getattr(tensor, "device", None)
+            if device is not None:
+                out = out.to(device)
+            return out
+        except Exception as exc:
+            self._calib_packed_rgb_fallbacks = getattr(self, "_calib_packed_rgb_fallbacks", 0) + 1
+            if self._calib_packed_rgb_fallbacks == 1:
+                log(f"auto gate: packed YUV calibration payload could not be decoded ({exc}); "
+                    "using the luma proxy instead")
+            return None
+
     def _calibrate_gate(self, hr_frame, lr_tensor=None):
         """Feed the auto tuner once per rendered frame: the gate's LR delta is free (it was
         just computed) and the HR delta costs one 1/8 luma pool of the output."""
@@ -2272,8 +2360,10 @@ class Render:
         # stride-2 subsample first: the statistic is a block mean, so halving the grid changes
         # it by well under a level while cutting the read by 4x
         dual = bool(getattr(self, "_auto_statistic_dual", False))
+        is_packed = False
         try:
             if tensor is not None and hr_frame._is_raw_payload():
+                is_packed = True
                 # the tail wrote the pipe payload itself: the Y plane IS the luma, no decode needed.
                 # yuv420p is uint8 codes /255; yuv420p10le is uint16 codes /1023, which lands on the same
                 # ~0.063..0.92 limited-range scale as the 8-bit path (both keep the tuner's units comparable).
@@ -2327,6 +2417,11 @@ class Render:
         # chain 1) at 1.7x. With the reset, the depths describe what the chain can actually do.
         if getattr(self.temporalReuse, "last_scene_cut", False):
             history.clear()
+        if any(getattr(past, "shape", None) != tuple(grid.shape) for past in history):
+            # Geometry/pooling changed between calibration frames: never compare mismatched grids.
+            history.clear()
+            self._calib_reset_histories()
+            history = self._hr_history
         depth = int(getattr(self.temporalReuse, "max_chain", 0) or 0)
         coarse_gate = self._calib_gates.get("coarse") if dual else None
         # The acceptance statistic, on the same calibration frames and for free: the tuner has been
@@ -2346,13 +2441,24 @@ class Render:
         # The acceptance estimate needs an RGB tensor. The int8 tail can hand over a PACKED yuv420p payload
         # instead (11.87 MB for a 4K frame, no fp16 RGB intermediate), and slicing that as a 4-D tensor killed
         # the render thread on 2026-11-20 - the first run where int8, reuse-by-default and the auto tuner met.
-        # Luma still certifies the threshold: `AutoGateTuner._uses_acceptance` falls back to the proxy
-        # instrument when no acceptance samples arrive, so the decision stays, only the second opinion is gone.
+        # Decode that payload into the same stride-2 RGB8 grid; when neither path yields RGB, downgrade
+        # non-destructively to the proxy instead of certifying coarse on proxy-only evidence.
         rgb_capable = tensor is not None and tensor.dim() == 4 and tensor.shape[1] >= 3
         rgb8 = None
+        if not rgb_capable and is_packed:
+            rgb8 = self._calib_packed_rgb8(tensor, hr_frame)
+            rgb_capable = rgb8 is not None
         if rgb_capable:
             self._calib_rgb_acceptance_available = True
-            rgb8 = (tensor[:, :, ::2, ::2].clamp(0.0, 1.0) * 255.0).round().to(torch.uint8)
+            if rgb8 is None:
+                rgb8 = (tensor[:, :, ::2, ::2].clamp(0.0, 1.0) * 255.0).round().to(torch.uint8)
+            if any(getattr(past, "shape", None) != tuple(rgb8.shape) for past in frames):
+                # Geometry changed between frames: drop incompatible RGB/shift history.
+                frames.clear()
+                for name in ("_hr_shift_steps", "_accept_pixel", "_accept_emitted"):
+                    stored = getattr(self, name, None)
+                    if stored is not None:
+                        stored.clear()
             # In dual mode both acceptance instruments are computed from the SAME shared artefacts;
             # otherwise only the configured statistic's instrument runs, as before.
             want_coarse = dual or self._effective_reuse_statistic() == "coarse"
@@ -2411,8 +2517,10 @@ class Render:
                 else:
                     share_coarse = pixel_share
                 accept_coarse.append(share_coarse)
-        elif dual:
-            # Never select coarse on proxy-only evidence (packed int8 payload / no _tensor).
+        elif (dual or (getattr(self, "_calib_coverage", None) is not None
+                       and getattr(self, "_calib_sampling_config", None) is not None)):
+            # Never select coarse on proxy-only evidence (unknown/corrupt packed payload / no _tensor).
+            # Non-destructive downgrade: keep the eligibility filter and mean tuner until settle.
             self._disable_auto_selection("RGB acceptance samples are unavailable")
             rgb_capable = False
             dual = False
@@ -2431,7 +2539,7 @@ class Render:
                 dual_switched = self._calibrate_dual(
                     deltas, accept_mean, accept_coarse,
                     patience_exhausted=bool(coverage is not None and coverage.fallback_allowed()))
-            else:
+            elif self.autoTuner is not None:
                 lr_delta = float(getattr(self.temporalReuse, "last_delta", 0.0) or 0.0)
                 accept = (accept_coarse if self._effective_reuse_statistic() == "coarse"
                           else accept_mean)
@@ -2448,7 +2556,9 @@ class Render:
             del history[:-max(1, depth)]
         self._hr_grid_prev = grid
         self._apply_auto_gate_choice()
-        if dual_switched:
+        mean_settled = (not dual and getattr(self, "_calib_coverage", None) is not None
+                        and (self.autoTuner is None or self.autoTuner.ready))
+        if dual_switched or mean_settled:
             self._release_auto_calibration()
         else:
             self._calib_resolve_patience_if_exhausted()
@@ -2496,6 +2606,7 @@ class Render:
         self.autoTuner = chosen_tuner
         self._auto_statistic_dual = False
         self._auto_dual_settled = True
+        self._auto_mode = "dual"
         self._log_calibration_sampling_summary(
             fallback=patience_exhausted,
             reason=("bounded patience reached with too few eligible samples"
@@ -2532,17 +2643,30 @@ class Render:
         return winner, shares
 
     def _disable_auto_selection(self, reason: str) -> None:
-        """Leave dual selection on the mean_abs path with one explicit log."""
+        """Non-destructive downgrade of dual 'auto' to mean_abs; keep the eligibility filter.
+
+        Coverage, sampling config, tuners/gates and cross-frame buffers stay alive until the
+        mean tuner settles and `_apply_auto_gate_choice` applies its choice; only then does
+        `_release_auto_calibration` tear them down.
+        """
+        # Downgrade once per calibration: the eligibility filter keeps feeding eligible
+        # no-RGB frames until the mean tuner settles, so repeated calls must not overwrite
+        # the first reason or emit a downgrade line for every frame.
+        if getattr(self, "_auto_mode", None) == "mean_abs_fallback":
+            return
         self._auto_statistic_dual = False
         self._auto_dual_settled = True
+        self._auto_mode = "mean_abs_fallback"
+        self._auto_fallback_reason = reason
+        self._auto_selected_statistic = "mean_abs"
         self._reuse_statistic_effective = "mean_abs"
         self.temporalReuse = self._calib_gates.get("mean_abs", self.temporalReuse)
         mean_tuner = self._calib_tuners.get("mean_abs")
         if mean_tuner is not None:
             mean_tuner.auto_settle = True
             self.autoTuner = mean_tuner
-        log(f"auto gate: statistic 'auto' disabled ({reason}); falling back to mean_abs")
-        self._release_auto_calibration()
+        log(f"auto gate: statistic 'auto' disabled ({reason}); falling back to mean_abs "
+            "with the eligibility filter still active")
 
     def _release_auto_calibration(self) -> None:
         """Drop the losing gate/tuner and all shared calibration buffers once the switch is done."""
@@ -2744,6 +2868,8 @@ class Render:
                     "selected_statistic": (getattr(auto, "selected_statistic", None)
                                            or getattr(self, "_auto_selected_statistic", None)),
                     "candidates": dict(getattr(self, "_auto_candidates", {})),
+                    "auto_mode": getattr(self, "_auto_mode", None),
+                    "auto_fallback_reason": getattr(self, "_auto_fallback_reason", None),
                 }
             ),
         }
