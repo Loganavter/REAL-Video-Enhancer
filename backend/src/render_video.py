@@ -159,6 +159,18 @@ def maybe_hot_reload_upscale(upscale_option, reload_upscale: bool) -> bool:
     return True
 
 
+def _reuse_statistic_policy(configured_stat: str, temporal_reuse_auto: bool):
+    """Resolve (configured statistic, auto flag) -> (dual_candidate_mode, initial effective statistic).
+
+    "auto" selects between mean_abs and coarse only when auto tuning is enabled; with
+    ``--no_temporal_reuse_auto`` it falls back to mean_abs and the configured threshold.
+    """
+    configured = str(configured_stat)
+    if configured == "auto":
+        return bool(temporal_reuse_auto), "mean_abs"
+    return False, configured
+
+
 class Render:
     """
     Subclass of FFmpegRender
@@ -304,6 +316,18 @@ class Render:
         # the probe runs BEFORE the gate object exists (setupUpscale precedes the gate block), so the
         # filter has to come from the configuration, not from the gate
         self.temporalReuseStatistic = temporal_reuse_statistic
+        # Effective statistic used by the probe, calibration, choice application and report. Equal
+        # to the configured statistic except in "auto" mode, where it is switched once at settle.
+        self._reuse_statistic_effective = ("mean_abs" if str(temporal_reuse_statistic) == "auto"
+                                           else str(temporal_reuse_statistic))
+        self._auto_statistic_dual = False
+        self._auto_dual_settled = False
+        self._auto_selected_statistic = None
+        self._auto_candidates = {}
+        self._calib_gates = {}
+        self._calib_tuners = {}
+        self._calib_shared = []
+        self._calib_settle_at = 0
         self.temporalReuseMaxChain = temporal_reuse_max_chain
         self.temporalReuseWarp = bool(temporal_reuse_warp)
         self.ffmpegPath = ffmpeg_path
@@ -722,11 +746,17 @@ class Render:
         # measurement was taken against an ungated render.
         if temporal_reuse and self.upscaleModel and not self.interpolateModel and self.backend in ("pytorch", "tensorrt"):
             from .utils.TemporalReuse import ReferenceFrameGate
+            configured_stat = str(temporal_reuse_statistic)
+            # "auto" starts on mean_abs and switches once at settle; every other configured
+            # statistic builds exactly the gate it always did. --no_temporal_reuse_auto with
+            # "auto" resolves straight to mean_abs.
+            want_auto_stat, gate_stat = _reuse_statistic_policy(configured_stat,
+                                                                temporal_reuse_auto)
             self.temporalReuse = ReferenceFrameGate(
                 threshold=temporal_reuse_threshold,
                 max_chain=temporal_reuse_max_chain,
                 pixel_veto=temporal_reuse_pixel_veto or None,
-                statistic=temporal_reuse_statistic,
+                statistic=gate_stat,
                 max_block_mean=temporal_reuse_max_block_mean,
             )
             if self.temporalReuseCorrection:
@@ -735,7 +765,7 @@ class Render:
                 log("Reference-frame reuse: the correction is ON (frequency split, recursive base, "
                     f"alpha {self.temporalCorrection.alpha:g} on flat static blocks)")
             log(f"Reference-frame reuse enabled (threshold {temporal_reuse_threshold}/255, "
-                f"statistic {temporal_reuse_statistic}, "
+                f"statistic {configured_stat}, "
                 f"max chain {temporal_reuse_max_chain}, pixel veto {temporal_reuse_pixel_veto})")
             self.autoTuner = None
             # The tuner works in LEVELS and writes its choice into `threshold`. With a share statistic
@@ -745,13 +775,54 @@ class Render:
             # instead of converting silently.
             # `coarse` is in the same unit as `mean_abs` (8-bit levels on a block grid), so the tuner's
             # write is legal there; `channel_max_share` is in percent and is the only ratio statistic.
-            if temporal_reuse_auto and str(temporal_reuse_statistic) not in ("mean_abs", "coarse"):
+            if temporal_reuse_auto and configured_stat not in ("mean_abs", "coarse", "auto"):
                 log(f"auto gate: DISABLED - it tunes a threshold in 8-bit levels and the gate is "
-                    f"measuring {temporal_reuse_statistic} (a share); writing one into the other "
+                    f"measuring {configured_stat} (a share); writing one into the other "
                     f"fails open. Pass --no_temporal_reuse_auto and a threshold in the statistic's "
                     f"own unit.")
                 temporal_reuse_auto = False
-            if temporal_reuse_auto:
+            if want_auto_stat and not temporal_reuse_auto:
+                log("auto gate: statistic 'auto' needs auto tuning to compare mean_abs and coarse; "
+                    "falling back to mean_abs with the configured threshold")
+            elif want_auto_stat:
+                from .utils.TemporalReuse import AutoGateTuner
+                best = getattr(self, "qualityPreset", "fast") == "best"
+                common = dict(
+                    seed=float(temporal_reuse_threshold),
+                    budget=2.0,
+                    fallback="off" if best else "strictest",
+                    chain_policy="certified" if best else "max",
+                    # Certify with the acceptance statistic each candidate is judged by, on the
+                    # same forced-render calibration frames. Both tuners share budget, clamp,
+                    # candidates, accept_bar and preset policy; auto_settle=False lets the driver
+                    # settle both at one shared frame index.
+                    certify_on="acceptance",
+                    auto_settle=False,
+                )
+                self._calib_gates = {
+                    "mean_abs": self.temporalReuse,
+                    "coarse": ReferenceFrameGate(
+                        threshold=temporal_reuse_threshold,
+                        max_chain=temporal_reuse_max_chain,
+                        pixel_veto=temporal_reuse_pixel_veto or None,
+                        statistic="coarse",
+                        max_block_mean=temporal_reuse_max_block_mean,
+                    ),
+                }
+                # The noise-floor guard stays on mean_abs (where it was calibrated) and off for
+                # coarse (its premise is the grain the low-pass removes); coarse filters trivial
+                # frames while mean_abs keeps the unfiltered population, as in the shipped wiring.
+                self._calib_tuners = {
+                    "mean_abs": AutoGateTuner(noise_floor_refuse=1.5, min_informative=None, **common),
+                    "coarse": AutoGateTuner(noise_floor_refuse=None, min_informative=2.0, **common),
+                }
+                self.autoTuner = self._calib_tuners["mean_abs"]
+                self._auto_statistic_dual = True
+                self._calib_settle_at = max(t.calibration_window
+                                            for t in self._calib_tuners.values())
+                log(f"auto gate: comparing mean_abs and coarse on the same forced-render calibration "
+                    f"frames (one settle after {self._calib_settle_at} shared frames, no extra model calls)")
+            elif temporal_reuse_auto:
                 from .utils.TemporalReuse import AutoGateTuner
                 # "best" asks the tuner to prove the error budget or refuse to reuse at all,
                 # and holds it to a tighter budget; "fast" accepts the least aggressive
@@ -782,15 +853,15 @@ class Render:
                     # film) would read as "grainy material" against a limit measured at the pixel
                     # scale, and refuse material the acceptance certifier bounds at the same scale the
                     # decision is taken at. The guard stays for mean_abs, where it was calibrated.
-                    noise_floor_refuse=(None if str(temporal_reuse_statistic) == "coarse" else 1.5),
+                    noise_floor_refuse=(None if configured_stat == "coarse" else 1.5),
                     # The coarse statistic decides on the drawing, so a frame that did not change at all says
                     # nothing about which threshold is right - and a film that opens on black used to spend its
                     # whole calibration there. 2.0 is the narrowest candidate: anything below it is reused whatever
                     # the tuner picks. The `mean_abs` path keeps the old, unfiltered sample: its noise-floor guard
                     # was calibrated on it.
-                    min_informative=(2.0 if str(temporal_reuse_statistic) == "coarse" else None),
+                    min_informative=(2.0 if configured_stat == "coarse" else None),
                 )
-                if str(temporal_reuse_statistic) == "coarse":
+                if configured_stat == "coarse":
                     log("auto gate: the noise-floor guard is off for the coarse statistic (its premise is "
                         "the grain the low-pass removes); the acceptance certifier still bounds the picture, "
                         "at the same scale as the decision")
@@ -1076,7 +1147,7 @@ class Render:
             # The pair filter must be the gate's own variable and threshold, or the probe certifies a
             # population the render never serves (it used mean(R,G,B) at 5.0 while the gate's tuner
             # clamps to (2.0, 4.0) in levels).
-            gate_stat = getattr(self, "temporalReuseStatistic", "mean_abs")
+            gate_stat = self._effective_reuse_statistic()
             result = probe(
                 self.inputFile,
                 model_path=self.upscaleModel,
@@ -1128,6 +1199,11 @@ class Render:
         if getattr(upscaler, "tile_upscaler", None) is not None:
             return False
         return int(getattr(upscaler, "tilesize", 0) or 0) == 0
+
+    def _effective_reuse_statistic(self) -> str:
+        """The statistic the live gate actually uses (configured until an auto switch at settle)."""
+        return str(getattr(self, "_reuse_statistic_effective",
+                           getattr(self, "temporalReuseStatistic", "mean_abs")))
 
     def _accept_lowpass(self, rgb8, sigma):
         """The acceptance statistic's own coarse scale: the same low-pass the gate's decision is taken at.
@@ -1247,13 +1323,16 @@ class Render:
         if getattr(self.temporalReuse, "last_scene_cut", False):
             history.clear()
         depth = int(getattr(self.temporalReuse, "max_chain", 0) or 0)
+        dual = self._auto_statistic_dual
+        coarse_gate = self._calib_gates.get("coarse") if dual else None
         # The acceptance statistic, on the same calibration frames and for free: the tuner has been
         # certifying a block-mean proxy (2 levels at depth 1, 12 deeper) while the pictures are
         # judged by "share of pixels more than 8 levels off in any RGB channel, worst frame of the
         # sample". Two instruments, so a rule that "proved" the error could still fail the bar -
         # which is exactly the class of mistake this whole investigation is about. Stride-2 RGB at
         # 8 bits is 6 MB per 4K frame and four of them fit in the gate's own budget.
-        accept = []
+        accept_mean = []
+        accept_coarse = []
         if not hasattr(self, "_accept_pixel"):
             self._accept_pixel = []
             self._accept_emitted = []
@@ -1269,13 +1348,16 @@ class Render:
         rgb8 = None
         if rgb_capable:
             rgb8 = (tensor[:, :, ::2, ::2].clamp(0.0, 1.0) * 255.0).round().to(torch.uint8)
-            coarse = str(getattr(self, "temporalReuseStatistic", "")) == "coarse"
+            # In dual mode both acceptance instruments are computed from the SAME shared artefacts;
+            # otherwise only the configured statistic's instrument runs, as before.
+            want_coarse = dual or self._effective_reuse_statistic() == "coarse"
             # At the coarse statistic the acceptance statistic is taken at the SAME scale as the decision.
             # Otherwise the certifier counts the scan's registration and the dust dots as damage - the very
             # difference the decision was built to ignore - and no threshold can ever pass: measured on the
             # denoised denoised film, a reuse the gate accepted at the coarse scale reads 1.5% of pixels at the
             # pixel scale of which 1.1% is dust dots, against a 0.1% bar.
-            sigma = (getattr(self.temporalReuse, "coarse_sigma", 3.0) * float(self.modelScale or 1)) / 2.0
+            coarse_src = coarse_gate if coarse_gate is not None else self.temporalReuse
+            sigma = (getattr(coarse_src, "coarse_sigma", 3.0) * float(self.modelScale or 1)) / 2.0 if want_coarse else 0.0
             # What a reuse at distance d actually EMITS, not what the stale frame costs: the cached output
             # moved by the translation the gate measured for that distance, plus the LR residual that the
             # corrector adds (upscaled the way it does it). Both halves matter and they are separable:
@@ -1286,7 +1368,8 @@ class Render:
             shifts = getattr(self, "_hr_shift_steps", None)
             if shifts is None:
                 shifts = self._hr_shift_steps = []
-            shift = tuple(getattr(self.temporalReuse, "last_shift_step", (0.0, 0.0)) or (0.0, 0.0))
+            shift_src = coarse_gate if coarse_gate is not None else self.temporalReuse
+            shift = tuple(getattr(shift_src, "last_shift_step", (0.0, 0.0)) or (0.0, 0.0))
             shifts.append((float(shift[0]), float(shift[1])))
             if len(shifts) > max(1, depth) + 1:
                 del shifts[:-(max(1, depth) + 1)]
@@ -1298,7 +1381,9 @@ class Render:
                 pixel_share = float((pixel_delta > 8).float().mean()) * 100.0
                 self._accept_pixel.append(pixel_share)
                 del self._accept_pixel[:-512]
-                if coarse:
+                accept_mean.append(pixel_share)
+                moved = None
+                if want_coarse:
                     accumulated = (sum(s[0] for s in shifts[-distance:]),
                                    sum(s[1] for s in shifts[-distance:]))
                     moved = self._accept_shift(past, accumulated[0] * to_grid, accumulated[1] * to_grid)
@@ -1312,28 +1397,39 @@ class Render:
                         moved = moved + residual * 255.0
                     delta = (self._accept_lowpass(rgb8, sigma).to(torch.int16)
                              - self._accept_lowpass(moved.clamp(0, 255), sigma).to(torch.int16)).abs().max(dim=1).values
-                else:
-                    delta = pixel_delta
-                accept.append(float((delta > 8).float().mean()) * 100.0)
-                if coarse and moved is not None:
+                    share_coarse = float((delta > 8).float().mean()) * 100.0
                     # the number the OLD bar would judge, on the emission rather than on the stale frame:
                     # dust dots plus whatever registration the warp left. Reported, never certified.
                     emitted = float(((moved - rgb8).abs().max(dim=1).values > 8).float().mean()) * 100.0
                     self._accept_emitted.append(emitted)
                     del self._accept_emitted[:-512]
+                else:
+                    share_coarse = pixel_share
+                accept_coarse.append(share_coarse)
+        elif dual:
+            # Never select coarse on proxy-only evidence (packed int8 payload / no _tensor).
+            self._disable_auto_selection("RGB acceptance samples are unavailable")
+            rgb_capable = False
+            dual = False
         elif not getattr(self, "_calib_rgb_skipped", False):
             log("auto gate: the output frame is a packed yuv420p payload, so the acceptance estimate (share of "
                 "pixels >8 levels in RGB) is not computed on it; the luma grids still certify the threshold")
             self._calib_rgb_skipped = True
+        dual_switched = False
         if history:
             # one delta per chain depth, so the tuner can certify "two frames deep" when
             # "four" is too stale rather than throwing the gate away
             deltas = [float(abs(grid - past).max().item())
                       for past in reversed(history[-max(depth, 1):])]
-            lr_delta = float(getattr(self.temporalReuse, "last_delta", 0.0) or 0.0)
-            self.autoTuner.add(lr_delta, deltas, accept)
+            if dual:
+                dual_switched = self._calibrate_dual(deltas, accept_mean, accept_coarse)
+            else:
+                lr_delta = float(getattr(self.temporalReuse, "last_delta", 0.0) or 0.0)
+                accept = (accept_coarse if self._effective_reuse_statistic() == "coarse"
+                          else accept_mean)
+                self.autoTuner.add(lr_delta, deltas, accept)
         if os.environ.get("RVE_CALIB_DEBUG") == "1":
-            log(f"calib: depth {depth}, hr frames {len(frames)}, accept {len(accept)}, "
+            log(f"calib: depth {depth}, hr frames {len(frames)}, accept {len(accept_mean)}, "
                 f"lr {float(getattr(self.temporalReuse, 'last_delta', 0.0) or 0.0):.2f}")
         if rgb8 is not None:
             frames.append(rgb8)
@@ -1344,6 +1440,87 @@ class Render:
             del history[:-max(1, depth)]
         self._hr_grid_prev = grid
         self._apply_auto_gate_choice()
+        if dual_switched:
+            self._release_auto_calibration()
+
+    def _calibrate_dual(self, deltas, accept_mean, accept_coarse) -> bool:
+        """Feed both candidates from one shared calibration frame; settle/switch once at the window."""
+        samples = {}
+        for stat, accept in (("mean_abs", accept_mean), ("coarse", accept_coarse)):
+            gate = self._calib_gates[stat]
+            tuner = self._calib_tuners[stat]
+            lr_delta = float(getattr(gate, "last_delta", 0.0) or 0.0)
+            reuse_allowed = not bool(getattr(gate, "last_guard_rejected", False))
+            tuner.add(lr_delta, deltas, accept, reuse_allowed=reuse_allowed)
+            samples[stat] = (lr_delta, reuse_allowed)
+        if all(samples[s][0] > 0 for s in samples) and deltas:
+            self._calib_shared.append(samples)
+        if len(self._calib_shared) < self._calib_settle_at:
+            return False
+        for tuner in self._calib_tuners.values():
+            tuner.settle()
+        winner, shares = self._select_auto_statistic()
+        self._auto_selected_statistic = winner
+        self._reuse_statistic_effective = winner
+        self.temporalReuse = self._calib_gates[winner]
+        chosen_tuner = self._calib_tuners[winner]
+        chosen_tuner.selected_statistic = winner
+        self.autoTuner = chosen_tuner
+        self._auto_statistic_dual = False
+        self._auto_dual_settled = True
+        log("auto gate: selected " + winner + " from the shared calibration population ("
+            + ", ".join(f"{stat}: chosen {self._auto_candidates[stat]['chosen_threshold']}, "
+                        f"guard-aware reuse {shares[stat] * 100:.1f}%"
+                        for stat in ("mean_abs", "coarse")) + ")")
+        return True
+
+    def _select_auto_statistic(self):
+        """Owner D1: neither certified -> best behavior; one certified -> it; both -> 5-point margin."""
+        mean_tuner = self._calib_tuners["mean_abs"]
+        coarse_tuner = self._calib_tuners["coarse"]
+        shares = {}
+        for stat, tuner in (("mean_abs", mean_tuner), ("coarse", coarse_tuner)):
+            summary = tuner.candidate_summary()
+            # The selection margin is measured on ONE shared frame index set, not on each tuner's
+            # own min_informative-filtered pairs.
+            allowed = [row[stat] for row in self._calib_shared]
+            share = (sum(1 for lr, ok in allowed if ok and tuner.chosen is not None
+                         and lr <= tuner.chosen) / len(allowed)) if allowed else 0.0
+            summary["shared_reuse_share"] = round(share, 4)
+            self._auto_candidates[stat] = summary
+            shares[stat] = share
+        if mean_tuner.chosen is None and coarse_tuner.chosen is None:
+            winner = "mean_abs"     # _apply_auto_gate_choice applies "best" (reuse OFF) / fast fallback
+        elif mean_tuner.chosen is None:
+            winner = "coarse"
+        elif coarse_tuner.chosen is None:
+            winner = "mean_abs"
+        else:
+            winner = "coarse" if shares["coarse"] - shares["mean_abs"] >= 0.05 else "mean_abs"
+        return winner, shares
+
+    def _disable_auto_selection(self, reason: str) -> None:
+        """Leave dual selection on the mean_abs path with one explicit log."""
+        self._auto_statistic_dual = False
+        self._auto_dual_settled = True
+        self._reuse_statistic_effective = "mean_abs"
+        self.temporalReuse = self._calib_gates.get("mean_abs", self.temporalReuse)
+        mean_tuner = self._calib_tuners.get("mean_abs")
+        if mean_tuner is not None:
+            mean_tuner.auto_settle = True
+            self.autoTuner = mean_tuner
+        log(f"auto gate: statistic 'auto' disabled ({reason}); falling back to mean_abs")
+        self._release_auto_calibration()
+
+    def _release_auto_calibration(self) -> None:
+        """Drop the losing gate/tuner and all shared calibration buffers once the switch is done."""
+        self._calib_gates = {}
+        self._calib_tuners = {}
+        self._calib_shared = []
+        for name in ("_hr_rgb8", "_hr_history", "_lr_hist", "_hr_shift_steps",
+                     "_accept_pixel", "_accept_emitted", "_accept_kernels"):
+            if hasattr(self, name):
+                delattr(self, name)
 
     def _apply_auto_gate_choice(self) -> None:
         """Apply the tuner's certification to the live gate, once it is ready.
@@ -1373,7 +1550,8 @@ class Render:
         log(tuner.stats())
         # Row (c) of rve-reuse-structural-gate: the pixel-scale number is reported as what it is - dust
         # dots and the scan's registration - beside the coarse one that decided. It is not a bar.
-        if self._accept_pixel and str(getattr(self, "temporalReuseStatistic", "")) == "coarse":
+        if (getattr(self, "_accept_pixel", None)
+                and self._effective_reuse_statistic() == "coarse"):
             stale = sorted(self._accept_pixel)
             total = len(stale)
             emitted = sorted(getattr(self, "_accept_emitted", []))
@@ -1502,6 +1680,8 @@ class Render:
                 "temporal_reuse_threshold": getattr(self, "temporalReuseThreshold", None),
                 "temporal_reuse_max_chain": getattr(self, "temporalReuseMaxChain", None),
                 "temporal_reuse_statistic": getattr(self, "temporalReuseStatistic", None),
+                "temporal_reuse_statistic_effective": getattr(
+                    self, "_reuse_statistic_effective", getattr(self, "temporalReuseStatistic", None)),
                 "temporal_reuse_warp": bool(getattr(self, "temporalReuseWarp", False)),
                 # the configured value is not what ran: the tuner overwrites the gate's threshold
                 "temporal_reuse_threshold_effective": getattr(gate, "threshold", None) if gate else None,
@@ -1519,11 +1699,17 @@ class Render:
                 "vetoes": gate.vetoes, "scene_cuts": gate.scene_cuts,
                 "registration_refusals": getattr(gate, "registration_refusals", None),
             },
-            "autotuner": None if auto is None else {
-                "chosen_threshold": getattr(auto, "chosen", None),
-                "chosen_chain": getattr(auto, "chosen_chain", None),
-                "stats": auto.stats() if hasattr(auto, "stats") else None,
-            },
+            "autotuner": (
+                None if auto is None and not getattr(self, "_auto_selected_statistic", None)
+                else {
+                    "chosen_threshold": getattr(auto, "chosen", None),
+                    "chosen_chain": getattr(auto, "chosen_chain", None),
+                    "stats": auto.stats() if auto is not None and hasattr(auto, "stats") else None,
+                    "selected_statistic": (getattr(auto, "selected_statistic", None)
+                                           or getattr(self, "_auto_selected_statistic", None)),
+                    "candidates": dict(getattr(self, "_auto_candidates", {})),
+                }
+            ),
         }
         # The run's SPEED over time, not its average: the Properties window paints this curve instead of the
         # phase averages (which now ride on the chart's tooltip). Omitted entirely for a run that stored no
@@ -1898,8 +2084,14 @@ class Render:
                         and self.temporalReuse.is_duplicate(frame_tensor)
                     )
                     if calibrating:
-                        # still advance the gate's own state so it has a reference afterwards
-                        self.temporalReuse.is_duplicate(frame_tensor)
+                        # still advance the gate's own state so it has a reference afterwards;
+                        # in "auto" both candidates consume the same frame_tensor once with
+                        # force_miss=True, so both references equal the last rendered frame
+                        if self._auto_statistic_dual:
+                            for gate in self._calib_gates.values():
+                                gate.is_duplicate(frame_tensor, force_miss=True)
+                        else:
+                            self.temporalReuse.is_duplicate(frame_tensor)
                     self._profile["gate"] += (_perf_counter() - _t_gate) * 1000.0
                     if reuse and self._lastRenderedFrame is not None:
                         # The gate only decides *whether*. What is emitted is the last rendered
@@ -1974,6 +2166,8 @@ class Render:
                                 log(f"auto gate: calibration failed ({_calib_exc}); keeping the configured "
                                     f"threshold for the rest of this render")
                                 self.autoTuner = None
+                                self._auto_statistic_dual = False
+                                self._release_auto_calibration()
                         self._profile["tuner"] = self._profile.get("tuner", 0.0) + (_perf_counter() - _t_opt) * 1000.0
                 
                 
