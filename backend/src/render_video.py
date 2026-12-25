@@ -2649,6 +2649,11 @@ class Render:
         mean tuner settles and `_apply_auto_gate_choice` applies its choice; only then does
         `_release_auto_calibration` tear them down.
         """
+        # Downgrade once per calibration: the eligibility filter keeps feeding eligible
+        # no-RGB frames until the mean tuner settles, so repeated calls must not overwrite
+        # the first reason or emit a downgrade line for every frame.
+        if getattr(self, "_auto_mode", None) == "mean_abs_fallback":
+            return
         self._auto_statistic_dual = False
         self._auto_dual_settled = True
         self._auto_mode = "mean_abs_fallback"

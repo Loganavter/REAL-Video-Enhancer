@@ -1698,6 +1698,77 @@ def test_w2_proxy_only_downgrade_keeps_eligibility_filter_and_settles_once(fake_
     assert report["autotuner"]["calibration_sampling"]["skipped_by_reason"].get("dark") == 1
 
 
+def test_w2_fix_repeated_no_rgb_eligible_frames_downgrade_once(fake_torch, capsys):
+    """Repeated eligible corrupt/no-RGB packed frames downgrade and log only once."""
+    video = _dual_stream_video(settle_at=16)
+    video.modelScale = 2
+    mean_tuner = video._calib_tuners["mean_abs"]
+    applies = []
+    orig_apply = video._apply_auto_gate_choice
+
+    def counted_apply():
+        if video.autoTuner is not None and video.autoTuner.ready:
+            applies.append(1)
+        return orig_apply()
+    video._apply_auto_gate_choice = counted_apply
+
+    for index in range(5):
+        # Brighter than _noir_y: the packed luma proxy path carries limited-range scaling.
+        y = np.clip(_noir_y(index) * 2.0, 0, 255)
+        video._calibrate_gate(_packed_hr_frame(y, corrupt=True))
+        assert video._auto_statistic_dual is False and video._auto_dual_settled
+        assert video._auto_mode == "mean_abs_fallback"
+        assert video._calib_coverage is not None and video._calib_sampling_config is not None
+        assert mean_tuner.auto_settle is True and not mean_tuner.ready
+        assert video._calib_packed_rgb_fallbacks == index + 1
+    assert video._calib_coverage.observed == 5 and video._calib_coverage.accepted == 5
+
+    # A later downgrade attempt (e.g. patience exhaustion naming a different reason)
+    # must keep the first reason and stay silent.
+    video._disable_auto_selection("later reason")
+    assert video._auto_fallback_reason == "RGB acceptance samples are unavailable"
+    err = capsys.readouterr().err
+    assert err.count("statistic 'auto' disabled") == 1
+    assert err.count("packed YUV calibration payload could not be decoded") == 1
+
+    # Eligible RGB frames settle/apply/release once, with no further downgrade log lines.
+    for index in range(25):
+        if getattr(video, "_calib_coverage", None) is None:
+            break
+        video.temporalReuse.last_delta = 1.0
+        video._calibrate_gate(_hr_frame(np.clip(_noir_y(index + 10) * 2.0, 0, 255)))
+    assert len(applies) == 1, "applied once at settle"
+    assert capsys.readouterr().err.count("statistic 'auto' disabled") == 0
+    assert mean_tuner.ready and video._auto_selected_statistic == "mean_abs"
+    assert video._effective_reuse_statistic() == "mean_abs"
+    assert getattr(video, "_calib_coverage", None) is None
+    assert not hasattr(video, "_calib_sampling_config")
+    _assert_buffers_cleared(video)
+    report = video._run_report()
+    assert report["settings"]["temporal_reuse_statistic"] == "auto"
+    assert report["settings"]["temporal_reuse_statistic_effective"] == "mean_abs"
+    assert report["autotuner"]["auto_mode"] == "mean_abs_fallback"
+    assert report["autotuner"]["auto_fallback_reason"] == "RGB acceptance samples are unavailable"
+    assert report["autotuner"]["calibration_sampling"]["observed"] >= 6
+
+    # Explicit statistic paths (no coverage/config) never enter the downgrade or emit its log.
+    explicit = _dual_stream_video(settle_at=16)
+    explicit.temporalReuseStatistic = "coarse"
+    explicit._reuse_statistic_effective = "coarse"
+    explicit._auto_statistic_dual = False
+    explicit.autoTuner = None
+    explicit.temporalReuse = SimpleNamespace(last_scene_cut=False, max_chain=1, coarse_sigma=3.0)
+    del explicit._calib_coverage
+    del explicit._calib_sampling_config
+    err = capsys.readouterr().err
+    explicit._calibrate_gate(_packed_hr_frame(_noir_y(0), corrupt=True))
+    explicit_err = capsys.readouterr().err
+    assert getattr(explicit, "_auto_mode", None) is None
+    assert getattr(explicit, "_auto_fallback_reason", None) is None
+    assert "statistic 'auto' disabled" not in explicit_err
+    assert "packed yuv420p payload" in explicit_err
+
+
 @pytest.mark.parametrize("quality_preset", ["best", "fast"])
 def test_w2_downgraded_patience_exhaustion_settles_and_releases(fake_torch, capsys, quality_preset):
     """No eligible samples at max_observed in downgraded mean mode applies best/fast policy."""
