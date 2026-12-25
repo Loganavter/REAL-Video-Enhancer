@@ -31,7 +31,8 @@ not a claim that the picture just reached the screen (review 2026-12-04, ยง4.2/ย
 widget's per-pass draw callback, independently of the line's dedupe (the renderer counts its own empty-pane pass,
 which has no draw callback).
 
-The lines go to the pane's OWN file - `preview-log.txt` next to the app's `log.txt` (or `RVE_PREVIEW_LOG_FILE`) -
+The lines go to the pane's OWN file - `preview-log.txt` in the service logs dir next to the app's `log.txt`
+(or `RVE_PREVIEW_LOG_FILE`) -
 one line per record, written as it is produced and flushed at the documented observation points: an action record,
 the per-second `stats`/`snapshot` aggregate, a verbosity level change, rotation/path change, and the explicit
 `flush()`/`close()` helpers. High-rate per-frame records (`draw`, `source frame`, `pair hand`, `arbitrate`) ride a
@@ -63,12 +64,14 @@ import time
 from collections.abc import Mapping
 from typing import Callable
 
+from ... import app_paths
+
 #: `RVE_PREVIEW_LOG`: 0 decisions only, 1 (the default, when unset) + a per-second aggregate, 2 + a line per frame.
 ENV_NAME = "RVE_PREVIEW_LOG"
 
-#: Where the lines go. Default: `preview-log.txt` beside the app's own `log.txt` (the process CWD, which is the app
-#: root for every entry point this tree has).
-FILE_ENV_NAME = "RVE_PREVIEW_LOG_FILE"
+#: Where the lines go: `<logs_dir>/preview-log.txt` by default, or `RVE_PREVIEW_LOG_FILE`.
+#: Both are resolved by `app_paths` (the only reader of the env override).
+FILE_ENV_NAME = app_paths.PREVIEW_LOG_FILE_ENV
 FILE_NAME = "preview-log.txt"
 
 #: How often the aggregate line may be written, seconds.
@@ -138,11 +141,8 @@ def set_clock(clock: Callable[[], float] | None) -> None:
 
 
 def log_path() -> str:
-    """The file the lines are appended to (``RVE_PREVIEW_LOG_FILE`` wins; default beside ``log.txt``)."""
-    import os
-
-    explicit = str(os.environ.get(FILE_ENV_NAME) or "").strip()
-    return explicit or os.path.join(os.getcwd(), FILE_NAME)
+    """The file the lines are appended to (``RVE_PREVIEW_LOG_FILE`` wins; default under the service logs dir)."""
+    return app_paths.preview_log_file()
 
 
 def _rotate_if_oversized(path: str, size: int | None = None) -> bool:
@@ -205,6 +205,7 @@ def _handle():
         try:
             from ...log_rotation import reset
 
+            app_paths.ensure_parent(path)
             reset(path)
         except Exception:
             pass                    # a read-only tree still gets a fresh attempt from the open below

@@ -12,7 +12,7 @@ A stray rectangle has exactly two possible origins, and they need opposite fixes
 * **Ctrl+Shift+R** repaints the whole window from scratch. If the rectangle disappears, it was a stale frame.
 * **Ctrl+Shift+H** hides the widget under the cursor (`QApplication.widgetAt`) and logs its chain. If the rectangle
   disappears with that widget hidden, it is inside that widget; if the rectangle stays, the painter is behind it.
-* **Ctrl+Shift+D** writes `layout-audit-<stamp>.txt` next to `log.txt`: every widget whose own rect clips the children it
+* **Ctrl+Shift+D** writes `layout-audit-<stamp>.txt` in the service logs dir beside `log.txt`: every widget whose own rect clips the children it
   lays out (with the overflow in px) and every stacked page whose size is not the stack's. That is the one answer the two
   keys above cannot give - "the rectangle IS painted, by a widget that lost 118 px of width".
 
@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 
+from ... import app_paths
 from PySide6.QtCore import QObject
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication, QWidget
@@ -67,19 +68,8 @@ def widget_chain(widget: QWidget | None) -> str:
     return " < ".join(parts) if parts else "(nothing under the cursor)"
 
 
-def _app_root() -> str:
-    """The directory of the running script (`REAL-Video-Enhancer.py`), i.e. where `log.txt` lives.
-
-    Not `os.getcwd()`: launched from a desktop entry or another terminal the reports would land somewhere nobody looks.
-    """
-    import sys
-
-    script = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else os.getcwd()
-    return os.path.dirname(script) or os.getcwd()
-
-
 def _log(window, message: str) -> None:
-    """Write into the app's own `log.txt` - that is the file a report is read from.
+    """Write into the app's own service log - that is the file a report is read from.
 
     It used to print to stdout, i.e. the terminal the app was launched from: the user pressed the keys, saw nothing in
     `log.txt`, and the whole diagnosis stalled on an output stream nobody was reading (2026-11-22).
@@ -93,9 +83,7 @@ def _log(window, message: str) -> None:
     except Exception:
         pass
     try:
-        import os as _os
-
-        with open(_os.path.join(_app_root(), "log.txt"), "a", encoding="utf-8") as handle:
+        with open(app_paths.ensure_parent(app_paths.log_file()), "a", encoding="utf-8") as handle:
             handle.write(line + "\n")
     except Exception:
         print(line, flush=True)
@@ -156,7 +144,7 @@ def install(window) -> QObject | None:
     def _audit() -> None:
         from . import layout_audit
 
-        path = layout_audit.write(window, _app_root())
+        path = layout_audit.write(window)
         with open(path, encoding="utf-8") as handle:      # copy the verdict into the log: one press, one answer
             for line in handle.read().splitlines()[:12]:
                 _log(window, f"audit: {line}")
@@ -165,7 +153,7 @@ def install(window) -> QObject | None:
     def _probe() -> None:
         from . import layout_audit
 
-        path = layout_audit.write_probe(window, _app_root())
+        path = layout_audit.write_probe(window)
         with open(path, encoding="utf-8") as handle:
             for line in handle.read().splitlines():
                 _log(window, f"probe: {line}")
