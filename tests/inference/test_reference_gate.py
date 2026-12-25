@@ -1020,7 +1020,9 @@ def test_coarse_register_index_cache_is_bit_exact_and_reused():
 
     rows_all, cols_all = gate._register_indices(ref.shape[-2], ref.shape[-1], corr.device)
     assert torch.equal(corr[0, 0][rows_all[iy]][:, cols_all[ix]].float(), expected_patch)
-    assert gate._register_indices(ref.shape[-2], ref.shape[-1], corr.device) is (rows_all, cols_all)
+    cached = gate._register_indices(ref.shape[-2], ref.shape[-1], corr.device)
+    assert cached[0] is rows_all and cached[1] is cols_all
+    assert cached is gate._register_indices_cache[(ref.shape[-2], ref.shape[-1], str(corr.device))]
     assert len(gate._register_indices_cache) == 1
     # All wrapped peaks (top/bottom/left/right edges included), not just the observed one.
     h, w = ref.shape[-2], ref.shape[-1]
