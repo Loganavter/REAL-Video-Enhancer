@@ -1592,9 +1592,21 @@ class Render:
             return None, "non_seekable_source"
         fps = float(getattr(self, "fps", 0.0) or 0.0)
         frame_count = int(getattr(self, "totalOutputFrames", 0) or 0)
+        if fps <= 0.0 or frame_count <= 0:
+            return None, "model_time_unavailable"
+        if frame_count / fps < _CALIB_PRESCAN_MIN_DURATION_S:
+            return None, "short_clip"
         model_s = self._calib_pre_scan_model_seconds_per_frame()
+        if model_s is None:
+            try:
+                model_s = self._measure_calibration_probe_model_seconds()
+                if model_s is not None:
+                    info["model_measure_call"] = True
+            except Exception as exc:
+                log(f"auto gate: pre-scan model-time measurement failed ({exc})")
+                model_s = None
         info["model_seconds_per_frame"] = model_s
-        if model_s is None or fps <= 0.0 or frame_count <= 0:
+        if model_s is None:
             return None, "model_time_unavailable"
         estimated_render_s = frame_count * model_s
         budget_s = min(_CALIB_PRESCAN_MAX_BUDGET_S,
@@ -1613,6 +1625,15 @@ class Render:
             )
         except ValueError as exc:
             return None, f"invalid_source_info: {exc}"
+        # A plan that cannot buy at least the calibration sample window is not worth running:
+        # fall back to streaming instead of spending a partial probe burst on too few frames.
+        min_probe_frames = min(_CALIB_PRESCAN_MAX_MODEL_FRAMES,
+                               max(5, int(getattr(self, "_calib_sampling_config", None).min_samples
+                                          if getattr(self, "_calib_sampling_config", None) is not None else 16)))
+        if plan.enabled and len(plan.bursts) * plan.burst_frames < min_probe_frames:
+            info["budget_s"] = plan.budget_s
+            info["model_seconds_per_frame"] = plan.model_seconds_per_frame
+            return None, "budget"
         self._calib_pre_scan_plan = plan
         info["burst_frames"] = plan.burst_frames
         info["budget_s"] = plan.budget_s
@@ -1632,9 +1653,13 @@ class Render:
                 "falling back to streaming calibration")
             return None
         valid = []
+        total_probe_frames = 0
         for burst in bursts:
             try:
                 indices = tuple(int(i) for i in burst["indices"])
+                total_probe_frames += len(indices)
+                if total_probe_frames > int(getattr(plan, "max_model_frames", 0) or 0):
+                    raise ValueError("extracted probe frames exceed plan.max_model_frames")
                 lr = list(burst["lr"])
                 hr = list(burst["hr"])
                 if (len(indices) < 2 or len(lr) != len(indices) or len(hr) != len(indices)
@@ -1648,6 +1673,86 @@ class Render:
                 return None
             valid.append({"indices": indices, "lr": lr, "hr": hr})
         return valid
+
+    def _decode_probe_frames(self, position_s, count):
+        """Independent ffmpeg decode of ``count`` frames from a probe position, same path args."""
+        if int(count) <= 0:
+            return []
+        from .io.ffmpeg_read import FFmpegRead
+        from .utils.frame import Frame
+        src = getattr(self, "readBuffer", None)
+        if src is None:
+            raise RuntimeError("no source reader for probe decode")
+        fps = float(getattr(self, "fps", 0.0) or 0.0)
+        if fps <= 0.0:
+            raise ValueError("fps unknown for probe decode")
+        try:
+            base_start = float(getattr(src, "start_time", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            base_start = 0.0
+        raw_end = getattr(src, "end_time", None)
+        try:
+            base_end = None if raw_end in (None, "") else float(raw_end)
+        except (TypeError, ValueError):
+            base_end = None
+        start = base_start + max(0.0, float(position_s))
+        end = start + (int(count) + 1.0) / fps + 0.25
+        if base_end is not None:
+            end = min(end, base_end)
+        reader = FFmpegRead(
+            inputFile=src.inputFile, width=src.width, height=src.height,
+            start_time=start, end_time=end, borderX=src.borderX, borderY=src.borderY,
+            hdr_mode=src.hdr_mode, high_bitdepth=src.high_bitdepth, backend=src.backend,
+            device=src.device, gpu_id=src.gpu_id, dtype=src.dtype,
+            color_space=src.color_space, color_primaries=src.color_primaries,
+            color_transfer=src.color_transfer, color_range=src.color_range,
+            input_pixel_format=src.input_pixel_format, ffmpeg_path=src.ffmpeg_path,
+            stamp_pts=src.stamp_pts,
+        )
+        frames = []
+        try:
+            for _ in range(int(count)):
+                chunk = reader.read_frame()
+                if chunk is None:
+                    break
+                frame = Frame(src.backend, src.width, src.height, src.device, src.gpu_id,
+                              src.hdr_mode, src.dtype, high_bitdepth=src.high_bitdepth)
+                frame.yuv10_input = bool(src.high_bitdepth and not src.hdr_mode)
+                frame.set_frame_bytes(chunk)
+                if getattr(src, "stamp_pts", False):
+                    frame.pts = reader._take_pts()
+                frames.append(frame)
+        finally:
+            try:
+                reader.close()
+            except Exception:
+                pass
+        if len(frames) != int(count):
+            raise RuntimeError(f"decoded {len(frames)} of {int(count)} probe frames at {position_s:.3f}s")
+        return frames
+
+    def _measure_calibration_probe_model_seconds(self):
+        """One cached-time model call on a decoded content frame, used only to price the plan."""
+        if getattr(self, "upscaleOption", None) is None:
+            return None
+        fps = float(getattr(self, "fps", 0.0) or 0.0)
+        total = int(getattr(self, "totalOutputFrames", 0) or 0)
+        if fps <= 0.0 or total <= 0:
+            return None
+        pos = max(0.0, (total * 0.5) / fps)
+        frames = self._decode_probe_frames(pos, 1)
+        t0 = _perf_counter()
+        out = self.upscaleOption(frames[0])
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+        except Exception:
+            pass
+        dt = _perf_counter() - t0
+        if out is None or not (0.0 < dt < 10.0):
+            return None
+        return dt
 
     def _extract_calibration_probe_bursts(self, plan):
         """Seam for LR+HR burst extraction; returns ``None`` when unsupported or on error.
@@ -1665,9 +1770,25 @@ class Render:
         """
         extractor = getattr(self, "_calib_probe_extractor", None)
         if extractor is None:
-            log("auto gate: calibration pre-scan skipped (no seekable LR/HR probe extractor "
-                "wired for this backend); streaming calibration remains active")
-            return None
+            def extractor(p):
+                out = []
+                fps = float(getattr(self, "fps", 0.0) or 0.0)
+                if fps <= 0.0:
+                    raise ValueError("fps unavailable")
+                for indices in p.bursts:
+                    if not indices:
+                        continue
+                    frames = self._decode_probe_frames(float(indices[0]) / fps, len(indices))
+                    lr_list, hr_list = [], []
+                    for frame in frames:
+                        lr_tensor = frame.get_frame_tensor()
+                        hr_frame = self.upscaleOption(frame)
+                        if hr_frame is None:
+                            raise RuntimeError("probe model call returned no output")
+                        lr_list.append(lr_tensor)
+                        hr_list.append(hr_frame)
+                    out.append({"indices": tuple(indices), "lr": lr_list, "hr": hr_list})
+                return out
         try:
             bursts = extractor(plan)
         except Exception as exc:
@@ -1709,6 +1830,62 @@ class Render:
         self.autoTuner = self._calib_tuners["mean_abs"]
         self._calib_shared = []
 
+    def _collect_extra_wide_lr_rows(self, plan, target_rows=32):
+        """No-model LR-only sweep over extra content positions for a wider D1 population."""
+        fps = float(getattr(self, "fps", 0.0) or 0.0)
+        total = int(getattr(self, "totalOutputFrames", 0) or 0)
+        if fps <= 0.0 or total <= 0:
+            return
+        rows = getattr(self, "_calib_lr_share_rows", None)
+        if rows is None:
+            rows = self._calib_lr_share_rows = []
+        needed = int(target_rows) - len(rows)
+        if needed <= 0:
+            return
+        gates = getattr(self, "_calib_gates", {})
+        if "mean_abs" not in gates or "coarse" not in gates:
+            return
+        from .utils.TemporalReuse import ReferenceFrameGate
+
+        def clone_gate(proto):
+            return ReferenceFrameGate(
+                threshold=float(getattr(proto, "threshold", 5.0)),
+                max_chain=int(getattr(proto, "max_chain", 4) or 4),
+                pixel_veto=getattr(proto, "pixel_veto", None),
+                statistic=str(getattr(proto, "statistic", "mean_abs")),
+                max_block_mean=getattr(proto, "max_block_mean", None),
+                max_reuse_shift=getattr(proto, "max_reuse_shift", None),
+                max_residual_share=getattr(proto, "max_residual_share", None),
+            )
+
+        mean_gate = clone_gate(gates["mean_abs"])
+        coarse_gate = clone_gate(gates["coarse"])
+        duration = total / fps
+        bursts_needed = max(1, min(8, (needed + 1) // 2))
+        for index in range(bursts_needed):
+            if len(rows) >= target_rows:
+                break
+            position = duration * (0.08 + 0.84 * (index + 0.5) / bursts_needed)
+            try:
+                frames = self._decode_probe_frames(position, 3)
+            except Exception as exc:
+                log(f"auto gate: LR-only probe sweep failed at {position:.2f}s ({exc})")
+                break
+            mean_gate.reset()
+            coarse_gate.reset()
+            for frame in frames:
+                lr_tensor = frame.get_frame_tensor()
+                mean_gate.is_duplicate(lr_tensor, force_miss=True)
+                coarse_gate.is_duplicate(lr_tensor, force_miss=True)
+                mean_d = float(getattr(mean_gate, "last_delta", 0.0) or 0.0)
+                coarse_d = float(getattr(coarse_gate, "last_delta", 0.0) or 0.0)
+                if (math.isfinite(mean_d) and math.isfinite(coarse_d)
+                        and mean_d > 0.0 and coarse_d > 0.0):
+                    rows.append((mean_d,
+                                 not bool(getattr(mean_gate, "last_guard_rejected", False)),
+                                 coarse_d,
+                                 not bool(getattr(coarse_gate, "last_guard_rejected", False))))
+
     def _certify_pre_scan_probes(self, bursts, plan, info):
         """Shared HR burst certification of both candidates, then one settle/switch."""
         config = getattr(self, "_calib_sampling_config", None)
@@ -1744,7 +1921,11 @@ class Render:
                         self._collect_prescan_lr_row()
                     if not self._calib_rgb_acceptance_available and getattr(self, "_hr_rgb8", None):
                         self._calib_rgb_acceptance_available = True
-            info["model_frames_used"] = info["probe_frames"]
+            try:
+                self._collect_extra_wide_lr_rows(plan)
+            except Exception as exc:
+                log(f"auto gate: extra LR-only D1 sweep failed ({exc}); using shared probe rows")
+            info["model_frames_used"] = info["probe_frames"] + (1 if info.get("model_measure_call") else 0)
             if not getattr(self, "_auto_statistic_dual", False):
                 return False, "RGB acceptance samples are unavailable"
             coverage = self._calib_coverage
@@ -1783,6 +1964,10 @@ class Render:
             info["model_seconds_per_frame"] = plan.model_seconds_per_frame
         if getattr(self, "_auto_statistic_dual", False) and info.get("probe_frames", 0) > 0:
             self._reset_pre_scan_tuners()
+            for gate in getattr(self, "_calib_gates", {}).values():
+                if hasattr(gate, "reset"):
+                    gate.reset()
+            self._calib_reset_histories()
             config = getattr(self, "_calib_sampling_config", None)
             if config is not None:
                 from .utils.CalibrationSampling import CalibrationCoverage
