@@ -51,7 +51,7 @@ in this change* (the gate test below re-counts from the tree on every run).
 | layout | page and pane geometry pins across scale factors | `pytest tests -m layout -q` | 15 |
 | splitter | splitter geometry, gestures and profiling | `pytest tests -m splitter -q` | 6 |
 | gate | gate scripts, audits and their self-test | `pytest tests -m gate -q` | 10 |
-| contracts | static source invariants and structural pins | `pytest tests -m contracts -q` | 5 |
+| contracts | static source invariants and structural pins | `pytest tests -m contracts -q` | 6 |
 | inference | torch/ncnn models, int8, reuse and frame math | `pytest tests -m inference -q` | 20 |
 | deck | pipeline deck, stage cards and tiles | `pytest tests -m deck -q` | 6 |
 | assets | shipped binary assets and their licenses | `pytest tests -m assets -q` | 2 |

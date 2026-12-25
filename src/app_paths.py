@@ -10,6 +10,13 @@ CALL time, so a test can isolate a whole session by pointing `XDG_CACHE_HOME` at
 Pure stdlib on purpose: `src/Util.py`, the preview transport, the terminal writer and the
 devtools modules all use it, and none of them may pull Qt or torch in just to find a path.
 This is the only module that builds service/cache paths or reads the service env overrides.
+
+W3 backend wiring: `src/ui/render/render_command.py` resolves the four backend service paths
+here and passes them on `--gpu_profile_path`, `--ffmpeg_log_file`, `--mpv_log_file` and
+`--int8_calib_cache`. The backend never imports this module and never constructs a cache root:
+an empty `int8_calib_dir()` (i.e. `RVE_INT8_CALIB_CACHE=0`/`off`) is passed as `0`, and an
+unset/empty `RVE_INT8_CALIB_CACHE` is resolved here to `<cache>/int8-calib` before it reaches
+the backend.
 """
 
 from __future__ import annotations
@@ -96,12 +103,19 @@ def fault_stack_dir() -> str:
 
 
 def ffmpeg_log_file() -> str:
-    """FFmpeg stderr/stdout capture (`ffmpeg_log.txt` in the old app root), under `logs/`."""
+    """FFmpeg stderr/stdout capture (`ffmpeg_log.txt` in the old app root), under `logs/`.
+
+    Passed to the backend on `--ffmpeg_log_file`; no explicit env override, so `RVE_CACHE_ROOT`
+    (or `XDG_CACHE_HOME`) is the only switch for the default.
+    """
     return os.path.join(logs_dir(), "ffmpeg_log.txt")
 
 
 def mpv_log_file() -> str:
-    """mpv output log (`mpv_log.txt` in the old app root), under `logs/`."""
+    """mpv output log (`mpv_log.txt` in the old app root), under `logs/`.
+
+    Passed to the backend on `--mpv_log_file`; `MPVOutput` no longer writes a cwd-relative file.
+    """
     return os.path.join(logs_dir(), "mpv_log.txt")
 
 
@@ -121,15 +135,21 @@ def engine_build_times_file() -> str:
 
 
 def gpu_profile_file() -> str:
-    """Per-GPU measured profile, under `<state>/`."""
+    """Per-GPU measured profile, under `<state>/` (passed on `--gpu_profile_path`).
+
+    A legacy `gpu-profile.json` in the app root is read as a fallback when this file is absent,
+    but never written or deleted.
+    """
     return os.path.join(state_dir(), "gpu-profile.json")
 
 
 def int8_calib_dir() -> str:
     """int8 calibration cache dir, or `""` when `RVE_INT8_CALIB_CACHE` disables caching (0/off).
 
-    Mirrors `backend/src/pytorch/compact/int8_body.py`: an explicit path wins, `"0"`/`"off"` turns the
-    cache off, and otherwise the cache lives under the service root's `<cache>/int8-calib`.
+    An explicit path wins, `"0"`/`"off"` turns the cache off, and an unset/empty value resolves to
+    the service root's `<cache>/int8-calib`. The frontend passes the resolved value on
+    `--int8_calib_cache` (`""` becomes `0`), so `backend/src/pytorch/compact/int8_body.py` only
+    sees an explicit path or a disable token and never builds a cache root of its own.
     """
     override = _env(INT8_CALIB_ENV)
     if override.lower() in ("0", "off"):

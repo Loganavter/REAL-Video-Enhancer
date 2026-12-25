@@ -33,6 +33,7 @@ from .utils.encoders import EncoderSettings
 from .utils.scene_detect import SceneDetect
 from .utils.util import log, resize_frame_bytes, guard_render_thread, process_uptime
 from .utils.LogPolicy import JobPhases, ProgressLimiter, LEVEL_DEBUG
+from .pytorch.gpu_profile import DEFAULT_FILENAME as GPU_PROFILE_FILENAME
 from .pytorch.preflight import normalize_mode as normalize_preflight
 from .utils.FpsSeries import fps_series, next_sample_frame, sample_stride
 from .utils.border_detect import BorderDetect, cache_location
@@ -321,6 +322,12 @@ class Render:
         pytorch_gpu_id: int = 0,
         ncnn_gpu_id: int = 0,
         cwd: str = os.getcwd(),
+        # W3 service paths: the frontend passes the resolved `src/app_paths.py` values on
+        # --gpu_profile_path/--ffmpeg_log_file/--mpv_log_file. None keeps the legacy `<cwd>`
+        # fallback for direct library callers; no cache root is constructed in the backend.
+        gpu_profile_path: str | os.PathLike | None = None,
+        ffmpeg_log_file: str | os.PathLike | None = None,
+        mpv_log_file: str | os.PathLike | None = None,
         # model settings
         upscaleModel=None,
         interpolateModel=None,
@@ -556,7 +563,13 @@ class Render:
             cwd = os.getcwd()
             log("No Working Directory specified, using current directory: " + cwd)
         self.cwd = cwd
-        self.gpu_profile_path = os.path.join(cwd, "gpu-profile.json")
+        self.gpu_profile_path = (os.fspath(gpu_profile_path) if gpu_profile_path
+                                 else os.path.join(cwd, GPU_PROFILE_FILENAME))
+        self._ffmpeg_log_file = os.fspath(ffmpeg_log_file) if ffmpeg_log_file else None
+        self._mpv_log_file = os.fspath(mpv_log_file) if mpv_log_file else None
+        for _service_path in (self.gpu_profile_path, self._ffmpeg_log_file, self._mpv_log_file):
+            if _service_path:
+                os.makedirs(os.path.dirname(os.path.abspath(_service_path)), exist_ok=True)
         _t_probe = _perf_counter()
         videoInfo = OpenCVInfo(input_file=inputFile, start_time=start_time, end_time=end_time, ffmpeg_path=ffmpeg_path)
         if not videoInfo.is_valid_video:
@@ -811,7 +824,7 @@ class Render:
             high_bitdepth=high_bitdepth,
             pipe_input_pixel_format=getattr(self, "pipePixelFormat", "yuv420p10le"),
             ffmpeg_path=ffmpeg_path,
-            ffmpeg_log_file=os.path.join(cwd, "ffmpeg_log.txt"),
+            **({"ffmpeg_log_file": self._ffmpeg_log_file} if self._ffmpeg_log_file else {}),
             preview=preview_render,
         )
         log(f"phase: writer/encoder init {(_perf_counter() - _t_writer) * 1000.0:.0f} ms")
@@ -1114,7 +1127,8 @@ class Render:
             f"{process_uptime():.2f} s since process start (Util import)")
 
         if output_to_mpv:
-            MPVOut = MPVOutput(self.writeBuffer, width=self.width*self.upscaleTimes, height=self.height*self.upscaleTimes,fps=self.fps*self.interpolateFactor, outputFrameChunkSize=self.outputFrameChunkSize)
+            MPVOut = MPVOutput(self.writeBuffer, width=self.width*self.upscaleTimes, height=self.height*self.upscaleTimes,fps=self.fps*self.interpolateFactor, outputFrameChunkSize=self.outputFrameChunkSize,
+                               log_file=self._mpv_log_file)
             MPVoutThread = Thread(target=MPVOut.write_out_frames)
             MPVoutThread.start()
 
@@ -3702,6 +3716,21 @@ class Render:
         print(profiler.output_text(unicode=True, color=True))
         """
 
+    def _gpu_profile_read_path(self) -> str | None:
+        """Read path for the gpu profile: the contract file, or the legacy root file as a read-only fallback.
+
+        W3 writes only to `gpu_profile_path` (the `<state>/gpu-profile.json` the frontend passed);
+        an existing `gpu-profile.json` beside settings is still consulted when the new file is absent,
+        with no migration or deletion of the old file.
+        """
+        path = getattr(self, "gpu_profile_path", None)
+        if path and os.path.isfile(path):
+            return path
+        legacy = os.path.join(self.cwd, GPU_PROFILE_FILENAME)
+        if path and os.path.abspath(path) != os.path.abspath(legacy) and os.path.isfile(legacy):
+            return legacy
+        return path
+
     def _record_gpu_profile(self) -> None:
         """Record this render's real build/runtime measurements locally; never fails the render."""
         if getattr(self, "backend", None) != "tensorrt":
@@ -3857,7 +3886,7 @@ class Render:
                 + int(getattr(self, "preflight_extra_frames", 0) or 0)
             ),
             trt_flavor=getattr(self, "trt_flavor", None),
-            profile_path=getattr(self, "gpu_profile_path", None),
+            profile_path=self._gpu_profile_read_path(),
         )
     
     def upscaleNCNNObject(self, scale=None, modelPath=None):
@@ -4085,7 +4114,7 @@ class Render:
                     + int(getattr(self, "preflight_extra_frames", 0) or 0)
                 ),
                 trt_flavor=getattr(self, "trt_flavor", None),
-                profile_path=getattr(self, "gpu_profile_path", None),
+                profile_path=self._gpu_profile_read_path(),
             )
 
 

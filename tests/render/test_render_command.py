@@ -7,7 +7,9 @@ the source at commit eb966ae1 (`git show HEAD:src/ui/tabs/ProcessTab.py`, the `b
 options, fixed paths and a fixed settings mapping. They were not produced by the new module - a golden computed by the
 code under test proves nothing. One deliberate divergence from that capture: the run report and the source-PTS
 sidecar moved to the service reports folder (2026-12-14), so their expected values come from `sidecar_paths` and
-the command gained the `--srcpts` flag beside `--report`.
+the command gained the `--srcpts` flag beside `--report`. W3 appends four service-path flags from `src.app_paths`
+(`--gpu_profile_path`, `--ffmpeg_log_file`, `--mpv_log_file`, `--int8_calib_cache`) so the backend never writes
+service files beside settings.txt.
 
 No Qt and no display: `RenderOptions` is the real dataclass (`src/ui/render/RenderQueue.py` imports Qt only for typing), the
 paths are a `RenderPaths` and the settings are a mapping with the two attributes the builder reads.
@@ -24,6 +26,7 @@ import pytest
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
 # `src.*` or `backend.src.*` does not build its own path any more.
 
+from src import app_paths
 from src.sidecar_paths import report_path_for_output, srcpts_path_for_output
 from src.ui.render.RenderQueue import RenderOptions
 from src.ui.render.render_command import (
@@ -81,6 +84,16 @@ def options(**overrides):
     return RenderOptions(**base)
 
 
+def _service_flags():
+    """W3: the four service-path flags appended to every command, resolved at call time."""
+    return [
+        '--gpu_profile_path', app_paths.gpu_profile_file(),
+        '--ffmpeg_log_file', app_paths.ffmpeg_log_file(),
+        '--mpv_log_file', app_paths.mpv_log_file(),
+        '--int8_calib_cache', app_paths.int8_calib_dir() or '0',
+    ]
+
+
 MINIMAL = ['/opt/rve/python/bin/python',
  '-W',
  'ignore',
@@ -118,7 +131,7 @@ MINIMAL = ['/opt/rve/python/bin/python',
  '--scene_detect_method',
  'sudo_scene_detect',
  '--scene_detect_threshold',
- '3.5']
+ '3.5'] + _service_flags()
 
 EVERYTHING = ['/opt/rve/python/bin/python',
  '-W',
@@ -184,7 +197,7 @@ EVERYTHING = ['/opt/rve/python/bin/python',
  '--benchmark',
  '--UHD_mode',
  '--overwrite',
- '--hdr_mode']
+ '--hdr_mode'] + _service_flags()
 
 SETTINGS_BYTES = ('precision,auto\n'
  'tensorrt_optimization_level,5\n'
@@ -396,7 +409,7 @@ CHANNEL_MINIMAL = ['/opt/rve/python/bin/python',
  '--scene_detect_method',
  'sudo_scene_detect',
  '--scene_detect_threshold',
- '3.5']
+ '3.5'] + _service_flags()
 
 
 def _runtime_when(**overrides):

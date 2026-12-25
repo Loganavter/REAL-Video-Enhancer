@@ -8,7 +8,9 @@ from ..utils.util import subprocess_popen_without_terminal
 
 
 class MPVOutput:
-    def __init__(self, FFMpegWrite: FFmpegWrite, width, height,fps, outputFrameChunkSize):
+    def __init__(self, FFMpegWrite: FFmpegWrite, width, height,fps, outputFrameChunkSize,
+                 log_file: str | os.PathLike | None = None):
+        """`log_file` is the resolved `<logs>/mpv_log.txt` passed by Render; default discards output."""
         self.proc = None
         self.startTime = time.time()
         self.FFMPegWrite = FFMpegWrite
@@ -16,6 +18,7 @@ class MPVOutput:
         self.width = width
         self.height = height
         self.fps = fps
+        self.log_file = os.fspath(log_file) if log_file is not None else os.devnull
 
 
     def command(self):
@@ -35,7 +38,10 @@ class MPVOutput:
         return command
 
     def write_out_frames(self):
-        with open('mpv_log.txt', "w") as f:
+        parent = os.path.dirname(os.path.abspath(self.log_file))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(self.log_file, "w") as f:
             while not self.FFMPegWrite.writeProcess:
                 time.sleep(1)
             self.proc = subprocess_popen_without_terminal(

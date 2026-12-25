@@ -578,6 +578,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_render_row_geometry.py": "layout",
     "test_render_status_truth.py": "render",
     "test_renderer_mvp_none_guard.py": "contracts",
+    "test_service_paths_contract.py": "contracts",
     "test_ribbon_reflow.py": "deck",
     "test_ribbon_stage_actions.py": "deck",
     "test_run_card_lifecycle.py": "queue",

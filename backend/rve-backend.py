@@ -359,7 +359,11 @@ class HandleApplication:
     def renderVideo(self):
         
         from src.render_video import Render
-        
+
+        # W3: `--int8_calib_cache` carries the frontend's resolved app_paths.int8_calib_dir()
+        # (or "0"/"off" when disabled); int8_body reads RVE_INT8_CALIB_CACHE in this process.
+        if getattr(self.args, "int8_calib_cache", None) is not None:
+            os.environ["RVE_INT8_CALIB_CACHE"] = self.args.int8_calib_cache
 
         Render(
             # model settings
@@ -378,6 +382,10 @@ class HandleApplication:
             pytorch_gpu_id=self.args.pytorch_gpu_id,
             ncnn_gpu_id=self.args.ncnn_gpu_id,
             cwd=self.args.cwd,
+            # W3 service paths, resolved by src/app_paths.py on the frontend side
+            gpu_profile_path=self.args.gpu_profile_path,
+            ffmpeg_log_file=self.args.ffmpeg_log_file,
+            mpv_log_file=self.args.mpv_log_file,
             # ffmpeg settings
             ffmpeg_path = self.ffmpeg_path,
             start_time=self.args.start_time,
@@ -1009,6 +1017,34 @@ class HandleApplication:
         parser.add_argument(
             "--cwd",
             help="current working directory for the app",
+            type=str,
+            default=None,
+        )
+        # W3 service paths: resolved by src/app_paths.py in the frontend and passed explicitly so the
+        # backend never builds a service/cache root or writes service files beside settings.txt.
+        parser.add_argument(
+            "--gpu_profile_path",
+            help="Resolved GPU profile path from src.app_paths.gpu_profile_file(); an existing profile "
+                 "file in --cwd is still read as a fallback.",
+            type=str,
+            default=None,
+        )
+        parser.add_argument(
+            "--ffmpeg_log_file",
+            help="Resolved FFmpeg stderr/stdout log path from src.app_paths.ffmpeg_log_file().",
+            type=str,
+            default=None,
+        )
+        parser.add_argument(
+            "--mpv_log_file",
+            help="Resolved mpv output log path from src.app_paths.mpv_log_file().",
+            type=str,
+            default=None,
+        )
+        parser.add_argument(
+            "--int8_calib_cache",
+            help="Resolved int8 calibration cache dir from src.app_paths.int8_calib_dir(), or '0'/'off' "
+                 "to disable caching; sets RVE_INT8_CALIB_CACHE for this backend process.",
             type=str,
             default=None,
         )
