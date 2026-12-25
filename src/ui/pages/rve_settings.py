@@ -108,6 +108,20 @@ class RveSettingsPage:
         self.pixel_format_depth_warning.setObjectName(u"pixel_format_depth_warning")
         self.pixelFormatDepthWarningLayout.addWidget(self.pixel_format_depth_warning)
         self.verticalLayout_20.addLayout(self.pixelFormatDepthWarningLayout)
+        # Show/hide the temporal reuse mode selector on the upscale card. A layout, not a wrapper
+        # QWidget, matching the pixel-format row above (the page's bare-wrapper count is pinned).
+        self.showReuseSelectorLayout = QHBoxLayout()
+        scale_layout(self.showReuseSelectorLayout, spacing=10)
+        scale_layout(self.showReuseSelectorLayout, margins=(0, 0, 0, 0))
+        self.showReuseSelectorLabel = Text(parent=self.GUIOptionsContainer)
+        self.showReuseSelectorLabel.setObjectName(u"showReuseSelectorLabel")
+        apply(self.showReuseSelectorLabel, BODY_PT)
+        self.showReuseSelectorLayout.addWidget(self.showReuseSelectorLabel)
+        self.showReuseSelectorLayout.addStretch(1)
+        self.show_reuse_selector = _row_checkbox(self.GUIOptionsContainer)
+        self.show_reuse_selector.setObjectName(u"show_reuse_selector")
+        self.showReuseSelectorLayout.addWidget(self.show_reuse_selector)
+        self.verticalLayout_20.addLayout(self.showReuseSelectorLayout)
         # The interface language. A layout, not a wrapper QWidget: the row is a line of content, and the page already
         # has the column that stacks it (`test_toolkit_native.py` counts bare wrappers on purpose).
         self.languageLayout = QHBoxLayout()
@@ -237,6 +251,7 @@ class RveSettingsPage:
         self.verticalLayout_23.addWidget(self.GUIOptionsContainer)
         self._handles = AppSettingsHandles(
             preview_enabled=self.preview_enabled,
+            show_reuse_selector=self.show_reuse_selector,
             discord_rich_presence=self.discord_rich_presence,
             pixel_format_depth_warning=self.pixel_format_depth_warning,
             language=self.language,
@@ -256,6 +271,9 @@ class RveSettingsPage:
         self.pixelFormatDepthWarningLabel.setText(QCoreApplication.translate(
             "MainWindow", u"Warn If Pixel Depth Is Below Source", None))
         self.pixel_format_depth_warning.setText("")
+        self.showReuseSelectorLabel.setText(QCoreApplication.translate(
+            "MainWindow", u"Show Reuse Selector", None))
+        self.show_reuse_selector.setText("")
         self.languageLabel.setText(QCoreApplication.translate("MainWindow", u"Language", None))
         self.fontFamilyLabel.setText(QCoreApplication.translate("MainWindow", u"Font Family", None))
         self.uiScaleLabel.setText(QCoreApplication.translate("MainWindow", u"Interface Scale", None))
