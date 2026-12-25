@@ -4,6 +4,7 @@ try:
 except Exception:
     PLATFORM = 'win32'
     def log(msg): print(msg)
+import os
 import subprocess
 import re
 
@@ -235,6 +236,38 @@ def host_gpu_vendors() -> set[str]:
     return set()
 
 
+def _runtime_probe_env():
+    """Environment for probes run by the legacy Python executable.
+
+    The backend render receives ``--runtime-channel`` and activates the manifest runtime
+    root itself, so torch/triton live under ``runtimes/<channel>/`` rather than in the
+    embedded interpreter's site-packages. Probes started by the UI have no such flag; put
+    every installed runtime root (a directory with ``runtime.json``) on PYTHONPATH so the
+    availability check sees the same packages the backend will import at render time.
+    """
+    env = os.environ.copy()
+    try:
+        from ... import constants
+        root = getattr(constants, "CWD", None) or os.getcwd()
+    except Exception:
+        root = os.getcwd()
+    roots = []
+    runtimes = os.path.join(str(root), "runtimes")
+    try:
+        for name in sorted(os.listdir(runtimes)):
+            path = os.path.join(runtimes, name)
+            if os.path.islink(path) or not os.path.isdir(path):
+                continue
+            if os.path.isfile(os.path.join(path, "runtime.json")):
+                roots.append(path)
+    except OSError:
+        pass
+    if roots:
+        existing = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = os.pathsep.join(roots + ([existing] if existing else []))
+    return env
+
+
 def compute_capability():
     """(major, minor) of the first CUDA GPU, or None when it cannot be determined without a full torch import."""
     try:
@@ -250,7 +283,7 @@ def compute_capability():
         from ...constants import PYTHON_EXECUTABLE_PATH
         result = subprocess.run(
             [PYTHON_EXECUTABLE_PATH, "-c", "import torch;print(*torch.cuda.get_device_capability(0))"],
-            capture_output=True, text=True, timeout=40,
+            capture_output=True, text=True, timeout=40, env=_runtime_probe_env(),
         )
         if result.returncode == 0 and result.stdout.strip():
             major, minor = result.stdout.split()[:2]
@@ -284,7 +317,7 @@ def triton_available():
         from ...constants import PYTHON_EXECUTABLE_PATH
         result = subprocess.run(
             [PYTHON_EXECUTABLE_PATH, "-c", "import triton, triton.language"],
-            capture_output=True, text=True, timeout=40,
+            capture_output=True, text=True, timeout=40, env=_runtime_probe_env(),
         )
         return result.returncode == 0
     except Exception:

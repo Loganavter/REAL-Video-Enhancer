@@ -179,6 +179,68 @@ _CALIB_PRESCAN_BUDGET_FRACTION = 0.02   # at most 2% of the estimated model rend
 _CALIB_PRESCAN_MAX_BUDGET_S = 20.0      # absolute wall-clock cap on the extra model calls
 _CALIB_PRESCAN_LR_MIN_ROWS = 16         # minimum paired LR rows for a confident D1 share
 _CALIB_PRESCAN_D1_MARGIN = 0.05         # owner D1: 5 percentage points to prefer coarse
+#: LR-only candidate bursts per placement batch. One batch spans the content window evenly;
+#: a half-step offset batch is scanned only when the first lacks eligible bursts. Full 5-frame
+#: bursts are decoded up front so the eligibility verdict matches the HR burst's frame window.
+_CALIB_PRESCAN_LR_SCAN_BATCH = 12
+_CALIB_PRESCAN_LR_SCAN_BATCHES = 2
+#: Streaming auto calibration gives a dark/fade/credits opening time to reach real content.
+#: 64 observed frames (~2.7 s) exhausted patience on a 4 s black intro and disabled reuse for
+#: the whole render; 600 frames (~25 s at 24 fps) covers a typical studio opening (the measured
+#: Pink Panther source had no eligible frame for 522 observed frames) and still bounds an
+#: all-dark render. Long seekable clips normally settle in the LR-guided pre-scan instead.
+_CALIB_STREAM_MAX_OBSERVED = 600
+
+
+def _calibration_stream_config(base=None):
+    """Apply the streaming patience to ``base`` (or the W1 default config when omitted)."""
+    from dataclasses import replace
+    if base is None:
+        from .utils.CalibrationSampling import CalibrationSamplingConfig
+        base = CalibrationSamplingConfig()
+    return replace(base, max_observed=_CALIB_STREAM_MAX_OBSERVED)
+
+
+def _lr_scan_candidate_starts(lo, hi, count, *, offset=0):
+    """Deterministic candidate burst start frames across ``[lo, hi]``.
+
+    Batch 0 includes both endpoints; batch 1 visits the midpoints between batch 0's
+    points, so a second pass covers the whole content window without repeating a seek.
+    """
+    if count <= 0 or hi < lo:
+        return []
+    if count == 1:
+        return [int(round((lo + hi) / 2.0))] if offset == 0 else []
+    span = float(hi - lo)
+    if offset == 0:
+        return [int(round(lo + span * i / (count - 1))) for i in range(count)]
+    return [int(round(lo + span * (i + 0.5) / (count - 1))) for i in range(count - 1)]
+
+
+def _choose_lr_scan_bursts(evaluated, burst_frames, target):
+    """Choose up to ``target`` LR-eligible burst starts, preferring full bursts spread out."""
+    if target <= 0:
+        return []
+    full = sorted(start for start, accepted in evaluated.items()
+                  if accepted >= burst_frames)
+    if len(full) >= target:
+        if target == 1:
+            return [full[len(full) // 2]]
+        chosen, last = [], -1
+        for i in range(target):
+            index = int(round(i * (len(full) - 1) / (target - 1)))
+            index = min(max(index, last + 1), len(full) - (target - i))
+            chosen.append(full[index])
+            last = index
+        return chosen
+    chosen = list(full)
+    partial = sorted(((accepted, start) for start, accepted in evaluated.items()
+                      if 0 < accepted < burst_frames), key=lambda item: (-item[0], item[1]))
+    for _, start in partial:
+        if len(chosen) >= target:
+            break
+        chosen.append(start)
+    return sorted(set(chosen))
 
 
 class Render:
@@ -892,7 +954,8 @@ class Render:
                 self._calib_settle_at = max(t.calibration_window
                                             for t in self._calib_tuners.values())
                 from .utils.CalibrationSampling import CalibrationCoverage, CalibrationSamplingConfig
-                self._calib_sampling_config = CalibrationSamplingConfig()
+                self._calib_sampling_config = _calibration_stream_config(
+                    CalibrationSamplingConfig())
                 self._calib_coverage = CalibrationCoverage(self._calib_sampling_config)
                 self._calib_prev_luma = None
                 self._calib_sampling_summary = None
@@ -1390,8 +1453,12 @@ class Render:
         arr = np.squeeze(np.asarray(arr, dtype=np.float64))
         if arr.ndim != 2 or arr.size == 0 or not np.isfinite(arr).all():
             raise ValueError(f"unusable calibration luma shape {tuple(arr.shape)}")
-        if arr.min() >= 0.0 and arr.max() <= 1.0:
-            arr = arr * 255.0
+        if arr.max() <= 1.5:
+            # Model output is (1,3,H,W) float 0..1 before the host pack clamps it. fp16 can
+            # overshoot 1.0 or dip below 0.0 (observed on real probe frames), which made the
+            # old `min >= 0 and max <= 1.0` check skip scaling and fed 0..1 luma into the
+            # 0..255 thresholds: every frame looked dark and flat and calibration refused.
+            arr = np.clip(arr, 0.0, 1.0) * 255.0
         return arr
 
     def _calib_observe_unusable_luma(self):
@@ -1602,6 +1669,7 @@ class Render:
                 model_s = self._measure_calibration_probe_model_seconds()
                 if model_s is not None:
                     info["model_measure_call"] = True
+                    info["model_measure_frames"] = 2
             except Exception as exc:
                 log(f"auto gate: pre-scan model-time measurement failed ({exc})")
                 model_s = None
@@ -1732,7 +1800,12 @@ class Render:
         return frames
 
     def _measure_calibration_probe_model_seconds(self):
-        """One cached-time model call on a decoded content frame, used only to price the plan."""
+        """Steady-state model frame time: one warm-up call, then one timed call on the frame.
+
+        A freshly loaded engine's first call pays kernel/module warm-up (measured 1.014 s
+        cold against ~45 ms steady state); pricing the plan from that cold call made a
+        4-burst plan cost >20 s and disabled the pre-scan as "budget" on a 406 s clip.
+        """
         if getattr(self, "upscaleOption", None) is None:
             return None
         fps = float(getattr(self, "fps", 0.0) or 0.0)
@@ -1741,18 +1814,135 @@ class Render:
             return None
         pos = max(0.0, (total * 0.5) / fps)
         frames = self._decode_probe_frames(pos, 1)
-        t0 = _perf_counter()
-        out = self.upscaleOption(frames[0])
         try:
             import torch
-            if torch.cuda.is_available():
-                torch.cuda.synchronize()
+            sync = getattr(getattr(torch, "cuda", None), "synchronize", None)
+            has_cuda = bool(torch.cuda.is_available()) if hasattr(torch, "cuda") else False
         except Exception:
-            pass
+            sync, has_cuda = None, False
+        t0 = _perf_counter()
+        out = self.upscaleOption(frames[0])
+        if has_cuda and callable(sync):
+            try:
+                sync()
+            except Exception:
+                pass
+        dt_cold = _perf_counter() - t0
+        if out is None or not (0.0 < dt_cold < 10.0):
+            return None
+        t0 = _perf_counter()
+        out = self.upscaleOption(frames[0])
+        if has_cuda and callable(sync):
+            try:
+                sync()
+            except Exception:
+                pass
         dt = _perf_counter() - t0
         if out is None or not (0.0 < dt < 10.0):
-            return None
+            return dt_cold
         return dt
+
+    def _probe_frame_luma(self, frame, src):
+        """Best-effort 2-D luma (0..255) for an LR probe frame, without a model call.
+
+        The scale matches the HR luma the calibration filter sees in ``_calibrate_gate``:
+        10-bit SDR YUV codes /1023*255; RGB24 uses the channel mean; planar 8-bit Y is
+        expanded from limited to full range. Unsupported layouts return None (no guidance).
+        """
+        raw = getattr(frame, "_bytes", None)
+        if raw is None:
+            return None
+        width = int(getattr(src, "width", 0) or 0)
+        height = int(getattr(src, "height", 0) or 0)
+        if width <= 0 or height <= 0:
+            return None
+        high = bool(getattr(src, "high_bitdepth", False))
+        hdr = bool(getattr(src, "hdr_mode", False))
+        try:
+            if high and hdr:
+                return None
+            if high:
+                if len(raw) < width * height * 2:
+                    return None
+                y = np.frombuffer(raw, dtype="<u2", count=width * height)
+                return y.reshape(height, width).astype(np.float32) * (255.0 / 1023.0)
+            if len(raw) >= width * height * 3:
+                rgb = np.frombuffer(raw, dtype=np.uint8, count=width * height * 3)
+                return rgb.reshape(height, width, 3).astype(np.float32).mean(axis=2)
+            if len(raw) >= width * height * 3 // 2:
+                y = np.frombuffer(raw, dtype=np.uint8, count=width * height)
+                return (y.reshape(height, width).astype(np.float32) - 16.0) * (255.0 / 219.0)
+        except (TypeError, ValueError):
+            return None
+        return None
+
+    def _lr_guided_probe_plan(self, plan):
+        """Replace blind probe positions with LR-eligible bursts; None keeps ``plan``.
+
+        Decodes candidate bursts from the same source reader arguments as the HR probe
+        extractor and scores each frame through the W1 eligibility filter, spending no
+        model calls. Up to two deterministic batches are scanned; only selected starts
+        ever reach ``upscaleOption`` in the HR extractor. A source whose luma layout or
+        decode cannot be read keeps the original deterministic plan untouched.
+        """
+        from dataclasses import replace
+        from .utils.CalibrationSampling import assess_calibration_frame
+
+        config = getattr(self, "_calib_sampling_config", None)
+        src = getattr(self, "readBuffer", None)
+        if config is None or src is None or not getattr(plan, "enabled", False):
+            return None
+        fps = float(getattr(self, "fps", 0.0) or 0.0)
+        total = int(getattr(self, "totalOutputFrames", 0) or 0)
+        burst_frames = int(getattr(plan, "burst_frames", 0) or 0)
+        target = len(getattr(plan, "bursts", ()) or ())
+        if fps <= 0.0 or total <= 0 or burst_frames < 2 or target <= 0:
+            return None
+        max_start = max(0, total - burst_frames)
+        lo = min(max(0, int(round(0.05 * total))), max_start)
+        hi = min(max(lo, int(round(0.95 * total))), max_start)
+        evaluated = {}
+        decoded_any = False
+
+        def score(start):
+            nonlocal decoded_any
+            if not (0 <= start <= max_start) or start in evaluated:
+                return
+            try:
+                frames = self._decode_probe_frames(float(start) / fps, burst_frames)
+            except Exception:
+                return
+            prev = None
+            accepted = 0
+            for frame in frames:
+                y = self._probe_frame_luma(frame, src)
+                if y is None:
+                    return
+                try:
+                    quality = assess_calibration_frame(y, prev, config)
+                except (TypeError, ValueError):
+                    return
+                prev = y
+                if quality.eligible:
+                    accepted += 1
+            evaluated[start] = accepted
+            decoded_any = True
+
+        for batch in range(_CALIB_PRESCAN_LR_SCAN_BATCHES):
+            for start in _lr_scan_candidate_starts(
+                    lo, hi, _CALIB_PRESCAN_LR_SCAN_BATCH, offset=batch):
+                score(int(start))
+            if sum(1 for accepted in evaluated.values()
+                   if accepted >= burst_frames) >= target:
+                break
+        if not decoded_any:
+            return None
+        chosen = _choose_lr_scan_bursts(evaluated, burst_frames, target)
+        if not chosen:
+            return replace(plan, bursts=(), positions_s=())
+        bursts = tuple(tuple(range(start, start + burst_frames)) for start in chosen)
+        positions = tuple(float(start) / fps for start in chosen)
+        return replace(plan, bursts=bursts, positions_s=positions)
 
     def _extract_calibration_probe_bursts(self, plan):
         """Seam for LR+HR burst extraction; returns ``None`` when unsupported or on error.
@@ -1925,7 +2115,10 @@ class Render:
                 self._collect_extra_wide_lr_rows(plan)
             except Exception as exc:
                 log(f"auto gate: extra LR-only D1 sweep failed ({exc}); using shared probe rows")
-            info["model_frames_used"] = info["probe_frames"] + (1 if info.get("model_measure_call") else 0)
+            info["model_frames_used"] = (
+                info["probe_frames"]
+                + int(info.get("model_measure_frames",
+                              1 if info.get("model_measure_call") else 0)))
             if not getattr(self, "_auto_statistic_dual", False):
                 return False, "RGB acceptance samples are unavailable"
             coverage = self._calib_coverage
@@ -1943,6 +2136,10 @@ class Render:
             info["reason"] = "ok"
             info["fallback_used"] = False
             self._finish_auto_dual_switch(pre_scan=True)
+            # The streaming driver applies the chosen threshold/chain right after its settle;
+            # the pre-scan path used to skip this call, leaving the selected gate at its
+            # constructor seed (observed: coarse certified 4/chain-1 but ran 5/chain-4).
+            self._apply_auto_gate_choice()
             self._release_auto_calibration()
             return True, "ok"
         except Exception as exc:
@@ -1989,6 +2186,14 @@ class Render:
             if plan is None or not plan.enabled:
                 self._pre_scan_fallback(reason)
                 return
+            if getattr(self, "_calib_probe_extractor", None) is None:
+                guided = self._lr_guided_probe_plan(plan)
+                if guided is not None:
+                    if not guided.bursts:
+                        self._pre_scan_fallback("no_eligible_probe_frames")
+                        return
+                    plan = guided
+                    self._calib_pre_scan_plan = plan
             bursts = self._extract_calibration_probe_bursts(plan)
             if bursts is None:
                 self._pre_scan_fallback("probe_extractor_unavailable")
