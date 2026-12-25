@@ -1654,6 +1654,11 @@ class Render:
         info["attempted"] = True
         if not getattr(self, "_calib_pre_scan_enabled", True):
             return None, "disabled"
+        # The render loop applies restoration before the gate, so reuse sees restored LR frames;
+        # the W4 pre-scan only probes raw source LR and measures the upscale model alone. Refuse
+        # pre-scan with restoration active and let the W3 streaming path calibrate on restored frames.
+        if getattr(self, "extraRestorationModels", None):
+            return None, "restoration_models"
         source = getattr(self, "inputFile", None)
         if not source or not os.path.isfile(str(source)):
             return None, "non_seekable_source"
