@@ -39,7 +39,7 @@ in this change* (the gate test below re-counts from the tree on every run).
 | --- | --- | --- | --- |
 | preview | preview pane, transport, compare, pair and session state | `pytest tests -m preview -q` | 38 |
 | queue | render queue model, rows, menu, properties dialog and run cards | `pytest tests -m queue -q` | 19 |
-| render | render command, job lifecycle, output naming and failure reporting | `pytest tests -m render -q` | 14 |
+| render | render command, job lifecycle, output naming and failure reporting | `pytest tests -m render -q` | 15 |
 | control | capture-server control verbs and channel wiring | `pytest tests -m control -q` | 12 |
 | video | frame transport, decoder, tail, shared memory and pixel formats | `pytest tests -m video -q` | 19 |
 | seek | seek routes, press tickets, profiles and frame readers | `pytest tests -m seek -q` | 9 |
