@@ -943,3 +943,173 @@ def test_calibration_luma_clips_normalized_model_output_overshoot():
     # an already-8-bit luma frame is untouched
     assert video._calib_luma_to_numpy(np.full((64, 64), 128.0)).tolist() == \
         np.full((64, 64), 128.0).tolist()
+
+
+# --- W1: pure-numpy packed planar YUV -> stride-2 RGB8 decoder --------------------------------
+
+
+def _w1_pack_solid_yuv(rgb, height, width, *, ten_bit=False, matrix="bt709"):
+    """Forward limited-range planar packing for a solid colour (mirrors the int8 tail kernels)."""
+    np = pytest.importorskip("numpy")
+    luma = {"bt709": (0.2126, 0.7152, 0.0722), "bt2020": (0.2627, 0.6780, 0.0593)}
+    r, g, b = (float(v) for v in rgb)
+    kr, kg, kb = luma[matrix.lower()]
+    y = kr * r + kg * g + kb * b
+    cb = (b - y) * 0.5 / (1.0 - kb)
+    cr = (r - y) * 0.5 / (1.0 - kr)
+    if ten_bit:
+        yq = int(np.floor(y * 876.0 + 64.0 + 0.5))
+        uq = int(np.floor(cb * 896.0 + 512.0 + 0.5))
+        vq = int(np.floor(cr * 896.0 + 512.0 + 0.5))
+        yq, ymax = min(max(yq, 64), 940), 960
+        uq = min(max(uq, 64), ymax)
+        vq = min(max(vq, 64), ymax)
+        dtype = np.uint16
+    else:
+        yq = int(np.floor(y * 219.0 + 16.0 + 0.5))
+        uq = int(np.floor(cb * 224.0 + 128.0 + 0.5))
+        vq = int(np.floor(cr * 224.0 + 128.0 + 0.5))
+        yq = min(max(yq, 16), 235)
+        uq = min(max(uq, 16), 240)
+        vq = min(max(vq, 16), 240)
+        dtype = np.uint8
+    ch, cw = (height + 1) // 2, (width + 1) // 2
+    return np.concatenate((
+        np.full(height * width, yq, dtype),
+        np.full(ch * cw, uq, dtype),
+        np.full(ch * cw, vq, dtype),
+    ))
+
+
+@pytest.mark.parametrize("rgb", [
+    (0.0, 0.0, 0.0), (1.0, 1.0, 1.0), (0.5, 0.5, 0.5),
+    (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0),
+    (0.0, 1.0, 1.0), (1.0, 0.0, 1.0), (1.0, 1.0, 0.0),
+])
+@pytest.mark.parametrize("ten_bit,matrix", [
+    (False, "bt709"), (True, "bt709"), (True, "bt2020"),
+])
+def test_w1_packed_yuv_known_limited_range_colours_roundtrip(rgb, ten_bit, matrix):
+    """Known limited-range YUV codes decode back to their RGB colour within +/-1 level."""
+    np = pytest.importorskip("numpy")
+    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+
+    height, width = 4, 6
+    payload = _w1_pack_solid_yuv(rgb, height, width, ten_bit=ten_bit, matrix=matrix)
+    out = packed_yuv_to_rgb8(payload, height, width,
+                             high_bitdepth=ten_bit, matrix=matrix)
+    assert out.shape == (1, 3, height // 2, width // 2)
+    assert out.dtype == np.uint8
+    expected = np.array(rgb, dtype=np.float64) * 255.0
+    assert np.abs(out.astype(np.float64) - expected[:, None, None]).max() <= 1.0
+
+
+def test_w1_packed_yuv_uint8_uint16_and_sequence_paths_agree():
+    """10-bit and 8-bit paths both work, and a Python int sequence matches a numpy array."""
+    np = pytest.importorskip("numpy")
+    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+
+    rgb = (0.8, 0.35, 0.15)
+    height, width = 4, 4
+    eight = _w1_pack_solid_yuv(rgb, height, width)
+    ten = _w1_pack_solid_yuv(rgb, height, width, ten_bit=True)
+    out8 = packed_yuv_to_rgb8(eight, height, width)
+    out10 = packed_yuv_to_rgb8(ten, height, width, high_bitdepth=True)
+    assert np.abs(out8.astype(np.int16) - out10.astype(np.int16)).max() <= 2
+    assert np.array_equal(out8, packed_yuv_to_rgb8(eight.tolist(), height, width))
+    assert np.array_equal(out10, packed_yuv_to_rgb8(
+        ten.tolist(), height, width, high_bitdepth=True))
+
+
+def test_w1_packed_yuv_bt709_vs_bt2020_differ_on_saturated_colour():
+    """Decoding a BT.2020 payload with the BT.709 matrix shifts a saturated red's green."""
+    np = pytest.importorskip("numpy")
+    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+
+    height, width = 4, 4
+    payload = _w1_pack_solid_yuv((1.0, 0.0, 0.0), height, width,
+                                 ten_bit=True, matrix="bt2020")
+    correct = packed_yuv_to_rgb8(payload, height, width,
+                                 high_bitdepth=True, matrix="bt.2020")
+    wrong = packed_yuv_to_rgb8(payload, height, width,
+                               high_bitdepth=True, matrix="bt709")
+    assert np.abs(correct.astype(np.int16) - np.array([255, 0, 0])[:, None, None]).max() <= 1
+    assert int(np.abs(wrong[0, 1] - correct[0, 1]).max()) >= 5
+
+
+@pytest.mark.parametrize("height,width", [(5, 7), (1, 1), (3, 3), (7, 5)])
+def test_w1_packed_yuv_odd_geometry_grid_shape_and_stride_two_sampling(height, width):
+    """Odd sizes use ceil(h/2) x ceil(w/2) and Y is sampled at even rows/columns."""
+    np = pytest.importorskip("numpy")
+    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+
+    ch, cw = (height + 1) // 2, (width + 1) // 2
+    y = np.arange(height * width, dtype=np.uint8) % 192 + 32
+    u = np.full(ch * cw, 128, dtype=np.uint8)
+    v = np.full(ch * cw, 128, dtype=np.uint8)
+    payload = np.concatenate((y, u, v))
+    out = packed_yuv_to_rgb8(payload, height, width)
+    assert out.shape == (1, 3, ch, cw)
+    assert out.dtype == np.uint8
+    # Neutral chroma: all three channels equal the expanded Y at the even grid points.
+    expected_y = np.rint(np.clip((y.reshape(height, width)[::2, ::2].astype(np.float64) - 16.0)
+                                 / 219.0, 0.0, 1.0) * 255.0).astype(np.uint8)
+    assert np.array_equal(out[0, 0], expected_y)
+    assert np.array_equal(out[0, 1], expected_y)
+    assert np.array_equal(out[0, 2], expected_y)
+
+
+@pytest.mark.parametrize("kwargs,length,dtype_name", [
+    ({"height": 0, "width": 4}, 12, "uint8"),
+    ({"height": 4, "width": -1}, 10, "uint8"),
+    ({"height": 4, "width": 4, "stride": 0}, 24, "uint8"),
+    ({"height": 4, "width": 4, "stride": -2}, 24, "uint8"),
+    ({"height": 4, "width": 4, "stride": 1}, 24, "uint8"),
+    ({"height": 4, "width": 4, "stride": 3}, 24, "uint8"),
+    ({"height": 4, "width": 4}, 23, "uint8"),
+    ({"height": 4, "width": 4, "high_bitdepth": True}, 24, "uint8"),
+    ({"height": 4, "width": 4, "high_bitdepth": False}, 24, "uint16"),
+    ({"height": 4, "width": 4, "high_bitdepth": "yes"}, 24, "uint8"),
+    ({"height": 4, "width": 4, "matrix": "bt601"}, 24, "uint8"),
+    ({"height": 4, "width": 4, "matrix": "bt2020"}, 24, "uint8"),
+    ({"height": 4, "width": 4, "high_bitdepth": True, "matrix": "bt601"}, 24, "uint16"),
+])
+def test_w1_packed_yuv_rejects_malformed_inputs(kwargs, length, dtype_name):
+    """Bad dimensions, stride, length, bit depth and matrix all raise ValueError."""
+    pytest.importorskip("numpy")
+    import numpy as np
+    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+
+    payload = np.zeros(length, dtype=dtype_name)
+    with pytest.raises(ValueError):
+        packed_yuv_to_rgb8(payload, **kwargs)
+
+
+def test_w1_packed_yuv_rejects_bad_dtype_and_shape():
+    """Float, bool, 2-D, empty and out-of-range sequences are rejected."""
+    pytest.importorskip("numpy")
+    import numpy as np
+    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+
+    for bad in (
+        np.zeros(24, dtype=np.float32),
+        np.zeros(24, dtype=np.bool_),
+        np.zeros((24, 1), dtype=np.uint8),
+        np.zeros(0, dtype=np.uint8),
+        [300] * 24,
+        [-1] * 24,
+        [1.5] * 24,
+    ):
+        with pytest.raises(ValueError):
+            packed_yuv_to_rgb8(bad, 4, 4)
+
+
+def test_w1_packed_yuv_does_not_mutate_input():
+    """Decoding only reads the payload."""
+    np = pytest.importorskip("numpy")
+    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+
+    payload = _w1_pack_solid_yuv((0.7, 0.2, 0.4), 4, 6, ten_bit=True)
+    snapshot = payload.copy()
+    packed_yuv_to_rgb8(payload, 4, 6, high_bitdepth=True)
+    assert np.array_equal(payload, snapshot)
