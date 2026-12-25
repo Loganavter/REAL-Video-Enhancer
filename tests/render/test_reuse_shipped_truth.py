@@ -534,7 +534,10 @@ def test_calibrate_gate_shares_artefacts_between_both_candidates():
     assert len(dual_calls) == 4, "one shared calibration feed per frame, settled once"
     assert all(len(deltas) >= 1 and len(mean) == len(coarse)
                for deltas, mean, coarse in dual_calls)
-    assert sum(gate_calls.values()) == 8
+    # Frame 1 has no _hr_history yet, so _calibrate_dual is skipped there; the 4 shared
+    # samples arrive on frames 2-5, i.e. 5 forced-miss advances of each candidate gate.
+    assert sum(gate_calls.values()) == 10
+    assert gate_calls == {"mean_abs": 5, "coarse": 5}
     assert video.upscaleOption.calls == 0, "calibration never invokes extra model inference"
     assert not video._auto_statistic_dual
     assert video._auto_selected_statistic is not None
