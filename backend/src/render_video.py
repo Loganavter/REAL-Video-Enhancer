@@ -159,6 +159,18 @@ def maybe_hot_reload_upscale(upscale_option, reload_upscale: bool) -> bool:
     return True
 
 
+def _reuse_statistic_policy(configured_stat: str, temporal_reuse_auto: bool):
+    """Resolve (configured statistic, auto flag) -> (dual_candidate_mode, initial effective statistic).
+
+    "auto" selects between mean_abs and coarse only when auto tuning is enabled; with
+    ``--no_temporal_reuse_auto`` it falls back to mean_abs and the configured threshold.
+    """
+    configured = str(configured_stat)
+    if configured == "auto":
+        return bool(temporal_reuse_auto), "mean_abs"
+    return False, configured
+
+
 class Render:
     """
     Subclass of FFmpegRender
@@ -183,6 +195,48 @@ class Render:
     assign framechunksize to a value, as this is needed to catch bytes and set up shared memory
     set up shared memory
     """
+
+    # W3: views on `_reuseController` once one exists, plain attributes on bare/legacy objects.
+    # A bare `object.__new__(Render)` in an offscreen test has no controller and keeps working with
+    # direct attribute assignment; a real Render has one owner for these three pieces of state.
+    @property
+    def temporalReuse(self):
+        controller = self.__dict__.get("_reuseController")
+        return controller.gate if controller is not None else self.__dict__.get("temporalReuse")
+
+    @temporalReuse.setter
+    def temporalReuse(self, value):
+        controller = self.__dict__.get("_reuseController")
+        if controller is not None:
+            controller.gate = value
+        else:
+            self.__dict__["temporalReuse"] = value
+
+    @property
+    def temporalCorrection(self):
+        controller = self.__dict__.get("_reuseController")
+        return controller.corrector if controller is not None else self.__dict__.get("temporalCorrection")
+
+    @temporalCorrection.setter
+    def temporalCorrection(self, value):
+        controller = self.__dict__.get("_reuseController")
+        if controller is not None:
+            controller.corrector = value
+        else:
+            self.__dict__["temporalCorrection"] = value
+
+    @property
+    def _lastRenderedFrame(self):
+        controller = self.__dict__.get("_reuseController")
+        return controller.cached_final if controller is not None else self.__dict__.get("_lastRenderedFrame")
+
+    @_lastRenderedFrame.setter
+    def _lastRenderedFrame(self, value):
+        controller = self.__dict__.get("_reuseController")
+        if controller is not None:
+            controller.remember_cache(value)
+        else:
+            self.__dict__["_lastRenderedFrame"] = value
 
     def __init__(
         self,
@@ -304,6 +358,18 @@ class Render:
         # the probe runs BEFORE the gate object exists (setupUpscale precedes the gate block), so the
         # filter has to come from the configuration, not from the gate
         self.temporalReuseStatistic = temporal_reuse_statistic
+        # Effective statistic used by the probe, calibration, choice application and report. Equal
+        # to the configured statistic except in "auto" mode, where it is switched once at settle.
+        self._reuse_statistic_effective = ("mean_abs" if str(temporal_reuse_statistic) == "auto"
+                                           else str(temporal_reuse_statistic))
+        self._auto_statistic_dual = False
+        self._auto_dual_settled = False
+        self._auto_selected_statistic = None
+        self._auto_candidates = {}
+        self._calib_gates = {}
+        self._calib_tuners = {}
+        self._calib_shared = []
+        self._calib_settle_at = 0
         self.temporalReuseMaxChain = temporal_reuse_max_chain
         self.temporalReuseWarp = bool(temporal_reuse_warp)
         self.ffmpegPath = ffmpeg_path
@@ -722,11 +788,17 @@ class Render:
         # measurement was taken against an ungated render.
         if temporal_reuse and self.upscaleModel and not self.interpolateModel and self.backend in ("pytorch", "tensorrt"):
             from .utils.TemporalReuse import ReferenceFrameGate
+            configured_stat = str(temporal_reuse_statistic)
+            # "auto" starts on mean_abs and switches once at settle; every other configured
+            # statistic builds exactly the gate it always did. --no_temporal_reuse_auto with
+            # "auto" resolves straight to mean_abs.
+            want_auto_stat, gate_stat = _reuse_statistic_policy(configured_stat,
+                                                                temporal_reuse_auto)
             self.temporalReuse = ReferenceFrameGate(
                 threshold=temporal_reuse_threshold,
                 max_chain=temporal_reuse_max_chain,
                 pixel_veto=temporal_reuse_pixel_veto or None,
-                statistic=temporal_reuse_statistic,
+                statistic=gate_stat,
                 max_block_mean=temporal_reuse_max_block_mean,
             )
             if self.temporalReuseCorrection:
@@ -735,7 +807,7 @@ class Render:
                 log("Reference-frame reuse: the correction is ON (frequency split, recursive base, "
                     f"alpha {self.temporalCorrection.alpha:g} on flat static blocks)")
             log(f"Reference-frame reuse enabled (threshold {temporal_reuse_threshold}/255, "
-                f"statistic {temporal_reuse_statistic}, "
+                f"statistic {configured_stat}, "
                 f"max chain {temporal_reuse_max_chain}, pixel veto {temporal_reuse_pixel_veto})")
             self.autoTuner = None
             # The tuner works in LEVELS and writes its choice into `threshold`. With a share statistic
@@ -745,13 +817,54 @@ class Render:
             # instead of converting silently.
             # `coarse` is in the same unit as `mean_abs` (8-bit levels on a block grid), so the tuner's
             # write is legal there; `channel_max_share` is in percent and is the only ratio statistic.
-            if temporal_reuse_auto and str(temporal_reuse_statistic) not in ("mean_abs", "coarse"):
+            if temporal_reuse_auto and configured_stat not in ("mean_abs", "coarse", "auto"):
                 log(f"auto gate: DISABLED - it tunes a threshold in 8-bit levels and the gate is "
-                    f"measuring {temporal_reuse_statistic} (a share); writing one into the other "
+                    f"measuring {configured_stat} (a share); writing one into the other "
                     f"fails open. Pass --no_temporal_reuse_auto and a threshold in the statistic's "
                     f"own unit.")
                 temporal_reuse_auto = False
-            if temporal_reuse_auto:
+            if want_auto_stat and not temporal_reuse_auto:
+                log("auto gate: statistic 'auto' needs auto tuning to compare mean_abs and coarse; "
+                    "falling back to mean_abs with the configured threshold")
+            elif want_auto_stat:
+                from .utils.TemporalReuse import AutoGateTuner
+                best = getattr(self, "qualityPreset", "fast") == "best"
+                common = dict(
+                    seed=float(temporal_reuse_threshold),
+                    budget=2.0,
+                    fallback="off" if best else "strictest",
+                    chain_policy="certified" if best else "max",
+                    # Certify with the acceptance statistic each candidate is judged by, on the
+                    # same forced-render calibration frames. Both tuners share budget, clamp,
+                    # candidates, accept_bar and preset policy; auto_settle=False lets the driver
+                    # settle both at one shared frame index.
+                    certify_on="acceptance",
+                    auto_settle=False,
+                )
+                self._calib_gates = {
+                    "mean_abs": self.temporalReuse,
+                    "coarse": ReferenceFrameGate(
+                        threshold=temporal_reuse_threshold,
+                        max_chain=temporal_reuse_max_chain,
+                        pixel_veto=temporal_reuse_pixel_veto or None,
+                        statistic="coarse",
+                        max_block_mean=temporal_reuse_max_block_mean,
+                    ),
+                }
+                # The noise-floor guard stays on mean_abs (where it was calibrated) and off for
+                # coarse (its premise is the grain the low-pass removes); coarse filters trivial
+                # frames while mean_abs keeps the unfiltered population, as in the shipped wiring.
+                self._calib_tuners = {
+                    "mean_abs": AutoGateTuner(noise_floor_refuse=1.5, min_informative=None, **common),
+                    "coarse": AutoGateTuner(noise_floor_refuse=None, min_informative=2.0, **common),
+                }
+                self.autoTuner = self._calib_tuners["mean_abs"]
+                self._auto_statistic_dual = True
+                self._calib_settle_at = max(t.calibration_window
+                                            for t in self._calib_tuners.values())
+                log(f"auto gate: comparing mean_abs and coarse on the same forced-render calibration "
+                    f"frames (one settle after {self._calib_settle_at} shared frames, no extra model calls)")
+            elif temporal_reuse_auto:
                 from .utils.TemporalReuse import AutoGateTuner
                 # "best" asks the tuner to prove the error budget or refuse to reuse at all,
                 # and holds it to a tighter budget; "fast" accepts the least aggressive
@@ -782,20 +895,28 @@ class Render:
                     # film) would read as "grainy material" against a limit measured at the pixel
                     # scale, and refuse material the acceptance certifier bounds at the same scale the
                     # decision is taken at. The guard stays for mean_abs, where it was calibrated.
-                    noise_floor_refuse=(None if str(temporal_reuse_statistic) == "coarse" else 1.5),
+                    noise_floor_refuse=(None if configured_stat == "coarse" else 1.5),
                     # The coarse statistic decides on the drawing, so a frame that did not change at all says
                     # nothing about which threshold is right - and a film that opens on black used to spend its
                     # whole calibration there. 2.0 is the narrowest candidate: anything below it is reused whatever
                     # the tuner picks. The `mean_abs` path keeps the old, unfiltered sample: its noise-floor guard
                     # was calibrated on it.
-                    min_informative=(2.0 if str(temporal_reuse_statistic) == "coarse" else None),
+                    min_informative=(2.0 if configured_stat == "coarse" else None),
                 )
-                if str(temporal_reuse_statistic) == "coarse":
+                if configured_stat == "coarse":
                     log("auto gate: the noise-floor guard is off for the coarse statistic (its premise is "
                         "the grain the low-pass removes); the acceptance certifier still bounds the picture, "
                         "at the same scale as the decision")
                 log("auto gate tuning: the threshold will be chosen from the first rendered "
                     "frames (LR delta vs the real HR delta they cause)")
+
+        # W3 seam: one owner for the gate, corrector and cached final picture. The three Render
+        # attributes above are views on it, so W1's dual calibration switch and the tuner's
+        # "reuse OFF" choice update the controller without a second copy of the state.
+        self._reuseController = FrameReuseController(
+            self.temporalReuse, self.temporalCorrection,
+            warp=self.temporalReuseWarp, render=self,
+        )
 
         # Pooled pinned output payload: the writer gets a view on a pinned host buffer instead
         # of a fresh per-frame .tobytes() copy. A pooled payload is single-use, so it cannot
@@ -1076,7 +1197,7 @@ class Render:
             # The pair filter must be the gate's own variable and threshold, or the probe certifies a
             # population the render never serves (it used mean(R,G,B) at 5.0 while the gate's tuner
             # clamps to (2.0, 4.0) in levels).
-            gate_stat = getattr(self, "temporalReuseStatistic", "mean_abs")
+            gate_stat = self._effective_reuse_statistic()
             result = probe(
                 self.inputFile,
                 model_path=self.upscaleModel,
@@ -1128,6 +1249,11 @@ class Render:
         if getattr(upscaler, "tile_upscaler", None) is not None:
             return False
         return int(getattr(upscaler, "tilesize", 0) or 0) == 0
+
+    def _effective_reuse_statistic(self) -> str:
+        """The statistic the live gate actually uses (configured until an auto switch at settle)."""
+        return str(getattr(self, "_reuse_statistic_effective",
+                           getattr(self, "temporalReuseStatistic", "mean_abs")))
 
     def _accept_lowpass(self, rgb8, sigma):
         """The acceptance statistic's own coarse scale: the same low-pass the gate's decision is taken at.
@@ -1247,13 +1373,16 @@ class Render:
         if getattr(self.temporalReuse, "last_scene_cut", False):
             history.clear()
         depth = int(getattr(self.temporalReuse, "max_chain", 0) or 0)
+        dual = self._auto_statistic_dual
+        coarse_gate = self._calib_gates.get("coarse") if dual else None
         # The acceptance statistic, on the same calibration frames and for free: the tuner has been
         # certifying a block-mean proxy (2 levels at depth 1, 12 deeper) while the pictures are
         # judged by "share of pixels more than 8 levels off in any RGB channel, worst frame of the
         # sample". Two instruments, so a rule that "proved" the error could still fail the bar -
         # which is exactly the class of mistake this whole investigation is about. Stride-2 RGB at
         # 8 bits is 6 MB per 4K frame and four of them fit in the gate's own budget.
-        accept = []
+        accept_mean = []
+        accept_coarse = []
         if not hasattr(self, "_accept_pixel"):
             self._accept_pixel = []
             self._accept_emitted = []
@@ -1269,13 +1398,16 @@ class Render:
         rgb8 = None
         if rgb_capable:
             rgb8 = (tensor[:, :, ::2, ::2].clamp(0.0, 1.0) * 255.0).round().to(torch.uint8)
-            coarse = str(getattr(self, "temporalReuseStatistic", "")) == "coarse"
+            # In dual mode both acceptance instruments are computed from the SAME shared artefacts;
+            # otherwise only the configured statistic's instrument runs, as before.
+            want_coarse = dual or self._effective_reuse_statistic() == "coarse"
             # At the coarse statistic the acceptance statistic is taken at the SAME scale as the decision.
             # Otherwise the certifier counts the scan's registration and the dust dots as damage - the very
             # difference the decision was built to ignore - and no threshold can ever pass: measured on the
             # denoised denoised film, a reuse the gate accepted at the coarse scale reads 1.5% of pixels at the
             # pixel scale of which 1.1% is dust dots, against a 0.1% bar.
-            sigma = (getattr(self.temporalReuse, "coarse_sigma", 3.0) * float(self.modelScale or 1)) / 2.0
+            coarse_src = coarse_gate if coarse_gate is not None else self.temporalReuse
+            sigma = (getattr(coarse_src, "coarse_sigma", 3.0) * float(self.modelScale or 1)) / 2.0 if want_coarse else 0.0
             # What a reuse at distance d actually EMITS, not what the stale frame costs: the cached output
             # moved by the translation the gate measured for that distance, plus the LR residual that the
             # corrector adds (upscaled the way it does it). Both halves matter and they are separable:
@@ -1286,7 +1418,8 @@ class Render:
             shifts = getattr(self, "_hr_shift_steps", None)
             if shifts is None:
                 shifts = self._hr_shift_steps = []
-            shift = tuple(getattr(self.temporalReuse, "last_shift_step", (0.0, 0.0)) or (0.0, 0.0))
+            shift_src = coarse_gate if coarse_gate is not None else self.temporalReuse
+            shift = tuple(getattr(shift_src, "last_shift_step", (0.0, 0.0)) or (0.0, 0.0))
             shifts.append((float(shift[0]), float(shift[1])))
             if len(shifts) > max(1, depth) + 1:
                 del shifts[:-(max(1, depth) + 1)]
@@ -1298,7 +1431,9 @@ class Render:
                 pixel_share = float((pixel_delta > 8).float().mean()) * 100.0
                 self._accept_pixel.append(pixel_share)
                 del self._accept_pixel[:-512]
-                if coarse:
+                accept_mean.append(pixel_share)
+                moved = None
+                if want_coarse:
                     accumulated = (sum(s[0] for s in shifts[-distance:]),
                                    sum(s[1] for s in shifts[-distance:]))
                     moved = self._accept_shift(past, accumulated[0] * to_grid, accumulated[1] * to_grid)
@@ -1312,28 +1447,39 @@ class Render:
                         moved = moved + residual * 255.0
                     delta = (self._accept_lowpass(rgb8, sigma).to(torch.int16)
                              - self._accept_lowpass(moved.clamp(0, 255), sigma).to(torch.int16)).abs().max(dim=1).values
-                else:
-                    delta = pixel_delta
-                accept.append(float((delta > 8).float().mean()) * 100.0)
-                if coarse and moved is not None:
+                    share_coarse = float((delta > 8).float().mean()) * 100.0
                     # the number the OLD bar would judge, on the emission rather than on the stale frame:
                     # dust dots plus whatever registration the warp left. Reported, never certified.
                     emitted = float(((moved - rgb8).abs().max(dim=1).values > 8).float().mean()) * 100.0
                     self._accept_emitted.append(emitted)
                     del self._accept_emitted[:-512]
+                else:
+                    share_coarse = pixel_share
+                accept_coarse.append(share_coarse)
+        elif dual:
+            # Never select coarse on proxy-only evidence (packed int8 payload / no _tensor).
+            self._disable_auto_selection("RGB acceptance samples are unavailable")
+            rgb_capable = False
+            dual = False
         elif not getattr(self, "_calib_rgb_skipped", False):
             log("auto gate: the output frame is a packed yuv420p payload, so the acceptance estimate (share of "
                 "pixels >8 levels in RGB) is not computed on it; the luma grids still certify the threshold")
             self._calib_rgb_skipped = True
+        dual_switched = False
         if history:
             # one delta per chain depth, so the tuner can certify "two frames deep" when
             # "four" is too stale rather than throwing the gate away
             deltas = [float(abs(grid - past).max().item())
                       for past in reversed(history[-max(depth, 1):])]
-            lr_delta = float(getattr(self.temporalReuse, "last_delta", 0.0) or 0.0)
-            self.autoTuner.add(lr_delta, deltas, accept)
+            if dual:
+                dual_switched = self._calibrate_dual(deltas, accept_mean, accept_coarse)
+            else:
+                lr_delta = float(getattr(self.temporalReuse, "last_delta", 0.0) or 0.0)
+                accept = (accept_coarse if self._effective_reuse_statistic() == "coarse"
+                          else accept_mean)
+                self.autoTuner.add(lr_delta, deltas, accept)
         if os.environ.get("RVE_CALIB_DEBUG") == "1":
-            log(f"calib: depth {depth}, hr frames {len(frames)}, accept {len(accept)}, "
+            log(f"calib: depth {depth}, hr frames {len(frames)}, accept {len(accept_mean)}, "
                 f"lr {float(getattr(self.temporalReuse, 'last_delta', 0.0) or 0.0):.2f}")
         if rgb8 is not None:
             frames.append(rgb8)
@@ -1344,6 +1490,87 @@ class Render:
             del history[:-max(1, depth)]
         self._hr_grid_prev = grid
         self._apply_auto_gate_choice()
+        if dual_switched:
+            self._release_auto_calibration()
+
+    def _calibrate_dual(self, deltas, accept_mean, accept_coarse) -> bool:
+        """Feed both candidates from one shared calibration frame; settle/switch once at the window."""
+        samples = {}
+        for stat, accept in (("mean_abs", accept_mean), ("coarse", accept_coarse)):
+            gate = self._calib_gates[stat]
+            tuner = self._calib_tuners[stat]
+            lr_delta = float(getattr(gate, "last_delta", 0.0) or 0.0)
+            reuse_allowed = not bool(getattr(gate, "last_guard_rejected", False))
+            tuner.add(lr_delta, deltas, accept, reuse_allowed=reuse_allowed)
+            samples[stat] = (lr_delta, reuse_allowed)
+        if all(samples[s][0] > 0 for s in samples) and deltas:
+            self._calib_shared.append(samples)
+        if len(self._calib_shared) < self._calib_settle_at:
+            return False
+        for tuner in self._calib_tuners.values():
+            tuner.settle()
+        winner, shares = self._select_auto_statistic()
+        self._auto_selected_statistic = winner
+        self._reuse_statistic_effective = winner
+        self.temporalReuse = self._calib_gates[winner]
+        chosen_tuner = self._calib_tuners[winner]
+        chosen_tuner.selected_statistic = winner
+        self.autoTuner = chosen_tuner
+        self._auto_statistic_dual = False
+        self._auto_dual_settled = True
+        log("auto gate: selected " + winner + " from the shared calibration population ("
+            + ", ".join(f"{stat}: chosen {self._auto_candidates[stat]['chosen_threshold']}, "
+                        f"guard-aware reuse {shares[stat] * 100:.1f}%"
+                        for stat in ("mean_abs", "coarse")) + ")")
+        return True
+
+    def _select_auto_statistic(self):
+        """Owner D1: neither certified -> best behavior; one certified -> it; both -> 5-point margin."""
+        mean_tuner = self._calib_tuners["mean_abs"]
+        coarse_tuner = self._calib_tuners["coarse"]
+        shares = {}
+        for stat, tuner in (("mean_abs", mean_tuner), ("coarse", coarse_tuner)):
+            summary = tuner.candidate_summary()
+            # The selection margin is measured on ONE shared frame index set, not on each tuner's
+            # own min_informative-filtered pairs.
+            allowed = [row[stat] for row in self._calib_shared]
+            share = (sum(1 for lr, ok in allowed if ok and tuner.chosen is not None
+                         and lr <= tuner.chosen) / len(allowed)) if allowed else 0.0
+            summary["shared_reuse_share"] = round(share, 4)
+            self._auto_candidates[stat] = summary
+            shares[stat] = share
+        if mean_tuner.chosen is None and coarse_tuner.chosen is None:
+            winner = "mean_abs"     # _apply_auto_gate_choice applies "best" (reuse OFF) / fast fallback
+        elif mean_tuner.chosen is None:
+            winner = "coarse"
+        elif coarse_tuner.chosen is None:
+            winner = "mean_abs"
+        else:
+            winner = "coarse" if shares["coarse"] - shares["mean_abs"] >= 0.05 else "mean_abs"
+        return winner, shares
+
+    def _disable_auto_selection(self, reason: str) -> None:
+        """Leave dual selection on the mean_abs path with one explicit log."""
+        self._auto_statistic_dual = False
+        self._auto_dual_settled = True
+        self._reuse_statistic_effective = "mean_abs"
+        self.temporalReuse = self._calib_gates.get("mean_abs", self.temporalReuse)
+        mean_tuner = self._calib_tuners.get("mean_abs")
+        if mean_tuner is not None:
+            mean_tuner.auto_settle = True
+            self.autoTuner = mean_tuner
+        log(f"auto gate: statistic 'auto' disabled ({reason}); falling back to mean_abs")
+        self._release_auto_calibration()
+
+    def _release_auto_calibration(self) -> None:
+        """Drop the losing gate/tuner and all shared calibration buffers once the switch is done."""
+        self._calib_gates = {}
+        self._calib_tuners = {}
+        self._calib_shared = []
+        for name in ("_hr_rgb8", "_hr_history", "_lr_hist", "_hr_shift_steps",
+                     "_accept_pixel", "_accept_emitted", "_accept_kernels"):
+            if hasattr(self, name):
+                delattr(self, name)
 
     def _apply_auto_gate_choice(self) -> None:
         """Apply the tuner's certification to the live gate, once it is ready.
@@ -1373,7 +1600,8 @@ class Render:
         log(tuner.stats())
         # Row (c) of rve-reuse-structural-gate: the pixel-scale number is reported as what it is - dust
         # dots and the scan's registration - beside the coarse one that decided. It is not a bar.
-        if self._accept_pixel and str(getattr(self, "temporalReuseStatistic", "")) == "coarse":
+        if (getattr(self, "_accept_pixel", None)
+                and self._effective_reuse_statistic() == "coarse"):
             stale = sorted(self._accept_pixel)
             total = len(stale)
             emitted = sorted(getattr(self, "_accept_emitted", []))
@@ -1502,6 +1730,8 @@ class Render:
                 "temporal_reuse_threshold": getattr(self, "temporalReuseThreshold", None),
                 "temporal_reuse_max_chain": getattr(self, "temporalReuseMaxChain", None),
                 "temporal_reuse_statistic": getattr(self, "temporalReuseStatistic", None),
+                "temporal_reuse_statistic_effective": getattr(
+                    self, "_reuse_statistic_effective", getattr(self, "temporalReuseStatistic", None)),
                 "temporal_reuse_warp": bool(getattr(self, "temporalReuseWarp", False)),
                 # the configured value is not what ran: the tuner overwrites the gate's threshold
                 "temporal_reuse_threshold_effective": getattr(gate, "threshold", None) if gate else None,
@@ -1519,11 +1749,17 @@ class Render:
                 "vetoes": gate.vetoes, "scene_cuts": gate.scene_cuts,
                 "registration_refusals": getattr(gate, "registration_refusals", None),
             },
-            "autotuner": None if auto is None else {
-                "chosen_threshold": getattr(auto, "chosen", None),
-                "chosen_chain": getattr(auto, "chosen_chain", None),
-                "stats": auto.stats() if hasattr(auto, "stats") else None,
-            },
+            "autotuner": (
+                None if auto is None and not getattr(self, "_auto_selected_statistic", None)
+                else {
+                    "chosen_threshold": getattr(auto, "chosen", None),
+                    "chosen_chain": getattr(auto, "chosen_chain", None),
+                    "stats": auto.stats() if auto is not None and hasattr(auto, "stats") else None,
+                    "selected_statistic": (getattr(auto, "selected_statistic", None)
+                                           or getattr(self, "_auto_selected_statistic", None)),
+                    "candidates": dict(getattr(self, "_auto_candidates", {})),
+                }
+            ),
         }
         # The run's SPEED over time, not its average: the Properties window paints this curve instead of the
         # phase averages (which now ride on the chart's tooltip). Omitted entirely for a run that stored no
@@ -1821,46 +2057,6 @@ class Render:
                     self._sample_fps(final=True)
                     break
 
-                for extraRestoration in self.extraRestorationModels:
-                    frame = extraRestoration(frame)
-
-                if self.interpolateModel:
-                    sceneDetect = self.sceneDetect.detect(frame)
-                    interpolated_frames = self.interpolateOption(
-                        img1=frame,
-                        transition=sceneDetect,
-                    )
-                    if not interpolated_frames:
-                        # Nothing more to interpolate: end the render through the normal close path instead of
-                        # returning from inside the loop, which left the writer's pipe and the slot unattended.
-                        return frames_rendered
-                    
-                    for interpolated_frame in interpolated_frames:
-
-                        if self.upscaleModel:
-                            interpolated_frame = self.upscaleOption(
-                                interpolated_frame
-                            )
-                        else:
-                            interpolated_frame = ensure_pipe_output_frame(
-                                interpolated_frame,
-                                getattr(self, "high_bitdepth", bool(getattr(self, "hdr_mode", False))),
-                                getattr(self, "pipePixelFormat", None),
-                                getattr(self, "yuv10Matrix", "bt709"),
-                            )
-                        if self.override_upscale_scale:
-                            interpolated_frame = resize_frame_bytes(
-                                interpolated_frame,
-                                target_width=self.width * self.override_upscale_scale,
-                                target_height=self.height * self.override_upscale_scale,
-                                path="RenderVideo.render:interpolated-frame override_upscale_scale",
-                            )
-                        self.informationHandler.setFramesRendered(frames_rendered)
-                        self.writeBuffer.writeQueue.put(interpolated_frame.get_frame_bytes() if type(interpolated_frame) != bytes else interpolated_frame)
-                        self._note_written_pts(getattr(frame, "pts", self._last_source_pts))
-                
-                
-
                 _t_frame = _perf_counter()
                 _t_up_end = None
                 if not hasattr(self, "_profile"):
@@ -1877,104 +2073,196 @@ class Render:
                                      # `frames_rendered` (pipe slots: 628 in a 493-frame run, 2026-12-02).
                                      "fps_samples": [], "fps_origin": _t_frame,
                                      "fps_stride": sample_stride(getattr(self, "totalOutputFrames", 0))}
-                _t_gate = _perf_counter()
-                self._profile["pre_gate"] = self._profile.get("pre_gate", 0.0) + (_t_gate - _t_frame) * 1000.0
-                if self.upscaleModel:
-                    # during auto calibration every frame is rendered: otherwise the tuner only
-                    # ever sees frames that were already "changed", which biases it towards high
-                    # thresholds (measured on film: a noise floor of 74 levels out of a calm scene)
-                    calibrating = self.autoTuner is not None and not self.autoTuner.ready
-                    # The gate is the first consumer of the frame, so `get_frame_tensor()`
-                    # here also pays the input conversion (for the 10-bit path: 12.4 MB upload
-                    # plus the GPU colour stage). Timing the call separately keeps the gate's
-                    # own cost from absorbing it - measured standalone at 0.80 ms, against
-                    # 4.3 ms for the whole stage in this profile.
+                controller = getattr(self, "_reuseController", None)
+                top_decided = False
+                top_reuse = False
+                top_frame_tensor = None
+                top_to_tensor_ms = 0.0
+                top_gate_ms = 0.0
+                if (controller is not None and self.temporalReuse is not None
+                        and self.upscaleModel and not self.extraRestorationModels
+                        and not self.interpolateModel):
+                    # W3/D4: one gate decision per source frame immediately after acquisition,
+                    # before any later processing stage. On the shipped upscale-only path a reuse
+                    # jumps straight to the shared display/status/queue tail below; on a miss the
+                    # existing order (restoration -> upscale -> seed -> calibration) is unchanged.
                     _t_conv = _perf_counter()
-                    frame_tensor = frame.get_frame_tensor() if self.temporalReuse is not None else None
-                    self._profile["to_tensor"] += (_perf_counter() - _t_conv) * 1000.0
-                    reuse = (
-                        self.temporalReuse is not None
-                        and not calibrating
-                        and self.temporalReuse.is_duplicate(frame_tensor)
+                    top_frame_tensor = source_frame.get_frame_tensor()
+                    top_to_tensor_ms = (_perf_counter() - _t_conv) * 1000.0
+                    _t_gate_top = _perf_counter()
+                    calibrating = self.autoTuner is not None and not self.autoTuner.ready
+                    top_reuse = controller.decide(
+                        source_frame, top_frame_tensor,
+                        calibrating=calibrating,
+                        dual_gates=(getattr(self, "_calib_gates", None)
+                                    if getattr(self, "_auto_statistic_dual", False) else None),
                     )
-                    if calibrating:
-                        # still advance the gate's own state so it has a reference afterwards
-                        self.temporalReuse.is_duplicate(frame_tensor)
-                    self._profile["gate"] += (_perf_counter() - _t_gate) * 1000.0
-                    if reuse and self._lastRenderedFrame is not None:
-                        # The gate only decides *whether*. What is emitted is the last rendered
-                        # frame plus the correction for what changed since - verbatim when the
-                        # corrector has no pair to work from (first frame, seek, shape change).
-                        #
-                        # THE PICTURE STANDS FOR **THIS** SOURCE FRAME, so it must be NAMED by this frame's pts. The
-                        # cached picture carries the pts of the frame it was rendered from, and emitting that name made
-                        # the CFR filler below read every reuse as a hole (`missing = round(delta*fps)-1`) and insert a
-                        # held duplicate for it: 493 source frames -> 630 output frames, 142 reuses -> 137 extra, a
-                        # `.srcpts` that stepped BACKWARD 107 times, and a queue item whose container ran to 26.276 s
-                        # while its content ended at 20.395 s - so every seek past the real content was unanswerable
-                        # (2026-12-03, seeking did not work at all). One name fixes the count, the sidecar and
-                        # the seek at once.
-                        frame = self._reuse_picture(frame, frame_tensor)
-                    else:
-                        # ORDER THE PREVIOUS COPY BEFORE THIS BODY. The body writes into buffers it reuses across
-                        # frames (`Int8Body._int8_buffers`), and the previous frame's payload copy is asynchronous, so
-                        # without this the copy and this body race. The upload overlap removed the 1.9 ms host stall
-                        # that used to pace them, and one frame in ~96 came out wrong (frame-upload.txt).
-                        _t_wait = _perf_counter()
-                        _prev = getattr(self, "_prev_payload_event", None)
-                        if _prev is not None:
-                            self._prev_payload_event = None
-                            # ON THE BODY'S STREAM, not on the render thread's current one: the body runs on
-                            # `upscaleOption.stream`, and an event wait issued on the default stream says nothing
-                            # about that stream - which is why the first version of this wait changed nothing.
-                            _body_stream = getattr(getattr(self, "upscaleOption", None), "stream", None)
-                            try:
-                                if _body_stream is not None:
-                                    _body_stream.wait_event(_prev)
-                                else:
-                                    torch.cuda.current_stream().wait_event(_prev)
-                            except Exception:
-                                pass
-                        self._profile["wait_copy"] = self._profile.get("wait_copy", 0.0) + \
-                            (_perf_counter() - _t_wait) * 1000.0
-                        _t_up = _perf_counter()
-                        frame = self.upscaleOption(
-                            frame
+                    top_gate_ms = (_perf_counter() - _t_gate_top) * 1000.0
+                    top_decided = True
+                    if top_reuse:
+                        frame = controller.emit(source_frame, top_frame_tensor)
+                if top_decided:
+                    self._profile["to_tensor"] += top_to_tensor_ms
+                    self._profile["gate"] += top_gate_ms
+
+                if not top_reuse:
+                    for extraRestoration in self.extraRestorationModels:
+                        frame = extraRestoration(frame)
+
+                    if self.interpolateModel:
+                        sceneDetect = self.sceneDetect.detect(frame)
+                        interpolated_frames = self.interpolateOption(
+                            img1=frame,
+                            transition=sceneDetect,
                         )
-                        if frame is None:
-                            # pipelined inference: this frame will come out a call later
-                            continue
-                        self._profile["up_wall"] += (_perf_counter() - _t_up) * 1000.0
-                        _t_up_end = _perf_counter()
-                        self._lastRenderedFrame = frame
-                        _t_opt = _perf_counter()
-                        if self.temporalCorrection is not None and frame_tensor is not None:
-                            try:
-                                # the model output is the pair a later reuse starts from; not copied
-                                seed_hr = getattr(frame, "_tensor", None)
-                                if seed_hr is None:
-                                    seed_hr = frame.get_frame_tensor()
-                                # the payload corrector needs the luma matrix the tail wrote with (bt709 SDR /
-                                # bt2020 HDR); image pairs ignore it
-                                self.temporalCorrection.payload_matrix = str(
-                                    getattr(frame, "yuv10_matrix", "bt709") or "bt709").lower()
-                                if not self.temporalCorrection.seed(seed_hr, frame_tensor):
-                                    self.temporalCorrection = None  # packed yuv payload: not a pair, it said why
-                            except Exception as _corr_exc:      # never let the correction break a render
-                                log(f"reuse correction: seeding failed ({_corr_exc}); reuses emit verbatim")
-                                self.temporalCorrection = None
-                        self._profile["corr"] = self._profile.get("corr", 0.0) + (_perf_counter() - _t_opt) * 1000.0
-                        _t_opt = _perf_counter()
-                        if self.autoTuner is not None and not self.autoTuner.ready:
-                            try:
-                                self._calibrate_gate(frame, frame_tensor)
-                            except Exception as _calib_exc:
-                                # a calibration failure costs the tuning, never the render: the thread died here
-                                # once and the writer waited for frames that would never come
-                                log(f"auto gate: calibration failed ({_calib_exc}); keeping the configured "
-                                    f"threshold for the rest of this render")
-                                self.autoTuner = None
-                        self._profile["tuner"] = self._profile.get("tuner", 0.0) + (_perf_counter() - _t_opt) * 1000.0
+                        if not interpolated_frames:
+                            # Nothing more to interpolate: end the render through the normal close path instead of
+                            # returning from inside the loop, which left the writer's pipe and the slot unattended.
+                            return frames_rendered
+                    
+                        for interpolated_frame in interpolated_frames:
+
+                            if self.upscaleModel:
+                                interpolated_frame = self.upscaleOption(
+                                    interpolated_frame
+                                )
+                            else:
+                                interpolated_frame = ensure_pipe_output_frame(
+                                    interpolated_frame,
+                                    getattr(self, "high_bitdepth", bool(getattr(self, "hdr_mode", False))),
+                                    getattr(self, "pipePixelFormat", None),
+                                    getattr(self, "yuv10Matrix", "bt709"),
+                                )
+                            if self.override_upscale_scale:
+                                interpolated_frame = resize_frame_bytes(
+                                    interpolated_frame,
+                                    target_width=self.width * self.override_upscale_scale,
+                                    target_height=self.height * self.override_upscale_scale,
+                                    path="RenderVideo.render:interpolated-frame override_upscale_scale",
+                                )
+                            self.informationHandler.setFramesRendered(frames_rendered)
+                            self.writeBuffer.writeQueue.put(interpolated_frame.get_frame_bytes() if type(interpolated_frame) != bytes else interpolated_frame)
+                            self._note_written_pts(getattr(frame, "pts", self._last_source_pts))
+                
+                
+
+                    _t_gate = _perf_counter()
+                    if not top_decided:
+                        _t_frame = _perf_counter()
+                    self._profile["pre_gate"] = self._profile.get("pre_gate", 0.0) + (_t_gate - _t_frame) * 1000.0
+                    if self.upscaleModel:
+                        if top_decided:
+                            # `decide` already ran once at the top of this source frame; on a miss
+                            # fall straight through to the fresh model path below.
+                            frame_tensor = top_frame_tensor
+                            reuse = False
+                        else:
+                            # Configurations with extra restoration models keep the gate AFTER
+                            # restoration so its statistics see the same LR domain as before.
+                            # during auto calibration every frame is rendered: otherwise the tuner only
+                            # ever sees frames that were already "changed", which biases it towards high
+                            # thresholds (measured on film: a noise floor of 74 levels out of a calm scene)
+                            calibrating = self.autoTuner is not None and not self.autoTuner.ready
+                            # The gate is the first consumer of the frame, so `get_frame_tensor()`
+                            # here also pays the input conversion (for the 10-bit path: 12.4 MB upload
+                            # plus the GPU colour stage). Timing the call separately keeps the gate's
+                            # own cost from absorbing it - measured standalone at 0.80 ms, against
+                            # 4.3 ms for the whole stage in this profile.
+                            _t_conv = _perf_counter()
+                            frame_tensor = frame.get_frame_tensor() if self.temporalReuse is not None else None
+                            self._profile["to_tensor"] += (_perf_counter() - _t_conv) * 1000.0
+                            reuse = (
+                                self.temporalReuse is not None
+                                and not calibrating
+                                and self.temporalReuse.is_duplicate(frame_tensor)
+                            )
+                            if calibrating:
+                                # still advance the gate's own state so it has a reference afterwards;
+                                # in "auto" both candidates consume the same frame_tensor once with
+                                # force_miss=True, so both references equal the last rendered frame
+                                if self._auto_statistic_dual:
+                                    for gate in self._calib_gates.values():
+                                        gate.is_duplicate(frame_tensor, force_miss=True)
+                                else:
+                                    self.temporalReuse.is_duplicate(frame_tensor)
+                            self._profile["gate"] += (_perf_counter() - _t_gate) * 1000.0
+                        if reuse and self._lastRenderedFrame is not None:
+                            # The gate only decides *whether*. What is emitted is the last rendered
+                            # frame plus the correction for what changed since - verbatim when the
+                            # corrector has no pair to work from (first frame, seek, shape change).
+                            #
+                            # THE PICTURE STANDS FOR **THIS** SOURCE FRAME, so it must be NAMED by this frame's pts. The
+                            # cached picture carries the pts of the frame it was rendered from, and emitting that name made
+                            # the CFR filler below read every reuse as a hole (`missing = round(delta*fps)-1`) and insert a
+                            # held duplicate for it: 493 source frames -> 630 output frames, 142 reuses -> 137 extra, a
+                            # `.srcpts` that stepped BACKWARD 107 times, and a queue item whose container ran to 26.276 s
+                            # while its content ended at 20.395 s - so every seek past the real content was unanswerable
+                            # (2026-12-03, seeking did not work at all). One name fixes the count, the sidecar and
+                            # the seek at once.
+                            frame = self._reuse_picture(frame, frame_tensor)
+                        else:
+                            # ORDER THE PREVIOUS COPY BEFORE THIS BODY. The body writes into buffers it reuses across
+                            # frames (`Int8Body._int8_buffers`), and the previous frame's payload copy is asynchronous, so
+                            # without this the copy and this body race. The upload overlap removed the 1.9 ms host stall
+                            # that used to pace them, and one frame in ~96 came out wrong (frame-upload.txt).
+                            _t_wait = _perf_counter()
+                            _prev = getattr(self, "_prev_payload_event", None)
+                            if _prev is not None:
+                                self._prev_payload_event = None
+                                # ON THE BODY'S STREAM, not on the render thread's current one: the body runs on
+                                # `upscaleOption.stream`, and an event wait issued on the default stream says nothing
+                                # about that stream - which is why the first version of this wait changed nothing.
+                                _body_stream = getattr(getattr(self, "upscaleOption", None), "stream", None)
+                                try:
+                                    if _body_stream is not None:
+                                        _body_stream.wait_event(_prev)
+                                    else:
+                                        torch.cuda.current_stream().wait_event(_prev)
+                                except Exception:
+                                    pass
+                            self._profile["wait_copy"] = self._profile.get("wait_copy", 0.0) + \
+                                (_perf_counter() - _t_wait) * 1000.0
+                            _t_up = _perf_counter()
+                            frame = self.upscaleOption(
+                                frame
+                            )
+                            if frame is None:
+                                # pipelined inference: this frame will come out a call later
+                                continue
+                            self._profile["up_wall"] += (_perf_counter() - _t_up) * 1000.0
+                            _t_up_end = _perf_counter()
+                            _t_opt = _perf_counter()
+                            if self.temporalCorrection is not None and frame_tensor is not None:
+                                try:
+                                    # the model output is the pair a later reuse starts from; not copied
+                                    seed_hr = getattr(frame, "_tensor", None)
+                                    if seed_hr is None:
+                                        seed_hr = frame.get_frame_tensor()
+                                    # the payload corrector needs the luma matrix the tail wrote with (bt709 SDR /
+                                    # bt2020 HDR); image pairs ignore it
+                                    self.temporalCorrection.payload_matrix = str(
+                                        getattr(frame, "yuv10_matrix", "bt709") or "bt709").lower()
+                                    if not controller.seed(frame, frame_tensor, seed_hr):
+                                        self.temporalCorrection = None  # packed yuv payload: not a pair, it said why
+                                except Exception as _corr_exc:      # never let the correction break a render
+                                    log(f"reuse correction: seeding failed ({_corr_exc}); reuses emit verbatim")
+                                    self.temporalCorrection = None
+                            elif controller is not None:
+                                controller.remember(frame, frame_tensor)
+                            self._profile["corr"] = self._profile.get("corr", 0.0) + (_perf_counter() - _t_opt) * 1000.0
+                            _t_opt = _perf_counter()
+                            if self.autoTuner is not None and not self.autoTuner.ready:
+                                try:
+                                    self._calibrate_gate(frame, frame_tensor)
+                                except Exception as _calib_exc:
+                                    # a calibration failure costs the tuning, never the render: the thread died here
+                                    # once and the writer waited for frames that would never come
+                                    log(f"auto gate: calibration failed ({_calib_exc}); keeping the configured "
+                                        f"threshold for the rest of this render")
+                                    self.autoTuner = None
+                                    self._auto_statistic_dual = False
+                                    self._release_auto_calibration()
+                            self._profile["tuner"] = self._profile.get("tuner", 0.0) + (_perf_counter() - _t_opt) * 1000.0
                 
                 
                 
@@ -2605,3 +2893,110 @@ class Render:
                 trt_flavor=getattr(self, "trt_flavor", None),
                 profile_path=getattr(self, "gpu_profile_path", None),
             )
+
+
+class FrameReuseController:
+    """One owner for the temporal-reuse gate, corrector and cached final picture (W3 seam).
+
+    `Render` keeps `temporalReuse`, `temporalCorrection` and `_lastRenderedFrame` as views on this
+    object, so status/report publication, W1's dual-statistic calibration, `_reuse_frame` and the
+    AST-pinned `seed()` block in `_render_loop` keep their existing contracts while the state has
+    one owner. The controller does NOT own GPU upload (`Frame.get_frame_tensor` / `_upload_worker`),
+    model calls, or the writer.
+
+    `decide()` runs once per source frame; `emit()` returns the cached final picture with the
+    correction applied, named by the source frame; `remember()` caches a fresh final output and
+    seeds the corrector from it; `reset()` drops the gate reference, seed pair and cache (for a
+    shape change or engine reload).
+    """
+
+    def __init__(self, gate=None, corrector=None, *, warp: bool = True, render=None) -> None:
+        self.gate = gate
+        self.corrector = corrector
+        self.warp = bool(warp)
+        self._render = render
+        self._lastRenderedFrame = None
+        self._cached_final = None
+        self.last_decision = False
+        self.emitted = 0
+        self.remembers = 0
+
+    @property
+    def cached_final(self):
+        """The final pipe-format frame a reuse may emit (the last fresh output)."""
+        return self._cached_final
+
+    @property
+    def can_emit(self) -> bool:
+        return self._cached_final is not None
+
+    def remember_cache(self, final_frame) -> None:
+        """Store the final fresh output as both the legacy name and the reuse cache."""
+        self._lastRenderedFrame = final_frame
+        self._cached_final = final_frame
+
+    def decide(self, source_frame, lr_tensor, *, calibrating: bool = False,
+               force_miss: bool = False, dual_gates=None) -> bool:
+        """One gate observation per source frame; True only when a cached reuse may be emitted.
+
+        Calibration advances every candidate gate once with ``force_miss=True`` (W1 dual statistic
+        selection) and always returns False, so no reuse is emitted during calibration. A reuse
+        without a cached final picture is downgraded to a miss and its `gate.reused` increment is
+        undone, so `gate.reused` equals the number of pictures actually emitted from cache.
+        """
+        gate = self.gate
+        if gate is None or lr_tensor is None:
+            self.last_decision = False
+            return False
+        if calibrating or force_miss:
+            for candidate in (dual_gates.values() if dual_gates else (gate,)):
+                candidate.is_duplicate(lr_tensor, force_miss=True)
+            self.last_decision = False
+            return False
+        reuse = bool(gate.is_duplicate(lr_tensor))
+        if reuse and not self.can_emit:
+            reused = getattr(gate, "reused", 0)
+            if reused > 0:
+                gate.reused = reused - 1
+            reuse = False
+        self.last_decision = reuse
+        return reuse
+
+    def emit(self, source_frame, lr_tensor):
+        """The picture a reuse emits: cached final frame + correction, named by `source_frame`."""
+        if not self.can_emit:
+            return None
+        if self._render is None:
+            raise RuntimeError("FrameReuseController.emit needs its owning Render")
+        picture = self._render._reuse_picture(source_frame, lr_tensor)
+        self.emitted += 1
+        return picture
+
+    def remember(self, final_frame, lr_tensor, *, seed_hr=None) -> bool:
+        """Cache the final fresh output and seed the corrector pair from it."""
+        self.remember_cache(final_frame)
+        self.remembers += 1
+        if self.corrector is None or lr_tensor is None:
+            return True
+        if seed_hr is None:
+            seed_hr = getattr(final_frame, "_tensor", None)
+            if seed_hr is None:
+                seed_hr = final_frame.get_frame_tensor()
+        self.corrector.payload_matrix = str(
+            getattr(final_frame, "yuv10_matrix", "bt709") or "bt709").lower()
+        return bool(self.corrector.seed(seed_hr, lr_tensor))
+
+    def seed(self, final_frame, lr_tensor, seed_hr=None) -> bool:
+        """The `_render_loop` seam: remember the fresh output and seed the corrector pair."""
+        return self.remember(final_frame, lr_tensor, seed_hr=seed_hr)
+
+    def reset(self) -> None:
+        """Drop gate history, corrector seed pair and cached final picture."""
+        gate = self.gate
+        if gate is not None and hasattr(gate, "reset"):
+            gate.reset()
+        self.remember_cache(None)
+        if self.corrector is not None and hasattr(self.corrector, "reset"):
+            self.corrector.reset()
+        self.last_decision = False
+

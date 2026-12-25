@@ -513,14 +513,16 @@ def build_command(render_options, settings, is_overwrite: bool = False, paths: R
     ]
 
     # the backend defaults to reuse ON; the switch is therefore an opt-out, and it is passed explicitly so
-    # an old settings.txt cannot silently mean something else than what the checkbox shows
+    # an old settings.txt cannot silently mean something else than what the selector shows. Off carries no
+    # statistic flag at all.
     if settings.settings.get("temporal_reuse", "True") == "False":
         command += ["--no_temporal_reuse"]
-    # "by cel": compare the drawing, not the film (3 px low-pass + the scan's translation compensated, and
-    # the reused frame is moved by that estimate). Passed only when chosen - the backend's default is the
-    # shipped statistic, so an old settings.txt that predates the key cannot mean something else.
-    elif settings.settings.get("temporal_reuse_statistic", "mean_abs") == "coarse":
-        command += ["--temporal_reuse_statistic", "coarse"]
+    else:
+        # The backend/CLI default stays mean_abs, so mean_abs needs no flag either; "auto" and "coarse"
+        # ("by cel": compare the drawing, not the film) are passed explicitly.
+        statistic = settings.settings.get("temporal_reuse_statistic", "mean_abs")
+        if statistic in ("auto", "coarse"):
+            command += ["--temporal_reuse_statistic", statistic]
 
     if settings.settings["scene_change_detection_enabled"] == "False":
         command += ["--scene_detect_method", "none"]

@@ -498,7 +498,7 @@ def test_the_reuse_block_lives_in_the_upscale_card(qapp):
     container = page.qualityPresetContainer
     assert container.parent() is page._upscale_reuse_card
     assert page._upscale_reuse_card.parent() is panel
-    assert page.frameReuse.parent() is container and page.celReuse.parent() is container
+    assert page.reuseMode.parent() is container
     assert page.qualityPresetComboBox.parent() is page.qualityPresetRow
 
 

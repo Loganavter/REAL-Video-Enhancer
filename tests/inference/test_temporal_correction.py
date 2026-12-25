@@ -217,3 +217,74 @@ def test_a_payload_pair_with_the_wrong_sample_count_is_refused():
     bad = torch.zeros(6 * 8 * 8 - 1, dtype=torch.uint16)
     assert c.seed(bad, lr) is False
     assert c._hr is None and c._payload_bits == 0
+
+
+# -- W4/E1 hygiene: alpha == 1.0 mask skip is bit-exact ----------------------------------
+
+class _LegacyMaskCorrector(ReferenceFrameCorrector):
+    """The pre-hygiene correction field, kept only as a parity oracle in this test."""
+
+    def _correction_field(self, lr_tensor, scale):
+        import torch.nn.functional as F
+        r = lr_tensor - self._lr
+        pad = self.blur // 2
+        lf = F.avg_pool2d(r, self.blur, stride=1, padding=pad)
+        hf = r - lf
+        loc = F.avg_pool2d(r.abs(), self.blur, stride=1, padding=pad).mean(dim=1, keepdim=True)
+        grey = lr_tensor.mean(dim=1, keepdim=True)
+        grad = (grey.diff(dim=2, prepend=grey[:, :, :1]).abs() +
+                grey.diff(dim=3, prepend=grey[:, :, :, :1]).abs())
+        keep = ((loc < self.mask_tau) & (grad < self.mask_grad)).to(r.dtype)
+        corr = lf + (1.0 + keep * (self.alpha - 1.0)) * hf
+        return F.interpolate(corr, scale_factor=scale, mode="nearest")
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.float32])
+def test_alpha_one_mask_skip_is_bit_exact(dtype):
+    """The skipped mask multiplies hf by exactly 1.0, so lf + hf matches the legacy field bit for bit."""
+    import torch.nn.functional as F
+    gen = torch.Generator().manual_seed(20261225)
+    lr_base = torch.rand((1, 3, 16, 24), generator=gen, dtype=torch.float32).to(dtype)
+    noise = torch.randn((1, 3, 16, 24), generator=gen, dtype=torch.float32) * 0.04
+    lr_cur = (lr_base + noise).clamp(0.0, 1.0).to(dtype)
+
+    fast = ReferenceFrameCorrector(alpha=1.0)
+    fast._lr = lr_base
+    r = lr_cur - lr_base
+    pad = fast.blur // 2
+    lf = F.avg_pool2d(r, fast.blur, stride=1, padding=pad)
+    hf = r - lf
+    loc = F.avg_pool2d(r.abs(), fast.blur, stride=1, padding=pad).mean(dim=1, keepdim=True)
+    grey = lr_cur.mean(dim=1, keepdim=True)
+    grad = (grey.diff(dim=2, prepend=grey[:, :, :1]).abs() +
+            grey.diff(dim=3, prepend=grey[:, :, :, :1]).abs())
+    keep = ((loc < fast.mask_tau) & (grad < fast.mask_grad)).to(r.dtype)
+    legacy_corr = F.interpolate(lf + (1.0 + keep * (fast.alpha - 1.0)) * hf,
+                                scale_factor=2, mode="nearest")
+    assert torch.equal(fast._correction_field(lr_cur, 2), legacy_corr)
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.float32])
+def test_alpha_one_correct_and_payload_recursion_is_bit_exact(dtype):
+    """End-to-end correct() (RGB and packed payload) matches the legacy masked path exactly."""
+    gen = torch.Generator().manual_seed(31)
+    lr0 = torch.rand((1, 3, 8, 12), generator=gen, dtype=torch.float32).to(dtype)
+    hr0 = lr0.repeat_interleave(2, 2).repeat_interleave(2, 3)
+    frames = [(lr0 + torch.randn((1, 3, 8, 12), generator=gen, dtype=torch.float32) * 0.03)
+              .clamp(0.0, 1.0).to(dtype) for _ in range(4)]
+
+    fast, legacy = ReferenceFrameCorrector(), _LegacyMaskCorrector()
+    assert fast.seed(hr0, lr0) and legacy.seed(hr0, lr0)
+    for frame in frames:
+        out_fast, out_legacy = fast.correct(frame), legacy.correct(frame)
+        assert torch.equal(out_fast, out_legacy)
+        assert out_fast.dtype == dtype
+
+    # packed 8-bit payload path shares the same correction field
+    payload = _pack_payload(torch, torch.rand((1, 3, 16, 24), generator=gen), 8)
+    fast_p, legacy_p = ReferenceFrameCorrector(), _LegacyMaskCorrector()
+    assert fast_p.seed(payload, lr0) and legacy_p.seed(payload, lr0)
+    for frame in frames:
+        out_fast, out_legacy = fast_p.correct(frame), legacy_p.correct(frame)
+        assert torch.equal(out_fast, out_legacy)
+        assert out_fast.dtype == payload.dtype

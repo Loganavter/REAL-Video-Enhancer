@@ -2517,10 +2517,9 @@ class ProcessTab:
         same widgets `getCurrentRenderOptions` reads and the same `Settings` `build_command` reads, so the ribbon cannot
         state a pipeline the render would not run.
 
-        The signal handlers coalesce onto the NEXT event-loop turn on purpose: the settings-backed facts (quality
-        preset, frame reuse, by cel) are written by `SettingsTab`'s own slot from the same signal, and reading them
-        inside the emission would report the value from before the click. A turn later every handler has run and the
-        store says what the user chose.
+        The signal handlers coalesce onto the NEXT event-loop turn on purpose: reading the settings-backed facts
+        (quality preset, the four-state reuse selector) inside the emission would report the value from before
+        the click. A turn later the widgets already hold the user's choice and `pipeline_facts` reads them.
         """
         general = self.page_handles.general
         for signal in (
@@ -2529,8 +2528,7 @@ class ProcessTab:
             general.denoiseCheckBox.toggled,
             general.deblurCheckBox.toggled,
             general.upscaleCheckBox.toggled,
-            general.frameReuse.toggled,
-            general.celReuse.toggled,
+            general.reuseMode.currentIndexChanged,
             general.interpolateModelComboBox.currentTextChanged,
             general.decompressModelComboBox.currentTextChanged,
             general.denoiseModelComboBox.currentTextChanged,
@@ -2565,7 +2563,8 @@ class ProcessTab:
         * the backend, as the token the command passes (`build_command` folds `pytorch (cuda|rocm|xpu|mps)` to
           ``"pytorch"``, which is the same first word);
         * ``quality_preset``, ``temporal_reuse`` and ``temporal_reuse_statistic`` - the three settings
-          `build_command` turns into `--quality_preset`, `--no_temporal_reuse` and `--temporal_reuse_statistic coarse`.
+          `build_command` turns into `--quality_preset`, `--no_temporal_reuse` and
+          `--temporal_reuse_statistic auto|coarse`.
         """
         from ..pages.general_settings import PipelineFacts, PipelineStage
 
@@ -2612,16 +2611,14 @@ class ProcessTab:
             preset = str(stored.get("quality_preset", "best"))
         if preset not in allowed.get("quality_preset", (preset,)):
             preset = "best"
-        reuse_control = getattr(general, "frameReuse", None)
-        if reuse_control is not None and hasattr(reuse_control, "isChecked"):
-            reuse = bool(reuse_control.isChecked())
+        reuse_control = getattr(general, "reuseMode", None)
+        if reuse_control is not None and hasattr(reuse_control, "currentData"):
+            mode = str(reuse_control.currentData())
+            reuse = mode != "off"
+            by_cel = mode == "coarse"
         else:
             reuse = str(stored.get("temporal_reuse", "True")) != "False"
-        cel_control = getattr(general, "celReuse", None)
-        if cel_control is not None and hasattr(cel_control, "isChecked"):
-            by_cel = bool(reuse and cel_control.isChecked())
-        else:
-            by_cel = reuse and str(stored.get("temporal_reuse_statistic", "mean_abs")) == "coarse"
+            by_cel = reuse and str(stored.get("temporal_reuse_statistic", "auto")) == "coarse"
 
         # The interpolate model the ribbon never painted, the model's OWN factor, and the two Advanced switches: the
         # three things a stage hover can state and the cell cannot.

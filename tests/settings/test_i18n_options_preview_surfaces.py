@@ -229,7 +229,9 @@ def settings_glue(language, qapp, tmp_path, monkeypatch):
 
     UiScale.get_instance().set_factor(1.0)
     general = GeneralSettingsPage()
-    _ROOTS.append(general.build())
+    root = general.build()
+    i18n.install(root)
+    _ROOTS.append(root)
     settings_page = SettingsPagePage()
     _ROOTS.append(settings_page.build())
     encoder = EncoderOptionsPage()
@@ -274,13 +276,15 @@ def test_settings_tooltips_translate_and_refresh_in_place(language, qapp, settin
     from src.ui.tabs import SettingsTab as settings_tab_module
 
     tab, window, general = settings_glue
-    frame = general.frameReuse
-    cel = general.celReuse
+    reuse = general.reuseMode
     quality = general.qualityPresetComboBox
-    widget_ids = (id(frame), id(cel), id(quality))
+    widget_ids = (id(reuse), id(quality))
 
-    assert "Skip re-upscaling frames" in frame.toolTip()
-    assert "Decide reuse on the drawing" in cel.toolTip()
+    assert "Skip re-upscaling frames" in reuse.toolTip()
+    assert "Reuse cel compares on the drawing" in reuse.toolTip()
+    assert "Auto calibrates from the first frames" in reuse.toolTip()
+    assert [reuse.itemText(i) for i in range(reuse.count())] == [
+        "Off", "Reuse", "Reuse cel", "Auto (calibrate)"]
     assert "Speed or fidelity." in quality.toolTip()
 
     # Card unavailable: the Triton extra is part of the translated tooltip document.
@@ -290,11 +294,14 @@ def test_settings_tooltips_translate_and_refresh_in_place(language, qapp, settin
 
     language.emit_language_changed("ru")
     _settle(qapp)
-    assert (id(frame), id(cel), id(quality)) == widget_ids, "language pass rebuilt the settings rows"
-    assert "Пропускать повторное увеличение" in frame.toolTip()
-    assert "Skip re-upscaling" not in frame.toolTip()
-    assert "Решать о переиспользовании" in cel.toolTip()
-    assert "Decide reuse" not in cel.toolTip()
+    assert (id(reuse), id(quality)) == widget_ids, "language pass rebuilt the settings rows"
+    assert "Пропускать повторное увеличение" in reuse.toolTip()
+    assert "Skip re-upscaling" not in reuse.toolTip()
+    assert "«По целлу» сравнивает рисунок" in reuse.toolTip()
+    assert "Reuse cel compares" not in reuse.toolTip()
+    assert "«Авто» калибруется по первым кадрам" in reuse.toolTip()
+    assert [reuse.itemText(i) for i in range(reuse.count())] == [
+        "Выкл", "Переиспользование", "По целлу", "Авто (калибровка)"]
     assert "Скорость или точность." in quality.toolTip()
     assert "Лучшее качество: полная точность" in quality.toolTip()
     assert "Не предлагается: для быстрого пресета нужен Triton" in quality.toolTip()
@@ -321,8 +328,10 @@ def test_settings_tooltips_translate_and_refresh_in_place(language, qapp, settin
 
     language.emit_language_changed("en")
     _settle(qapp)
-    assert "Skip re-upscaling frames" in frame.toolTip()
-    assert "Decide reuse on the drawing" in cel.toolTip()
+    assert "Skip re-upscaling frames" in reuse.toolTip()
+    assert "Reuse cel compares on the drawing" in reuse.toolTip()
+    assert [reuse.itemText(i) for i in range(reuse.count())] == [
+        "Off", "Reuse", "Reuse cel", "Auto (calibrate)"]
     assert "Speed or fidelity." in quality.toolTip()
     assert "Not offered: " in quality.toolTip()
 

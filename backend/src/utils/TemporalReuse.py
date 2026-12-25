@@ -310,6 +310,11 @@ class ReferenceFrameGate:
         self.max_residual_share = (None if max_residual_share is None
                                    else float(max_residual_share))
         self._weights: Dict[object, "torch.Tensor"] = {}
+        self._register_indices_cache: Dict[object, Tuple["torch.Tensor", "torch.Tensor"]] = {}
+        # Cached max of the current frame's decision grid: coarse_decision, the residual precheck
+        # and observe all read the same maximum of the same tensor within one is_duplicate step.
+        self._decision_max_for = None
+        self._decision_max_value = None
         self._ref = None                # block grid of the last KEPT frame, 8-bit levels
         self._ref_mean = 0.0            # its global level (mean of the block-mean grid)
         # "block_mean": max |box(I) - box(ref)| - invariant to a permutation of pixels inside a
@@ -360,6 +365,9 @@ class ReferenceFrameGate:
         # something the gate never does. Measured on grainy clip: calm frames read 0.2 at depth
         # 1 and 16-35 at depths 2-4 for exactly that reason, and the chain was pinned to 1.
         self.last_scene_cut = False
+        # Whether the PR #83 guards (max_reuse_shift / max_residual_share) turned a would-be reuse
+        # into a miss on the last call. Calibration reads it to price the guard-aware reuse share.
+        self.last_guard_rejected = False
         self.processed = 0
         self.reused = 0
         # reuses per chain depth, so the depth table can be read off the render's own population
@@ -388,6 +396,9 @@ class ReferenceFrameGate:
         self._shift_rejected = False
         self._prev_rgb = None
         self.last_residual_share = None
+        self.last_guard_rejected = False
+        self._decision_max_for = None
+        self._decision_max_value = None
         self.resets += 1
 
     @property
@@ -503,6 +514,21 @@ class ReferenceFrameGate:
         xp = F.pad(xp, (0, 0, radius, radius), mode="replicate")
         return F.conv2d(xp, k.view(1, 1, -1, 1))
 
+    def _decision_max(self, decision) -> float:
+        """Worst value of ``decision``, cached for the duration of one ``is_duplicate`` step.
+
+        ``coarse_decision`` computes ``warped.max()``/``plain.max()`` to pick the cheaper of the two
+        fields; ``is_duplicate`` and ``observe`` then read the chosen field's maximum again. Keying
+        the cache by object identity and clearing it in ``observe`` keeps the three reads to one
+        device reduction without risking a stale value from a previous frame.
+        """
+        if decision is self._decision_max_for:
+            return self._decision_max_value
+        value = float(decision.max().item())
+        self._decision_max_for = decision
+        self._decision_max_value = value
+        return value
+
     def _hann(self, h: int, w: int, device, dtype) -> "torch.Tensor":
         """Separable Hann window for the correlation, cached per shape (a border step is not registration)."""
         key = ("hann", h, w, str(device), str(dtype))
@@ -545,6 +571,23 @@ class ReferenceFrameGate:
         grid[..., 1] -= 2.0 * dy / max(1, h - 1)
         return F.grid_sample(x, grid, mode="bilinear", padding_mode="border", align_corners=True)
 
+    def _register_indices(self, h: int, w: int, device) -> Tuple["torch.Tensor", "torch.Tensor"]:
+        """Wrapped row/column index tables for the 3x3 parabola patch, cached per shape.
+
+        Avoids two small GPU ``torch.tensor`` allocations (and host-to-device copies) per frame;
+        ``rows[iy]``/``cols[ix]`` are bit-identical to the per-frame index tensors they replace.
+        """
+        key = (h, w, str(device))
+        indices = self._register_indices_cache.get(key)
+        if indices is None:
+            ys = torch.arange(h, device=device)
+            xs = torch.arange(w, device=device)
+            rows = torch.stack(((ys - 1) % h, ys, (ys + 1) % h), dim=1)
+            cols = torch.stack(((xs - 1) % w, xs, (xs + 1) % w), dim=1)
+            indices = (rows, cols)
+            self._register_indices_cache[key] = indices
+        return indices
+
     @_no_grad
     def _register(self, ref_small, cur_small) -> Tuple[float, float, float, bool]:
         """Translation putting ``cur`` on top of ``ref``: ``(dx, dy, response, trusted)``.
@@ -560,8 +603,13 @@ class ReferenceFrameGate:
         ``COARSE_MAX_SHIFT_FRAC`` of the frame is a cut, not registration.
         """
         _require_torch()
-        ref = F.avg_pool2d(ref_small, COARSE_REGISTER_DIVISOR)
-        cur = F.avg_pool2d(cur_small, COARSE_REGISTER_DIVISOR)
+        # divisor=1 is the identity pooling: skipping it removes two kernel launches per frame
+        # without changing a single bit of the correlation input.
+        if COARSE_REGISTER_DIVISOR == 1:
+            ref, cur = ref_small, cur_small
+        else:
+            ref = F.avg_pool2d(ref_small, COARSE_REGISTER_DIVISOR)
+            cur = F.avg_pool2d(cur_small, COARSE_REGISTER_DIVISOR)
         hh, ww = int(ref.shape[-2]), int(ref.shape[-1])
         if hh < 4 or ww < 4:
             return 0.0, 0.0, 0.0, False
@@ -572,9 +620,8 @@ class ReferenceFrameGate:
         flat = int(corr.flatten().argmax())
         iy, ix = divmod(flat, ww)
         # 3x3 neighbourhood on the wrapped surface, then a parabola through each axis
-        rows = torch.tensor([(iy - 1) % hh, iy, (iy + 1) % hh], device=corr.device)
-        cols = torch.tensor([(ix - 1) % ww, ix, (ix + 1) % ww], device=corr.device)
-        patch = corr[0, 0][rows][:, cols].float()
+        rows_all, cols_all = self._register_indices(hh, ww, corr.device)
+        patch = corr[0, 0][rows_all[iy]][:, cols_all[ix]].float()
         centre, up, down = float(patch[1, 1]), float(patch[2, 1]), float(patch[0, 1])
         left, right = float(patch[1, 0]), float(patch[1, 2])
         den_y = up - 2.0 * centre + down
@@ -640,9 +687,19 @@ class ReferenceFrameGate:
                         and max(abs(dx), abs(dy)) > self.max_reuse_shift):
                     self._shift_rejected = True
                 aligned = self._shift_tensor(self._ref_blur, dx / 2.0, dy / 2.0)
+                # Kept as two _blocks_half calls rather than one batched pool: avg_pool2d is
+                # per-batch-element, but CUDA reduction order for a batched call is not proven
+                # bit-identical on every backend, and one extra half-res launch is not worth the risk.
                 warped = self._blocks_half((aligned - blurred).abs())
                 plain = self._blocks_half((self._ref_blur - blurred).abs())
-                decision = warped if float(warped.max()) <= float(plain.max()) else plain
+                warped_max = float(warped.max())
+                plain_max = float(plain.max())
+                if warped_max <= plain_max:
+                    decision, decision_max = warped, warped_max
+                else:
+                    decision, decision_max = plain, plain_max
+                self._decision_max_for = decision
+                self._decision_max_value = decision_max
             else:
                 self.registration_refusals += 1
                 decision = self._blocks_half((self._ref_blur - blurred).abs())
@@ -668,7 +725,7 @@ class ReferenceFrameGate:
         return float((delta > self.share_level / 255.0).float().mean().item()) * 100.0
 
     def observe(self, blocks, luma=None, decision=None, share=None, rgb=None, blur=None,
-                residual_share: Optional[float] = None) -> bool:
+                residual_share: Optional[float] = None, *, force_miss: bool = False) -> bool:
         """The decision and the state update, given a block grid (torch or numpy).
 
         Kept separate from :meth:`blocks` so the state machine - reference keeping, chain
@@ -684,9 +741,17 @@ class ReferenceFrameGate:
         ``decision`` is the grid the threshold acts on. For ``statistic="mean_abs"`` it is
         already ``box(|luma - ref_luma|)``, i.e. a non-negative error field measured against
         the reference, so the delta is simply its maximum and no subtraction happens here.
+
+        ``force_miss`` is for calibration: the statistics and ``last_guard_rejected`` are
+        computed exactly as for a normal call, but the frame is recorded as a miss and no
+        reuse/rejection counters move. That keeps every candidate gate's reference equal to
+        the last rendered frame, so a switch right after calibration cannot emit a newer
+        picture than the gate's reference.
         """
-        self.processed += 1
+        if not force_miss:
+            self.processed += 1
         self.last_delta = float("inf")
+        self.last_guard_rejected = False
         self.last_residual_share = residual_share
         mean = float(blocks.mean().item())
         scene_cut = False
@@ -698,7 +763,7 @@ class ReferenceFrameGate:
             self.last_delta = delta
         elif decision is not None:
             # the error field is already relative to the reference
-            delta = float(decision.max().item())
+            delta = self._decision_max(decision)
             self.last_delta = delta
         elif self._ref is not None:
             if tuple(blocks.shape) == tuple(self._ref.shape):
@@ -714,15 +779,20 @@ class ReferenceFrameGate:
             scene_cut = True
         shift_rejected = self._shift_rejected
         self._shift_rejected = False
-        reuse = bool(decide_reference(delta, self._chain, self.threshold, self.max_chain,
-                                      scene_cut))
-        if reuse and shift_rejected:
-            reuse = False
-            self.shift_rejections += 1
-        if (reuse and residual_share is not None and self.max_residual_share is not None
+        candidate = bool(decide_reference(delta, self._chain, self.threshold, self.max_chain,
+                                          scene_cut))
+        if candidate and shift_rejected:
+            self.last_guard_rejected = True
+            if not force_miss:
+                candidate = False
+                self.shift_rejections += 1
+        if (candidate and residual_share is not None and self.max_residual_share is not None
                 and residual_share > self.max_residual_share):
-            reuse = False
-            self.residual_rejections += 1
+            self.last_guard_rejected = True
+            if not force_miss:
+                candidate = False
+                self.residual_rejections += 1
+        reuse = False if force_miss else candidate
         if reuse and self.pixel_veto is not None and luma is not None:
             if self._ref_luma is not None and tuple(luma.shape) == tuple(self._ref_luma.shape):
                 # luma is in [0, 1]; the veto threshold is in 8-bit levels
@@ -743,7 +813,7 @@ class ReferenceFrameGate:
                 _lg.getLogger("RVE").warning("reuse frame=%d depth=%d share=%.5f",
                                              self.processed - 1, self._chain, delta)
         else:
-            if scene_cut:
+            if not force_miss and scene_cut:
                 self.scene_cuts += 1
             self.last_scene_cut = bool(scene_cut)
             step = (0.0, 0.0)
@@ -759,10 +829,17 @@ class ReferenceFrameGate:
             if self.statistic == "channel_max_share":
                 self._ref_rgb = rgb.detach().clone() if rgb is not None else None
             self._chain = 0
+        self._decision_max_for = None
+        self._decision_max_value = None
         return reuse
 
-    def is_duplicate(self, frame_tensor) -> bool:
-        """Feed the low-resolution frame: True means the reference's output may be emitted."""
+    def is_duplicate(self, frame_tensor, *, force_miss: bool = False) -> bool:
+        """Feed the low-resolution frame: True means the reference's output may be emitted.
+
+        ``force_miss=True`` is the calibration path: the same statistics and guard flags are
+        computed (including ``last_guard_rejected``), but the frame is always kept as the new
+        reference, the shift step is reset and no reuse/rejection counters move.
+        """
         luma = self.luma(frame_tensor)
         levels = self.blocks_of(luma)
         decision = None
@@ -774,7 +851,7 @@ class ReferenceFrameGate:
             decision, levels, blur = self.coarse_decision(luma)
             if (self.max_residual_share is not None and self._prev_rgb is not None
                     and decision is not None):
-                delta = float(decision.max().item())
+                delta = self._decision_max(decision)
                 if (delta <= self.threshold and not self._shift_rejected
                         and (self.max_chain == 0 or self._chain < self.max_chain)):
                     step = (self.last_shift[0] - self._shift_prev[0],
@@ -799,9 +876,15 @@ class ReferenceFrameGate:
             decision = self.blocks_of((luma - ref).abs())
         reuse = self.observe(levels, luma, decision, share=share,
                              rgb=frame_tensor if self.statistic == "channel_max_share" else None,
-                             blur=blur, residual_share=residual_share)
+                             blur=blur, residual_share=residual_share, force_miss=force_miss)
         if self.statistic == "coarse" and self.max_residual_share is not None:
-            self._prev_rgb = frame_tensor.detach().clone()
+            # Borrow the frame tensor instead of cloning it. Frame.get_frame_tensor() returns a
+            # fresh clone (or a fresh prefetch tensor), set_frame_tensor() documents that callers
+            # hand over freshly allocated tensors, and TemporalCorrection.seed() already stores
+            # this same frame_tensor by reference as its LR base for the whole reuse chain. A
+            # caller that mutates a frame tensor in place after feeding the gate would already
+            # break the corrector; the gate relies on the same immutability contract here.
+            self._prev_rgb = frame_tensor.detach()
         return reuse
 
     def delta(self, frame_tensor) -> float:
@@ -872,7 +955,8 @@ class AutoGateTuner:
                  calibration_window: int = 0,
                  certify_on: str = "proxy",
                  min_informative: float | None = None,
-                 patience: int = 0):
+                 patience: int = 0,
+                 auto_settle: bool = True):
         self.budget = float(budget)
         # The clamp is load-bearing *once the tile path is out of the way*: with tile reuse
         # enabled, thresholds 12 and 4 measured the same (0.288% against 0.287% of pixels above
@@ -963,7 +1047,13 @@ class AutoGateTuner:
         self._window: list[tuple[float, tuple[float, ...], tuple[float, ...]]] = []   # informative only
         self._all: list[tuple[float, tuple[float, ...], tuple[float, ...]]] = []      # everything observed
         self._skipped = 0
+        self._guard_excluded = 0
         self._pairs: list[tuple[float, tuple[float, ...]]] = []
+        # When False, `add` records samples but never settles on its own: a dual-candidate
+        # driver can then call `settle()` on both tuners at the same calibration frame index.
+        self.auto_settle = bool(auto_settle)
+        # Names the statistic that won, when this tuner belongs to an auto-selection driver.
+        self.selected_statistic: str | None = None
         if fallback not in ("strictest", "off"):
             raise ValueError(f"fallback must be 'strictest' or 'off', got {fallback!r}")
         # what to do when no candidate keeps the error inside the budget:
@@ -978,7 +1068,8 @@ class AutoGateTuner:
         # double as `chosen is not None`
         self.settled = False
 
-    def add(self, lr_delta: float, hr_deltas, accept_deltas=None) -> None:
+    def add(self, lr_delta: float, hr_deltas, accept_deltas=None, *,
+            reuse_allowed: bool = True) -> None:
         """Record one calibration frame.
 
         ``hr_deltas`` is the error that reusing this frame would cost at every chain depth the
@@ -989,8 +1080,15 @@ class AutoGateTuner:
         frames old, and that is where the visible error lives: on the clean anime clip the
         one-step delta is 1.6 levels while the four-step delta is 9.3, because four frames of
         real motion sit between them.
+
+        ``reuse_allowed=False`` drops a sample the gate's guards would have refused to reuse,
+        so it cannot certify a threshold/chain, move the noise floor, or inflate the would-reuse
+        share. Old calls default to True and are unchanged.
         """
         if self.settled or lr_delta <= 0:
+            return
+        if not reuse_allowed:
+            self._guard_excluded += 1
             return
         if isinstance(hr_deltas, (int, float)):
             hr_deltas = (hr_deltas,)
@@ -1009,7 +1107,8 @@ class AutoGateTuner:
                 self._window.append(sample)
             else:
                 self._skipped += 1
-        if len(self._window) >= self.calibration_window or len(self._all) >= self.patience:
+        if self.auto_settle and (len(self._window) >= self.calibration_window
+                                 or len(self._all) >= self.patience):
             self.settle()
 
     def settle(self) -> None:
@@ -1018,8 +1117,22 @@ class AutoGateTuner:
         Needed for two callers: a clip shorter than the calibration window (which would otherwise
         never calibrate), and tests that feed a fixed number of frames. Keeps the same adversarial
         subset - the `min_pairs` frames with the largest LR delta.
+
+        An empty eligible pool (e.g. every calibration frame was guard-rejected) still settles to
+        the configured fallback - reuse OFF under `best`, strictest threshold under `fast` - so a
+        dual-candidate driver cannot leave an unset tuner blocking reuse for the whole render.
         """
-        if self.settled or not self._all:
+        if self.settled:
+            return
+        if not self._all:
+            self._pairs = []
+            self._certified = []
+            self._depth_p90 = []
+            self.settled = True
+            self.chosen = None if self.fallback == "off" else max(
+                self.clamp[0], min(self.clamp[1], self.candidates[0]))
+            self.chosen_chain = None if self.fallback == "off" else 1
+            self.veto = None
             return
         # The whole observed window decides, not a subset of it. Selecting the top-k by LR delta -
         # the obvious "adversarial" move - starves the narrow candidates: the 16 most marginal frames
@@ -1049,6 +1162,8 @@ class AutoGateTuner:
         # 0.95 with arrival-order frames and 9.38 with the adversarial subset, which refused reuse on
         # material that had been reusing safely at 0.005%.
         source = self._pairs or self._window or self._all
+        if not source:
+            return 0.0
         ordered = sorted(p[0] for p in source)
         k = max(1, len(ordered) // 3)
         return ordered[k // 2]
@@ -1195,7 +1310,8 @@ class AutoGateTuner:
                     f"{len(self._pairs)} calibration frames (noise floor "
                     f"{self._noise_floor():.2f}); per depth: {best or 'no reachable samples'}, "
                     f"so reuse is OFF")
-        reuse = 100.0 * sum(1 for pair in self._pairs if pair[0] <= self.chosen) / len(self._pairs)
+        reuse = (100.0 * sum(1 for pair in self._pairs if pair[0] <= self.chosen) / len(self._pairs)
+                 if self._pairs else 0.0)
         chosen_value = next((v for depth, cand, v in self._certified
                              if depth == self.chosen_chain and cand == self.chosen), None)
         # the label must follow the instrument that DECIDED, not the one that merely has data: with
@@ -1215,3 +1331,26 @@ class AutoGateTuner:
                 + (f"; certified {depths}" if depths else "")
                 + (f"; calibration: {len(self._window)} informative of {len(self._all)} frames"
                    if self.min_informative is not None else ""))
+
+    def reuse_share(self) -> float:
+        """Fraction of the eligible calibration pairs a chosen threshold would reuse.
+
+        Returned as a fraction (0..1), matching the 0.05 margin used to prefer `coarse` over
+        `mean_abs`. Zero when nothing was certified or no pair was kept.
+        """
+        if not self.settled or self.chosen is None or not self._pairs:
+            return 0.0
+        return sum(1 for pair in self._pairs if pair[0] <= self.chosen) / len(self._pairs)
+
+    def candidate_summary(self) -> dict:
+        """Machine-readable verdict for the run report's `autotuner.candidates`."""
+        return {
+            "chosen_threshold": self.chosen,
+            "chosen_chain": self.chosen_chain,
+            "reuse_share": round(self.reuse_share(), 4),
+            "eligible_frames": len(self._pairs),
+            "observed_frames": len(self._all),
+            "guard_excluded_frames": self._guard_excluded,
+            "noise_floor": round(self._noise_floor(), 3),
+            "stats": self.stats() if self.settled else None,
+        }

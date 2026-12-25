@@ -254,17 +254,27 @@ class ReferenceFrameCorrector:
 
     # -- correction ----------------------------------------------------------------------
     def _correction_field(self, lr_tensor: torch.Tensor, scale: int) -> torch.Tensor:
-        """The RGB residual field at HR scale: `nearest_s(lf + (1 + mask*(alpha-1))*hf)`."""
+        """The RGB residual field at HR scale: `nearest_s(lf + (1 + mask*(alpha-1))*hf)`.
+
+        At the default ``alpha == 1.0`` the mask gain is exactly 1.0 for every pixel: ``keep`` is
+        0 or 1, ``keep * 0.0 == 0.0``, and multiplying ``hf`` by ``1.0`` is exact in fp16/fp32.
+        Skipping ``loc``/``grey``/``grad``/``keep`` and using ``lf + hf`` is therefore bit-identical
+        to the masked formula, not a rounding approximation (``r`` itself is *not* substituted for
+        ``lf + hf``, because ``r - lf + lf`` does round in fp16).
+        """
         r = lr_tensor - self._lr
         pad = self.blur // 2
         lf = F.avg_pool2d(r, self.blur, stride=1, padding=pad)
         hf = r - lf
-        loc = F.avg_pool2d(r.abs(), self.blur, stride=1, padding=pad).mean(dim=1, keepdim=True)
-        grey = lr_tensor.mean(dim=1, keepdim=True)
-        grad = (grey.diff(dim=2, prepend=grey[:, :, :1]).abs() +
-                grey.diff(dim=3, prepend=grey[:, :, :, :1]).abs())
-        keep = ((loc < self.mask_tau) & (grad < self.mask_grad)).to(r.dtype)
-        corr = lf + (1.0 + keep * (self.alpha - 1.0)) * hf
+        if self.alpha == 1.0:
+            corr = lf + hf
+        else:
+            loc = F.avg_pool2d(r.abs(), self.blur, stride=1, padding=pad).mean(dim=1, keepdim=True)
+            grey = lr_tensor.mean(dim=1, keepdim=True)
+            grad = (grey.diff(dim=2, prepend=grey[:, :, :1]).abs() +
+                    grey.diff(dim=3, prepend=grey[:, :, :, :1]).abs())
+            keep = ((loc < self.mask_tau) & (grad < self.mask_grad)).to(r.dtype)
+            corr = lf + (1.0 + keep * (self.alpha - 1.0)) * hf
         return F.interpolate(corr, scale_factor=scale, mode="nearest")
 
     @torch.inference_mode()

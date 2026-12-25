@@ -38,8 +38,7 @@ PRIORITY_NAMES = {
     "backendComboBox",
     "EncoderCommand",
     "outputFileText",
-    "frameReuse",
-    "celReuse",
+    "reuseMode",
 }
 
 

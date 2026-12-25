@@ -680,6 +680,47 @@ def test_a_scene_cut_is_reported_so_callers_can_reset_their_histories():
     assert gate.last_scene_cut is False           # the new reference is now stable
 
 
+def test_force_miss_records_the_guard_flag_without_moving_counters():
+    """Calibration advances both candidate gates with force_miss=True.
+
+    The reference must become the current frame, the chain and shift step reset, and
+    ``last_guard_rejected`` must still report what the guards would have decided - while
+    processed/reused and both rejection counters stay untouched.
+    """
+    np = pytest.importorskip("numpy")
+    gate = TR.ReferenceFrameGate(statistic="mean_abs", threshold=4.0, pixel_veto=None,
+                                 max_residual_share=1.5)
+    first = np_cel(1)
+    changed = np_cel(1) + 0.05
+    feed(gate, first)
+    assert (gate.processed, gate.reused, gate.residual_rejections) == (1, 0, 0)
+
+    zero = np.zeros_like(np_blocks(first))
+    rejected = gate.observe(np_blocks(changed), np_luma_batch(changed), decision=zero,
+                            residual_share=42.0, force_miss=True)
+    assert rejected is False
+    assert gate.last_guard_rejected is True
+    assert gate.last_delta == pytest.approx(0.0)
+    assert gate.chain == 0
+    assert gate.last_shift_step == (0.0, 0.0)
+    assert (gate.processed, gate.reused, gate.residual_rejections) == (1, 0, 0)
+    assert np.allclose(gate._ref, np_blocks(changed)), "reference must be the current frame"
+
+    allowed = gate.observe(np_blocks(changed), np_luma_batch(changed), decision=zero,
+                           residual_share=0.0, force_miss=True)
+    assert allowed is False
+    assert gate.last_guard_rejected is False
+    assert (gate.processed, gate.reused, gate.residual_rejections) == (1, 0, 0)
+
+    # a normal call still counts a guard rejection and exposes the same flag
+    feed(gate, first)
+    normal = gate.observe(np_blocks(changed), np_luma_batch(changed), decision=zero,
+                          residual_share=42.0)
+    assert normal is False
+    assert gate.last_guard_rejected is True
+    assert gate.residual_rejections == 1
+
+
 # --------------------------------------------------------------------------------------
 # torch layer: the coarse statistic (decide on the drawing, not on the scan's registration)
 # --------------------------------------------------------------------------------------
@@ -883,3 +924,172 @@ def test_progress_reports_the_share_while_the_render_runs():
     line = gate.progress()
     assert line.startswith("42.6% of 1000 frames (426 reused)")
     assert "depth up to 3" in line and "3 scene cuts" in line and "threshold 4/255" in line
+
+
+def test_force_miss_on_the_coarse_gate_keeps_both_guard_flags_and_the_live_reference():
+    """is_duplicate(..., force_miss=True) computes shift/residual guards but keeps a miss."""
+    torch = _torch()
+    frame = _line_art(torch, 216, 288)
+    gate = TR.ReferenceFrameGate(statistic="coarse", threshold=12.0, max_chain=4, pixel_veto=None)
+    assert gate.is_duplicate(frame, force_miss=True) is False
+    assert gate.processed == 0 and gate.reused == 0
+
+    # a pan beyond max_reuse_shift trips the shift guard without moving any counter
+    panned = _shift_torch(torch, frame, 4.0, -2.0)
+    assert gate.is_duplicate(panned, force_miss=True) is False
+    assert gate.last_guard_rejected is True
+    assert gate.shift_rejections == 0
+    assert gate.chain == 0
+    assert gate.last_shift_step == (0.0, 0.0)
+    assert gate._ref_blur is not None
+    assert gate._prev_rgb is not None and torch.equal(gate._prev_rgb, panned)
+
+    # a flat 12-level change trips the residual guard under force_miss too
+    flat = torch.full((1, 3, 216, 288), 0.5)
+    bright = flat + 12.0 / 255.0
+    assert gate.is_duplicate(flat, force_miss=True) is False
+    assert gate.is_duplicate(bright, force_miss=True) is False
+    assert gate.last_guard_rejected is True
+    assert gate.residual_rejections == 0
+    assert (gate.processed, gate.reused) == (0, 0)
+    assert torch.equal(gate._ref_blur, gate._lowpass(torch.nn.functional.avg_pool2d(gate.luma(bright), 2),
+                                                      gate.coarse_sigma / 2.0))
+
+
+# --------------------------------------------------------------------------------------
+# W4/E1 hygiene: one decision max, cached registration indices, borrowed _prev_rgb
+# --------------------------------------------------------------------------------------
+def test_decision_max_cache_returns_the_same_value_and_clears_on_observe():
+    """The cached max is keyed by object identity and cleared at the end of an observe step."""
+    np = pytest.importorskip("numpy")
+    gate = TR.ReferenceFrameGate(statistic="mean_abs", pixel_veto=None)
+    grid = np.array([[[1.0, 2.0], [3.0, 4.0]]])
+    assert gate._decision_max(grid) == 4.0
+    assert gate._decision_max_for is grid
+    assert gate._decision_max(grid) == 4.0
+    other = grid.copy()
+    assert gate._decision_max(other) == 4.0
+    assert gate._decision_max_for is other
+    gate.observe(np.zeros_like(grid), decision=grid)
+    assert gate._decision_max_for is None
+    assert gate._decision_max_value is None
+
+
+def test_coarse_decision_max_is_reduced_only_once_per_competing_field(monkeypatch):
+    """coarse_decision + residual precheck + observe must not repeat the decision.max() reduction."""
+    torch = _torch()
+    frame = _line_art(torch, 216, 288)
+    gate = TR.ReferenceFrameGate(statistic="coarse", threshold=12.0, max_chain=4, pixel_veto=None)
+    gate.is_duplicate(frame)                        # establish the reference and _prev_rgb
+    moved = _shift_torch(torch, frame, 0.3, 0.2)
+
+    orig_max = torch.Tensor.max
+    calls = []
+
+    def counted(self, *args, **kwargs):
+        calls.append(tuple(self.shape))
+        return orig_max(self, *args, **kwargs)
+
+    monkeypatch.setattr(torch.Tensor, "max", counted)
+    reused = gate.is_duplicate(moved)
+    assert len(calls) == 2, f"expected only warped.max() and plain.max(), got {calls}"
+    assert gate._decision_max_for is None            # cleared by observe, no cross-frame stale value
+    assert reused in (True, False)
+    assert gate.last_delta <= gate.threshold
+
+
+def test_coarse_register_index_cache_is_bit_exact_and_reused():
+    """Cached wrapped row/col index tables match the legacy per-frame torch.tensor() indices."""
+    torch = _torch()
+    F = torch.nn.functional
+    gate = TR.ReferenceFrameGate(statistic="coarse", pixel_veto=None)
+    frame = _line_art(torch, 216, 288)
+    ref = gate._lowpass(F.avg_pool2d(gate.luma(frame), 2), gate.coarse_sigma / 2.0)
+    shifted = _shift_torch(torch, frame, 0.7, -0.4)
+    cur = gate._lowpass(F.avg_pool2d(gate.luma(shifted), 2), gate.coarse_sigma / 2.0)
+
+    # Legacy per-frame row/col construction, applied to the correlation peak of the same pair.
+    window = gate._hann(ref.shape[-2], ref.shape[-1], ref.device, ref.dtype)
+    spectrum = torch.fft.rfft2(ref * window) * torch.conj(torch.fft.rfft2(cur * window))
+    spectrum = spectrum / (spectrum.abs() + 1e-8)
+    corr = torch.fft.irfft2(spectrum, s=(ref.shape[-2], ref.shape[-1]))
+    iy, ix = divmod(int(corr.flatten().argmax()), ref.shape[-1])
+    rows = torch.tensor([(iy - 1) % ref.shape[-2], iy, (iy + 1) % ref.shape[-2]], device=corr.device)
+    cols = torch.tensor([(ix - 1) % ref.shape[-1], ix, (ix + 1) % ref.shape[-1]], device=corr.device)
+    expected_patch = corr[0, 0][rows][:, cols].float()
+
+    rows_all, cols_all = gate._register_indices(ref.shape[-2], ref.shape[-1], corr.device)
+    assert torch.equal(corr[0, 0][rows_all[iy]][:, cols_all[ix]].float(), expected_patch)
+    cached = gate._register_indices(ref.shape[-2], ref.shape[-1], corr.device)
+    assert cached[0] is rows_all and cached[1] is cols_all
+    assert cached is gate._register_indices_cache[(ref.shape[-2], ref.shape[-1], str(corr.device))]
+    assert len(gate._register_indices_cache) == 1
+    # All wrapped peaks (top/bottom/left/right edges included), not just the observed one.
+    h, w = ref.shape[-2], ref.shape[-1]
+    for y in (0, h - 1, h // 2):
+        for x in (0, w - 1, w // 2):
+            legacy_r = torch.tensor([(y - 1) % h, y, (y + 1) % h], device=corr.device)
+            legacy_c = torch.tensor([(x - 1) % w, x, (x + 1) % w], device=corr.device)
+            assert torch.equal(rows_all[y], legacy_r)
+            assert torch.equal(cols_all[x], legacy_c)
+    # Full _register parity when the same index values are supplied freshly built each call.
+    ys_all = torch.arange(h, device=corr.device)
+    xs_all = torch.arange(w, device=corr.device)
+    legacy_rows = torch.stack(((ys_all - 1) % h, ys_all, (ys_all + 1) % h), dim=1)
+    legacy_cols = torch.stack(((xs_all - 1) % w, xs_all, (xs_all + 1) % w), dim=1)
+    cached_result = gate._register(ref, cur)
+    orig_indices = gate._register_indices
+    gate._register_indices = lambda _h, _w, _device: (legacy_rows, legacy_cols)
+    try:
+        assert cached_result == gate._register(ref, cur)
+    finally:
+        gate._register_indices = orig_indices
+
+
+def test_coarse_register_skips_divisor_one_pooling(monkeypatch):
+    """avg_pool2d(..., 1) is the identity; _register must not launch it."""
+    torch = _torch()
+    gate = TR.ReferenceFrameGate(statistic="coarse", pixel_veto=None)
+    frame = _line_art(torch, 216, 288)
+    ref = gate._lowpass(torch.nn.functional.avg_pool2d(gate.luma(frame), 2), gate.coarse_sigma / 2.0)
+    cur = gate._lowpass(torch.nn.functional.avg_pool2d(gate.luma(frame), 2), gate.coarse_sigma / 2.0)
+
+    orig_pool = torch.nn.functional.avg_pool2d
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(args[1] if len(args) > 1 else kwargs.get("kernel_size"))
+        return orig_pool(*args, **kwargs)
+
+    monkeypatch.setattr(torch.nn.functional, "avg_pool2d", counted)
+    result = gate._register(ref, cur)
+    assert calls == [], f"divisor=1 registration must not call avg_pool2d, got {calls}"
+    assert TR.COARSE_REGISTER_DIVISOR == 1
+    # Same answer as the legacy path that pooled with divisor=1 first.
+    legacy = TR.ReferenceFrameGate(statistic="coarse", pixel_veto=None)
+    orig_pool_ref = orig_pool(ref, TR.COARSE_REGISTER_DIVISOR)
+    orig_pool_cur = orig_pool(cur, TR.COARSE_REGISTER_DIVISOR)
+    assert result == legacy._register(orig_pool_ref, orig_pool_cur)
+
+
+def test_coarse_prev_rgb_borrows_the_frame_tensor_without_changing_results():
+    """No _prev_rgb clone on coarse frames, and identical decisions/residuals to the cloned path."""
+    torch = _torch()
+    frame = _line_art(torch, 216, 288)
+    borrowed = TR.ReferenceFrameGate(statistic="coarse", pixel_veto=None)
+    copied = TR.ReferenceFrameGate(statistic="coarse", pixel_veto=None)
+    assert borrowed.is_duplicate(frame) is False
+    assert copied.is_duplicate(frame) is False
+    assert torch.equal(borrowed._prev_rgb, frame)
+    assert borrowed._prev_rgb.data_ptr() == frame.data_ptr()
+    copied._prev_rgb = copied._prev_rgb.clone()     # the pre-hygiene behaviour
+
+    for dx, dy in ((0.35, 0.0), (0.4, -0.25), (2.5, 0.0)):
+        moved = _shift_torch(torch, frame, dx, dy)
+        b, c = borrowed.is_duplicate(moved), copied.is_duplicate(moved)
+        assert b == c
+        assert borrowed.last_delta == copied.last_delta
+        assert borrowed.last_residual_share == copied.last_residual_share
+        assert borrowed.last_guard_rejected == copied.last_guard_rejected
+        assert borrowed.shift_rejections == copied.shift_rejections
+        assert borrowed.residual_rejections == copied.residual_rejections

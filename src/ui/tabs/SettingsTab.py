@@ -77,9 +77,15 @@ def _checked(control) -> str:
     return "True" if control.isChecked() else "False"
 
 
-def _coarse(control) -> str:
-    """The cel-reuse box is a choice inside the reuse switch: checked means the coarse statistic."""
-    return "coarse" if control.isChecked() else "mean_abs"
+def _reuse_enabled(control) -> str:
+    """The `temporal_reuse` half of the four-state reuse selector's item data."""
+    return "False" if str(control.currentData()) == "off" else "True"
+
+
+def _reuse_statistic(control) -> str:
+    """The `temporal_reuse_statistic` half of the selector: Off means no statistic, i.e. mean_abs."""
+    value = str(control.currentData())
+    return "mean_abs" if value == "off" else value
 
 
 def _number(control) -> str:
@@ -164,18 +170,15 @@ QUALITY_PRESET_TOOLTIP = _catalogue_key(
     "fine line art can differ once the video is encoded."
 )
 
-#: The reuse switches' tooltip keys (catalogue strings in `ru_settings.py`, translated per build/switch).
-FRAME_REUSE_TOOLTIP_KEY = (
+#: The reuse selector's tooltip key (a catalogue string in `i18n.py`, translated in place on a language switch).
+#: It states both trades the four options carry: cel reuse ignores grain/dust/scan wobble, and Auto
+#: calibrates from the first rendered frames.
+REUSE_MODE_TOOLTIP_KEY = (
     "Skip re-upscaling frames that barely changed and reuse the previous result, corrected for "
     "whatever did change - about 1.9x faster on held animation. The gate still refuses frames it "
-    "cannot certify, so this only decides whether it is allowed to try."
-)
-CEL_REUSE_TOOLTIP_KEY = (
-    "Decide reuse on the drawing instead of on the film: a 3 px low-pass with the scan's sub-pixel "
-    "wobble compensated, and the reused frame is moved by that estimate. On a denoised animation this "
-    "raises the reusable share from ~12% to ~64% at the same acceptance, because a half-pixel wobble "
-    "of a 1-2 px line otherwise reads as a changed cel. It also means grain, dust dots and the scan's "
-    "own jitter are NOT preserved on the reused frames - that is the trade this switch makes."
+    "cannot certify. Reuse cel compares on the drawing instead of on the film's grain, dust dots "
+    "and scan wobble, so those are NOT preserved on reused frames. Auto calibrates from the first "
+    "frames and chooses between frame and cel reuse."
 )
 
 
@@ -458,19 +461,16 @@ class SettingsTab:
         self._bind_apply()
         # The language switch restates the reuse and quality-preset tooltips in place (toolkit signal, widget
         # lifetime); the callable also runs once now so the tooltips match the language in force at build.
-        translatable_callback(self.page_handles.general.frameReuse, self._retranslate_tooltips)
+        translatable_callback(self.page_handles.general.reuseMode, self._retranslate_tooltips)
 
     def _retranslate_tooltips(self, language: str | None = None) -> None:
         """Restate the quality-preset and reuse tooltips in the language in force without rebuilding rows."""
         general = getattr(self.page_handles, "general", None)
         if general is None:
             return
-        frame_reuse = getattr(general, "frameReuse", None)
-        if frame_reuse is not None:
-            frame_reuse.setToolTip(i18n.translate(FRAME_REUSE_TOOLTIP_KEY))
-        cel_reuse = getattr(general, "celReuse", None)
-        if cel_reuse is not None:
-            cel_reuse.setToolTip(i18n.translate(CEL_REUSE_TOOLTIP_KEY))
+        reuse_mode = getattr(general, "reuseMode", None)
+        if reuse_mode is not None:
+            reuse_mode.setToolTip(i18n.translate(REUSE_MODE_TOOLTIP_KEY))
         combo = getattr(general, "qualityPresetComboBox", None)
         if combo is None:
             return
@@ -1423,13 +1423,9 @@ class SettingsTab:
         if tiling is not None:
             tiling.stateChanged.connect(self._schedule_quality_preset_refresh)
         self._apply_encoder_applicability()
-        # The two boxes' stored values are restored by `connectSettingText` (one restore, one owner); here they get
-        # their behaviour.
-        self.page_handles.general.frameReuse.setToolTip(i18n.translate(FRAME_REUSE_TOOLTIP_KEY))
-        self.page_handles.general.frameReuse.stateChanged.connect(self.onFrameReuseToggled)
-        self.page_handles.general.celReuse.setToolTip(i18n.translate(CEL_REUSE_TOOLTIP_KEY))
-        # A MODE inside reuse: the box is disabled while the parent is off, and its value is pending like every other
-        # row. The parent's return is not a request for the cel mode (`apply_reuse_child_gate` owns the widget rule).
+        # The selector's stored pair is restored by `connectSettingText` (one restore, one owner); here it gets
+        # its tooltip. Its `currentIndexChanged` is wired with the other pending controls below.
+        self.page_handles.general.reuseMode.setToolTip(i18n.translate(REUSE_MODE_TOOLTIP_KEY))
         self.page_handles.general.inputFileText.textChanged.connect(
             self.updateFFMpegCommand
         )
@@ -1466,41 +1462,6 @@ class SettingsTab:
         # `textEdited`, not `textChanged`: the latter also fires for the programmatic `setText` above, which would mark
         # the field as user-owned the moment the app generated it.
         self.page_handles.encoder.EncoderCommand.textEdited.connect(self.onEncoderCommandEdited)
-        # The parent/child pair: the child's enablement is derived from the parent, and after a restore (which runs
-        # before these handlers exist) this is the pass that makes the widget match the stored pair.
-        self.apply_reuse_child_gate()
-
-    def onFrameReuseToggled(self) -> None:
-        """The Reuse switch changed: the widget holds the pending value; make the 'by cel' box follow it."""
-        self.apply_reuse_child_gate()
-
-    def apply_reuse_child_gate(self, *, normalize: bool = False) -> None:
-        """Keep 'by cel' under its parent: a MODE of reuse is not a setting that stands on its own.
-
-        `celReuse` stores `temporal_reuse_statistic`, and the command builder only sends it on the reuse branch
-        ('src/ui/render/render_command.py': the statistic is an `elif` of the `--no_temporal_reuse` branch). So a checked
-        box under an OFF parent showed a mode nothing would run - and, worse, the stored `coarse` was consumed the
-        next time the parent was switched on: the user re-enabled reuse and silently got the cel mode back without
-        asking for it again. The box therefore follows the parent (disabled while it is off), and its coarseness is
-        WITHDRAWN when the parent goes off - coming back on means `mean_abs` until the user checks the box again
-        (2026-12-08).
-
-        This is only the WIDGET rule: `PipelineFacts.reuse/by_cel` (the ribbon's hover) stays a display of the
-        stored pair and is never a gate.
-        """
-        parent = self.page_handles.general.frameReuse
-        child = self.page_handles.general.celReuse
-        enabled = bool(parent.isChecked())
-        child.setEnabled(enabled)
-        if enabled:
-            return
-        if child.isChecked():
-            # A widget change, not a store write: Apply harvests `mean_abs` like any other pending value.
-            child.setChecked(False)
-        if normalize and str(self.settings.settings.get("temporal_reuse_statistic", "mean_abs")) != "mean_abs":
-            # The STARTUP correction, not a user edit: a stored `coarse` under an off parent is a pair the app
-            # refuses to open with. Committed once, before the tab starts watching the widgets.
-            self.settings.writeSetting("temporal_reuse_statistic", "mean_abs")
 
     def onOutputPathEdited(self, text: str) -> None:
         """The user typed in the path field: from now on it is a pending edit held by the field.
@@ -1584,8 +1545,10 @@ class SettingsTab:
             ControlFact("video_tune", ph.encoder.video_tune, _data),
             ControlFact("quality_preset", ph.general.qualityPresetComboBox, _quality_preset),
             ControlFact("gpu_yield_percent", ph.advanced.gpuYieldComboBox, _data),
-            ControlFact("temporal_reuse", ph.general.frameReuse, _checked),
-            ControlFact("temporal_reuse_statistic", ph.general.celReuse, _coarse),
+            # One four-state selector mirrors BOTH stored keys: `_pending_controls` de-duplicates by widget
+            # identity, so the combo is connected once while Apply harvests both halves of its item data.
+            ControlFact("temporal_reuse", ph.general.reuseMode, _reuse_enabled),
+            ControlFact("temporal_reuse_statistic", ph.general.reuseMode, _reuse_statistic),
         ]
         depth_warning_switch = getattr(ph.app_settings, "pixel_format_depth_warning", None)
         if depth_warning_switch is not None:
@@ -1638,7 +1601,8 @@ class SettingsTab:
         wrote the widget's value straight back into the dict and the file - so a row the restore could not reach was
         "corrected" back to the widget's stale value (that is why Reset needed ten passes). Blocking keeps one restore
         enough - and under the harvest model it is also Discard: nothing is written, the widgets simply show the
-        store again. `normalize=True` additionally commits the app's own startup corrections (`apply_reuse_child_gate`).
+        store again. `normalize=True` additionally commits the app's own startup correction (an invalid
+        `temporal_reuse=False` + non-`mean_abs` statistic pair becomes `False` + `mean_abs`).
         """
         if PLATFORM == "darwin":
             encoder_combo = self.page_handles.encoder.encoder
@@ -1745,12 +1709,21 @@ class SettingsTab:
             max(0, self.page_handles.advanced.gpuYieldComboBox.findData(
                 self.settings.settings.get("gpu_yield_percent", "0")))
         )
-        # The two reuse switches are settings rows too, restored here (they used to be set in `connectWriteSettings`,
-        # which a Reset does not re-run - so a reset left them showing the previous session's values).
-        self.page_handles.general.frameReuse.setChecked(
-            self.settings.settings.get("temporal_reuse", "True") == "True")
-        self.page_handles.general.celReuse.setChecked(
-            self.settings.settings.get("temporal_reuse_statistic", "mean_abs") == "coarse")
+        # One selector for the stored (temporal_reuse, temporal_reuse_statistic) pair. `connectSettingText` restores
+        # it here, not in `connectWriteSettings`, so Reset and Discard reach it too.
+        reuse = str(self.settings.settings.get("temporal_reuse", "True")) != "False"
+        statistic = str(self.settings.settings.get("temporal_reuse_statistic", "auto"))
+        if not reuse and statistic != "mean_abs":
+            # Startup correction only: an old two-checkbox file could hold Off + coarse/auto, which the
+            # four-state selector cannot express. Commit mean_abs once before the tab starts watching widgets.
+            if normalize:
+                self.settings.writeSetting("temporal_reuse_statistic", "mean_abs")
+            statistic = "mean_abs"
+        mode = "off" if not reuse else statistic
+        reuse_combo = self.page_handles.general.reuseMode
+        index = reuse_combo.findData(mode)
+        if index >= 0:
+            reuse_combo.setCurrentIndex(index)
         # The three RVE Settings rows (face, scale, look). The shell seeds them at build; Discard and Reset re-seed
         # them here from the store, with the signals blocked, so the widgets and the file agree again.
         tab = self._app_settings_tab()
@@ -1760,9 +1733,6 @@ class SettingsTab:
             str(self.settings.settings.get("font_family", "")))))
         tab.ui_scale.setValue(int(round(float(validate_ui_scale(
             self.settings.settings.get("ui_scale"))) * 100)))
-        # The restore can hand us an OFF parent beside a stored `coarse`. The signals are blocked here, so the
-        # child's own handler cannot withdraw it: the gate does (and, at startup, commits `mean_abs`).
-        self.apply_reuse_child_gate(normalize=normalize)
 
     def _report_scale_readout(self) -> None:
         """State the factor beside the track after a re-seed (the readout is not a signal-driven copy)."""

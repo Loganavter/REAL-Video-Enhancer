@@ -63,26 +63,6 @@ RU: dict[str, str] = {
         "Не предлагается на этой карте: нужна видеокарта NVIDIA с тензорными ядрами int8, "
         "под которые нацелены наши ядра (Ampere / RTX 30-й серии или новее).",
     "Not offered: {reason}.": "Не предлагается: {reason}.",
-    "Skip re-upscaling frames that barely changed and reuse the previous result, corrected for "
-    "whatever did change - about 1.9x faster on held animation. The gate still refuses frames it "
-    "cannot certify, so this only decides whether it is allowed to try.":
-        "Пропускать повторное увеличение почти не изменившихся кадров и переиспользовать "
-        "предыдущий результат с поправкой на то, что всё же изменилось — примерно в 1,9 раза "
-        "быстрее на статичной анимации. Шлюз всё равно отклоняет кадры, которые не может "
-        "подтвердить, так что этот параметр лишь решает, разрешено ли пытаться.",
-    "Decide reuse on the drawing instead of on the film: a 3 px low-pass with the scan's sub-pixel "
-    "wobble compensated, and the reused frame is moved by that estimate. On a denoised animation "
-    "this raises the reusable share from ~12% to ~64% at the same acceptance, because a "
-    "half-pixel wobble of a 1-2 px line otherwise reads as a changed cel. It also means grain, "
-    "dust dots and the scan's own jitter are NOT preserved on the reused frames - that is the "
-    "trade this switch makes.":
-        "Решать о переиспользовании по рисунку, а не по плёнке: низкочастотный фильтр 3 px "
-        "с компенсацией субпиксельного дрожания скана, и переиспользованный кадр сдвигается по "
-        "этой оценке. На очищенной от шума анимации это повышает долю переиспользуемых кадров "
-        "с ~12% до ~64% при той же приемлемости, потому что полупиксельное дрожание линии 1–2 px "
-        "иначе считается изменённым целлулоидом. Кроме того, зерно, пылинки и собственное "
-        "дрожание скана НЕ сохраняются на переиспользуемых кадрах — таков компромисс этого "
-        "переключателя.",
     # --- Preview action catalog labels and tips (src/preview/actions.py) ---------------------------------
     "Single picture (1)": "Одно изображение (1)",
     "Side by side: source | result (2)": "Рядом: исходник | результат (2)",

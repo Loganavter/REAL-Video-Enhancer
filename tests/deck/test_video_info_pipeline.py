@@ -426,7 +426,7 @@ def _settings(**values):
         settings=stored,
         allowedSettings={"quality_preset": ("best", "fast"),
                          "temporal_reuse": ("True", "False"),
-                         "temporal_reuse_statistic": ("mean_abs", "coarse")},
+                         "temporal_reuse_statistic": ("auto", "mean_abs", "coarse")},
     )
 
 
@@ -468,6 +468,22 @@ def test_the_feed_reads_the_same_settings_the_command_reads():
     no_reuse = tab.pipeline_facts(general=_general(),
                                   settings=_settings(temporal_reuse="False", temporal_reuse_statistic="coarse"))
     assert (no_reuse.reuse, no_reuse.by_cel) == (False, False)
+
+    # The four-state selector's item data drives the same facts; Auto states "Reuse: on".
+    class _ModeCombo:
+        def __init__(self, value: str) -> None:
+            self.value = value
+
+        def currentData(self) -> str:
+            return self.value
+
+    for value, expected, hover_key in (("off", (False, False), "off"), ("mean_abs", (True, False), "on"),
+                                       ("coarse", (True, True), "by cel"), ("auto", (True, False), "on")):
+        facts = tab.pipeline_facts(general=_general(reuseMode=_ModeCombo(value)), settings=_settings())
+        assert (facts.reuse, facts.by_cel) == expected
+        stage = PipelineStage("Upscale", True, "2x-Custom-Anime(1).pth", 2, 2)
+        tip = GeneralSettingsPage._stage_tooltip(facts, stage, "en")
+        assert f"{i18n.translate('Reuse', 'en')}: {i18n.translate(hover_key, 'en')}" in tip
 
 
 # --- 6. the tick hands the plan over (the seam, not a hand-picked setter) --------------------------
