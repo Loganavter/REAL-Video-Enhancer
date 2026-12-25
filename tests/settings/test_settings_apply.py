@@ -402,3 +402,60 @@ def test_the_theme_and_the_scale_are_pending_until_apply(qapp, tmp_path, monkeyp
 
     assert ThemeManager.get_instance().get_current_theme() == other, "Apply did not switch the theme"
     assert UiScale.get_instance().factor() == pytest.approx(1.25 if tab4.ui_scale.value() == 125 else 1.30)
+
+
+# -- RVE Settings: the show/hide checkbox for the reuse mode selector ------------------------------------------
+
+def test_reuse_selector_is_visible_and_auto_by_default(qapp, tmp_path, monkeypatch):
+    tab, store, page, _window = _tab(qapp, tmp_path, monkeypatch)
+    switch = page.rve_settings_page._handles.show_reuse_selector
+    combo = tab.page_handles.general.reuseMode
+    assert switch.isChecked() is True
+    assert combo.isHidden() is False
+    assert combo.currentData() == "auto"
+    assert store.settings["show_reuse_selector"] == "True"
+
+
+def test_unchecking_show_reuse_selector_hides_the_control_pending_until_apply(qapp, tmp_path, monkeypatch):
+    tab, store, page, _window = _tab(qapp, tmp_path, monkeypatch)
+    switch = page.rve_settings_page._handles.show_reuse_selector
+    combo = tab.page_handles.general.reuseMode
+    path = Path(store.settingsFile)
+    before = path.read_bytes()
+
+    switch.setChecked(False)
+
+    assert combo.isHidden() is True, "the selector stayed visible after unchecking the RVE Settings box"
+    assert tab.pending_changes() == {"show_reuse_selector": "False"}
+    assert store.settings["show_reuse_selector"] == "True"
+    assert path.read_bytes() == before
+
+    tab.applySettings()
+
+    assert combo.isHidden() is True
+    assert store.settings["show_reuse_selector"] == "False"
+    assert _values(path)["show_reuse_selector"] == "False"
+    assert not tab.is_dirty()
+
+    # Discard/restore re-seeds both the checkbox and the control; the stored mode stayed auto all along.
+    switch.setChecked(True)
+    assert combo.isHidden() is False
+    tab.connectSettingText()
+    assert switch.isChecked() is False
+    assert combo.isHidden() is True
+    assert combo.currentData() == "auto"
+
+
+def test_reset_settings_shows_the_reuse_selector_again(qapp, tmp_path, monkeypatch):
+    tab, store, page, _window = _tab(qapp, tmp_path, monkeypatch)
+    switch = page.rve_settings_page._handles.show_reuse_selector
+    combo = tab.page_handles.general.reuseMode
+    switch.setChecked(False)
+    tab.applySettings()
+    assert combo.isHidden() is True
+
+    tab.resetSettings()
+
+    assert switch.isChecked() is True
+    assert combo.isHidden() is False
+    assert _values(Path(store.settingsFile))["show_reuse_selector"] == "True"

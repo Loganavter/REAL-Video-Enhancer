@@ -46,6 +46,8 @@ from src.ui.settings.settings_store import Settings
 #: W3B (approved contract change #1): the retired `pytorch_version` and `pytorch_backend` lines are removed from
 #: the defaults (the old lines sat between `video_pixel_format` and `auto_hdr_mode`); an old file still loads them
 #: as ignored keys, pinned by `test_retired_pytorch_selector_keys_are_gone_and_old_files_load_and_ignore_them`.
+#: One more, appended the same way (2026-12-25): `show_reuse_selector,True` - the RVE Settings checkbox
+#: that shows/hides the temporal reuse mode selector; hidden only hides the control, the stored mode still runs.
 SETTINGS_BYTES = ('precision,auto\n'
  'tensorrt_optimization_level,auto\n'
  'dynamic_tensorrt_engine,False\n'
@@ -92,7 +94,8 @@ SETTINGS_BYTES = ('precision,auto\n'
  'queue_col_share_b,\n'
  'pixel_format_depth_warning,True\n'
  'video_tune,\n'
- 'preflight,auto\n')
+ 'preflight,auto\n'
+ 'show_reuse_selector,True\n')
 
 
 def make(tmp_path):
@@ -298,3 +301,16 @@ def test_an_unknown_statistic_reads_as_auto(tmp_path):
     loaded = Settings(settings_file=str(path), default_output_folder="/fixed/Videos")
     assert loaded.settings["temporal_reuse_statistic"] == "auto"
     assert "temporal_reuse_statistic" in loaded.invalidValues
+
+
+def test_show_reuse_selector_defaults_visible_and_old_files_inherit_it(tmp_path):
+    """The visibility checkbox defaults on; a settings.txt written before the key still shows the selector."""
+    settings = make(tmp_path)
+    assert settings.settings["show_reuse_selector"] == "True"
+    assert settings.allowedSettings["show_reuse_selector"] == ("True", "False")
+
+    legacy = tmp_path / "legacy.txt"
+    legacy.write_text("temporal_reuse,True\ntemporal_reuse_statistic,auto\n", encoding="utf-8")
+    loaded = Settings(settings_file=str(legacy), default_output_folder="/fixed/Videos")
+    assert loaded.settings["show_reuse_selector"] == "True"
+    assert loaded.invalidValues == set()

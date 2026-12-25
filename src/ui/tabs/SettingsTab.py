@@ -613,6 +613,7 @@ class SettingsTab:
             ("ui_scale", lambda: self._apply_ui_scale(shell, window)),
             ("language", self.applyLanguageSetting),
             ("preview_enabled", self._apply_preview_enabled),
+            ("show_reuse_selector", self._sync_reuse_selector_visibility),
         ]
 
     def _write_pending_changes(self) -> dict[str, str]:
@@ -734,6 +735,20 @@ class SettingsTab:
         named in one place (and a test can pin that Apply reaches it) rather than silently skipped.
         """
         return None
+
+    def _sync_reuse_selector_visibility(self, *_args) -> None:
+        """Show or hide the temporal reuse mode selector as the RVE Settings checkbox says.
+
+        The checkbox follows the harvest model: toggling it hides/shows the control at once,
+        Apply persists `show_reuse_selector`, and Discard/Reset re-seed both the box and the
+        control. Hiding the selector never clears the stored reuse mode it still applies.
+        """
+        switch = getattr(getattr(self.page_handles, "app_settings", None),
+                         "show_reuse_selector", None)
+        combo = getattr(getattr(self.page_handles, "general", None), "reuseMode", None)
+        if switch is None or combo is None:
+            return
+        combo.setVisible(bool(switch.isChecked()))
 
     def _on_settings_tab_changed(self, index: int) -> None:
         """Backstop for PROGRAMMATIC strip switches (the gesture guard asks before those).
@@ -1426,6 +1441,11 @@ class SettingsTab:
         # The selector's stored pair is restored by `connectSettingText` (one restore, one owner); here it gets
         # its tooltip. Its `currentIndexChanged` is wired with the other pending controls below.
         self.page_handles.general.reuseMode.setToolTip(i18n.translate(REUSE_MODE_TOOLTIP_KEY))
+        reuse_selector_switch = getattr(
+            self.page_handles.app_settings, "show_reuse_selector", None)
+        if reuse_selector_switch is not None:
+            reuse_selector_switch.stateChanged.connect(self._sync_reuse_selector_visibility)
+            self._sync_reuse_selector_visibility()
         self.page_handles.general.inputFileText.textChanged.connect(
             self.updateFFMpegCommand
         )
@@ -1526,6 +1546,7 @@ class SettingsTab:
             ControlFact("precision", ph.render_settings.precision, _text),
             ControlFact("encoder", ph.encoder.encoder, _data_or_text),
             ControlFact("preview_enabled", ph.app_settings.preview_enabled, _checked),
+            ControlFact("show_reuse_selector", ph.app_settings.show_reuse_selector, _checked),
             ControlFact("discord_rich_presence", ph.app_settings.discord_rich_presence, _checked),
             ControlFact("language", ph.app_settings.language, _data),
             ControlFact("scene_change_detection_enabled", ph.output.scene_change_detection_enabled, _checked),
@@ -1624,6 +1645,7 @@ class SettingsTab:
         # Restore is also Discard: the derived warning must follow the restored rows, not the
         # pending edits they replaced (updateFFMpegCommand does not run on the discard path).
         self._sync_pixel_format_depth_warning()
+        self._sync_reuse_selector_visibility()
         self.report_setting_mirror("restore")
 
     def _restore_settings_into_controls(self, *, normalize: bool = False) -> None:
@@ -1638,6 +1660,9 @@ class SettingsTab:
             _encoder_combo.setCurrentText(self.settings.settings["encoder"])
         self.page_handles.app_settings.preview_enabled.setChecked(
             self.settings.settings["preview_enabled"] == "True"
+        )
+        self.page_handles.app_settings.show_reuse_selector.setChecked(
+            str(self.settings.settings.get("show_reuse_selector", "True")) == "True"
         )
         self.page_handles.app_settings.discord_rich_presence.setChecked(
             self.settings.settings["discord_rich_presence"] == "True"

@@ -214,6 +214,7 @@ class AppSettingsHandles:
     """The RVE Settings tab (`src/ui/pages/rve_settings.py`)."""
 
     preview_enabled: "CheckBox"
+    show_reuse_selector: "CheckBox"
     discord_rich_presence: "CheckBox"
     pixel_format_depth_warning: "CheckBox"
     language: "ComboBox"

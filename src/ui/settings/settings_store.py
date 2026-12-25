@@ -358,6 +358,10 @@ class Settings:
             # quick build, usually slightly slower per frame) or best (full TensorRT build, fastest per
             # frame but can take minutes to hours on large models). Appended like the rows above.
             "preflight": "auto",
+            # Show the temporal reuse mode selector (Off / Reuse / Reuse cel / Auto) in the upscale card.
+            # Appended like the rows above so an existing settings.txt gains it at the end and keeps the
+            # selector visible by default; hiding it only hides the control, the stored mode still applies.
+            "show_reuse_selector": "True",
         }
         self.allowedSettings = {
             "encoder_command": "ANY",
@@ -450,6 +454,7 @@ class Settings:
             "pixel_format_depth_warning": ("True", "False"),
             "video_tune": "ANY",
             "preflight": ("auto", "fast", "best"),
+            "show_reuse_selector": ("True", "False"),
         }
         self.settings = self.defaultSettings.copy()
         #: Keys the file carries that this build does not know (a newer build's line, a hand edit). A diagnostic, never
