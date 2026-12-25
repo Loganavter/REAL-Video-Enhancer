@@ -7,6 +7,7 @@ import psutil
 import distro
 import sys
 
+from . import app_paths
 from .constants import CWD, PLATFORM, HOME_PATH, CPU_ARCH, networkCheck as _tcp_network_check
 
 
@@ -203,18 +204,18 @@ def log_policy():
 #: ``RVE_LOG_FILE`` moves the app's OWN log (``log.txt``) to another path. The tests and the harness need it: they run
 #: from the checkout, so their `log()` lines landed in the developer's `log.txt` and in `preview-log.txt` beside it,
 #: and the user's session could not be told apart from a test run (measured 2026-12-03: a seek diagnosis read a test
-#: double's `/out/render.mkv` as the user's output path). The unset default is unchanged: `CWD/log.txt`.
-LOG_FILE_ENV = "RVE_LOG_FILE"
+#: double's `/out/render.mkv` as the user's output path). The service-path contract now owns the default
+#: (`<cache_root>/logs/log.txt`) and this override; see `src/app_paths.py`.
+LOG_FILE_ENV = app_paths.LOG_FILE_ENV
 
 
 def log_file() -> str:
-    """The file `log()` appends to: `RVE_LOG_FILE` when set, else the app's `log.txt` beside the code."""
-    override = os.environ.get(LOG_FILE_ENV, "").strip()
-    return override or _LOG_PATH
+    """The file `log()` appends to: `RVE_LOG_FILE` when set, else the service log path."""
+    return app_paths.log_file()
 
 
 def log(message: str, level: str = "info"):
-    """Write one app line to ``log.txt`` (or `RVE_LOG_FILE`), gated by the shared log policy.
+    """Write one app line to the service log (or `RVE_LOG_FILE`), gated by the shared log policy.
 
     ``info`` (the default) is kept; ``level="debug"`` is per-frame / per-call detail and is
     written only when ``RVE_LOG_DEBUG=1``. The file is the app's own record, so the gate is
@@ -226,7 +227,8 @@ def log(message: str, level: str = "info"):
         # UTF-8 explicitly: on a Russian Windows the locale default is cp1251, and a
         # single character outside it (a linter arrow, a check mark) made every log
         # line raise "charmap codec can't encode characters" instead of being written.
-        with open(log_file(), "a", encoding="utf-8", errors="replace") as f:
+        path = app_paths.ensure_parent(log_file())
+        with open(path, "a", encoding="utf-8", errors="replace") as f:
             f.write(message + "\n")
     except Exception as e:
         print(f"An error occurred while logging: {e}", file=sys.stderr)
@@ -236,14 +238,14 @@ def log(message: str, level: str = "info"):
 #: policy kept. Measured 2026-12-14: a session's `log.txt` sat beside `.prev`/`.prev2` from other runs, and the reader
 #: had to guess which one the investigation was about. The erasure belongs INSIDE the guard: a read-only tree keeps the
 #: old file rather than failing to start.
-_LOG_PATH = os.path.join(CWD, "log.txt")
 try:
     from .log_rotation import reset
 
     # The reset follows `RVE_LOG_FILE` too: a test run from the checkout must reset its own file, never the user's.
-    reset(log_file())
+    initial = app_paths.ensure_parent(log_file())
+    reset(initial)
     # Recreate the file even when this session writes no line: readers and the control surface expect it to exist.
-    with open(log_file(), "w"):
+    with open(initial, "w"):
         pass
 except Exception:
     pass                                    # a read-only tree keeps the old behaviour rather than failing to start

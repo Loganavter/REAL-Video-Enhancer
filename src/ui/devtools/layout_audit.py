@@ -11,9 +11,9 @@ The audit walks the window and reports, for every widget:
   its children were laid out for), with the overflow in px;
 * pages inside a `QStackedWidget` whose size differs from the stack's (the stale-page signature).
 
-It writes `layout-audit-<stamp>.txt` next to `log.txt`, so the answer to "which widget is it" is one file, not a
-screenshot argument. Armed with `RVE_UI_DEBUG_KEYS=1` (Ctrl+Shift+D while the artifact is on screen) or called directly
-from a probe.
+It writes `layout-audit-<stamp>.txt` in the service logs dir beside `log.txt`, so the answer to "which widget is it"
+is one file, not a screenshot argument. Armed with `RVE_UI_DEBUG_KEYS=1` (Ctrl+Shift+D while the artifact is on screen)
+or called directly from a probe.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from __future__ import annotations
 import os
 import time
 
+from ... import app_paths
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
 
@@ -242,19 +243,23 @@ def _page_name(page: QWidget) -> str:
 
 
 def write_probe(window: QWidget, directory: str | None = None) -> str:
-    """Write the cursor probe (see `probe_at`) next to the app's log; returns the file path."""
-    directory = directory or os.getcwd()
-    path = os.path.join(directory, f"layout-probe-{time.strftime('%Y%m%d-%H%M%S')}.txt")
-    with open(path, "w", encoding="utf-8") as handle:
+    """Write the cursor probe (see `probe_at`) into the service logs dir unless `directory` overrides it."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    path = (os.path.join(directory, f"layout-probe-{stamp}.txt") if directory
+            else os.path.join(app_paths.logs_dir(), f"layout-probe-{stamp}.txt"))
+    with open(app_paths.ensure_parent(path), "w", encoding="utf-8") as handle:
         handle.write("\n".join(probe_at(window)) + "\n")
     return path
 
 
 def write(window: QWidget, directory: str | None = None) -> str:
-    """Run the audit and write it next to the app's log; returns the file path."""
-    directory = directory or os.getcwd()
-    path = os.path.join(directory, f"layout-audit-{time.strftime('%Y%m%d-%H%M%S')}.txt")
+    """Run the audit and write it into the service logs dir unless `directory` overrides it."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    if directory:
+        path = os.path.join(directory, f"layout-audit-{stamp}.txt")
+    else:
+        path = app_paths.layout_audit_path(stamp)
     report = audit(window)
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(app_paths.ensure_parent(path), "w", encoding="utf-8") as handle:
         handle.write("\n".join(report) + "\n")
     return path

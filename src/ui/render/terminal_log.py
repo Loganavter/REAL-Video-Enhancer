@@ -18,9 +18,10 @@ import datetime
 import os
 import pathlib
 
+from ... import app_paths
 from ...log_rotation import reset
 
-#: Beside the app's `log.txt` (the process CWD is the app root for every entry point this tree has).
+#: Name under `app_paths.logs_dir()`; the path itself always comes from the service contract.
 FILE_NAME = "logs-terminal.txt"
 
 #: Paths already reset by THIS process. A `TerminalLog` is constructed once per render job; erasing on every
@@ -28,13 +29,12 @@ FILE_NAME = "logs-terminal.txt"
 #: process), so the first construction resets and later jobs append to the run's file.
 _RESET: set[str] = set()
 
-#: Env override, like the pane's telemetry file.
-ENV_NAME = "RVE_TERMINAL_LOG_FILE"
+#: Env override, like the pane's telemetry file (read by `app_paths` only).
+ENV_NAME = app_paths.TERMINAL_LOG_FILE_ENV
 
 
 def log_path() -> pathlib.Path:
-    explicit = str(os.environ.get(ENV_NAME) or "").strip()
-    return pathlib.Path(explicit) if explicit else pathlib.Path(os.getcwd()) / FILE_NAME
+    return pathlib.Path(app_paths.terminal_log_file())
 
 
 class TerminalLog:
@@ -47,6 +47,7 @@ class TerminalLog:
         key = str(self.path.resolve())
         if key not in _RESET:
             try:
+                app_paths.ensure_parent(self.path)
                 reset(self.path)
             except Exception:
                 pass                                # a read-only tree still gets the stream on stderr

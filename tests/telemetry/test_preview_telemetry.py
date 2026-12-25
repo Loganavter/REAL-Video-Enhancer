@@ -193,10 +193,12 @@ def test_per_frame_lines_only_at_level_two(monkeypatch, fresh):
     assert any("preview: frame t=1.250 gui_ms=0.60" in line for line, _ in lines), [line for line, _ in lines]
 
 
-def test_the_file_is_beside_the_app_unless_told_otherwise(monkeypatch, tmp_path):
+def test_the_file_is_in_the_service_logs_unless_told_otherwise(monkeypatch, tmp_path):
     monkeypatch.delenv(telemetry.FILE_ENV_NAME, raising=False)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     monkeypatch.chdir(tmp_path)
-    assert telemetry.log_path() == os.path.join(str(tmp_path), telemetry.FILE_NAME)
+    assert telemetry.log_path() == os.path.join(
+        str(tmp_path), "real-video-enhancer", "logs", telemetry.FILE_NAME)
     monkeypatch.setenv(telemetry.FILE_ENV_NAME, str(tmp_path / "custom.log"))
     assert telemetry.log_path() == str(tmp_path / "custom.log")
 
