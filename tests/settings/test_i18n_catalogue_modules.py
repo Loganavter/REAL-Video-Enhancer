@@ -35,8 +35,9 @@ DOMAIN_MODULES = (
 _QT_ROOTS = frozenset({"PySide6", "PySide2", "PyQt5", "PyQt6", "sli_ui_toolkit"})
 
 #: Base literal unique entries: 299 after the 2026-11-24 dead-key cleanup; W2 replaced the two reuse-checkbox
-#: labels with "Reuse cel", "Auto (calibrate)" and the one selector tooltip (299 - 2 + 3 = 300).
-BASE_RU_KEY_COUNT = 300
+#: labels with "Reuse cel", "Auto (calibrate)" and the one selector tooltip (299 - 2 + 3 = 300); the 2026-12-25
+#: tooltip copy replaces that one long selector tooltip with the short Frame Reuse title + three bullets (300 - 1 + 4 = 303).
+BASE_RU_KEY_COUNT = 303
 
 
 def _load_scanner():

@@ -170,16 +170,18 @@ QUALITY_PRESET_TOOLTIP = _catalogue_key(
     "fine line art can differ once the video is encoded."
 )
 
-#: The reuse selector's tooltip key (a catalogue string in `i18n.py`, translated in place on a language switch).
-#: It states both trades the four options carry: cel reuse ignores grain/dust/scan wobble, and Auto
-#: calibrates from the first rendered frames.
-REUSE_MODE_TOOLTIP_KEY = (
-    "Skip re-upscaling frames that barely changed and reuse the previous result, corrected for "
-    "whatever did change - about 1.9x faster on held animation. The gate still refuses frames it "
-    "cannot certify. Reuse cel compares on the drawing instead of on the film's grain, dust dots "
-    "and scan wobble, so those are NOT preserved on reused frames. Auto calibrates from the first "
-    "frames and chooses between frame and cel reuse."
-)
+def reuse_mode_tooltip() -> str:
+    """The reuse selector's short bullet tooltip, translated on every language switch.
+
+    No speed number is promised here: measured wins vary with content and are not a guarantee.
+    """
+    return i18n.tooltip(
+        'Frame Reuse:',
+        '- Reuses the previous upscaled frame if the next one barely changed.',
+        '- Reuse cel compares the drawing rather than grain, dust dots or scan wobble; '
+        'those are not preserved on reused frames.',
+        '- Auto chooses between Reuse and Reuse cel.',
+    )
 
 
 def applyQualityPresetTooltip(comboBox, extra: str = "") -> None:
@@ -470,7 +472,7 @@ class SettingsTab:
             return
         reuse_mode = getattr(general, "reuseMode", None)
         if reuse_mode is not None:
-            reuse_mode.setToolTip(i18n.translate(REUSE_MODE_TOOLTIP_KEY))
+            reuse_mode.setToolTip(reuse_mode_tooltip())
         combo = getattr(general, "qualityPresetComboBox", None)
         if combo is None:
             return
@@ -1440,7 +1442,7 @@ class SettingsTab:
         self._apply_encoder_applicability()
         # The selector's stored pair is restored by `connectSettingText` (one restore, one owner); here it gets
         # its tooltip. Its `currentIndexChanged` is wired with the other pending controls below.
-        self.page_handles.general.reuseMode.setToolTip(i18n.translate(REUSE_MODE_TOOLTIP_KEY))
+        self.page_handles.general.reuseMode.setToolTip(reuse_mode_tooltip())
         reuse_selector_switch = getattr(
             self.page_handles.app_settings, "show_reuse_selector", None)
         if reuse_selector_switch is not None:

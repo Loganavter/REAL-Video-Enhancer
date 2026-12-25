@@ -332,17 +332,15 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "Dynamic Scaled Flow (Pytorch Only)": "Динамический поток (только PyTorch)",
         "Reuse cel": "По целлу",
         "Auto (calibrate)": "Авто (калибровка)",
-        "Skip re-upscaling frames that barely changed and reuse the previous result, corrected for "
-        "whatever did change - about 1.9x faster on held animation. The gate still refuses frames it "
-        "cannot certify. Reuse cel compares on the drawing instead of on the film's grain, dust dots "
-        "and scan wobble, so those are NOT preserved on reused frames. Auto calibrates from the first "
-        "frames and chooses between frame and cel reuse.":
-            "Пропускать повторное увеличение почти не изменившихся кадров и переиспользовать "
-            "предыдущий результат с поправкой на то, что всё же изменилось — примерно в 1,9 раза "
-            "быстрее на статичной анимации. Шлюз всё равно отклоняет кадры, которые не может "
-            "подтвердить. «По целлу» сравнивает рисунок, а не зерно, пылинки и дрожание скана, "
-            "поэтому они НЕ сохраняются на переиспользуемых кадрах. «Авто» калибруется по первым "
-            "кадрам и выбирает между переиспользованием кадра и целла.",
+        "Frame Reuse:": "Переиспользование кадров:",
+        "- Reuses the previous upscaled frame if the next one barely changed.":
+            "- Переиспользует предыдущий увеличенный кадр, если следующий почти не изменился.",
+        "- Reuse cel compares the drawing rather than grain, dust dots or scan wobble; "
+        "those are not preserved on reused frames.":
+            "- «По целлу» сравнивает рисунок, а не зерно, пылинки и дрожание скана — "
+            "на переиспользуемых кадрах они не сохраняются.",
+        "- Auto chooses between Reuse and Reuse cel.":
+            "- «Авто» выбирает между переиспользованием кадра и целла.",
         "Select Input File": "Выбрать входной файл",
         "Select Output Folder": "Выбрать папку вывода",
         "Open Output Folder": "Открыть папку вывода",
