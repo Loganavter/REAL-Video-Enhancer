@@ -29,7 +29,7 @@ from ..render.render_log import (
     LogLine,
     RenderLogFilter,
     annotate_build_line,
-    engine_build_history_path,
+    load_engine_build_history,
 )
 from ...preview.transport import telemetry
 from ..render import shared_flag
@@ -1451,8 +1451,8 @@ class ProcessTab:
         self._log_status_entry: LogLine | None = None
         #: The GPU the backend named (`Using Device: ...`), read from the stream for the engine-build estimate's slot.
         self._gpu_name = ""
-        #: The recorded build durations (`engine-build-times.json` beside `settings.txt`), loaded on the first build
-        #: line and kept for the process; `None` until then.
+        #: The recorded build durations (`<state>/engine-build-times.json`, legacy root read on fallback), loaded on
+        #: the first build line and kept for the process; `None` until then.
         self._build_history: BuildHistory | None = None
         self.isOverwrite = False
         self.outputVideoHeight = None
@@ -6535,12 +6535,12 @@ class ProcessTab:
 
 
     def _engine_history(self) -> BuildHistory:
-        """The recorded build durations, loaded once per process from beside `settings.txt`."""
+        """The recorded build durations, loaded once per process from the service state dir."""
         history = self._build_history
         if history is None:
             settings = getattr(self, "settings", None)
-            path = engine_build_history_path(getattr(settings, "settingsFile", None))
-            history = self._build_history = BuildHistory.load(path)
+            history = self._build_history = load_engine_build_history(
+                getattr(settings, "settingsFile", None))
         return history
 
     def _annotate_build_line(self, line: str) -> str:

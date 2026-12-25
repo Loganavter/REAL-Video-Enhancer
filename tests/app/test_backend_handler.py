@@ -614,3 +614,129 @@ def test_stack_without_required_channel_is_not_probed(env, monkeypatch):
     Backendhandler.BackendHandler(None).getAvailableBackends()
 
     assert calls == []
+
+
+def test_backends_cache_writes_to_service_root_and_reads_legacy_without_deleting_it(env, monkeypatch, tmp_path):
+    """W2: `<cache>/backends.json` is the writable home; the old ~/.cache/REAL-Video-Enhancer copy is read on miss."""
+    from src import app_paths
+
+    _popup_and_exit(monkeypatch)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("RVE_CACHE_ROOT", raising=False)
+    new_path = Path(app_paths.backends_file())
+    legacy_path = Path(app_paths.legacy_backends_file())
+    assert new_path == tmp_path / "xdg" / "real-video-enhancer" / "cache" / "backends.json"
+    assert legacy_path == tmp_path / "home" / ".cache" / "REAL-Video-Enhancer" / "backends.json"
+
+    # Restore the real _cache_path so W2's new/legacy resolution runs (AppEnv points it at a temp file).
+    monkeypatch.setattr(Backendhandler.BackendHandler, "_cache_path",
+                        staticmethod(lambda: app_paths.backends_file()))
+    calls = _install_fake_run(monkeypatch, lambda argv, kwargs: (0, _report(["pytorch (cuda)"]), ""))
+    env.install_channel("pytorch-cuda")
+
+    stamp = Backendhandler.BackendHandler._backend_stamp()
+    payload = {"stamp": stamp, "backends": ["pytorch (cuda)"], "output": "legacy output"}
+    legacy_path.parent.mkdir(parents=True)
+    legacy_path.write_text(json.dumps(payload), encoding="utf-8")
+    legacy_before = legacy_path.read_bytes()
+
+    result = Backendhandler.BackendHandler(None).getAvailableBackends()
+    assert result == (["pytorch (cuda)"], "legacy output")
+    assert calls == [], "a valid legacy cache hit must not re-probe"
+    assert legacy_path.read_bytes() == legacy_before, "the legacy file must be untouched"
+    assert not new_path.exists(), "a legacy fallback read must not write the new file yet"
+
+    # A stamp change forces a probe; the result is written to the new path, leaving the old one alone.
+    env.manifest_path.write_text(
+        env.manifest_path.read_text(encoding="utf-8").replace("Channel pytorch-cuda", "Channel changed"),
+        encoding="utf-8",
+    )
+    backends, output = Backendhandler.BackendHandler(None).getAvailableBackends()
+    assert backends == ["pytorch (cuda)"]
+    assert output == _report(["pytorch (cuda)"]) + " "
+    assert len(calls) == 1
+    assert new_path.is_file()
+    assert json.loads(new_path.read_text(encoding="utf-8")) == {
+        "stamp": Backendhandler.BackendHandler._backend_stamp(),
+        "backends": ["pytorch (cuda)"],
+        "output": output,
+    }
+    assert legacy_path.read_bytes() == legacy_before, "writing the new cache must not delete or edit the legacy one"
+
+
+def test_settings_stays_in_app_root_under_cache_isolation(monkeypatch, tmp_path):
+    """W2 isolates service caches; `settings.txt` and `.bak` still belong to the app root."""
+    from src.ui.settings import settings_store
+
+    app_root = tmp_path / "app"
+    app_root.mkdir()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("RVE_CACHE_ROOT", raising=False)
+    monkeypatch.setattr("src.Util.currentDirectory", lambda: str(app_root))
+    store = settings_store.Settings(default_output_folder=str(tmp_path / "out"))
+    assert store.settingsFile == str(app_root / "settings.txt")
+    assert (app_root / "settings.txt").is_file()
+    assert not (tmp_path / "xdg").exists(), "settings must not create the service cache root"
+
+
+def test_changelog_cache_uses_service_root_and_reads_legacy_without_deleting_it(monkeypatch, tmp_path):
+    """W2: the fetched notes cache moves to `<cache>/changelog_cache.md`; the old copy is read on fallback."""
+    from types import SimpleNamespace
+
+    from src import app_paths
+    from src.ui.tabs import HomeTab
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("RVE_CACHE_ROOT", raising=False)
+    monkeypatch.setattr(HomeTab, "CHANGELOG_CACHE", "")
+    monkeypatch.setattr(HomeTab, "SHIPPED_CHANGELOG", str(tmp_path / "missing-shipped.md"))
+
+    new = Path(app_paths.changelog_cache_file())
+    legacy = Path(app_paths.legacy_changelog_cache_file())
+    assert new == tmp_path / "xdg" / "real-video-enhancer" / "cache" / "changelog_cache.md"
+    assert legacy == tmp_path / "home" / ".cache" / "REAL-Video-Enhancer" / "changelog_cache.md"
+
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("# legacy notes", encoding="utf-8")
+    legacy_before = legacy.read_bytes()
+
+    tab = HomeTab.HomeTab.__new__(HomeTab.HomeTab)
+    tab.page_handles = SimpleNamespace(
+        menu=SimpleNamespace(pages=SimpleNamespace(name_of=lambda: "home")))
+    assert tab.getChangelog() == "# legacy notes", "read the old cache when the new one is absent"
+
+    tab.applyFetchedNotes("# fetched\nnotes")
+    assert new.read_text(encoding="utf-8") == "# fetched\nnotes"
+    assert tab.getChangelog() == "# fetched\nnotes", "the new cache wins once it exists"
+    assert legacy.read_bytes() == legacy_before, "the legacy cache is untouched"
+
+
+def test_service_path_accessors_resolve_at_call_time(monkeypatch, tmp_path):
+    """W2/W3 seam: caches, state and logs all derive from one env-read-at-call-time contract."""
+    from src import app_paths
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("RVE_CACHE_ROOT", raising=False)
+    monkeypatch.delenv("RVE_INT8_CALIB_CACHE", raising=False)
+    root = tmp_path / "xdg" / "real-video-enhancer"
+    assert app_paths.backends_file() == str(root / "cache" / "backends.json")
+    assert app_paths.changelog_cache_file() == str(root / "cache" / "changelog_cache.md")
+    assert app_paths.engine_build_times_file() == str(root / "state" / "engine-build-times.json")
+    assert app_paths.gpu_profile_file() == str(root / "state" / "gpu-profile.json")
+    assert app_paths.int8_calib_dir() == str(root / "cache" / "int8-calib")
+    assert app_paths.ffmpeg_log_file() == str(root / "logs" / "ffmpeg_log.txt")
+    assert app_paths.mpv_log_file() == str(root / "logs" / "mpv_log.txt")
+    assert app_paths.legacy_engine_build_times_file(str(tmp_path / "settings.txt")) == str(
+        tmp_path / "engine-build-times.json")
+
+    monkeypatch.setenv("RVE_INT8_CALIB_CACHE", str(tmp_path / "custom-calib"))
+    assert app_paths.int8_calib_dir() == str(tmp_path / "custom-calib")
+    monkeypatch.setenv("RVE_INT8_CALIB_CACHE", "0")
+    assert app_paths.int8_calib_dir() == ""
+
+    explicit = tmp_path / "explicit"
+    monkeypatch.setenv("RVE_CACHE_ROOT", str(explicit))
+    assert app_paths.backends_file() == str(explicit / "cache" / "backends.json")
+    assert app_paths.engine_build_times_file() == str(explicit / "state" / "engine-build-times.json")

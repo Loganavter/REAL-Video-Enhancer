@@ -10,41 +10,31 @@ into the same folder via `cache_location`'s preference for the report's director
 
 Pure stdlib on purpose: the render command builder, the Properties reader and the preview
 transport all import this without pulling Qt into modules their tests exercise headless.
+The folder and naming come from `app_paths` (the single service-path owner); `REPORTS_PATH`
+stays as a module-level compatibility/test override.
 """
-import hashlib
 import os
-import sys
+
+try:
+    from . import app_paths
+except ImportError:
+    import app_paths
 
 
-def _default_reports_path() -> str:
-    """The service cache root, per-OS (mirrors the sibling app's app_paths rule, without Qt).
-
-    XDG_CACHE_HOME wins everywhere when set; otherwise the OS cache home: ~/.cache on Linux,
-    ~/Library/Caches on macOS, %LOCALAPPDATA% (else ~/AppData/Local) on Windows.
-    """
-    xdg = os.environ.get("XDG_CACHE_HOME")
-    if xdg:
-        return os.path.join(xdg, "real-video-enhancer", "reports")
-    if sys.platform == "darwin":
-        base = os.path.expanduser(os.path.join("~", "Library", "Caches"))
-    elif sys.platform.startswith("win"):
-        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser(
-            os.path.join("~", "AppData", "Local"))
-    else:
-        base = os.path.expanduser("~/.cache")
-    return os.path.join(base, "real-video-enhancer", "reports")
+#: Compatibility value captured at import; a monkeypatch to `REPORTS_PATH` wins, otherwise
+#: `app_paths.reports_dir()` is read at CALL time (so `XDG_CACHE_HOME`/`RVE_CACHE_ROOT` stay live).
+_DEFAULT_REPORTS_PATH = app_paths.reports_dir()
+REPORTS_PATH = _DEFAULT_REPORTS_PATH
 
 
-REPORTS_PATH = _default_reports_path()
+def _reports_dir() -> str:
+    if REPORTS_PATH != _DEFAULT_REPORTS_PATH:
+        return REPORTS_PATH
+    return app_paths.reports_dir()
 
 
 def _sidecar_path(output_path: str, suffix: str) -> str:
-    # normcase: identity on POSIX, lowercases + unifies separators on Windows, where the same
-    # output spelled with a different case must still find its sidecar.
-    absolute = os.path.normcase(os.path.abspath(output_path))
-    stem = os.path.splitext(os.path.basename(absolute))[0] or "output"
-    digest = hashlib.sha1(absolute.encode("utf-8")).hexdigest()[:8]
-    return os.path.join(REPORTS_PATH, f"{stem}-{digest}{suffix}")
+    return os.path.join(_reports_dir(), app_paths._sidecar_name(output_path, suffix))
 
 
 def report_path_for_output(output_path: str) -> str:
