@@ -171,6 +171,16 @@ def _reuse_statistic_policy(configured_stat: str, temporal_reuse_auto: bool):
     return False, configured
 
 
+# W4 pre-scan budget constants (no fixed model frame time is assumed anywhere):
+# the model-frame cost is measured from the running engine's own profile when available.
+_CALIB_PRESCAN_MIN_DURATION_S = 20.0
+_CALIB_PRESCAN_MAX_MODEL_FRAMES = 24
+_CALIB_PRESCAN_BUDGET_FRACTION = 0.02   # at most 2% of the estimated model render time
+_CALIB_PRESCAN_MAX_BUDGET_S = 20.0      # absolute wall-clock cap on the extra model calls
+_CALIB_PRESCAN_LR_MIN_ROWS = 16         # minimum paired LR rows for a confident D1 share
+_CALIB_PRESCAN_D1_MARGIN = 0.05         # owner D1: 5 percentage points to prefer coarse
+
+
 class Render:
     """
     Subclass of FFmpegRender
@@ -339,6 +349,9 @@ class Render:
         quality_preset: str = "best",
         preflight: str = "auto",
         preflight_extra_frames: int = 0,
+        # Internal measurement lever (no UI): disable the bounded LR-guided calibration
+        # pre-scan to force the W3 streaming eligibility-filter path.
+        temporal_reuse_prescan: bool = True,
     ):
         # Phase bookkeeping for this JOB: once-per-job lines and the progress window are per
         # instance, so a second render never inherits the first one's marks or its last tick.
@@ -370,6 +383,22 @@ class Render:
         self._calib_tuners = {}
         self._calib_shared = []
         self._calib_settle_at = 0
+        # W3 streaming calibration sampling: populated only for dual auto calibration.
+        self._calib_sampling_config = None
+        self._calib_coverage = None
+        self._calib_prev_luma = None
+        self._calib_sampling_summary = None
+        self._calib_luma_fallbacks = 0
+        # W4 bounded pre-scan: one attempt before the main loop, pure fallback to W3 streaming.
+        self._calib_pre_scan_enabled = bool(temporal_reuse_prescan)
+        self._calib_pre_scan = None
+        self._calib_pre_scan_tried = False
+        self._calib_pre_scan_plan = None
+        self._calib_probe_extractor = None
+        self._calib_model_seconds_per_frame = None
+        self._calib_lr_share_rows = []
+        self._calib_rgb_acceptance_available = False
+        self._calib_tuner_common_kwargs = None
         self.temporalReuseMaxChain = temporal_reuse_max_chain
         self.temporalReuseWarp = bool(temporal_reuse_warp)
         self.ffmpegPath = ffmpeg_path
@@ -862,8 +891,17 @@ class Render:
                 self._auto_statistic_dual = True
                 self._calib_settle_at = max(t.calibration_window
                                             for t in self._calib_tuners.values())
+                from .utils.CalibrationSampling import CalibrationCoverage, CalibrationSamplingConfig
+                self._calib_sampling_config = CalibrationSamplingConfig()
+                self._calib_coverage = CalibrationCoverage(self._calib_sampling_config)
+                self._calib_prev_luma = None
+                self._calib_sampling_summary = None
+                self._calib_luma_fallbacks = 0
+                self._calib_tuner_common_kwargs = dict(common)
                 log(f"auto gate: comparing mean_abs and coarse on the same forced-render calibration "
-                    f"frames (one settle after {self._calib_settle_at} shared frames, no extra model calls)")
+                    f"frames (one settle after {self._calib_settle_at} shared frames, eligibility filter "
+                    f"with {self._calib_sampling_config.max_observed} observed-frame patience, "
+                    f"no extra model calls)")
             elif temporal_reuse_auto:
                 from .utils.TemporalReuse import AutoGateTuner
                 # "best" asks the tuner to prove the error budget or refuse to reuse at all,
@@ -1332,6 +1370,689 @@ class Render:
         return F.grid_sample(rgb8.float(), grid, mode="bilinear", padding_mode="border",
                              align_corners=True)
 
+    def _calib_luma_to_numpy(self, luma):
+        """Coerce the calibration frame's luma to a 2-D float64 Y array in 0..255.
+
+        The render path hands over a torch tensor (``.detach().float().cpu().numpy()``);
+        stub objects and numpy arrays are accepted too. Anything unusable raises, and the
+        caller fails open rather than stalling or crashing the render.
+        """
+        import numpy as np
+        arr = luma
+        if hasattr(arr, "detach"):
+            arr = arr.detach()
+        if hasattr(arr, "float"):
+            arr = arr.float()
+        if hasattr(arr, "cpu"):
+            arr = arr.cpu()
+        if hasattr(arr, "numpy"):
+            arr = arr.numpy()
+        arr = np.squeeze(np.asarray(arr, dtype=np.float64))
+        if arr.ndim != 2 or arr.size == 0 or not np.isfinite(arr).all():
+            raise ValueError(f"unusable calibration luma shape {tuple(arr.shape)}")
+        if arr.min() >= 0.0 and arr.max() <= 1.0:
+            arr = arr * 255.0
+        return arr
+
+    def _calib_observe_unusable_luma(self):
+        """Count one fail-open observation when the calibration luma cannot be read.
+
+        V3 finding: returning ``None`` without calling ``coverage.observe`` meant a persistent
+        unusable luma never advanced ``coverage.observed`` to ``max_observed``, so dual auto
+        calibration stayed unsettled for the entire render. Fail open on eligibility, but
+        still spend one frame of bounded patience.
+        """
+        coverage = getattr(self, "_calib_coverage", None)
+        if coverage is None:
+            return
+        from .utils.CalibrationSampling import FrameQuality
+        self._calib_prev_luma = None
+        coverage.observe(FrameQuality(eligible=True, dark=False, fade=False, flat=False,
+                                      titles=False, reasons=(), metrics={}))
+
+    def _calib_sample_frame(self, luma):
+        """W3 streaming eligibility filter/coverage for dual auto calibration.
+
+        Returns True for an eligible frame, False for a rejected one (the caller must not
+        feed it to a tuner and must reset cross-frame calibration histories), and None when
+        sampling is inactive or the luma could not be read (fail open: treat as eligible,
+        but still count the observation so bounded patience cannot hang).
+        """
+        if not getattr(self, "_auto_statistic_dual", False):
+            return None
+        coverage = getattr(self, "_calib_coverage", None)
+        config = getattr(self, "_calib_sampling_config", None)
+        if coverage is None or config is None:
+            return None
+        from .utils.CalibrationSampling import assess_calibration_frame
+        if luma is None:
+            self._calib_observe_unusable_luma()
+            return None
+        try:
+            y = self._calib_luma_to_numpy(luma)
+            previous_y = getattr(self, "_calib_prev_luma", None)
+            if previous_y is not None and previous_y.shape != y.shape:
+                previous_y = None
+            quality = assess_calibration_frame(y, previous_y, config)
+        except Exception as exc:
+            self._calib_luma_fallbacks = getattr(self, "_calib_luma_fallbacks", 0) + 1
+            if self._calib_luma_fallbacks == 1:
+                log(f"auto gate: calibration luma unavailable ({exc}); treating frames as eligible")
+            self._calib_observe_unusable_luma()
+            return None
+        # Every observed frame updates the fade reference, including rejected ones; only
+        # calibration init/reset clears it.
+        self._calib_prev_luma = y
+        try:
+            scene_cut = bool(getattr(self.temporalReuse, "last_scene_cut", False))
+        except Exception:
+            scene_cut = False
+        return coverage.observe(quality, scene_cut=scene_cut)
+
+    def _calib_reset_histories(self):
+        """Drop cross-frame calibration buffers so a rejected gap is never priced by a later sample."""
+        for name in ("_hr_history", "_hr_rgb8", "_lr_hist", "_hr_shift_steps",
+                     "_accept_pixel", "_accept_emitted"):
+            if hasattr(self, name):
+                delattr(self, name)
+        self._hr_grid_prev = None
+
+    def _snapshot_calibration_sampling(self, *, fallback: bool = False, reason=None):
+        """JSON-safe summary of the streaming sampling filter, kept for report/log after release."""
+        coverage = getattr(self, "_calib_coverage", None)
+        if coverage is None:
+            return getattr(self, "_calib_sampling_summary", None)
+        summary = coverage.summary()
+        quality = summary.pop("last_quality", None)
+        summary["last_quality"] = (
+            None if quality is None else {
+                "eligible": bool(quality.eligible),
+                "reasons": list(quality.reasons),
+                "metrics": dict(quality.metrics),
+            })
+        summary["skipped_by_reason"] = dict(summary.get("reason_counts", {}))
+        summary["fallback"] = bool(fallback)
+        summary["fallback_reason"] = reason
+        summary["luma_fallbacks"] = int(getattr(self, "_calib_luma_fallbacks", 0))
+        self._calib_sampling_summary = summary
+        return summary
+
+    def _log_calibration_sampling_summary(self, *, fallback: bool = False, reason=None):
+        """Emit the one settle/fallback summary line and freeze the summary for the report."""
+        summary = self._snapshot_calibration_sampling(fallback=fallback, reason=reason)
+        if summary is None:
+            return
+        log(f"auto gate: calibration sampling summary (accepted {summary['accepted']}/observed "
+            f"{summary['observed']}, distinct_shots {summary['distinct_shots']}, "
+            f"skipped {summary['skipped_by_reason']}, fallback {summary['fallback']}"
+            + (f": {reason}" if reason else "") + ")")
+        self._log_pre_scan_summary()
+
+    def _fallback_auto_dual_without_samples(self, reason: str):
+        """Patience exhausted with zero eligible samples: settle on the existing mean_abs fallback."""
+        self._log_calibration_sampling_summary(fallback=True, reason=reason)
+        self._disable_auto_selection(reason)
+        self._auto_selected_statistic = "mean_abs"
+        mean_tuner = self.autoTuner
+        if mean_tuner is not None:
+            # An unsettled tuner would leave `calibrating` True for the rest of the render.
+            mean_tuner.settle()
+        self._apply_auto_gate_choice()
+
+    def _calib_resolve_patience_if_exhausted(self) -> bool:
+        """At config.max_observed without enough eligible samples, settle or fall back once."""
+        coverage = getattr(self, "_calib_coverage", None)
+        config = getattr(self, "_calib_sampling_config", None)
+        if (coverage is None or config is None
+                or not getattr(self, "_auto_statistic_dual", False)
+                or not coverage.fallback_allowed()):
+            return False
+        if coverage.accepted > 0:
+            # Too few eligible samples for the normal window, but some exist: settle both
+            # tuners on what arrived and use the existing selection/apply path.
+            self._calibrate_dual((), (), (), patience_exhausted=True)
+            self._apply_auto_gate_choice()
+            self._release_auto_calibration()
+        else:
+            self._fallback_auto_dual_without_samples(
+                "no eligible calibration samples within max_observed")
+        return True
+
+    # -- W4 bounded LR-guided pre-scan ---------------------------------------------------------
+    def _pre_scan_info(self):
+        """One JSON-safe record of the pre-scan attempt, kept for the log and run report."""
+        info = getattr(self, "_calib_pre_scan", None)
+        if info is None:
+            info = {
+                "enabled": False,
+                "attempted": False,
+                "reason": "not_attempted",
+                "burst_frames": None,
+                "bursts": 0,
+                "positions_s": [],
+                "probe_frames": 0,
+                "budget_s": None,
+                "model_seconds_per_frame": None,
+                "estimated_render_s": None,
+                "model_frames_used": 0,
+                "lr_share": None,
+                "candidates": None,
+                "winner": None,
+                "fallback_used": True,
+                "logged": False,
+            }
+            self._calib_pre_scan = info
+        return info
+
+    def _calib_pre_scan_model_seconds_per_frame(self):
+        """Measured model-frame time, or None when it cannot be established reliably.
+
+        Never assumes a fixed frame time: the running engine's own last_model_ms /
+        last_inference_ms or the render profile is used. An explicit internal override
+        (``_calib_model_seconds_per_frame``) is allowed for measurement drivers.
+        """
+        override = getattr(self, "_calib_model_seconds_per_frame", None)
+        if override is not None:
+            try:
+                value = float(override)
+                if 0.0 < value < 10.0:
+                    return value
+            except (TypeError, ValueError):
+                pass
+        up = getattr(self, "upscaleOption", None)
+        if up is not None:
+            for key in ("last_model_ms", "last_inference_ms"):
+                try:
+                    value = float(getattr(up, key, 0.0) or 0.0) / 1000.0
+                    if 0.0 < value < 10.0:
+                        return value
+                except (TypeError, ValueError):
+                    pass
+        prof = getattr(self, "_profile", None)
+        if isinstance(prof, Mapping) and int(prof.get("frames", 0) or 0) >= 8:
+            for key in ("model", "infer"):
+                try:
+                    value = float(prof.get(key, 0.0) or 0.0) / int(prof["frames"])
+                    if 0.0 < value < 10.0:
+                        return value
+                except (TypeError, ValueError, ZeroDivisionError):
+                    pass
+        return None
+
+    def _plan_calibration_pre_scan(self):
+        """Return ``(ProbePlan | None, reason)`` using source info and a measured model cost."""
+        from .utils.CalibrationProbes import plan_calibration_probes
+
+        info = self._pre_scan_info()
+        info["attempted"] = True
+        if not getattr(self, "_calib_pre_scan_enabled", True):
+            return None, "disabled"
+        source = getattr(self, "inputFile", None)
+        if not source or not os.path.isfile(str(source)):
+            return None, "non_seekable_source"
+        fps = float(getattr(self, "fps", 0.0) or 0.0)
+        frame_count = int(getattr(self, "totalOutputFrames", 0) or 0)
+        if fps <= 0.0 or frame_count <= 0:
+            return None, "model_time_unavailable"
+        if frame_count / fps < _CALIB_PRESCAN_MIN_DURATION_S:
+            return None, "short_clip"
+        model_s = self._calib_pre_scan_model_seconds_per_frame()
+        if model_s is None:
+            try:
+                model_s = self._measure_calibration_probe_model_seconds()
+                if model_s is not None:
+                    info["model_measure_call"] = True
+            except Exception as exc:
+                log(f"auto gate: pre-scan model-time measurement failed ({exc})")
+                model_s = None
+        info["model_seconds_per_frame"] = model_s
+        if model_s is None:
+            return None, "model_time_unavailable"
+        estimated_render_s = frame_count * model_s
+        budget_s = min(_CALIB_PRESCAN_MAX_BUDGET_S,
+                       _CALIB_PRESCAN_BUDGET_FRACTION * estimated_render_s)
+        info["estimated_render_s"] = round(estimated_render_s, 3)
+        info["budget_s"] = round(budget_s, 3)
+        burst_frames = max(5, int(getattr(self, "temporalReuseMaxChain", 4) or 0) + 1)
+        try:
+            plan = plan_calibration_probes(
+                frame_count / fps, fps, frame_count,
+                burst_frames=burst_frames,
+                max_model_frames=_CALIB_PRESCAN_MAX_MODEL_FRAMES,
+                min_duration_s=_CALIB_PRESCAN_MIN_DURATION_S,
+                model_seconds_per_frame=model_s,
+                budget_s=budget_s,
+            )
+        except ValueError as exc:
+            return None, f"invalid_source_info: {exc}"
+        # A plan that cannot buy at least the calibration sample window is not worth running:
+        # fall back to streaming instead of spending a partial probe burst on too few frames.
+        min_probe_frames = min(_CALIB_PRESCAN_MAX_MODEL_FRAMES,
+                               max(5, int(getattr(self, "_calib_sampling_config", None).min_samples
+                                          if getattr(self, "_calib_sampling_config", None) is not None else 16)))
+        if plan.enabled and len(plan.bursts) * plan.burst_frames < min_probe_frames:
+            info["budget_s"] = plan.budget_s
+            info["model_seconds_per_frame"] = plan.model_seconds_per_frame
+            return None, "budget"
+        self._calib_pre_scan_plan = plan
+        info["burst_frames"] = plan.burst_frames
+        info["budget_s"] = plan.budget_s
+        info["model_seconds_per_frame"] = plan.model_seconds_per_frame
+        return (plan if plan.enabled else None), plan.reason
+
+    def _validate_calibration_probe_bursts(self, bursts, plan):
+        """Validate the injectable extractor's contract: consecutive LR/HR pairs per burst.
+
+        A burst is ``{"indices": (i0, ...), "lr": [lr_tensor, ...], "hr": [hr_frame, ...]}``,
+        where ``lr_tensor`` has the same decode/crop/range/scale as ``frame.get_frame_tensor()``
+        and ``hr_frame`` is a model output usable by :meth:`_calibrate_gate` (``_tensor`` and
+        ``_is_raw_payload()``), all from the SAME ``upscaleOption``/postprocess path.
+        """
+        if not bursts:
+            log("auto gate: calibration probe extraction returned no bursts; "
+                "falling back to streaming calibration")
+            return None
+        valid = []
+        total_probe_frames = 0
+        for burst in bursts:
+            try:
+                indices = tuple(int(i) for i in burst["indices"])
+                total_probe_frames += len(indices)
+                if total_probe_frames > int(getattr(plan, "max_model_frames", 0) or 0):
+                    raise ValueError("extracted probe frames exceed plan.max_model_frames")
+                lr = list(burst["lr"])
+                hr = list(burst["hr"])
+                if (len(indices) < 2 or len(lr) != len(indices) or len(hr) != len(indices)
+                        or indices != tuple(range(indices[0], indices[0] + len(indices)))):
+                    raise ValueError("a burst needs matching consecutive LR/HR frames")
+                if indices[-1] >= plan.total_frames:
+                    raise ValueError("probe index past the end of the source")
+            except (KeyError, TypeError, ValueError) as exc:
+                log(f"auto gate: calibration probe burst rejected ({exc}); "
+                    "falling back to streaming calibration")
+                return None
+            valid.append({"indices": indices, "lr": lr, "hr": hr})
+        return valid
+
+    def _decode_probe_frames(self, position_s, count):
+        """Independent ffmpeg decode of ``count`` frames from a probe position, same path args."""
+        if int(count) <= 0:
+            return []
+        from .io.ffmpeg_read import FFmpegRead
+        from .utils.frame import Frame
+        src = getattr(self, "readBuffer", None)
+        if src is None:
+            raise RuntimeError("no source reader for probe decode")
+        fps = float(getattr(self, "fps", 0.0) or 0.0)
+        if fps <= 0.0:
+            raise ValueError("fps unknown for probe decode")
+        try:
+            base_start = float(getattr(src, "start_time", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            base_start = 0.0
+        raw_end = getattr(src, "end_time", None)
+        try:
+            base_end = None if raw_end in (None, "") else float(raw_end)
+        except (TypeError, ValueError):
+            base_end = None
+        start = base_start + max(0.0, float(position_s))
+        end = start + (int(count) + 1.0) / fps + 0.25
+        if base_end is not None:
+            end = min(end, base_end)
+        reader = FFmpegRead(
+            inputFile=src.inputFile, width=src.width, height=src.height,
+            start_time=start, end_time=end, borderX=src.borderX, borderY=src.borderY,
+            hdr_mode=src.hdr_mode, high_bitdepth=src.high_bitdepth, backend=src.backend,
+            device=src.device, gpu_id=src.gpu_id, dtype=src.dtype,
+            color_space=src.color_space, color_primaries=src.color_primaries,
+            color_transfer=src.color_transfer, color_range=src.color_range,
+            input_pixel_format=src.input_pixel_format, ffmpeg_path=src.ffmpeg_path,
+            stamp_pts=src.stamp_pts,
+        )
+        frames = []
+        try:
+            for _ in range(int(count)):
+                chunk = reader.read_frame()
+                if chunk is None:
+                    break
+                frame = Frame(src.backend, src.width, src.height, src.device, src.gpu_id,
+                              src.hdr_mode, src.dtype, high_bitdepth=src.high_bitdepth)
+                frame.yuv10_input = bool(src.high_bitdepth and not src.hdr_mode)
+                frame.set_frame_bytes(chunk)
+                if getattr(src, "stamp_pts", False):
+                    frame.pts = reader._take_pts()
+                frames.append(frame)
+        finally:
+            try:
+                reader.close()
+            except Exception:
+                pass
+        if len(frames) != int(count):
+            raise RuntimeError(f"decoded {len(frames)} of {int(count)} probe frames at {position_s:.3f}s")
+        return frames
+
+    def _measure_calibration_probe_model_seconds(self):
+        """One cached-time model call on a decoded content frame, used only to price the plan."""
+        if getattr(self, "upscaleOption", None) is None:
+            return None
+        fps = float(getattr(self, "fps", 0.0) or 0.0)
+        total = int(getattr(self, "totalOutputFrames", 0) or 0)
+        if fps <= 0.0 or total <= 0:
+            return None
+        pos = max(0.0, (total * 0.5) / fps)
+        frames = self._decode_probe_frames(pos, 1)
+        t0 = _perf_counter()
+        out = self.upscaleOption(frames[0])
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+        except Exception:
+            pass
+        dt = _perf_counter() - t0
+        if out is None or not (0.0 < dt < 10.0):
+            return None
+        return dt
+
+    def _extract_calibration_probe_bursts(self, plan):
+        """Seam for LR+HR burst extraction; returns ``None`` when unsupported or on error.
+
+        The default is intentionally unavailable: seeking the same input the render's reader
+        is already consuming, decoding with the identical crop/range/scale and running the
+        same ``upscaleOption``/postprocess cannot be proven in a torch-less cell. Override
+        this method or set ``_calib_probe_extractor = callable(plan)`` to a backend-specific
+        extractor that obeys the :meth:`_validate_calibration_probe_bursts` contract: it must
+        use an independent decode of the source (never consume ``readBuffer``'s or
+        ``_up_in``'s queue) with the same ``width``/``height``/``borderX``/``borderY``,
+        ``hdr_mode``, ``high_bitdepth``, colour matrix/range, ``start_time``/``end_time``,
+        ``modelScale`` and ``upscaleOption``/postprocess as the render path. A failure here
+        is never fatal: the render continues on the W3 streaming path.
+        """
+        extractor = getattr(self, "_calib_probe_extractor", None)
+        if extractor is None:
+            def extractor(p):
+                out = []
+                fps = float(getattr(self, "fps", 0.0) or 0.0)
+                if fps <= 0.0:
+                    raise ValueError("fps unavailable")
+                for indices in p.bursts:
+                    if not indices:
+                        continue
+                    frames = self._decode_probe_frames(float(indices[0]) / fps, len(indices))
+                    lr_list, hr_list = [], []
+                    for frame in frames:
+                        lr_tensor = frame.get_frame_tensor()
+                        hr_frame = self.upscaleOption(frame)
+                        if hr_frame is None:
+                            raise RuntimeError("probe model call returned no output")
+                        lr_list.append(lr_tensor)
+                        hr_list.append(hr_frame)
+                    out.append({"indices": tuple(indices), "lr": lr_list, "hr": hr_list})
+                return out
+        try:
+            bursts = extractor(plan)
+        except Exception as exc:
+            log(f"auto gate: calibration probe extraction failed ({exc}); "
+                "falling back to streaming calibration")
+            return None
+        return self._validate_calibration_probe_bursts(bursts, plan)
+
+    def _collect_prescan_lr_row(self):
+        """Collect one wide LR D1 share row over both candidate gates (no model calls)."""
+        gates = getattr(self, "_calib_gates", {})
+        mean_gate = gates.get("mean_abs")
+        coarse_gate = gates.get("coarse")
+        if mean_gate is None or coarse_gate is None:
+            return
+        mean_lr = float(getattr(mean_gate, "last_delta", 0.0) or 0.0)
+        coarse_lr = float(getattr(coarse_gate, "last_delta", 0.0) or 0.0)
+        if not (math.isfinite(mean_lr) and math.isfinite(coarse_lr)):
+            return
+        if mean_lr <= 0.0 or coarse_lr <= 0.0:
+            return
+        rows = getattr(self, "_calib_lr_share_rows", None)
+        if rows is None:
+            rows = self._calib_lr_share_rows = []
+        rows.append((mean_lr, not bool(getattr(mean_gate, "last_guard_rejected", False)),
+                     coarse_lr, not bool(getattr(coarse_gate, "last_guard_rejected", False))))
+
+    def _reset_pre_scan_tuners(self):
+        """Rebuild clean dual tuners when a partial pre-scan has to fall back to streaming."""
+        common = getattr(self, "_calib_tuner_common_kwargs", None)
+        tuners = getattr(self, "_calib_tuners", None)
+        if common is None or not tuners or "mean_abs" not in tuners:
+            return
+        tuner_type = tuners["mean_abs"].__class__
+        self._calib_tuners = {
+            "mean_abs": tuner_type(noise_floor_refuse=1.5, min_informative=None, **common),
+            "coarse": tuner_type(noise_floor_refuse=None, min_informative=2.0, **common),
+        }
+        self.autoTuner = self._calib_tuners["mean_abs"]
+        self._calib_shared = []
+
+    def _collect_extra_wide_lr_rows(self, plan, target_rows=32):
+        """No-model LR-only sweep over extra content positions for a wider D1 population."""
+        fps = float(getattr(self, "fps", 0.0) or 0.0)
+        total = int(getattr(self, "totalOutputFrames", 0) or 0)
+        if fps <= 0.0 or total <= 0:
+            return
+        rows = getattr(self, "_calib_lr_share_rows", None)
+        if rows is None:
+            rows = self._calib_lr_share_rows = []
+        needed = int(target_rows) - len(rows)
+        if needed <= 0:
+            return
+        gates = getattr(self, "_calib_gates", {})
+        if "mean_abs" not in gates or "coarse" not in gates:
+            return
+        from .utils.TemporalReuse import ReferenceFrameGate
+
+        def clone_gate(proto):
+            return ReferenceFrameGate(
+                threshold=float(getattr(proto, "threshold", 5.0)),
+                max_chain=int(getattr(proto, "max_chain", 4) or 4),
+                pixel_veto=getattr(proto, "pixel_veto", None),
+                statistic=str(getattr(proto, "statistic", "mean_abs")),
+                max_block_mean=getattr(proto, "max_block_mean", None),
+                max_reuse_shift=getattr(proto, "max_reuse_shift", None),
+                max_residual_share=getattr(proto, "max_residual_share", None),
+            )
+
+        mean_gate = clone_gate(gates["mean_abs"])
+        coarse_gate = clone_gate(gates["coarse"])
+        duration = total / fps
+        bursts_needed = max(1, min(8, (needed + 1) // 2))
+        for index in range(bursts_needed):
+            if len(rows) >= target_rows:
+                break
+            position = duration * (0.08 + 0.84 * (index + 0.5) / bursts_needed)
+            try:
+                frames = self._decode_probe_frames(position, 3)
+            except Exception as exc:
+                log(f"auto gate: LR-only probe sweep failed at {position:.2f}s ({exc})")
+                break
+            mean_gate.reset()
+            coarse_gate.reset()
+            for frame in frames:
+                lr_tensor = frame.get_frame_tensor()
+                mean_gate.is_duplicate(lr_tensor, force_miss=True)
+                coarse_gate.is_duplicate(lr_tensor, force_miss=True)
+                mean_d = float(getattr(mean_gate, "last_delta", 0.0) or 0.0)
+                coarse_d = float(getattr(coarse_gate, "last_delta", 0.0) or 0.0)
+                if (math.isfinite(mean_d) and math.isfinite(coarse_d)
+                        and mean_d > 0.0 and coarse_d > 0.0):
+                    rows.append((mean_d,
+                                 not bool(getattr(mean_gate, "last_guard_rejected", False)),
+                                 coarse_d,
+                                 not bool(getattr(coarse_gate, "last_guard_rejected", False))))
+
+    def _certify_pre_scan_probes(self, bursts, plan, info):
+        """Shared HR burst certification of both candidates, then one settle/switch."""
+        config = getattr(self, "_calib_sampling_config", None)
+        if config is None:
+            return False, "sampling_config_unavailable"
+        from .utils.CalibrationSampling import CalibrationCoverage
+
+        self._calib_coverage = CalibrationCoverage(config)
+        self._calib_prev_luma = None
+        self._calib_lr_share_rows = []
+        self._calib_rgb_acceptance_available = False
+        saved_settle_at = getattr(self, "_calib_settle_at", 16)
+        # Defer settling until all shared bursts (and their chain-4 depths) have been scored.
+        self._calib_settle_at = 10 ** 9
+        info["bursts"] = len(bursts)
+        info["burst_frames"] = plan.burst_frames
+        info["positions_s"] = list(plan.positions_s)
+        info["probe_frames"] = 0
+        try:
+            for burst in bursts:
+                self._calib_reset_histories()
+                self._calib_prev_luma = None
+                for gate in getattr(self, "_calib_gates", {}).values():
+                    if hasattr(gate, "reset"):
+                        gate.reset()
+                for lr_tensor, hr_frame in zip(burst["lr"], burst["hr"]):
+                    for gate in self._calib_gates.values():
+                        gate.is_duplicate(lr_tensor, force_miss=True)
+                    self._calibrate_gate(hr_frame, lr_tensor)
+                    info["probe_frames"] += 1
+                    quality = self._calib_coverage.summary().get("last_quality")
+                    if quality is not None and quality.eligible:
+                        self._collect_prescan_lr_row()
+                    if not self._calib_rgb_acceptance_available and getattr(self, "_hr_rgb8", None):
+                        self._calib_rgb_acceptance_available = True
+            try:
+                self._collect_extra_wide_lr_rows(plan)
+            except Exception as exc:
+                log(f"auto gate: extra LR-only D1 sweep failed ({exc}); using shared probe rows")
+            info["model_frames_used"] = info["probe_frames"] + (1 if info.get("model_measure_call") else 0)
+            if not getattr(self, "_auto_statistic_dual", False):
+                return False, "RGB acceptance samples are unavailable"
+            coverage = self._calib_coverage
+            if not coverage.ready() or len(self._calib_shared) < max(4, min(16, len(bursts) * 2)):
+                return False, "too_few_eligible_probe_frames"
+            if len(self._calib_lr_share_rows) < _CALIB_PRESCAN_LR_MIN_ROWS:
+                return False, "too_few_wide_lr_rows"
+            self._calib_settle_at = saved_settle_at
+            # A probe is not a render frame: drop probe references so the live gate starts
+            # the main loop fresh (and cannot emit a cached probe picture).
+            for gate in self._calib_gates.values():
+                if hasattr(gate, "reset"):
+                    gate.reset()
+            info["enabled"] = True
+            info["reason"] = "ok"
+            info["fallback_used"] = False
+            self._finish_auto_dual_switch(pre_scan=True)
+            self._release_auto_calibration()
+            return True, "ok"
+        except Exception as exc:
+            return False, f"probe_certification_failed: {exc}"
+        finally:
+            if getattr(self, "_auto_statistic_dual", False):
+                self._calib_settle_at = saved_settle_at
+
+    def _pre_scan_fallback(self, reason: str):
+        """Record the streaming fallback and log one pre-scan summary line."""
+        info = self._pre_scan_info()
+        info["enabled"] = False
+        info["reason"] = reason
+        info["fallback_used"] = True
+        plan = getattr(self, "_calib_pre_scan_plan", None)
+        if plan is not None:
+            info["burst_frames"] = plan.burst_frames
+            info["budget_s"] = plan.budget_s
+            info["model_seconds_per_frame"] = plan.model_seconds_per_frame
+        if getattr(self, "_auto_statistic_dual", False) and info.get("probe_frames", 0) > 0:
+            self._reset_pre_scan_tuners()
+            for gate in getattr(self, "_calib_gates", {}).values():
+                if hasattr(gate, "reset"):
+                    gate.reset()
+            self._calib_reset_histories()
+            config = getattr(self, "_calib_sampling_config", None)
+            if config is not None:
+                from .utils.CalibrationSampling import CalibrationCoverage
+                self._calib_coverage = CalibrationCoverage(config)
+            self._calib_prev_luma = None
+            self._calib_lr_share_rows = []
+        self._log_pre_scan_summary()
+
+    def _run_calibration_pre_scan(self):
+        """One bounded pre-scan attempt before the main render loop; never crashes a render."""
+        if getattr(self, "_calib_pre_scan_tried", False):
+            return
+        if not getattr(self, "_auto_statistic_dual", False):
+            return
+        self._calib_pre_scan_tried = True
+        info = self._pre_scan_info()
+        try:
+            plan, reason = self._plan_calibration_pre_scan()
+            if plan is None or not plan.enabled:
+                self._pre_scan_fallback(reason)
+                return
+            bursts = self._extract_calibration_probe_bursts(plan)
+            if bursts is None:
+                self._pre_scan_fallback("probe_extractor_unavailable")
+                return
+            certified, reason = self._certify_pre_scan_probes(bursts, plan, info)
+            if not certified:
+                self._pre_scan_fallback(reason)
+        except Exception as exc:
+            self._pre_scan_fallback(f"pre_scan_failed: {exc}")
+
+    def _apply_prescan_lr_share(self, winner):
+        """Wide LR D1 selection from paired shares; uncertainty/insufficient rows -> mean_abs."""
+        from .utils.CalibrationSampling import paired_share_summary
+
+        info = self._pre_scan_info()
+        rows = list(getattr(self, "_calib_lr_share_rows", []))
+        mean_tuner = self._calib_tuners["mean_abs"]
+        coarse_tuner = self._calib_tuners["coarse"]
+        summary = paired_share_summary(rows, mean_tuner.chosen, coarse_tuner.chosen,
+                                       margin=_CALIB_PRESCAN_D1_MARGIN)
+        both_certified = (mean_tuner.chosen is not None and coarse_tuner.chosen is not None
+                          and bool(getattr(self, "_calib_rgb_acceptance_available", False)))
+        confident = (both_certified and summary["n"] >= _CALIB_PRESCAN_LR_MIN_ROWS
+                     and summary["ci_low"] > 0.0)
+        if confident:
+            winner = "coarse" if summary["recommend_coarse"] else "mean_abs"
+        elif both_certified:
+            winner = "mean_abs"
+        summary["confident"] = bool(confident)
+        summary["winner"] = winner
+        info["lr_share"] = summary
+        info["winner"] = winner
+        log(f"auto gate: wide LR D1 share n={summary['n']} "
+            f"share_mean_abs={summary['share_mean_abs']:.4f} "
+            f"share_coarse={summary['share_coarse']:.4f} delta={summary['delta']:+.4f} "
+            f"CI=[{summary['ci_low']:+.4f}, {summary['ci_high']:+.4f}] "
+            f"recommend_coarse={summary['recommend_coarse']} confident={confident} "
+            f"-> {winner}")
+        return winner
+
+    def _log_pre_scan_summary(self):
+        """One settle/fallback line naming both candidates, probes, LR n/delta/CI and winner."""
+        info = getattr(self, "_calib_pre_scan", None)
+        if info is None or info.get("logged"):
+            return
+        info["logged"] = True
+        candidates = info.get("candidates") or getattr(self, "_auto_candidates", {})
+        cand_text = ", ".join(
+            f"{stat}: chosen {candidates[stat]['chosen_threshold']} "
+            f"chain {candidates[stat]['chosen_chain']} "
+            f"share {candidates[stat]['shared_reuse_share']:.3f}"
+            for stat in ("mean_abs", "coarse")
+            if stat in candidates and "shared_reuse_share" in candidates[stat]
+        ) or "none"
+        lr = info.get("lr_share") or {}
+        lr_text = (f"n={lr.get('n', 0)}, delta={lr.get('delta', 0.0):+.4f}, "
+                   f"CI=[{lr.get('ci_low', 0.0):+.4f}, {lr.get('ci_high', 0.0):+.4f}], "
+                   f"recommend_coarse={lr.get('recommend_coarse', False)}")
+        log(f"auto gate: pre-scan summary (enabled {info['enabled']}, reason {info['reason']}, "
+            f"probes {info['probe_frames']}, model frames {info['model_frames_used']}, "
+            f"budget {info['budget_s']}s at {info['model_seconds_per_frame']}s/frame, "
+            f"LR share {lr_text}, candidates {cand_text}, winner {info['winner']}, "
+            f"fallback_used {info['fallback_used']})")
+
     def _calibrate_gate(self, hr_frame, lr_tensor=None):
         """Feed the auto tuner once per rendered frame: the gate's LR delta is free (it was
         just computed) and the HR delta costs one 1/8 luma pool of the output."""
@@ -1340,18 +2061,42 @@ class Render:
         block = 32 * max(1, int(self.modelScale or 1))
         # stride-2 subsample first: the statistic is a block mean, so halving the grid changes
         # it by well under a level while cutting the read by 4x
-        if tensor is not None and hr_frame._is_raw_payload():
-            # the tail wrote the pipe payload itself: the Y plane IS the luma, no decode needed.
-            # yuv420p is uint8 codes /255; yuv420p10le is uint16 codes /1023, which lands on the same
-            # ~0.063..0.92 limited-range scale as the 8-bit path (both keep the tuner's units comparable).
-            h, w = int(hr_frame.height), int(hr_frame.width)
-            div = 255.0 if tensor.dtype == torch.uint8 else 1023.0
-            luma = tensor[: h * w].view(1, 1, h, w).float() / div
-            luma = luma[:, :, ::2, ::2]
-        else:
-            if tensor is None:
-                tensor = hr_frame.get_frame_tensor()
-            luma = tensor[:, :, ::2, ::2].mean(dim=1, keepdim=True).float()
+        dual = bool(getattr(self, "_auto_statistic_dual", False))
+        try:
+            if tensor is not None and hr_frame._is_raw_payload():
+                # the tail wrote the pipe payload itself: the Y plane IS the luma, no decode needed.
+                # yuv420p is uint8 codes /255; yuv420p10le is uint16 codes /1023, which lands on the same
+                # ~0.063..0.92 limited-range scale as the 8-bit path (both keep the tuner's units comparable).
+                h, w = int(hr_frame.height), int(hr_frame.width)
+                div = 255.0 if tensor.dtype == torch.uint8 else 1023.0
+                luma = tensor[: h * w].view(1, 1, h, w).float() / div
+                luma = luma[:, :, ::2, ::2]
+            else:
+                if tensor is None:
+                    tensor = hr_frame.get_frame_tensor()
+                luma = tensor[:, :, ::2, ::2].mean(dim=1, keepdim=True).float()
+        except Exception as exc:
+            # Unsupported/unavailable tensor: fail open (eligible), never crash the render.
+            self._calib_luma_fallbacks = getattr(self, "_calib_luma_fallbacks", 0) + 1
+            if self._calib_luma_fallbacks == 1:
+                log(f"auto gate: calibration luma unavailable ({exc}); treating frames as eligible")
+            luma = None
+        # W3: filter the streaming calibration population on the same HR luma path before any
+        # tuner sample or cross-frame history is derived. Bare stubs/non-auto paths fail open.
+        sampled = self._calib_sample_frame(luma)
+        if sampled is False:
+            self._calib_reset_histories()
+            self._calib_resolve_patience_if_exhausted()
+            return
+        if luma is None:
+            # No usable luma to price deltas on: keep calibration moving without inventing samples.
+            switched = self._calibrate_dual((), (), ()) if dual else False
+            self._apply_auto_gate_choice()
+            if switched:
+                self._release_auto_calibration()
+            else:
+                self._calib_resolve_patience_if_exhausted()
+            return
         k = max(1, block // 16)
         grid = F.avg_pool2d(F.avg_pool2d(luma, 8), k, ceil_mode=True) * 255.0
         # The tuner has to score a candidate the way the gate will actually use it: a frame
@@ -1373,7 +2118,6 @@ class Render:
         if getattr(self.temporalReuse, "last_scene_cut", False):
             history.clear()
         depth = int(getattr(self.temporalReuse, "max_chain", 0) or 0)
-        dual = self._auto_statistic_dual
         coarse_gate = self._calib_gates.get("coarse") if dual else None
         # The acceptance statistic, on the same calibration frames and for free: the tuner has been
         # certifying a block-mean proxy (2 levels at depth 1, 12 deeper) while the pictures are
@@ -1397,6 +2141,7 @@ class Render:
         rgb_capable = tensor is not None and tensor.dim() == 4 and tensor.shape[1] >= 3
         rgb8 = None
         if rgb_capable:
+            self._calib_rgb_acceptance_available = True
             rgb8 = (tensor[:, :, ::2, ::2].clamp(0.0, 1.0) * 255.0).round().to(torch.uint8)
             # In dual mode both acceptance instruments are computed from the SAME shared artefacts;
             # otherwise only the configured statistic's instrument runs, as before.
@@ -1472,7 +2217,10 @@ class Render:
             deltas = [float(abs(grid - past).max().item())
                       for past in reversed(history[-max(depth, 1):])]
             if dual:
-                dual_switched = self._calibrate_dual(deltas, accept_mean, accept_coarse)
+                coverage = getattr(self, "_calib_coverage", None)
+                dual_switched = self._calibrate_dual(
+                    deltas, accept_mean, accept_coarse,
+                    patience_exhausted=bool(coverage is not None and coverage.fallback_allowed()))
             else:
                 lr_delta = float(getattr(self.temporalReuse, "last_delta", 0.0) or 0.0)
                 accept = (accept_coarse if self._effective_reuse_statistic() == "coarse"
@@ -1492,8 +2240,11 @@ class Render:
         self._apply_auto_gate_choice()
         if dual_switched:
             self._release_auto_calibration()
+        else:
+            self._calib_resolve_patience_if_exhausted()
 
-    def _calibrate_dual(self, deltas, accept_mean, accept_coarse) -> bool:
+    def _calibrate_dual(self, deltas, accept_mean, accept_coarse, *,
+                        patience_exhausted: bool = False) -> bool:
         """Feed both candidates from one shared calibration frame; settle/switch once at the window."""
         samples = {}
         for stat, accept in (("mean_abs", accept_mean), ("coarse", accept_coarse)):
@@ -1505,11 +2256,28 @@ class Render:
             samples[stat] = (lr_delta, reuse_allowed)
         if all(samples[s][0] > 0 for s in samples) and deltas:
             self._calib_shared.append(samples)
-        if len(self._calib_shared) < self._calib_settle_at:
+        if len(self._calib_shared) < self._calib_settle_at and not patience_exhausted:
             return False
+        self._finish_auto_dual_switch(patience_exhausted=patience_exhausted)
+        return True
+
+    def _finish_auto_dual_switch(self, *, patience_exhausted: bool = False,
+                                 pre_scan: bool = False) -> None:
+        """Settle both tuners once and switch the live gate to the selected candidate."""
         for tuner in self._calib_tuners.values():
             tuner.settle()
         winner, shares = self._select_auto_statistic()
+        if pre_scan:
+            winner = self._apply_prescan_lr_share(winner)
+        if getattr(self, "_calib_pre_scan", None) is not None:
+            info = self._calib_pre_scan
+            info["winner"] = winner
+            info["candidates"] = {
+                stat: {key: self._auto_candidates[stat][key]
+                       for key in ("chosen_threshold", "chosen_chain",
+                                   "shared_reuse_share", "eligible_frames")}
+                for stat in ("mean_abs", "coarse") if stat in self._auto_candidates
+            }
         self._auto_selected_statistic = winner
         self._reuse_statistic_effective = winner
         self.temporalReuse = self._calib_gates[winner]
@@ -1518,11 +2286,15 @@ class Render:
         self.autoTuner = chosen_tuner
         self._auto_statistic_dual = False
         self._auto_dual_settled = True
+        self._log_calibration_sampling_summary(
+            fallback=patience_exhausted,
+            reason=("bounded patience reached with too few eligible samples"
+                    if patience_exhausted else None))
         log("auto gate: selected " + winner + " from the shared calibration population ("
             + ", ".join(f"{stat}: chosen {self._auto_candidates[stat]['chosen_threshold']}, "
                         f"guard-aware reuse {shares[stat] * 100:.1f}%"
-                        for stat in ("mean_abs", "coarse")) + ")")
-        return True
+                        for stat in ("mean_abs", "coarse")) + ")"
+            + (" [bounded patience fallback]" if patience_exhausted else ""))
 
     def _select_auto_statistic(self):
         """Owner D1: neither certified -> best behavior; one certified -> it; both -> 5-point margin."""
@@ -1564,11 +2336,15 @@ class Render:
 
     def _release_auto_calibration(self) -> None:
         """Drop the losing gate/tuner and all shared calibration buffers once the switch is done."""
+        if (getattr(self, "_calib_coverage", None) is not None
+                and getattr(self, "_calib_sampling_summary", None) is None):
+            self._snapshot_calibration_sampling()
         self._calib_gates = {}
         self._calib_tuners = {}
         self._calib_shared = []
         for name in ("_hr_rgb8", "_hr_history", "_lr_hist", "_hr_shift_steps",
-                     "_accept_pixel", "_accept_emitted", "_accept_kernels"):
+                     "_accept_pixel", "_accept_emitted", "_accept_kernels",
+                     "_calib_coverage", "_calib_prev_luma", "_calib_sampling_config"):
             if hasattr(self, name):
                 delattr(self, name)
 
@@ -1767,6 +2543,18 @@ class Render:
         series = fps_series(prof)
         if series is not None:
             report["fps_series"] = series
+        sampling = getattr(self, "_calib_sampling_summary", None)
+        if sampling is not None:
+            if report["autotuner"] is None:
+                report["calibration_sampling"] = dict(sampling)
+            else:
+                report["autotuner"]["calibration_sampling"] = dict(sampling)
+        pre_scan = getattr(self, "_calib_pre_scan", None)
+        if pre_scan is not None:
+            if report["autotuner"] is None:
+                report["pre_scan"] = dict(pre_scan)
+            else:
+                report["autotuner"]["pre_scan"] = dict(pre_scan)
         return report
 
     def _write_run_report(self) -> None:
@@ -2007,6 +2795,14 @@ class Render:
         frames_rendered = 0
         # The engines are built and the reader/writer are up: this thread only moves frames now.
         self._write_status(0, phase=PHASE_RENDERING)
+        # W4: bounded LR-guided pre-scan BEFORE the main loop, so one settle/switch happens
+        # before the first reuse and probe frames never become the reuse reference/cache.
+        if getattr(self, "_auto_statistic_dual", False) and not getattr(self, "_calib_pre_scan_tried", False):
+            try:
+                self._run_calibration_pre_scan()
+            except Exception as exc:
+                log(f"auto gate: calibration pre-scan failed ({exc}); streaming calibration remains active")
+                self._pre_scan_fallback(f"pre_scan_failed: {exc}")
         # GPU air (2026-12-07): no per-process GPU quota exists, so a continuous render starves the desktop.
         # Off unless RVE_GPU_YIELD_PERCENT is set; the share of each frame's own time is slept AFTER the frame is
         # written, so no picture or timestamp can move. See `utils/GpuPacing.py`.
