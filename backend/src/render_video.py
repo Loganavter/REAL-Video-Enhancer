@@ -2171,6 +2171,14 @@ class Render:
                                  coarse_d,
                                  not bool(getattr(coarse_gate, "last_guard_rejected", False))))
 
+    @staticmethod
+    def _record_pre_scan_counts(info, extracted):
+        """Keep probe/model-frame counts in sync before either logging or the finally block."""
+        info["probe_frames"] = max(int(info.get("probe_frames", 0)), extracted)
+        measure_frames = int(info.get("model_measure_frames",
+                                     1 if info.get("model_measure_call") else 0))
+        info["model_frames_used"] = info["probe_frames"] + measure_frames
+
     def _certify_pre_scan_probes(self, bursts, plan, info):
         """Shared HR burst certification of both candidates, then one settle/switch."""
         config = getattr(self, "_calib_sampling_config", None)
@@ -2247,6 +2255,9 @@ class Render:
             info["enabled"] = True
             info["reason"] = "ok"
             info["fallback_used"] = False
+            # _finish_auto_dual_switch emits the one pre-scan summary line; counts must be
+            # final before that log, not only in the finally block below.
+            self._record_pre_scan_counts(info, extracted)
             self._finish_auto_dual_switch(pre_scan=True)
             # The streaming driver applies the chosen threshold/chain right after its settle;
             # the pre-scan path used to skip this call, leaving the selected gate at its
@@ -2262,11 +2273,7 @@ class Render:
                 mean_tuner.auto_settle = saved_auto_settle
             # Probe/model-frame counts must name the model calls extraction actually made,
             # even when certification fails or raises before its own counters finish.
-            info["probe_frames"] = max(int(info.get("probe_frames", 0)), extracted)
-            info["model_frames_used"] = (
-                info["probe_frames"]
-                + int(info.get("model_measure_frames",
-                               1 if info.get("model_measure_call") else 0)))
+            self._record_pre_scan_counts(info, extracted)
 
     def _pre_scan_fallback(self, reason: str):
         """Record the streaming fallback and log one pre-scan summary line."""
