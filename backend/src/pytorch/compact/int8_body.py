@@ -297,8 +297,14 @@ class Int8Body:
         return h.hexdigest()[:16]
 
     def _cache_path(self, key: str) -> str:
-        base = os.environ.get("RVE_INT8_CALIB_CACHE", "~/.cache/rve/int8-calib")
-        if base in ("0", "off", ""):
+        """Calibration cache file, or `""` when caching is disabled.
+
+        `RVE_INT8_CALIB_CACHE` is either an explicit directory path (the frontend passes the
+        `src/app_paths.py::int8_calib_dir()` result on `--int8_calib_cache`) or a disable token
+        (`0`/`off`/empty). No cache root is built here: `src/app_paths.py` owns the default.
+        """
+        base = str(os.environ.get("RVE_INT8_CALIB_CACHE") or "").strip()
+        if base.lower() in ("0", "off", ""):
             return ""
         return os.path.expanduser(os.path.join(base, f"{self._model_digest()}-{key}.pt"))
 

@@ -18,7 +18,9 @@ Three things are deliberately injected instead of imported:
   and the assembly itself touches nothing.
 
 The command must stay byte-identical for a fixed input: it IS the backend's invocation, and a reordered flag is a
-different render. Nothing here may add, drop or reorder a flag without a measurement that says why.
+different render. Nothing here may add, drop or reorder a flag without a measurement that says why. W3 appends four
+service-path flags from `src.app_paths` (`--gpu_profile_path`, `--ffmpeg_log_file`, `--mpv_log_file`,
+`--int8_calib_cache`) so the backend writes logs, profiles and calibration caches under the one service root.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from ... import app_paths as service_paths
 from ...sidecar_paths import report_path_for_output, srcpts_path_for_output
 
 #: Library search path variables PyInstaller rewrites for the frozen bootloader on Linux/AIX; on other platforms it
@@ -555,5 +558,19 @@ def build_command(render_options, settings, is_overwrite: bool = False, paths: R
 
     if render_options.hdrMode:
         command += ["--hdr_mode"]
+
+    # W3 service paths: always resolved here via the one service-path contract, never in the backend.
+    # `int8_calib_dir()` returns "" when RVE_INT8_CALIB_CACHE=0/off, which the backend expects as "0";
+    # an unset/empty override resolves to `<cache>/int8-calib` before reaching the backend.
+    command += [
+        "--gpu_profile_path",
+        service_paths.gpu_profile_file(),
+        "--ffmpeg_log_file",
+        service_paths.ffmpeg_log_file(),
+        "--mpv_log_file",
+        service_paths.mpv_log_file(),
+        "--int8_calib_cache",
+        service_paths.int8_calib_dir() or "0",
+    ]
 
     return command
