@@ -9,7 +9,7 @@ the concrete `NCNN GPU ID -` title and the run-card fragments) stay there and ar
 
 RU: dict[str, str] = {
     # --- RVE Settings row: reuse selector visibility (src/ui/pages/rve_settings.py) ---------------------
-    "Show Reuse Selector": "Показывать выбор режима переиспользования кадров",
+    "Show Frame Reuse Mode Selector": "Показывать выбор режима переиспользования кадров",
     # --- Encoder options: speed / tune labels and tooltip notes (src/ui/pages/encoder_options.py) --------
     "ultrafast": "предельно быстрая",
     "superfast": "сверхбыстрая",

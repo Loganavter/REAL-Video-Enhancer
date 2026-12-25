@@ -272,7 +272,7 @@ class RveSettingsPage:
             "MainWindow", u"Warn If Pixel Depth Is Below Source", None))
         self.pixel_format_depth_warning.setText("")
         self.showReuseSelectorLabel.setText(QCoreApplication.translate(
-            "MainWindow", u"Show Reuse Selector", None))
+            "MainWindow", u"Show Frame Reuse Mode Selector", None))
         self.show_reuse_selector.setText("")
         self.languageLabel.setText(QCoreApplication.translate("MainWindow", u"Language", None))
         self.fontFamilyLabel.setText(QCoreApplication.translate("MainWindow", u"Font Family", None))
