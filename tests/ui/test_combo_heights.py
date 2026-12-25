@@ -63,6 +63,8 @@ PREVIOUSLY_COMPRESSED = (
 EXPECTED_COMBOS = frozenset(PREVIOUSLY_COMPRESSED) | frozenset({
     # The Appearance row's theme picker (the light/dark switch): a toolkit ComboBox like every other one, so it is held
     # to the same one height (measured 2026-12-04: the shell builds 21 combos, this list had 20).
+    # W2 replaced the two reuse checkboxes with one four-state selector ComboBox: 22 combos now.
+    "reuseMode",
     "theme",
     "encoder",
     "video_encoder_speed",
