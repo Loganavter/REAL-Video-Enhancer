@@ -2213,3 +2213,24 @@ def test_w3_restoration_prescan_carries_yuv10_input_through_probe_clone(
     assert "reason ok" in capsys.readouterr().err
     assert video._run_report()["autotuner"]["pre_scan"] == info
 
+
+def test_successful_pre_scan_summary_logs_actual_model_frames(monkeypatch, fake_torch, capsys):
+    """Certified pre-scan logs the same probe/model-frame counts as the report, once."""
+    clock = iter([10.0, 11.014, 20.0, 20.45])
+    video, _, _ = _restoration_prescan_video(monkeypatch, clock=clock)
+    _record_prescan_lr_gates(video)
+
+    video._run_calibration_pre_scan()
+    info = video._calib_pre_scan
+    assert info["enabled"] is True and info["reason"] == "ok"
+    assert info["model_measure_frames"] == 2
+    assert info["probe_frames"] == 20 and info["model_frames_used"] == 22
+    assert video.upscaleOption.calls == 22
+
+    summary_lines = [line for line in capsys.readouterr().err.splitlines()
+                     if "pre-scan summary" in line]
+    assert len(summary_lines) == 1
+    assert "enabled True, reason ok" in summary_lines[0]
+    assert "probes 20, model frames 22" in summary_lines[0]
+    assert video._run_report()["autotuner"]["pre_scan"]["model_frames_used"] == 22
+
