@@ -931,3 +931,15 @@ def test_v3_persistent_unusable_luma_counts_observations_and_never_hangs():
     assert cov.fallback_allowed() and not cov.exhausted()
     assert video._calib_prev_luma is None
 
+
+
+def test_calibration_luma_clips_normalized_model_output_overshoot():
+    """Real model output is 0..1 but fp16 can overshoot/dip; it must still land on 0..255."""
+    np, _, video = _streaming_video()
+    frame = np.linspace(-0.04, 1.06, 64 * 64).reshape(1, 1, 64, 64)
+    y = video._calib_luma_to_numpy(frame)
+    assert y.shape == (64, 64)
+    assert y.min() == pytest.approx(0.0) and y.max() == pytest.approx(255.0)
+    # an already-8-bit luma frame is untouched
+    assert video._calib_luma_to_numpy(np.full((64, 64), 128.0)).tolist() == \
+        np.full((64, 64), 128.0).tolist()

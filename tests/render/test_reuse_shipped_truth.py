@@ -1342,3 +1342,183 @@ def test_v3_persistent_unusable_luma_reaches_bounded_fallback(fake_torch, capsys
     report = video._run_report()
     assert report["autotuner"]["calibration_sampling"] == snapshots[-1]
 
+
+
+
+# --- hotfix: black intro patience and LR-guided pre-scan positions ------------------------------------------------
+
+def test_w3_black_intro_patience_survives_500_dark_frames_before_content():
+    """A dark/credits opening must not exhaust calibration before content (64-frame cap did)."""
+    from src.utils.CalibrationSampling import CalibrationCoverage, FrameQuality
+
+    cfg = RV._calibration_stream_config()
+    assert cfg.max_observed == RV._CALIB_STREAM_MAX_OBSERVED >= 600
+    cov = CalibrationCoverage(cfg)
+    dark = FrameQuality(eligible=False, dark=True, fade=False, flat=True, titles=False,
+                        reasons=("dark", "flat"), metrics={})
+    good = FrameQuality(eligible=True, dark=False, fade=False, flat=False, titles=False,
+                        reasons=(), metrics={})
+    for _ in range(500):
+        assert cov.observe(dark) is False
+    assert not cov.fallback_allowed() and not cov.exhausted()
+    for _ in range(16):
+        assert cov.observe(good) is True
+    assert cov.ready() and not cov.fallback_allowed()
+
+
+class _ProbeFrameStub:
+    """LR probe frame carrying the raw yuv420p10le chunk ``_probe_frame_luma`` reads."""
+
+    def __init__(self, y):
+        codes = np.round(np.asarray(y, dtype=np.float64) / 255.0 * 1023.0).astype("<u2")
+        self._bytes = codes.tobytes() + b"\0" * int(codes.size)   # 3 bytes/pixel chunk
+
+
+def test_lr_guided_plan_selects_eligible_bursts_across_the_timeline():
+    """Blind positions that land on dark/flat content are replaced by LR-eligible bursts."""
+    from types import SimpleNamespace
+
+    video = _prescan_video(quality_preset="fast", settle_at=16)
+    video.readBuffer = SimpleNamespace(width=64, height=64, high_bitdepth=True, hdr_mode=False)
+    plan, reason = video._plan_calibration_pre_scan()
+    assert plan is not None and plan.enabled and reason == "ok"
+    lo = int(round(0.05 * plan.total_frames))
+    hi = int(round(0.95 * plan.total_frames))
+    batch0 = RV._lr_scan_candidate_starts(lo, hi, RV._CALIB_PRESCAN_LR_SCAN_BATCH)
+    eligible = {batch0[1], batch0[4], batch0[7], batch0[10]}
+    calls = []
+
+    def fake_decode(position_s, count):
+        start = int(round(float(position_s) * video.fps))
+        calls.append(start)
+        if start in eligible:
+            return [_ProbeFrameStub(_noir_y(start + j)) for j in range(count)]
+        return [_ProbeFrameStub(np.zeros((64, 64))) for _ in range(count)]
+
+    video._decode_probe_frames = fake_decode
+    guided = video._lr_guided_probe_plan(plan)
+    assert guided is not None and guided.burst_frames == plan.burst_frames
+    assert calls == batch0, "first batch had four full bursts: no second batch needed"
+    starts = [burst[0] for burst in guided.bursts]
+    assert starts == sorted(eligible)
+    assert all(burst == tuple(range(start, start + plan.burst_frames))
+               for start, burst in zip(starts, guided.bursts))
+    assert guided.positions_s == tuple(start / video.fps for start in starts)
+
+
+def test_lr_guided_plan_scans_midpoint_batch_and_empty_result_falls_back(fake_torch, capsys):
+    """A first batch without full bursts gets the midpoint batch; no eligible burst skips model calls."""
+    from types import SimpleNamespace
+
+    video = _prescan_video(quality_preset="fast", settle_at=16)
+    video.readBuffer = SimpleNamespace(width=64, height=64, high_bitdepth=True, hdr_mode=False)
+    plan, _ = video._plan_calibration_pre_scan()
+    lo = int(round(0.05 * plan.total_frames))
+    hi = int(round(0.95 * plan.total_frames))
+    batch0 = RV._lr_scan_candidate_starts(lo, hi, RV._CALIB_PRESCAN_LR_SCAN_BATCH)
+    batch1 = RV._lr_scan_candidate_starts(lo, hi, RV._CALIB_PRESCAN_LR_SCAN_BATCH,
+                                          offset=1)
+    eligible = {batch1[0], batch1[3], batch1[6], batch1[9]}
+    calls = []
+
+    def fake_decode(position_s, count):
+        start = int(round(float(position_s) * video.fps))
+        calls.append(start)
+        if start in eligible:
+            return [_ProbeFrameStub(_noir_y(start + j)) for j in range(count)]
+        return [_ProbeFrameStub(np.zeros((64, 64))) for _ in range(count)]
+
+    video._decode_probe_frames = fake_decode
+    guided = video._lr_guided_probe_plan(plan)
+    assert guided is not None
+    assert calls == batch0 + batch1
+    assert [burst[0] for burst in guided.bursts] == sorted(eligible)
+
+    # An all-dark scan yields an empty replacement plan; the pre-scan falls back before any
+    # HR model call and leaves the W3 streaming path active.
+    video2 = _prescan_video(quality_preset="fast", settle_at=16)
+    video2.readBuffer = SimpleNamespace(width=64, height=64, high_bitdepth=True, hdr_mode=False)
+    video2._model = video2.upscaleOption
+
+    def all_dark(position_s, count):
+        return [_ProbeFrameStub(np.zeros((64, 64))) for _ in range(count)]
+
+    video2._decode_probe_frames = all_dark
+    video2._run_calibration_pre_scan()
+    info = video2._calib_pre_scan
+    assert info["attempted"] is True and info["enabled"] is False
+    assert info["reason"] == "no_eligible_probe_frames"
+    assert info["fallback_used"] is True
+    assert video2.upscaleOption.calls == 0
+    assert video2._auto_statistic_dual is True and video2._calib_coverage.observed == 0
+    assert "no_eligible_probe_frames" in capsys.readouterr().err
+
+
+def test_lr_guided_plan_feeds_selected_bursts_into_certification(fake_torch, capsys):
+    """The guided plan's positions are what the HR extraction and pre-scan summary report."""
+    from types import SimpleNamespace
+
+    video = _prescan_video(quality_preset="fast", settle_at=16)
+    video.readBuffer = SimpleNamespace(width=64, height=64, high_bitdepth=True, hdr_mode=False)
+    plan, _ = video._plan_calibration_pre_scan()
+    lo = int(round(0.05 * plan.total_frames))
+    hi = int(round(0.95 * plan.total_frames))
+    batch0 = RV._lr_scan_candidate_starts(lo, hi, RV._CALIB_PRESCAN_LR_SCAN_BATCH)
+    eligible = set(batch0[2:6])
+
+    def fake_decode(position_s, count):
+        start = int(round(float(position_s) * video.fps))
+        if start in eligible:
+            return [_ProbeFrameStub(_noir_y(start + j)) for j in range(count)]
+        return [_ProbeFrameStub(np.zeros((64, 64))) for _ in range(count)]
+
+    video._decode_probe_frames = fake_decode
+    video._extract_calibration_probe_bursts = (
+        lambda p: _probe_bursts(len(p.bursts), p.burst_frames))
+    video._collect_extra_wide_lr_rows = lambda p: [
+        video._calib_lr_share_rows.append((1.0, True, 1.0, True)) for _ in range(4)]
+    gate_calls = {"mean_abs": 0, "coarse": 0}
+    for stat, gate in video._calib_gates.items():
+        original = gate.is_duplicate
+
+        def counted(frame_tensor, *, force_miss=False, _orig=original, _stat=stat,
+                    _gate=gate):
+            assert force_miss is True
+            gate_calls[_stat] += 1
+            _gate.last_delta = (1.0 if _stat == "mean_abs" else 3.0) + 0.01 * gate_calls[_stat]
+            _gate.last_guard_rejected = False
+            _gate.last_scene_cut = False
+            return _orig(frame_tensor, force_miss=force_miss)
+
+        gate.is_duplicate = counted
+    video._run_calibration_pre_scan()
+    info = video._calib_pre_scan
+    assert info["enabled"] is True and info["reason"] == "ok" and info["fallback_used"] is False
+    assert info["positions_s"] == [start / video.fps for start in sorted(eligible)]
+    assert (video._calib_sampling_summary["accepted"],
+            video._calib_sampling_summary["observed"]) == (20, 20)
+    assert video._auto_statistic_dual is False and video._auto_dual_settled
+    tuner = video.autoTuner
+    if tuner is not None and tuner.chosen is not None:
+        assert video.temporalReuse.threshold == tuner.chosen
+        assert video.temporalReuse.max_chain == tuner.chosen_chain
+    assert "pre-scan summary" in capsys.readouterr().err
+
+
+def test_pre_scan_model_time_uses_warm_second_call(monkeypatch, fake_torch):
+    """A cold first engine call (measured 1.014 s) must not price the 4-burst plan out."""
+    video = _prescan_video()
+    video._calib_model_seconds_per_frame = None
+    calls = []
+
+    def upscale(_frame):
+        calls.append(1)
+        return object()
+
+    video.upscaleOption = upscale
+    monkeypatch.setattr(video, "_decode_probe_frames",
+                        lambda position_s, count: [object() for _ in range(count)])
+    clock = iter([10.0, 11.014, 20.0, 20.045])
+    monkeypatch.setattr(RV, "_perf_counter", lambda: next(clock))
+    assert video._measure_calibration_probe_model_seconds() == pytest.approx(0.045)
+    assert len(calls) == 2

@@ -81,3 +81,31 @@ def test_fast_is_offered_when_the_card_and_triton_are_both_present(monkeypatch):
 
     assert available
     assert "8.9" in reason
+
+
+def test_triton_probe_uses_installed_runtime_roots(monkeypatch, tmp_path):
+    """The UI probe must see Triton in runtimes/<channel>, like the backend --runtime-channel render."""
+    import os
+    from src import constants
+    from src.ui.system import GPUDetect
+
+    root = tmp_path / "runtimes" / "pytorch-cuda-cu132"
+    root.mkdir(parents=True)
+    (root / "runtime.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(constants, "CWD", str(tmp_path))
+    seen = {}
+
+    class _Result:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(argv, **kwargs):
+        seen["argv"] = argv
+        seen["env"] = kwargs.get("env")
+        return _Result()
+
+    monkeypatch.setattr(GPUDetect.subprocess, "run", fake_run)
+    assert GPUDetect.triton_available() is True
+    assert seen["argv"][-1] == "import triton, triton.language"
+    assert seen["env"]["PYTHONPATH"].split(os.pathsep)[0] == str(root)
