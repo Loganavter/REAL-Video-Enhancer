@@ -310,6 +310,8 @@ class UpscalePytorch:
                 arch_name = self.upscale_model_wrapper.get_arch_name()
                 params = self.upscale_model_wrapper.get_param_count()
                 precision_label = "fp16" if self.dtype == torch.float16 else "fp32"
+                from .preflight import requires_strict_fp32
+                strict_fp32 = requires_strict_fp32(arch_name)
                 if self.trt_optimization_level == "auto":
                     from .trt_level_adapter import predict_build5_s, resolve_level
                     from .trt_runtime_select import (
@@ -397,6 +399,9 @@ class UpscalePytorch:
                         precision="fp16" if self.dtype == torch.float16 else "fp32",
                         gpu=gpu_name,
                         opt_level=self.trt_optimization_level,
+                        # strict-fp32 graphs (NAFNet) must never reuse an engine built with
+                        # TF32 enabled, nor hand a TF32-disabled engine to a non-strict path
+                        disable_tf32=strict_fp32,
                         # tiling is not part of the plan's own metadata, so it has to be
                         # in the file name or a stale non-tiled engine would be reused
                         tiling=self.trt_tiling_level,
@@ -446,6 +451,7 @@ class UpscalePytorch:
                     precision=precision_label,
                     opt_level=resolved_opt_level,
                     generation=generation,
+                    strict_fp32=strict_fp32,
                 )
                 from . import tensor_rt_handler as _trt_handler_module
                 from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
@@ -500,6 +506,7 @@ class UpscalePytorch:
                     measured_build_s=measured_build_s or None,
                     measured_ms_per_frame=measured_ms_per_frame or None,
                     generation=generation,
+                    strict_fp32=strict_fp32,
                 )
                 log(format_decision(self.preflight_decision))
                 chosen_flavor = self.preflight_decision.flavor or selectable[0]
@@ -512,6 +519,7 @@ class UpscalePytorch:
                     # ops stayed in torch and how many TRT sub-engines it built. That is the only way
                     # to see whether a graph change splits the engine (ledger E23).
                     debug=os.environ.get("RVE_TRT_DEBUG") == "1",
+                    strict_fp32=strict_fp32,
                 )
                 self.trt_handler = trtHandler
                 self.trt_flavor = trtHandler.flavor

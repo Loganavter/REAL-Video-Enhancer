@@ -26,8 +26,12 @@ NAFNet (`nafnet_gopro1x.pth`, 17113347 params) was measured in the same session
 but is deliberately NOT baked: standard-vs-RTX picture parity failed (worst
 22.285% of pixels more than 8 levels off, peak 148/255, 4/16 854x480 frames
 over the bar; PyTorch fp32 also disagrees with both arms on those frames),
-tracked as `rve-trt-rtx-nafnet-parity-2026-12-21`. An unknown/unmeasured arch
-still takes the conservative RTX/fast fallback.
+tracked as `rve-trt-rtx-nafnet-parity-2026-12-21`.  NAFNet is instead handled by
+the strict-fp32 policy (`STRICT_FP32_ARCHITECTURES`): it routes to standard
+TensorRT with `disable_tf32=True` (measured 0.000% >8, peak 1) or refuses /
+requires `NVIDIA_TF32_OVERRIDE=0` at both build and execution for RTX, never
+silently using the TF32-on RTX path.  Other unknown/unmeasured architectures
+still take the conservative RTX/fast fallback.
 
 "fast" is the RTX builder (seconds to build, much faster to build on every
 measured row); the per-frame winner differs per paired row (standard is
@@ -50,12 +54,22 @@ building the other stack (unless RVE_TRT_FLAVOR pins a flavor, which is never sw
 from __future__ import annotations
 
 import math
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from numbers import Real
 from typing import Iterable
 
 MODES = ("auto", "fast", "best")
+
+#: Architectures whose fp32 graph is TF32-sensitive: TensorRT-RTX rounds fp32
+#: convolutions through TF32 and diverges from standard TensorRT / PyTorch parity
+#: (NAFNet 2026-12-21: 13.8% standard default / 22.1% RTX >8 levels off, while
+#: standard ``disable_tf32=True`` and RTX with ``NVIDIA_TF32_OVERRIDE=0`` at both
+#: build and execution matched at 0.000% >8, peak <=6). They are routed to standard
+#: TensorRT with TF32 explicitly disabled instead of the RTX/fast fallback.
+STRICT_FP32_ARCHITECTURES = frozenset({"nafnet"})
+NVIDIA_TF32_OVERRIDE_ENV = "NVIDIA_TF32_OVERRIDE"
 
 FLAVORS = ("standard", "rtx")
 FLAVOR_STANDARD = "standard"
@@ -158,6 +172,66 @@ def normalize_flavor(value: object) -> str | None:
     """``standard``/``rtx`` or None for auto/unknown (policy input, never raises)."""
     text = str(value or "").strip().lower()
     return text if text in FLAVORS else None
+
+
+class StrictFp32RefusalError(RuntimeError):
+    """A strict-fp32 model would run on a stack without TF32 disabled.
+
+    Raised instead of silently running NAFNet fp32 on TensorRT-RTX (TF32 on) or
+    building a standard engine whose compiler cannot accept ``disable_tf32``.
+    """
+
+
+def requires_strict_fp32(arch_name: str | None) -> bool:
+    """True for architectures that must run with TF32 disabled (e.g. NAFNet).
+
+    Pure and case-insensitive; generic architectures (Compact, ESRGAN, DRUNet,
+    SPAN, PLKSR, DnCNN, ...) keep their historical policy unchanged.
+    """
+    return str(arch_name or "").strip().lower() in STRICT_FP32_ARCHITECTURES
+
+
+def rtx_tf32_override_satisfied(env: Mapping[str, str] | None = None) -> bool:
+    """True when ``NVIDIA_TF32_OVERRIDE=0`` is set for this process.
+
+    TensorRT-RTX ignores torch_tensorrt's ``disable_tf32`` flag (measured on
+    RTX 1.7.1 and 1.8.2); the measured safe RTX contract requires the override at
+    BOTH engine build and execution, which a process-level env value read before
+    the runtime starts satisfies. A mismatch at only one side diverges, so the
+    policy refuses RTX when this is absent rather than trying to set it late.
+    """
+    environ = os.environ if env is None else env
+    try:
+        return str(environ.get(NVIDIA_TF32_OVERRIDE_ENV, "")).strip() == "0"
+    except AttributeError:
+        return False
+
+
+def strict_fp32_rtx_refusal(arch_name: str | None, flavor: object = FLAVOR_RTX,
+                            env: Mapping[str, str] | None = None,
+                            *, strict_fp32: bool | None = None) -> str | None:
+    """Reason string when a strict-fp32 model would run unsafely on ``flavor``.
+
+    Returns None when the flavor is safe for the model: standard TensorRT with
+    ``disable_tf32=True`` for any model, or RTX for a strict model only when the
+    measured ``NVIDIA_TF32_OVERRIDE=0`` build+execution contract is present.
+    """
+    if normalize_flavor(flavor) != FLAVOR_RTX:
+        return None
+    strict = requires_strict_fp32(arch_name) if strict_fp32 is None else bool(strict_fp32)
+    if not strict:
+        return None
+    arch = str(arch_name or "strict-fp32 model").strip() or "strict-fp32 model"
+    if rtx_tf32_override_satisfied(env):
+        return None
+    return (
+        f"{arch} fp32 is strict-fp32 (TF32-sensitive): TensorRT-RTX diverges from "
+        f"standard TensorRT/PyTorch parity unless {NVIDIA_TF32_OVERRIDE_ENV}=0 is set "
+        f"for BOTH engine build and execution (measured 2026-12-21: 22.1% of pixels "
+        f">8 levels off without it, 0.000% >8 peak <=6 with it). Refusing to run "
+        f"{arch} on TensorRT-RTX; use standard TensorRT or set "
+        f"{NVIDIA_TF32_OVERRIDE_ENV}=0 before launching."
+    )
 
 
 def _capability_pair(value: object) -> tuple[int, int] | None:
@@ -263,6 +337,8 @@ class PreflightDecision:
     available_flavors: tuple[str, ...] | None = None
     #: Normalized NVIDIA generation used for anchor lookup, if known.
     generation: str | None = None
+    #: True when the strict-fp32 routing/guard applies to this model (e.g. NAFNet).
+    strict_fp32: bool = False
 
 
 def _anchor(arch_name: str | None, params: int | None, generation: str | None = None):
@@ -441,6 +517,8 @@ def resolve_preflight(
     measured_build_s: Mapping[str, float] | None = None,
     measured_ms_per_frame: Mapping[str, float] | None = None,
     generation: str | None = None,
+    strict_fp32: bool | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> PreflightDecision:
     """Resolve the requested preflight mode to the concrete "fast" or "best" builder.
 
@@ -469,6 +547,8 @@ def resolve_preflight(
     measured_ms = _normalized_measured(measured_ms_per_frame)
     budget = _positive_finite(max_build_s)
     gen = normalize_generation(generation)
+    strict = requires_strict_fp32(arch_name) if strict_fp32 is None else bool(strict_fp32)
+    environ = os.environ if env is None else env
     calibrated = (
         any(_scale_for(build_scale, f) != 1.0 for f in FLAVORS)
         or any(_scale_for(runtime_scale, f) != 1.0 for f in FLAVORS)
@@ -526,6 +606,7 @@ def resolve_preflight(
             build_wait_s=wait,
             available_flavors=avail,
             generation=gen,
+            strict_fp32=strict,
         )
 
     def choose_cached(preferred: str | None) -> str | None:
@@ -538,7 +619,21 @@ def resolve_preflight(
             return FLAVOR_STANDARD
         return usable[0]
 
+    strict_note = ""
+    if strict:
+        if pin == FLAVOR_RTX:
+            strict_note = (
+                f"; strict-fp32: TensorRT-RTX allowed only with "
+                f"{NVIDIA_TF32_OVERRIDE_ENV}=0 at build and execution"
+            )
+        elif pin == FLAVOR_STANDARD:
+            strict_note = "; strict-fp32: standard TensorRT with TF32 disabled"
+
     if pin is not None:
+        if strict and pin == FLAVOR_RTX:
+            refusal = strict_fp32_rtx_refusal(arch_name, pin, environ, strict_fp32=strict)
+            if refusal is not None:
+                raise StrictFp32RefusalError(refusal)
         mode_for_pin = FLAVOR_TO_MODE[pin]
         pin_missing = avail is not None and pin not in avail
         if pin_missing:
@@ -548,21 +643,68 @@ def resolve_preflight(
             return decision_for(
                 mode_for_pin,
                 f"RVE_TRT_FLAVOR={pin} pinned (pinned flavor is never switched); "
-                f"{pin} TensorRT is not available",
+                f"{pin} TensorRT is not available{strict_note}",
                 fast_total, best_total, flavor=pin,
             )
         if pin in cached:
             return decision_for(
                 mode_for_pin,
                 f"RVE_TRT_FLAVOR={pin} pinned; compatible cached {pin} engine found "
-                f"(cache hit, no build wait)",
+                f"(cache hit, no build wait){strict_note}",
                 cache_hit=True, flavor=pin,
             )
         fast_total, best_total = estimate_totals() or (None, None)
         return decision_for(
             mode_for_pin,
-            f"RVE_TRT_FLAVOR={pin} pinned (pinned flavor is never switched)",
+            f"RVE_TRT_FLAVOR={pin} pinned (pinned flavor is never switched){strict_note}",
             fast_total, best_total, flavor=pin,
+        )
+
+    if strict:
+        # Strict-fp32 models preempt the normal fast/RTX policy and the RTX cache: a cached
+        # RTX engine built with TF32 on is not compatible with this strict path (its identity
+        # carries the flag too). Standard TensorRT with disable_tf32=True is the measured
+        # parity-preserving stack; RTX is allowed only under the process TF32 override.
+        arch = arch_name or "unknown"
+        standard_usable = avail is None or FLAVOR_STANDARD in avail
+        if not standard_usable:
+            if avail is not None and FLAVOR_RTX in avail and rtx_tf32_override_satisfied(environ):
+                hit = choose_cached(FLAVOR_RTX)
+                fast_total, best_total = estimate_totals() or (None, None)
+                reason = (
+                    f"strict-fp32 model {arch}: standard TensorRT is not available; "
+                    f"TensorRT-RTX allowed with {NVIDIA_TF32_OVERRIDE_ENV}=0 at build and "
+                    f"execution (measured parity-safe contract)"
+                )
+                if hit is not None:
+                    return decision_for(
+                        "fast",
+                        f"{reason}; compatible cached {hit} engine found (cache hit, no build wait)",
+                        cache_hit=True, flavor=FLAVOR_RTX,
+                    )
+                return decision_for("fast", reason, fast_total, best_total, flavor=FLAVOR_RTX)
+            available_text = ", ".join(avail or ()) or "none"
+            raise StrictFp32RefusalError(
+                f"strict-fp32 model {arch}: standard TensorRT is not available "
+                f"(available flavors: {available_text}); TensorRT-RTX without "
+                f"{NVIDIA_TF32_OVERRIDE_ENV}=0 is TF32-divergent (measured 2026-12-21). "
+                f"Install standard TensorRT, set {NVIDIA_TF32_OVERRIDE_ENV}=0 at build and "
+                f"execution, or render {arch} with the PyTorch backend."
+            )
+        strict_prefix = (
+            f"strict-fp32 model {arch}: routed to standard TensorRT with TF32 disabled "
+            f"(requested {requested})"
+        )
+        if FLAVOR_STANDARD in cached:
+            return decision_for(
+                "best",
+                f"{strict_prefix}; compatible cached standard engine found "
+                f"(cache hit, no build wait)",
+                cache_hit=True, flavor=FLAVOR_STANDARD,
+            )
+        fast_total, best_total = estimate_totals() or (None, None)
+        return decision_for(
+            "best", strict_prefix, fast_total, best_total, flavor=FLAVOR_STANDARD,
         )
 
     if requested in ("fast", "best"):

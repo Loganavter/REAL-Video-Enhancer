@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import sys
 import time
 from collections.abc import Mapping
 from numbers import Real
@@ -31,10 +32,15 @@ from .gpu_profile import (
     MeasurementRecord,
 )
 from .preflight import (
+    NVIDIA_TF32_OVERRIDE_ENV,
+    StrictFp32RefusalError,
     candidate_flavors,
     generation_for_capability,
     normalize_generation,
+    requires_strict_fp32,
     resolve_preflight,
+    rtx_tf32_override_satisfied,
+    strict_fp32_rtx_refusal,
 )
 from .trt_engine_cache import EngineIdentity, cached_engine_flavors
 from .trt_flavor import (
@@ -53,6 +59,7 @@ from .trt_flavor import (
     flavor_deferred,
     legacy_runtime_decision,
     normalize_flavor,
+    runtime_package_for,
     set_active_decision,
     stack_versions,
     vendor_root,
@@ -516,6 +523,7 @@ def ensure_runtime_flavor(
     precision: str = "fp16",
     opt_level: int | None = None,
     generation: str | None = None,
+    strict_fp32: bool | None = None,
 ) -> TrtFlavorDecision:
     """Ensure one vendor root is active before torch_tensorrt/tensorrt are imported.
 
@@ -534,8 +542,78 @@ def ensure_runtime_flavor(
     """
     environ = os.environ if env is None else env
     effective_root = _active_app_root(app_root)
+    strict = requires_strict_fp32(arch_name) if strict_fp32 is None else bool(strict_fp32)
+    pin = normalize_flavor(environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
+    installed_now = available_flavors(effective_root)
+    runtime_imported = any(
+        name in sys.modules for name in ("torch_tensorrt", "tensorrt", "tensorrt_rtx")
+    )
+
+    def _raise_rtx_refusal() -> None:
+        message = strict_fp32_rtx_refusal(
+            arch_name, FLAVOR_RTX, environ, strict_fp32=strict,
+        )
+        raise StrictFp32RefusalError(message or (
+            f"strict-fp32 model {arch_name or 'unknown'}: TensorRT-RTX requires "
+            f"{NVIDIA_TF32_OVERRIDE_ENV}=0 at build and execution"
+        ))
+
+    def _note_strict_rtx(decision: TrtFlavorDecision) -> TrtFlavorDecision:
+        note = (
+            f"strict-fp32: TensorRT-RTX allowed with {NVIDIA_TF32_OVERRIDE_ENV}=0 "
+            f"at build and execution"
+        )
+        if note in str(decision.reason):
+            return decision
+        reason = f"{decision.reason}; {note}" if decision.reason else note
+        updated = TrtFlavorDecision(
+            requested=decision.requested,
+            resolved=decision.resolved,
+            runtime_package=decision.runtime_package,
+            fallback=decision.fallback,
+            reason=reason,
+        )
+        set_active_decision(updated)
+        return updated
+
+    def _strict_standard_decision(previous: TrtFlavorDecision) -> TrtFlavorDecision:
+        """Replace an early RTX decision with standard TensorRT before runtime import."""
+        bootstrap_vendor_root(FLAVOR_STANDARD, effective_root)
+        requested = previous.requested if previous.requested in FLAVORS else FLAVOR_STANDARD
+        routed = TrtFlavorDecision(
+            requested=requested,
+            resolved=FLAVOR_STANDARD,
+            runtime_package=runtime_package_for(FLAVOR_STANDARD),
+            fallback=requested != FLAVOR_STANDARD,
+            reason=(
+                f"strict-fp32 model {arch_name or 'unknown'}: standard TensorRT with TF32 "
+                f"disabled replaces TensorRT {previous.resolved} ({previous.reason})"
+            ),
+        )
+        set_active_decision(routed)
+        return routed
+
     active = active_decision()
     if active is not None:
+        if strict and active.resolved == FLAVOR_RTX:
+            if pin == FLAVOR_RTX:
+                if not rtx_tf32_override_satisfied(environ):
+                    _raise_rtx_refusal()
+                active = _note_strict_rtx(active)
+            elif FLAVOR_STANDARD in installed_now and not runtime_imported:
+                return _strict_standard_decision(active)
+            elif not rtx_tf32_override_satisfied(environ):
+                if FLAVOR_STANDARD not in installed_now:
+                    raise StrictFp32RefusalError(
+                        f"strict-fp32 model {arch_name or 'unknown'}: standard TensorRT is "
+                        f"not available and TensorRT-RTX without {NVIDIA_TF32_OVERRIDE_ENV}=0 "
+                        f"is TF32-divergent (measured 2026-12-21); set "
+                        f"{NVIDIA_TF32_OVERRIDE_ENV}=0 at build and execution or render "
+                        f"{arch_name or 'this model'} with the PyTorch backend."
+                    )
+                _raise_rtx_refusal()
+            else:
+                active = _note_strict_rtx(active)
         # A legacy site-packages decision has no vendor root to put on sys.path;
         # only bootstrap when that root actually exists.  With an activated
         # channel root this keeps the channel root at sys.path[0] and places the
@@ -545,14 +623,42 @@ def ensure_runtime_flavor(
         return active
 
     if not flavor_deferred(preflight, app_root=effective_root, env=env):
+        if strict and pin == FLAVOR_RTX and not rtx_tf32_override_satisfied(environ):
+            _raise_rtx_refusal()
+        if (
+            strict
+            and pin != FLAVOR_STANDARD
+            and FLAVOR_STANDARD not in installed_now
+            and FLAVOR_RTX in installed_now
+            and not rtx_tf32_override_satisfied(environ)
+        ):
+            raise StrictFp32RefusalError(
+                f"strict-fp32 model {arch_name or 'unknown'}: standard TensorRT is not "
+                f"available and TensorRT-RTX without {NVIDIA_TF32_OVERRIDE_ENV}=0 is "
+                f"TF32-divergent (measured 2026-12-21); set {NVIDIA_TF32_OVERRIDE_ENV}=0 "
+                f"at build and execution or render {arch_name or 'this model'} with the "
+                f"PyTorch backend."
+            )
         try:
-            return bootstrap_flavor(preflight=preflight, app_root=effective_root, env=env)
+            decision = bootstrap_flavor(preflight=preflight, app_root=effective_root, env=env)
         except FlavorUnavailableError:
             legacy = legacy_runtime_decision(app_root=effective_root, env=env)
             if legacy is None:
                 raise
-            set_active_decision(legacy)
-            return legacy
+            decision = legacy
+            set_active_decision(decision)
+        if strict and decision.resolved == FLAVOR_RTX:
+            if pin == FLAVOR_RTX:
+                if not rtx_tf32_override_satisfied(environ):
+                    _raise_rtx_refusal()
+                decision = _note_strict_rtx(decision)
+            elif FLAVOR_STANDARD in installed_now and not runtime_imported:
+                return _strict_standard_decision(decision)
+            elif not rtx_tf32_override_satisfied(environ):
+                _raise_rtx_refusal()
+            else:
+                decision = _note_strict_rtx(decision)
+        return decision
 
     installed = available_flavors(effective_root)
     selectable = candidate_flavors(installed_flavors=installed, pinned_flavor=None)
@@ -602,9 +708,16 @@ def ensure_runtime_flavor(
         measured_build_s=measured_build_s or None,
         measured_ms_per_frame=measured_ms_per_frame or None,
         generation=generation,
+        strict_fp32=strict,
+        env=environ,
     )
     chosen = decision.flavor or selectable[0]
-    pin = normalize_flavor(environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
+    if strict and chosen == FLAVOR_RTX:
+        if pin == FLAVOR_RTX:
+            if not rtx_tf32_override_satisfied(environ):
+                _raise_rtx_refusal()
+        elif not rtx_tf32_override_satisfied(environ):
+            _raise_rtx_refusal()
     # Defensive: a pinned value is handled by the non-deferred branch above.
     requested = pin if pin in FLAVORS else chosen
     return activate_flavor(

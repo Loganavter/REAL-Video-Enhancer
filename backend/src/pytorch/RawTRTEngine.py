@@ -94,8 +94,13 @@ def _network_flags(trt) -> int:
 
 
 def build_plan(onnx_path: str, plan_path: str, fp16: bool = True, tiling: str = "full",
-               optimization_level: int = 5) -> str:
-    """Build a plan from an ONNX file with the raw builder - the path that keeps the fusion."""
+               optimization_level: int = 5, disable_tf32: bool = False) -> str:
+    """Build a plan from an ONNX file with the raw builder - the path that keeps the fusion.
+
+    ``disable_tf32=True`` is the strict-fp32 contract (e.g. NAFNet): clear TensorRT's
+    TF32 builder flag, and refuse to build if this TensorRT API cannot express it rather
+    than silently leaving TF32 on.
+    """
     levels = {"none": trt.TilingOptimizationLevel.NONE,
               "moderate": trt.TilingOptimizationLevel.MODERATE,
               "full": trt.TilingOptimizationLevel.FULL}
@@ -109,6 +114,17 @@ def build_plan(onnx_path: str, plan_path: str, fp16: bool = True, tiling: str = 
             raise RuntimeError(f"raw TensorRT could not parse {onnx_path}")
     config = builder.create_builder_config()
     config.builder_optimization_level = optimization_level
+    if disable_tf32:
+        tf32_flag = getattr(trt.BuilderFlag, "TF32", None)
+        clear_flag = getattr(config, "clear_flag", None)
+        if tf32_flag is None or not callable(clear_flag):
+            raise RuntimeError(
+                "strict-fp32 raw TensorRT build requested disable_tf32=True but this "
+                "TensorRT API exposes no BuilderFlag.TF32/BuilderConfig.clear_flag; "
+                "refusing to build a plan with TF32 left enabled"
+            )
+        clear_flag(tf32_flag)
+        log("TensorRT strict-fp32: cleared BuilderFlag.TF32 for the raw plan")
     if fp16:
         # TensorRT 11 no longer exposes BuilderFlag.FP16: precision is inferred from the
         # ONNX graph's tensor dtypes. Older bindings still need the flag explicitly.
