@@ -1113,3 +1113,64 @@ def test_w1_packed_yuv_does_not_mutate_input():
     snapshot = payload.copy()
     packed_yuv_to_rgb8(payload, 4, 6, high_bitdepth=True)
     assert np.array_equal(payload, snapshot)
+
+
+# --- first-run pre-scan worker benchmark: cache identity and tie-breaking ------------------------------------------
+
+def _prescan_module():
+    """Load the pure benchmark helpers without requiring torch/cv2 in this interpreter."""
+    import types
+    stubbed = []
+    for name in ("torch", "cv2"):
+        try:
+            __import__(name)
+        except ImportError:
+            sys.modules[name] = types.ModuleType(name)
+            stubbed.append(name)
+    try:
+        import src.render_video as rvb
+        return rvb
+    finally:
+        for name in stubbed:
+            sys.modules.pop(name, None)
+
+
+def test_prescan_worker_cache_identity_tracks_topology_and_config(tmp_path):
+    """The cache key follows CPU/platform/config and the resolved state dir; same input is stable."""
+    rvb = _prescan_module()
+    state_file = tmp_path / "state" / rvb.GPU_PROFILE_FILENAME
+    path = rvb._prescan_worker_cache_path(str(state_file))
+    assert path == str(tmp_path / "state" / rvb._CALIB_PRESCAN_BENCHMARK_FILENAME)
+    topo = {"version": rvb._CALIB_PRESCAN_BENCHMARK_VERSION,
+            "platform": "linux", "os": "posix", "machine": "x86_64",
+            "logical_cpus": 8, "affinity_cpus": 8,
+            "batch": rvb._CALIB_PRESCAN_LR_SCAN_BATCH,
+            "batches": rvb._CALIB_PRESCAN_LR_SCAN_BATCHES,
+            "candidates": list(rvb._CALIB_PRESCAN_WORKER_CANDIDATES),
+            "default": rvb._CALIB_PRESCAN_LR_SCAN_WORKERS}
+    assert rvb._prescan_worker_topology_key(topo) == rvb._prescan_worker_topology_key(dict(topo))
+    assert rvb._write_prescan_worker_cache(4, path, topo) is True
+    assert rvb._read_prescan_worker_cache(path, topo) == 4
+    assert rvb._read_prescan_worker_cache(path, {**topo, "logical_cpus": 4}) is None
+    assert rvb._read_prescan_worker_cache(path, {**topo, "batch": topo["batch"] + 1}) is None
+    assert rvb._resolve_prescan_worker_count(
+        probe=lambda _w: 4, topology=topo, state_path=str(state_file)) == 4
+
+
+def test_prescan_worker_benchmark_ties_prefer_the_default_worker_count():
+    """Equal probe timings keep the shipped default (3), not the smallest candidate."""
+    rvb = _prescan_module()
+    now = [0.0]
+
+    def clock():
+        value = now[0]
+        now[0] += 0.001
+        return value
+
+    winner, timings = rvb._benchmark_prescan_workers(
+        lambda workers: 0.25, clock=clock)
+    assert len(timings) == len(rvb._CALIB_PRESCAN_WORKER_CANDIDATES)
+    assert winner == rvb._CALIB_PRESCAN_LR_SCAN_WORKERS
+    winner2, _ = rvb._benchmark_prescan_workers(
+        lambda workers: {1: 0.9, 2: 0.39, 3: 0.40, 4: 0.8}[workers], clock=clock)
+    assert winner2 == 2

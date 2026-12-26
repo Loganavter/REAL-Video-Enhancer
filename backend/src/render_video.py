@@ -194,11 +194,18 @@ _CALIB_PRESCAN_D1_MARGIN = 0.05         # owner D1: 5 percentage points to prefe
 #: bursts are decoded up front so the eligibility verdict matches the HR burst's frame window.
 _CALIB_PRESCAN_LR_SCAN_BATCH = 12
 _CALIB_PRESCAN_LR_SCAN_BATCHES = 2
-#: Parallel workers for independent short probe decodes (LR scan, burst extraction, extra-wide sweep). Three workers
-#: measured best on the 6-core host: the pre-scan fell to ~7.1 s (vs ~7.4 s at 2 and ~7.6 s at 4 workers) because
-#: concurrent ffmpeg decoders and numpy luma assessment otherwise contend. Deterministic output is re-merged in
-#: candidate order, and a monkeypatched decoder stays sequential.
+#: Fallback parallel workers for independent short probe decodes (LR scan, burst extraction, extra-wide sweep). Three
+#: workers measured best on the 6-core host: the pre-scan fell to ~7.1 s (vs ~7.4 s at 2 and ~7.6 s at 4 workers)
+#: because concurrent ffmpeg decoders and numpy luma assessment otherwise contend. Deterministic output is re-merged
+#: in candidate order, and a monkeypatched decoder stays sequential. On the first pre-scan on a given machine a
+#: bounded probe benchmark picks the fastest candidate from ``_CALIB_PRESCAN_WORKER_CANDIDATES`` and caches it.
 _CALIB_PRESCAN_LR_SCAN_WORKERS = 3
+_CALIB_PRESCAN_WORKER_CANDIDATES = (1, 2, 3, 4)
+_CALIB_PRESCAN_BENCHMARK_VERSION = 1
+_CALIB_PRESCAN_BENCHMARK_FILENAME = "prescan-worker-benchmark.json"
+_CALIB_PRESCAN_BENCHMARK_TASKS = 8        # tiny synthetic decode+luma tasks per candidate
+_CALIB_PRESCAN_BENCHMARK_PER_CANDIDATE_S = 0.5
+_CALIB_PRESCAN_BENCHMARK_TOTAL_BUDGET_S = 1.5
 #: Streaming auto calibration gives a dark/fade/credits opening time to reach real content.
 #: 64 observed frames (~2.7 s) exhausted patience on a 4 s black intro and disabled reuse for
 #: the whole render; 600 frames (~25 s at 24 fps) covers a typical studio opening (the measured
@@ -214,6 +221,237 @@ def _calibration_stream_config(base=None):
         from .utils.CalibrationSampling import CalibrationSamplingConfig
         base = CalibrationSamplingConfig()
     return replace(base, max_observed=_CALIB_STREAM_MAX_OBSERVED)
+
+
+def _prescan_worker_cache_path(state_path=None):
+    """Benchmark state file beside the resolved backend state file, or ``None`` when unavailable.
+
+    The frontend resolves the per-user state directory through ``src/app_paths.py`` and passes
+    it as ``gpu_profile_path`` (``<state>/gpu-profile.json``). This backend helper derives a
+    sibling state file only from that explicit path, so no cache root or env override is read
+    here; direct library callers with the legacy cwd fallback simply skip caching.
+    """
+    try:
+        if not state_path:
+            return None
+        text = os.fspath(state_path)
+        absolute = os.path.abspath(text)
+        if os.path.basename(absolute) != GPU_PROFILE_FILENAME:
+            return None
+        directory = os.path.dirname(absolute)
+        if os.path.basename(directory) != "state":
+            return None
+        return os.path.join(directory, _CALIB_PRESCAN_BENCHMARK_FILENAME)
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def _prescan_worker_topology():
+    """Machine/config identity of a worker benchmark, or ``None`` on unsupported hardware.
+
+    Includes logical/effective CPU count, platform and the probe-batch configuration so a
+    topology or config change invalidates the cached choice.
+    """
+    try:
+        logical = os.cpu_count()
+        if logical is None or int(logical) <= 0:
+            return None
+        affinity = None
+        get_affinity = getattr(os, "sched_getaffinity", None)
+        if get_affinity is not None:
+            try:
+                affinity = len(get_affinity(0))
+            except (OSError, ValueError):
+                affinity = None
+        import platform as _platform
+        return {
+            "version": _CALIB_PRESCAN_BENCHMARK_VERSION,
+            "platform": sys.platform,
+            "os": os.name,
+            "machine": _platform.machine(),
+            "logical_cpus": int(logical),
+            "affinity_cpus": affinity,
+            "batch": _CALIB_PRESCAN_LR_SCAN_BATCH,
+            "batches": _CALIB_PRESCAN_LR_SCAN_BATCHES,
+            "candidates": list(_CALIB_PRESCAN_WORKER_CANDIDATES),
+            "default": _CALIB_PRESCAN_LR_SCAN_WORKERS,
+        }
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def _prescan_worker_topology_key(topology):
+    """Stable short digest of a topology dict (caller has already checked it is not None)."""
+    import hashlib
+    import json
+    canonical = json.dumps(topology, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
+def _read_prescan_worker_cache(path=None, topology=None, state_path=None):
+    """Cached worker count for this machine/config, or ``None`` on miss/corrupt/unknown state."""
+    import json
+    try:
+        topology = _prescan_worker_topology() if topology is None else topology
+        if topology is None:
+            return None
+        path = _prescan_worker_cache_path(state_path) if path is None else path
+        if not path or not os.path.isfile(path):
+            return None
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        if not isinstance(data, dict):
+            return None
+        if data.get("version") != _CALIB_PRESCAN_BENCHMARK_VERSION:
+            return None
+        if data.get("key") != _prescan_worker_topology_key(topology):
+            return None
+        workers = data.get("workers")
+        if isinstance(workers, bool) or not isinstance(workers, int):
+            return None
+        if workers not in _CALIB_PRESCAN_WORKER_CANDIDATES:
+            return None
+        return workers
+    except (OSError, TypeError, ValueError, KeyError):
+        return None
+
+
+def _write_prescan_worker_cache(workers, path=None, topology=None, state_path=None):
+    """Persist a benchmark winner atomically; never raises on a read-only/broken cache."""
+    import json
+    tmp = None
+    try:
+        if isinstance(workers, bool) or workers not in _CALIB_PRESCAN_WORKER_CANDIDATES:
+            return False
+        topology = _prescan_worker_topology() if topology is None else topology
+        if topology is None:
+            return False
+        path = _prescan_worker_cache_path(state_path) if path is None else path
+        if not path:
+            return False
+        parent = os.path.dirname(os.path.abspath(path))
+        os.makedirs(parent, exist_ok=True)
+        payload = {
+            "version": _CALIB_PRESCAN_BENCHMARK_VERSION,
+            "key": _prescan_worker_topology_key(topology),
+            "workers": int(workers),
+            "candidates": list(_CALIB_PRESCAN_WORKER_CANDIDATES),
+            "topology": topology,
+        }
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, sort_keys=True)
+        os.replace(tmp, path)
+        return True
+    except (OSError, TypeError, ValueError):
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        return False
+
+
+def _prescan_probe_unit(_index=0):
+    """One tiny independent decode+luma workload (no ffmpeg, no GPU, no source read).
+
+    Allocates a small synthetic frame buffer and performs the numpy luma mean/range math
+    that contends with concurrent ffmpeg probe decodes, without touching the video source.
+    """
+    buf = np.full((32, 64), 64 + (_index % 32) * 3, dtype=np.uint8)
+    y = buf.astype(np.float32) * (255.0 / 219.0) - 16.0
+    return float(y.mean() + y.std())
+
+
+def _default_prescan_worker_probe(workers, *, tasks=_CALIB_PRESCAN_BENCHMARK_TASKS,
+                                  per_candidate_timeout=_CALIB_PRESCAN_BENCHMARK_PER_CANDIDATE_S):
+    """Time a bounded parallel probe batch for ``workers``; ``None`` on timeout/error.
+
+    Only uses ``ThreadPoolExecutor`` and tiny numpy tasks, so a benchmark is cheap, bounded
+    and never decodes the source video or loads a model.
+    """
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+    try:
+        start = _perf_counter()
+        deadline = start + float(per_candidate_timeout)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(_prescan_probe_unit, i) for i in range(tasks)]
+            for future in futures:
+                remaining = deadline - _perf_counter()
+                if remaining <= 0.0:
+                    return None
+                future.result(timeout=remaining)
+        elapsed = _perf_counter() - start
+        return elapsed if math.isfinite(elapsed) and elapsed >= 0.0 else None
+    except (FutureTimeout, OSError, RuntimeError, ValueError):
+        return None
+
+
+def _benchmark_prescan_workers(probe=None, *, candidates=_CALIB_PRESCAN_WORKER_CANDIDATES,
+                               budget_s=_CALIB_PRESCAN_BENCHMARK_TOTAL_BUDGET_S,
+                               clock=_perf_counter, default=_CALIB_PRESCAN_LR_SCAN_WORKERS):
+    """Pick the fastest worker count for a bounded probe, or ``default`` on failure/timeout.
+
+    ``probe(workers)`` returns elapsed seconds (or ``None`` on failure). The whole benchmark
+    is limited by ``budget_s`` on ``clock``; candidates that exceed the remaining budget or
+    raise are skipped. Ties prefer ``default`` and then the smaller worker count so the
+    choice is stable.
+    """
+    probe = _default_prescan_worker_probe if probe is None else probe
+    try:
+        deadline = clock() + float(budget_s)
+        timings = {}
+        for workers in candidates:
+            workers = int(workers)
+            if workers not in _CALIB_PRESCAN_WORKER_CANDIDATES:
+                continue
+            if clock() >= deadline:
+                break
+            try:
+                elapsed = probe(workers)
+            except Exception:
+                continue
+            if elapsed is None:
+                continue
+            elapsed = float(elapsed)
+            if not math.isfinite(elapsed) or elapsed < 0.0:
+                continue
+            timings[workers] = elapsed
+            if clock() >= deadline:
+                break
+        if not timings:
+            return default, timings
+        best = min(timings.values())
+        winner = min(timings, key=lambda w: (abs(timings[w] - best) > 1e-9,
+                                             abs(w - default), w))
+        return winner, timings
+    except Exception:
+        return default, {}
+
+
+def _resolve_prescan_worker_count(*, probe=None, path=None, topology=None,
+                                  state_path=None, clock=_perf_counter,
+                                  default=_CALIB_PRESCAN_LR_SCAN_WORKERS):
+    """Cached benchmark winner, running and persisting one bounded benchmark on first launch.
+
+    Every failure mode (unsupported hardware, probe exception, timeout, unwritable or
+    corrupt cache) resolves to ``default`` and never raises.
+    """
+    try:
+        topo = _prescan_worker_topology() if topology is None else topology
+        if topo is None:
+            return default
+        cached = _read_prescan_worker_cache(path, topo, state_path)
+        if cached is not None:
+            return cached
+        winner, timings = _benchmark_prescan_workers(probe, clock=clock, default=default)
+        if winner not in _CALIB_PRESCAN_WORKER_CANDIDATES:
+            return default
+        if timings:
+            _write_prescan_worker_cache(winner, path, topo, state_path)
+        return winner
+    except Exception:
+        return default
 
 
 def _lr_scan_candidate_starts(lo, hi, count, *, offset=0):
@@ -479,6 +717,8 @@ class Render:
         self._calib_pre_scan = None
         self._calib_pre_scan_tried = False
         self._calib_pre_scan_plan = None
+        self._calib_prescan_workers = None
+        self._calib_prescan_worker_resolver = None
         self._calib_probe_extractor = None
         self._calib_model_seconds_per_frame = None
         self._calib_lr_share_rows = []
@@ -1975,14 +2215,24 @@ class Render:
             return None
         return None
 
-    def _can_parallel_probe_decode(self) -> bool:
-        """Whether the built-in ffmpeg probe decoder is in use, so independent short decodes may overlap."""
+    def _prescan_worker_count(self) -> int:
+        """Resolved worker count for the pre-scan's independent short probe decodes."""
+        workers = getattr(self, "_calib_prescan_workers", None)
+        if isinstance(workers, int) and not isinstance(workers, bool):
+            return workers
+        return _CALIB_PRESCAN_LR_SCAN_WORKERS
+
+    def _has_builtin_probe_decoder(self) -> bool:
+        """Whether the unmodified built-in ffmpeg probe decoder is in use."""
         decoder = getattr(self, "_decode_probe_frames", None)
         return (
-            _CALIB_PRESCAN_LR_SCAN_WORKERS > 1
-            and getattr(decoder, "__self__", None) is self
+            getattr(decoder, "__self__", None) is self
             and getattr(decoder, "__func__", None) is Render._decode_probe_frames
         )
+
+    def _can_parallel_probe_decode(self) -> bool:
+        """Whether independent short decodes may overlap (built-in decoder and >1 workers)."""
+        return self._has_builtin_probe_decoder() and self._prescan_worker_count() > 1
 
     def _lr_guided_probe_plan(self, plan):
         """Replace blind probe positions with LR-eligible bursts; None keeps ``plan``.
@@ -2052,7 +2302,7 @@ class Render:
             if use_parallel and len(starts) > 1 and len(seen) == len(starts):
                 from concurrent.futures import ThreadPoolExecutor
 
-                with ThreadPoolExecutor(max_workers=min(_CALIB_PRESCAN_LR_SCAN_WORKERS, len(starts))) as pool:
+                with ThreadPoolExecutor(max_workers=min(self._prescan_worker_count(), len(starts))) as pool:
                     results = list(pool.map(score_one, starts))
                 for start, accepted in zip(starts, results):
                     if accepted is not None:
@@ -2104,7 +2354,7 @@ class Render:
                 if (self._can_parallel_probe_decode() and len(pairs) > 1):
                     from concurrent.futures import ThreadPoolExecutor
 
-                    with ThreadPoolExecutor(max_workers=min(_CALIB_PRESCAN_LR_SCAN_WORKERS, len(pairs))) as pool:
+                    with ThreadPoolExecutor(max_workers=min(self._prescan_worker_count(), len(pairs))) as pool:
                         decoded = list(pool.map(
                             lambda item: self._decode_probe_frames(float(item[0][0]) / fps, item[1]),
                             pairs))
@@ -2216,7 +2466,7 @@ class Render:
         if self._can_parallel_probe_decode() and len(positions) > 1:
             from concurrent.futures import ThreadPoolExecutor
 
-            with ThreadPoolExecutor(max_workers=min(_CALIB_PRESCAN_LR_SCAN_WORKERS, len(positions))) as pool:
+            with ThreadPoolExecutor(max_workers=min(self._prescan_worker_count(), len(positions))) as pool:
                 decoded = list(pool.map(decode_one, positions))
         else:
             decoded = [decode_one(position) for position in positions]
@@ -2399,6 +2649,13 @@ class Render:
             if plan is None or not plan.enabled:
                 self._pre_scan_fallback(reason)
                 return
+            if self._has_builtin_probe_decoder():
+                # First-run per-system worker benchmark (cached on later launches). Never runs for an
+                # injected/custom decoder, which stays sequential, and never fails the pre-scan.
+                resolver = getattr(self, "_calib_prescan_worker_resolver", None)
+                self._calib_prescan_workers = (
+                    resolver() if callable(resolver) else _resolve_prescan_worker_count(
+                        state_path=getattr(self, "gpu_profile_path", None)))
             if getattr(self, "_calib_probe_extractor", None) is None:
                 guided = self._lr_guided_probe_plan(plan)
                 if guided is not None:
