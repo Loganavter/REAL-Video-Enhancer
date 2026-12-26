@@ -4,6 +4,7 @@ import queue
 import re
 import subprocess
 import threading
+from threading import current_thread
 
 # Guarded like ``utils/util.py`` does it: these two are used only by the reader's yuv420p path, and the argument
 # builder must stay importable where they are absent (the harness unit tests, a verification cell).
@@ -107,6 +108,12 @@ class FFmpegRead(ReadBuffer):
         self.readQueue = queue.Queue(maxsize=25)
         self._pts_queue = None
         self._pts_thread = None
+        #: The prefetch thread that drains the child's stdout into `readQueue`. Started by
+        #: `start_reader_thread()` as soon as the reader is constructed so the child's pipe
+        #: never blocks while models/engines are being prepared on the main thread.
+        self._reader_thread = None
+        self._reader_closed = False
+        self._closing = False
         if self.stamp_pts:
             # `showinfo` prints one line per frame that enters the pipe, and pairing is by COUNT, not by wall order:
             # stderr is unbuffered and runs AHEAD of the pipe, so a frame's line is always ready before its bytes -
@@ -226,7 +233,14 @@ class FFmpegRead(ReadBuffer):
 
     def read_frames_into_queue(self):
         while True:
-            chunk = self.read_frame()
+            if getattr(self, "_closing", False):
+                return
+            try:
+                chunk = self.read_frame()
+            except (OSError, ValueError):
+                if getattr(self, "_closing", False):
+                    return
+                raise
             if chunk is None:
                 break
             frame = Frame(self.backend, self.width, self.height, self.device, self.gpu_id, self.hdr_mode, self.dtype,
@@ -241,6 +255,8 @@ class FFmpegRead(ReadBuffer):
         # died (short pipe read). A dead ffmpeg used to end the render quietly with exit 0 - the app then called
         # 6377 of 9752 frames "Finished 100%" (measured 2026-12-14). Surface a non-zero reader exit as a real failure
         # with the reader's own last stderr line, so the renderer fails loudly instead of reporting a short clip.
+        if getattr(self, "_closing", False):
+            return
         code = self.readProcess.poll()
         if code is None:
             try:
@@ -258,6 +274,68 @@ class FFmpegRead(ReadBuffer):
     def get(self) -> Frame:
         return self.readQueue.get()
 
+    def start_reader_thread(self) -> threading.Thread:
+        """Start draining the child's stdout on a daemon thread, idempotently.
+
+        The thread is a daemon so a failure before the render loop can never hang the
+        process on an unjoined reader; `close()` still joins it explicitly on every
+        normal/error/cancel path to reap the child and leave no orphan.
+        """
+        thread = self._reader_thread
+        if thread is not None and thread.is_alive():
+            return thread
+        from ..utils.util import guard_render_thread
+
+        thread = threading.Thread(
+            target=guard_render_thread,
+            args=(self.read_frames_into_queue,),
+            kwargs={"path": "FFmpegRead.read_frames_into_queue"},
+            name="reader",
+            daemon=True,
+        )
+        self._reader_thread = thread
+        thread.start()
+        return thread
+
     def close(self):
-        self.readProcess.stdout.close()
-        self.readProcess.terminate()
+        """Stop the reader and reap the child ffmpeg process; safe to call more than once.
+
+        Closing stdout first unblocks a writer blocked on `read()`; terminating the child
+        then ends it even when its stderr drain is full. The prefetch thread is joined
+        with a bounded timeout so an error path cannot hang behind a wedged child.
+        """
+        if self._reader_closed:
+            return
+        self._reader_closed = True
+        self._closing = True
+        process = getattr(self, "readProcess", None)
+        try:
+            stdout = getattr(process, "stdout", None)
+            if stdout is not None:
+                stdout.close()
+        except Exception:
+            pass
+        try:
+            if process is not None and process.poll() is None:
+                process.terminate()
+        except Exception:
+            pass
+        thread = getattr(self, "_reader_thread", None)
+        if thread is not None and thread is not current_thread():
+            thread.join(timeout=5.0)
+        try:
+            if process is not None and process.poll() is None:
+                process.kill()
+        except Exception:
+            pass
+        try:
+            if process is not None:
+                process.wait(timeout=5.0)
+        except Exception:
+            pass
+        try:
+            stderr = getattr(process, "stderr", None)
+            if stderr is not None:
+                stderr.close()
+        except Exception:
+            pass
