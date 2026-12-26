@@ -613,7 +613,7 @@ def test_top_decision_sits_before_restoration_upscale_and_the_seed_block_stays_i
 
 
 def test_rendering_phase_and_log_wait_until_after_calibration_pre_scan(monkeypatch):
-    """Probe readers/pre-scan are preparation, not rendering: the slot/log switch only after they settle."""
+    """Probe readers/pre-scan are preparation, not rendering: the slot/log/clock switch only after they settle."""
     video = _bare_render()
     events = []
 
@@ -622,7 +622,26 @@ def test_rendering_phase_and_log_wait_until_after_calibration_pre_scan(monkeypat
             events.append(("status", changes.get("phase")))
             return len(events)
 
+    class _Info:
+        totalOutputFrames = 100
+
+        def get_is_paused(self):
+            return False
+
+        def setFramesRendered(self, frames_rendered):
+            pass
+
+        def stopWriting(self):
+            pass
+
+        def begin_rendering(self):
+            events.append(("begin_rendering",))
+
+        def remaining_seconds(self, frames_rendered):
+            return -1.0
+
     video.statusChannel = _Status()
+    video.informationHandler = _Info()
     video._auto_statistic_dual = True
     video._calib_pre_scan_tried = False
 
@@ -639,3 +658,7 @@ def test_rendering_phase_and_log_wait_until_after_calibration_pre_scan(monkeypat
     assert ("log", "Rendering") not in events[:marker + 1]
     assert ("status", RV.PHASE_RENDERING) in events[marker + 1:]
     assert ("log", "Rendering") in events[marker + 1:]
+    # The FPS/ETA clock starts only after pre-scan, right before the Rendering slot/log.
+    assert events.index(("begin_rendering",)) > marker
+    assert events.index(("begin_rendering",)) < events.index(("status", RV.PHASE_RENDERING))
+    assert events.index(("status", RV.PHASE_RENDERING)) < events.index(("log", "Rendering"))

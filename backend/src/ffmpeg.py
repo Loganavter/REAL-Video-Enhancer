@@ -68,11 +68,49 @@ class InformationWriteOut:
         self.height = outputHeight
         self.totalOutputFrames = totalOutputFrames
         self.last_length = 0
-        self.framesRendered = 1
+        self.framesRendered = 0
+        #: False until `_render_loop` reaches the first frame (after engine build, probe readers and calibration
+        #: pre-scan). The FPS/ETA clock starts HERE, when rendering actually begins: starting it when the writer was
+        #: built included ~15 s of preparation in the denominator and made the live rate look like a slow linear
+        #: ramp from 0.1 to 35 fps (measured 2026-12-26).
+        self._render_started = False
 
         self.pausedManager = PauseManager(paused_shared_memory_id)
         self.isPaused = False
         self.stop = False
+
+    def begin_rendering(self) -> None:
+        """Start the FPS/ETA clock when frame rendering actually begins.
+
+        Pre-scan probes and engine setup are preparation, not rendering, and must not dilute the
+        rendered-frames-per-second figure. The clock is reset once the reader/writer and engines are ready and the
+        loop is about to move frames.
+        """
+        self.startTime = time.monotonic()
+        self.pauseStartTime = 0.0
+        self.framesRendered = 0
+        self._render_started = True
+
+    def fps_rate(self, framesRendered: int | None = None) -> float:
+        """Frames per second over elapsed time since rendering began.
+
+        `InformationWriteOut.writeOutInformation` and `RenderVideo._write_status` both call this one arithmetic, so
+        the log and the pane cannot show two rates. The first second reports 0 (too short to be a stable rate);
+        after that it is the average since rendering began.
+        """
+        if not self._render_started:
+            return 0.0
+        frames = self.framesRendered if framesRendered is None else framesRendered
+        try:
+            frames = float(frames)
+        except (TypeError, ValueError):
+            return 0.0
+        if frames <= 0.0:
+            return 0.0
+        elapsed = self.elapsed_seconds()
+        if elapsed <= 1.0:
+            return 0.0
+        return frames / elapsed
 
     def realTimePrint(self, data):
         data = str(data)
@@ -106,7 +144,7 @@ class InformationWriteOut:
         `RenderVideo._write_status` puts the same number on the render-status block, so the pane's ETA and
         the printed ETA cannot drift apart.
         """
-        if framesRendered <= 0:
+        if framesRendered <= 0 or not self._render_started:
             return -1.0
         elapsed_time = self.elapsed_seconds()
         time_per_iteration = elapsed_time / framesRendered
@@ -154,11 +192,11 @@ class InformationWriteOut:
                 self.startTime += time.monotonic() - self.pauseStartTime
             self.isPaused = isPaused
 
-            if not self.isPaused and self.framesRendered > 0:
-                elapsed = max(self.elapsed_seconds(), 1e-6)
-                fps = round(self.framesRendered / elapsed, 1)
+            if not self.isPaused and self._render_started and self.framesRendered > 0:
+                fps = self.fps_rate(self.framesRendered)
+                fps_text = f"{fps:.2f}" if 0 < fps < 10 else f"{fps:.1f}"
                 eta = self.calculateETA(framesRendered=self.framesRendered)
-                message = f"FPS: {fps} Current Frame: {self.framesRendered} ETA: {eta}"
+                message = f"FPS: {fps_text} Current Frame: {self.framesRendered} ETA: {eta}"
                 if i == 0:
                     print("\n", file=sys.stderr)
                     i = 1

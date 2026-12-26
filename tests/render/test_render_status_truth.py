@@ -78,6 +78,35 @@ def _renderer(recorder: _Recorder, returncode: int = 0, reason: str | None = Non
     return video
 
 
+def test_the_status_record_uses_the_same_render_clock_as_the_log():
+    """FPS in the status block is the log's `fps_rate` (one clock), not a second division by elapsed."""
+    recorder = _Recorder()
+    video = object.__new__(RV.Render)
+    video.statusChannel = recorder
+
+    class _Info:
+        totalOutputFrames = 100
+
+        def fps_rate(self, frames_rendered):
+            return 0.0 if frames_rendered < 35 else 35.0
+
+        def remaining_seconds(self, frames_rendered):
+            return -1.0 if frames_rendered < 35 else 10.0
+
+    video.informationHandler = _Info()
+
+    video._write_status(17)
+    assert recorder.calls[-1]["fps"] == 0.0
+    assert recorder.calls[-1]["eta_seconds"] == -1.0
+
+    video._write_status(35)
+    assert recorder.calls[-1]["fps"] == 35.0
+    assert recorder.calls[-1]["eta_seconds"] == 10.0
+
+    video._write_status(35, phase=DC.PHASE_FINALISING)
+    assert recorder.calls[-1]["fps"] == 35.0, "a phase-only write keeps the last measured rate"
+
+
 def test_done_is_written_after_the_encoder_exits_not_before_the_sentinel():
     recorder = _Recorder()
     video = _renderer(recorder)

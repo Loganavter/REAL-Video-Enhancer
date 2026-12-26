@@ -3009,9 +3009,9 @@ class Render:
     def _write_status(self, frames_rendered, phase: int | None = None) -> None:
         """Write the render-status record the pane reads (`utils/DisplayChannel.StatusChannel`).
 
-        Called once per rendered frame and on every phase change. The ETA/FPS here are the SAME arithmetic
-        the log line uses (`InformationWriteOut.remaining_seconds` / the same elapsed division), so the pane
-        and the log cannot disagree about how much is left. A detached channel is a no-op, and a failure in
+        Called once per rendered frame and on every phase change. The ETA/FPS here use the SAME clock and arithmetic
+        as the log line (`InformationWriteOut.remaining_seconds` / `fps_rate`), so the pane and the log cannot
+        disagree about how fast the render runs or how much is left. A detached channel is a no-op, and a failure in
         the slot must never take a render down - the log line is already written by its own path.
         """
         # Remembered here so the failure paths can report the frame the render actually reached: an exception
@@ -3035,13 +3035,18 @@ class Render:
                 # finalise - the user's "а из чего там считается фпс уже после 100%? где-то секунд 5 ещё он что-то
                 # там себе считает" (2026-12-02). The last value computed from real frames is reused instead.
                 if int(frames_rendered) != getattr(self, "_fps_frames_at", None):
-                    elapsed = (info.elapsed_seconds() if hasattr(info, "elapsed_seconds")
-                               else time() - info.startTime)
-                    if elapsed > 0:
-                        # Keep the FRACTION: the card and the queue cell format one decimal, and rounding here made
-                        # that decimal a fake `.0` (measured 2026-12-14: backend rounded 7.4 -> 7.0 in the status block).
-                        self._fps_value = float(frames_rendered) / float(elapsed)
-                        self._fps_frames_at = int(frames_rendered)
+                    rate = getattr(info, "fps_rate", None)
+                    if callable(rate):
+                        # One shared clock for the log line, status record and UI.
+                        self._fps_value = max(0.0, float(rate(frames_rendered)))
+                    else:
+                        elapsed = (info.elapsed_seconds() if hasattr(info, "elapsed_seconds")
+                                   else time() - info.startTime)
+                        self._fps_value = (float(frames_rendered) / float(elapsed)
+                                           if elapsed > 0 else 0.0)
+                    # Keep the FRACTION: the card and the queue cell format one decimal, and rounding here made
+                    # that decimal a fake `.0` (measured 2026-12-14: backend rounded 7.4 -> 7.0 in the status block).
+                    self._fps_frames_at = int(frames_rendered)
                 fps = float(getattr(self, "_fps_value", 0.0))
         changes = {
             "frames_rendered": int(frames_rendered),
@@ -3223,7 +3228,12 @@ class Render:
                 log(f"auto gate: calibration pre-scan failed ({exc}); streaming calibration remains active")
                 self._pre_scan_fallback(f"pre_scan_failed: {exc}")
         # The engines are built, probes/pre-scan are settled and the reader/writer are up: this thread only
-        # moves frames now.
+        # moves frames now. The FPS/ETA clock starts here, after preparation, not when the writer object was built
+        # ~15 s earlier with the probes.
+        info = getattr(self, "informationHandler", None)
+        begin_rendering = getattr(info, "begin_rendering", None)
+        if callable(begin_rendering):
+            begin_rendering()
         self._write_status(0, phase=PHASE_RENDERING)
         log("Rendering")
         # GPU air (2026-12-07): no per-process GPU quota exists, so a continuous render starves the desktop.
