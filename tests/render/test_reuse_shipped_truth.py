@@ -21,7 +21,6 @@ Offscreen, no GPU, no render: the Render methods are driven on ``object.__new__`
 from __future__ import annotations
 
 import inspect
-import os
 import sys
 import types
 from pathlib import Path
@@ -2483,14 +2482,14 @@ def test_prescan_worker_benchmark_is_bounded_and_cheap(monkeypatch):
     assert RV._prescan_probe_unit(3) > 0.0
 
 
-def test_prescan_worker_cache_path_follows_app_cache_contract(monkeypatch, tmp_path):
-    monkeypatch.setenv("RVE_CACHE_ROOT", str(tmp_path / "root"))
-    assert RV._prescan_worker_cache_path() == os.path.join(
-        str(tmp_path / "root"), "state", RV._CALIB_PRESCAN_BENCHMARK_FILENAME)
-    monkeypatch.delenv("RVE_CACHE_ROOT")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
-    assert RV._prescan_worker_cache_path().startswith(
-        os.path.join(str(tmp_path / "xdg"), "real-video-enhancer", "state"))
+def test_prescan_worker_cache_path_uses_resolved_state_dir(tmp_path):
+    """The backend derives the cache file only from the frontend's resolved state path."""
+    state_file = tmp_path / "state" / RV.GPU_PROFILE_FILENAME
+    expected = str(tmp_path / "state" / RV._CALIB_PRESCAN_BENCHMARK_FILENAME)
+    assert RV._prescan_worker_cache_path(str(state_file)) == expected
+    assert RV._prescan_worker_cache_path(None) is None
+    assert RV._prescan_worker_cache_path(str(tmp_path / "cwd" / RV.GPU_PROFILE_FILENAME)) is None
+    assert RV._prescan_worker_cache_path(str(tmp_path / "state" / "other.json")) is None
 
 
 def test_prescan_honors_resolved_worker_count_and_injected_decoder_stays_sequential(

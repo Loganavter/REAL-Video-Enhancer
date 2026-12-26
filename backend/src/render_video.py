@@ -223,43 +223,35 @@ def _calibration_stream_config(base=None):
     return replace(base, max_observed=_CALIB_STREAM_MAX_OBSERVED)
 
 
-def _prescan_worker_cache_path(environ=None):
-    """Per-user state file for the pre-scan worker choice, or ``None`` when unavailable.
+def _prescan_worker_cache_path(state_path=None):
+    """Benchmark state file beside the resolved backend state file, or ``None`` when unavailable.
 
-    Mirrors ``src/app_paths.py`` without importing it (the backend never imports app modules):
-    ``RVE_CACHE_ROOT`` wins, else ``XDG_CACHE_HOME``, else the OS cache home, then
-    ``real-video-enhancer/state/prescan-worker-benchmark.json``. No cache root is constructed
-    unless a benchmark actually completes.
+    The frontend resolves the per-user state directory through ``src/app_paths.py`` and passes
+    it as ``gpu_profile_path`` (``<state>/gpu-profile.json``). This backend helper derives a
+    sibling state file only from that explicit path, so no cache root or env override is read
+    here; direct library callers with the legacy cwd fallback simply skip caching.
     """
-    env = environ if environ is not None else os.environ
     try:
-        override = str(env.get("RVE_CACHE_ROOT") or "").strip()
-        if override:
-            root = os.path.expanduser(override)
-        else:
-            xdg = str(env.get("XDG_CACHE_HOME") or "").strip()
-            if xdg:
-                root = os.path.join(os.path.expanduser(xdg), "real-video-enhancer")
-            elif sys.platform == "darwin":
-                root = os.path.join(os.path.expanduser("~"), "Library", "Caches", "real-video-enhancer")
-            elif sys.platform.startswith("win"):
-                local = env.get("LOCALAPPDATA") or os.path.expanduser(
-                    os.path.join("~", "AppData", "Local"))
-                root = os.path.join(local, "real-video-enhancer")
-            else:
-                root = os.path.join(os.path.expanduser("~"), ".cache", "real-video-enhancer")
-        return os.path.join(root, "state", _CALIB_PRESCAN_BENCHMARK_FILENAME)
+        if not state_path:
+            return None
+        text = os.fspath(state_path)
+        absolute = os.path.abspath(text)
+        if os.path.basename(absolute) != GPU_PROFILE_FILENAME:
+            return None
+        directory = os.path.dirname(absolute)
+        if os.path.basename(directory) != "state":
+            return None
+        return os.path.join(directory, _CALIB_PRESCAN_BENCHMARK_FILENAME)
     except (OSError, TypeError, ValueError):
         return None
 
 
-def _prescan_worker_topology(environ=None):
+def _prescan_worker_topology():
     """Machine/config identity of a worker benchmark, or ``None`` on unsupported hardware.
 
     Includes logical/effective CPU count, platform and the probe-batch configuration so a
     topology or config change invalidates the cached choice.
     """
-    env = environ if environ is not None else os.environ
     try:
         logical = os.cpu_count()
         if logical is None or int(logical) <= 0:
@@ -296,14 +288,14 @@ def _prescan_worker_topology_key(topology):
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
 
 
-def _read_prescan_worker_cache(path=None, topology=None, environ=None):
+def _read_prescan_worker_cache(path=None, topology=None, state_path=None):
     """Cached worker count for this machine/config, or ``None`` on miss/corrupt/unknown state."""
     import json
     try:
-        topology = _prescan_worker_topology(environ) if topology is None else topology
+        topology = _prescan_worker_topology() if topology is None else topology
         if topology is None:
             return None
-        path = _prescan_worker_cache_path(environ) if path is None else path
+        path = _prescan_worker_cache_path(state_path) if path is None else path
         if not path or not os.path.isfile(path):
             return None
         with open(path, "r", encoding="utf-8") as handle:
@@ -324,17 +316,17 @@ def _read_prescan_worker_cache(path=None, topology=None, environ=None):
         return None
 
 
-def _write_prescan_worker_cache(workers, path=None, topology=None, environ=None):
+def _write_prescan_worker_cache(workers, path=None, topology=None, state_path=None):
     """Persist a benchmark winner atomically; never raises on a read-only/broken cache."""
     import json
     tmp = None
     try:
         if isinstance(workers, bool) or workers not in _CALIB_PRESCAN_WORKER_CANDIDATES:
             return False
-        topology = _prescan_worker_topology(environ) if topology is None else topology
+        topology = _prescan_worker_topology() if topology is None else topology
         if topology is None:
             return False
-        path = _prescan_worker_cache_path(environ) if path is None else path
+        path = _prescan_worker_cache_path(state_path) if path is None else path
         if not path:
             return False
         parent = os.path.dirname(os.path.abspath(path))
@@ -438,7 +430,7 @@ def _benchmark_prescan_workers(probe=None, *, candidates=_CALIB_PRESCAN_WORKER_C
 
 
 def _resolve_prescan_worker_count(*, probe=None, path=None, topology=None,
-                                  environ=None, clock=_perf_counter,
+                                  state_path=None, clock=_perf_counter,
                                   default=_CALIB_PRESCAN_LR_SCAN_WORKERS):
     """Cached benchmark winner, running and persisting one bounded benchmark on first launch.
 
@@ -446,17 +438,17 @@ def _resolve_prescan_worker_count(*, probe=None, path=None, topology=None,
     corrupt cache) resolves to ``default`` and never raises.
     """
     try:
-        topo = _prescan_worker_topology(environ) if topology is None else topology
+        topo = _prescan_worker_topology() if topology is None else topology
         if topo is None:
             return default
-        cached = _read_prescan_worker_cache(path, topo, environ)
+        cached = _read_prescan_worker_cache(path, topo, state_path)
         if cached is not None:
             return cached
         winner, timings = _benchmark_prescan_workers(probe, clock=clock, default=default)
         if winner not in _CALIB_PRESCAN_WORKER_CANDIDATES:
             return default
         if timings:
-            _write_prescan_worker_cache(winner, path, topo, environ)
+            _write_prescan_worker_cache(winner, path, topo, state_path)
         return winner
     except Exception:
         return default
@@ -2662,7 +2654,8 @@ class Render:
                 # injected/custom decoder, which stays sequential, and never fails the pre-scan.
                 resolver = getattr(self, "_calib_prescan_worker_resolver", None)
                 self._calib_prescan_workers = (
-                    resolver() if callable(resolver) else _resolve_prescan_worker_count())
+                    resolver() if callable(resolver) else _resolve_prescan_worker_count(
+                        state_path=getattr(self, "gpu_profile_path", None)))
             if getattr(self, "_calib_probe_extractor", None) is None:
                 guided = self._lr_guided_probe_plan(plan)
                 if guided is not None:
