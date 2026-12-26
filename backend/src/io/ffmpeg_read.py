@@ -45,6 +45,7 @@ class FFmpegRead(ReadBuffer):
             input_pixel_format: str | None = None,
             ffmpeg_path: str = "./bin/ffmpeg",
             stamp_pts: bool = False,
+            quiet: bool = False,
         ):
         
         self.inputFile = inputFile
@@ -71,6 +72,10 @@ class FFmpegRead(ReadBuffer):
         self.input_pixel_format = input_pixel_format
         self.yuv420pMOD = self.input_pixel_format == "yuv420p" and not self.high_bitdepth
         self.ffmpeg_path = ffmpeg_path
+        #: Short-lived calibration probe readers open and SIGTERM one ffmpeg per scan; their command lines and
+        #: benign termination stderr ("Broken pipe"/"Exiting normally, received signal 15") would flood the log
+        #: during the first seconds of a render. Quiet readers keep the same pipe contract without logging.
+        self._quiet = bool(quiet)
         #: Name every frame with its SOURCE presentation time (see `Frame.pts`). It costs one `showinfo` line per frame
         #: and one stderr drain thread, and it switches the pipe to `-fps_mode passthrough`: with the default CFR the
         #: muxer inserts held frames for PTS gaps, and those inserted frames exist in NO source frame, so a counter can
@@ -88,7 +93,8 @@ class FFmpegRead(ReadBuffer):
             else:
                 self.inputFrameChunkSize = width * height * 3
         command = self.command()
-        log("FFMPEG READ COMMAND: " + str(command))
+        if not self._quiet:
+            log("FFMPEG READ COMMAND: " + str(command))
         self.readProcess = subprocess_popen_without_terminal(
             self.command(),
             stdout=subprocess.PIPE,
@@ -160,7 +166,8 @@ class FFmpegRead(ReadBuffer):
             command += ["-fps_mode", "passthrough"]
         command += ["-"]
 
-        log("FFMPEG READ COMMAND: " + str(command))
+        if not getattr(self, "_quiet", False):
+            log("FFMPEG READ COMMAND: " + str(command))
         return command
 
     # -- timestamps ---------------------------------------------------------------------------------
@@ -184,7 +191,7 @@ class FFmpegRead(ReadBuffer):
         except Exception:
             pass
         self._pts_queue.put(None)
-        if tail:
+        if tail and not getattr(self, "_quiet", False):
             for text in tail[-4:]:
                 log(f"input reader stderr: {text}")
 

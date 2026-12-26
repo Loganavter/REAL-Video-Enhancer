@@ -1814,7 +1814,7 @@ class Render:
             color_space=src.color_space, color_primaries=src.color_primaries,
             color_transfer=src.color_transfer, color_range=src.color_range,
             input_pixel_format=src.input_pixel_format, ffmpeg_path=src.ffmpeg_path,
-            stamp_pts=src.stamp_pts,
+            stamp_pts=src.stamp_pts, quiet=True,
         )
         frames = []
         try:
