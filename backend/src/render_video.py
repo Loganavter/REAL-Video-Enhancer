@@ -12,8 +12,6 @@ from threading import Thread, current_thread
 # entry point imports, so its mark is the closest honest "the process exists" a phase line can use (telemetry audit
 # 2026-11-27, 5.10). A line that says "since process start" now means the same thing everywhere.
 
-import torch
-
 import os
 import queue
 import math
@@ -50,6 +48,17 @@ from .utils.DisplayChannel import (
     engine_code,
 )
 import numpy as np
+
+
+class _LazyTorch:
+    """Resolve torch on first attribute access so importing this module needs no torch."""
+
+    def __getattr__(self, name):
+        import torch as _torch
+        return getattr(_torch, name)
+
+
+torch = _LazyTorch()
 
 
 def _staged_picture(staged):

@@ -5,10 +5,6 @@ import torch
 import torch.nn.functional as F
 from ..utils.util import log
 from .torch_utils import TorchUtils
-from .VSRArchs.AnimeSR.vsr_inference_helper import AnimeSRInferenceHelper
-from .VSRArchs.AnimeSR.animesr_arch import AnimeSR
-from .VSRArchs.TSPAN.vsr_inference_helper import TemporalSPANInferenceHelper
-from .VSRArchs.TSPAN.tspan import TemporalSPAN
 HEAD_PAD_MULTIPLE = 8
 # Frames are small on purpose: the stride is a property of the graph, not of the frame, and 64 is the
 # size `__test_model_precision` already forwards through every model this wrapper loads.
@@ -315,8 +311,10 @@ class UpscaleModelWrapper:
     def __make_inference_helper(self):
         """A helper for a probe forward - never the render's own (the temporal ones cache frames)."""
         if self.__inference_mode == 'animesr':
+            from .VSRArchs.AnimeSR.vsr_inference_helper import AnimeSRInferenceHelper
             return AnimeSRInferenceHelper(model=self.__model, scale=self.__scale)
         if self.__inference_mode == 'tspan':
+            from .VSRArchs.TSPAN.vsr_inference_helper import TemporalSPANInferenceHelper
             return TemporalSPANInferenceHelper(model=self.__model, scale=self.__scale)
         return self.__model
 
@@ -428,6 +426,8 @@ class UpscaleModelWrapper:
 
             except (UnsupportedModelError) as e:
                 try:
+                    from .VSRArchs.AnimeSR.animesr_arch import AnimeSR
+                    from .VSRArchs.AnimeSR.vsr_inference_helper import AnimeSRInferenceHelper
                     model = AnimeSR()
                     # dummy attributes
                     self.__arch_name = "AnimeSR"
@@ -450,6 +450,8 @@ class UpscaleModelWrapper:
                         self.__arch_name = "TemporalSPAN"
                         self.__scale = tspan_scale_from_state_dict(payload) or 2
                         self.__dummy_input_pre_channels = [1, 5,]
+                        from .VSRArchs.TSPAN.tspan import TemporalSPAN
+                        from .VSRArchs.TSPAN.vsr_inference_helper import TemporalSPANInferenceHelper
                         model = TemporalSPAN(upscale=self.__scale)
                         model.load_state_dict(state_dict=payload, strict=False)
                         self.__model = model.to(self.__device, dtype=self.__precision)
@@ -464,8 +466,10 @@ class UpscaleModelWrapper:
             if self.__inference_mode == 'spandrel':
                 self.inference_helper = model
             elif self.__inference_mode == 'animesr':
+                from .VSRArchs.AnimeSR.vsr_inference_helper import AnimeSRInferenceHelper
                 self.inference_helper = AnimeSRInferenceHelper(model=model, scale=self.__scale)
             elif self.__inference_mode == 'tspan':
+                from .VSRArchs.TSPAN.vsr_inference_helper import TemporalSPANInferenceHelper
                 self.inference_helper = TemporalSPANInferenceHelper(model=model, scale=self.__scale)
     def __call__(self, *args, **kwargs):
         assert self.inference_helper is not None, "Inference helper is not initialized."
