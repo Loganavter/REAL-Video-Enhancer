@@ -467,7 +467,7 @@ def test_concise_pane_keeps_events_phases_and_status_and_counts_each_reason():
         "BACKEND: Rendering",
         "BACKEND: auto gate: frame 1 judged reuse",
         "BACKEND: engine built in 12.34 seconds.",
-        "frame 345/9650 · reused 200 (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10",
+        "frame 345/9650 · reused 200 (58%) · 0.53 fps · ETA 0:12:10",
     ])
     texts = [entry.text for entry in kept]
     assert "BACKEND: Getting Input Video Properties" in texts
