@@ -123,19 +123,21 @@ def scene_detect_module(frame_module, monkeypatch):
     """
     try:
         import cv2  # noqa: F401
-        stub = None
     except ImportError:
-        stub = _cv2_stub()
+        cv2 = None
+    # Another test module may have installed an empty `cv2` stub at collection time
+    # (test_reuse_seed_shape.py); treat a cv2 without `resize` as absent.
+    stub = None if cv2 is not None and hasattr(cv2, "resize") else _cv2_stub()
+    if stub is not None:
         monkeypatch.setitem(sys.modules, "cv2", stub)
+        # Patch every alias of the three cv2-consuming modules already imported under
+        # either `backend.src.*` or `src.*` (importlib mode can hold both).
+        for name, target in list(sys.modules.items()):
+            if name.endswith(("utils.scene_detect", "utils.py_scene_detect_utils", "utils.util")):
+                if not hasattr(getattr(target, "cv2", None), "resize"):
+                    monkeypatch.setitem(vars(target), "cv2", stub)
 
     from backend.src.utils import scene_detect as module
-    import backend.src.utils.py_scene_detect_utils as psd
-    import backend.src.utils.util as util_module
-    if stub is not None:
-        # Another test module may have installed an empty cv2 stub at collection time.
-        for target in (module, psd, util_module):
-            if not hasattr(getattr(target, "cv2", None), "resize"):
-                monkeypatch.setitem(vars(target), "cv2", stub)
     return module
 
 
