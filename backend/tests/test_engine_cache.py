@@ -805,16 +805,19 @@ def test_fastpath_metadata_fingerprint_and_env_mismatch(tmp_path):
               {identity.filename(): good})
     assert cache.select_fastpath_metadata(tmp_path, model, log=logs.append) == (good, "")
 
-    # Same size, changed bytes, untouched mtime: cheap gate passes, sha256-on-hit catches it.
+    # Same size, changed bytes, untouched mtime: default sha256-on-hit rejects it,
+    # while an explicit opt-out (diagnostic only) falls back to the cheap gate.
     same_len = b"fake-model-weightZ"
     assert len(same_len) == len(b"fake-model-weights")
     stat = model.stat()
     model.write_bytes(same_len)
     os.utime(model, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-    assert cache.select_fastpath_metadata(tmp_path, model, log=logs.append)[0] == good
-    result, reason = cache.select_fastpath_metadata(
-        tmp_path, model, sha256_on_hit=True, log=logs.append)
+    result, reason = cache.select_fastpath_metadata(tmp_path, model, log=logs.append)
     assert result is None and "sha256" in reason
+    assert cache.select_fastpath_metadata(
+        tmp_path, model, sha256_on_hit=False, log=logs.append)[0] == good
+    assert cache.fastpath_sha256_on_hit() is True
+    assert cache.fastpath_sha256_on_hit({cache.FASTPATH_SHA256_ENV: "0"}) is False
 
     # Size/mtime change fails the cheap check unconditionally.
     model.write_bytes(b"fake-model-weights-extra")
@@ -952,6 +955,21 @@ def test_engine_metadata_fingerprint_ok_rebuilds_changed_same_basename(tmp_path)
 
     model.write_bytes(b"changed-same-basename-model")
     assert not cache.engine_metadata_fingerprint_ok(tmp_path, identity.filename(), model)
+
+    # Changed bytes with identical size and mtime_ns: default sha256-on-hit must still
+    # reject the stale engine so the full path rebuilds and records fresh metadata.
+    original = tmp_path / "untouched.pth"
+    original.write_bytes(b"fake-model-weights")
+    stable = _metadata(cache, original)
+    cache.update_engine_metadata(tmp_path, identity.filename(), stable)
+    assert cache.engine_metadata_fingerprint_ok(tmp_path, identity.filename(), original)
+    stat = original.stat()
+    original.write_bytes(b"fake-model-weightZ")
+    os.utime(original, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert not cache.engine_metadata_fingerprint_ok(tmp_path, identity.filename(), original)
+    assert cache.engine_metadata_fingerprint_ok(
+        tmp_path, identity.filename(), original,
+        env={cache.FASTPATH_SHA256_ENV: "0"})
 
     # Legacy engine without metadata keeps the historical filename-only behavior.
     empty = tmp_path / "legacy"

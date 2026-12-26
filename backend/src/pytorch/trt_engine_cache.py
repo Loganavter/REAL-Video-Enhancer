@@ -38,8 +38,9 @@ MANIFEST_VERSION = 2
 METADATA_SCHEMA_VERSION = 1
 #: Env flags that alter model-derived transforms (head padding, declared scale probe).
 ENV_FASTPATH_KEYS = ("RVE_NO_HEAD_PAD", "RVE_MODEL_SCALE_PROBE")
-#: Opt-in to full sha256 verification on every cache hit (default: cheap size+mtime_ns
-#: gate on hits, sha256 recorded at build and verified when the cheap gate disagrees).
+#: Explicit opt-out of full sha256 verification on every cache hit (default: ON).
+#: Set to ``0``/``false``/``no`` only for a deliberate diagnostic A/B; the cheap
+#: size+mtime_ns gate alone cannot detect changed model bytes with untouched mtime.
 FASTPATH_SHA256_ENV = "RVE_TRT_FASTPATH_SHA256"
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 _METADATA_KEYS = frozenset({
@@ -528,12 +529,13 @@ def fastpath_env(env: Mapping[str, str] | None = None) -> dict[str, str]:
 def fastpath_sha256_on_hit(env: Mapping[str, str] | None = None) -> bool:
     """Whether every fastpath hit computes and checks the model's full sha256.
 
-    Default is False: size+mtime_ns is the cheap hit gate and sha256 is recorded at build
-    and verified on mismatch/full paths. Setting ``RVE_TRT_FASTPATH_SHA256=1`` switches to
-    full sha256 on every hit.
+    Default is True: size+mtime_ns is the cheap first gate, and the full sha256 is then
+    verified on every hit so changed model bytes with untouched size/mtime_ns can never
+    reuse a stale engine. ``RVE_TRT_FASTPATH_SHA256=0`` (or ``false``/``no``) is an
+    explicit opt-out for diagnostics only.
     """
     environ = os.environ if env is None else env
-    return str(environ.get(FASTPATH_SHA256_ENV, "0")).lower() in ("1", "true", "yes")
+    return str(environ.get(FASTPATH_SHA256_ENV, "1")).lower() not in ("0", "false", "no")
 
 
 def sha256_file(path: str | os.PathLike) -> str:
@@ -562,9 +564,10 @@ def verify_model_fingerprint(
 ) -> tuple[bool, str]:
     """Verify a recorded fingerprint against the current model file.
 
-    Size+mtime_ns+basename is the cheap check; sha256 is always required in the record and
-    verified when ``sha256_on_hit`` (or ``RVE_TRT_FASTPATH_SHA256=1``) is enabled. Returns
-    ``(ok, reason)`` with a concise fail-closed reason.
+    Size+mtime_ns+basename is the cheap first check; sha256 is always required in the record
+    and verified on every hit by default (unless ``sha256_on_hit`` is False or
+    ``RVE_TRT_FASTPATH_SHA256=0``). Returns ``(ok, reason)`` with a concise fail-closed
+    reason.
     """
     try:
         if set(recorded) != _FINGERPRINT_KEYS:

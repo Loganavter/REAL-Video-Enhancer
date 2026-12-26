@@ -554,13 +554,27 @@ def test_cold_miss_builds_engine_and_records_metadata(tmp_path):
     assert state["identity_filename"] in manifest["engine_metadata"]
 
 
-def test_sha256_on_hit_env_gate_rejects_same_size_tampered_model(tmp_path):
-    tampered = _run_case(tmp_path, {"mutation": "sha256_tamper"},
-                         env_overrides={"RVE_TRT_FASTPATH_SHA256": "1"})
-    assert tampered["wrapper_shell"] is False
-    assert any("sha256" in line for line in tampered["logs"])
-    cheap = _run_case(tmp_path, {"mutation": "sha256_tamper"})
-    assert cheap["wrapper_shell"] is True
+def test_default_sha256_on_hit_rejects_tampered_model_and_rebuilds(tmp_path):
+    # Default env: changed bytes with untouched size+mtime_ns must never use the shell
+    # or the stale engine, and must rebuild + record the new sha256.
+    state = _run_case(tmp_path, {"mutation": "sha256_tamper"})
+    assert state["constructed"]
+    assert state["wrapper_shell"] is False
+    assert state["counts"].get("ModelLoader.load_from_file", 0) == 1
+    assert state["counts"].get("build_engine", 0) == 1
+    assert state["counts"].get("save_engine", 0) == 1
+    assert any("sha256" in line for line in state["logs"])
+    manifest = json.loads((tmp_path / "case" / "trt_engine_manifest.json").read_text())
+    recorded = manifest["engine_metadata"][state["identity_filename"]]["model_fingerprint"]
+    assert recorded["sha256"] != "0" * 64
+
+
+def test_explicit_sha256_opt_out_keeps_diagnostic_cheap_gate(tmp_path):
+    state = _run_case(tmp_path, {"mutation": "sha256_tamper"},
+                      env_overrides={"RVE_TRT_FASTPATH_SHA256": "0"})
+    assert state["constructed"]
+    assert state["wrapper_shell"] is True
+    assert state["counts"].get("build_engine", 0) == 0
 
 
 def test_int8_and_fast_disabled_shell_and_raw_plan_refusal(tmp_path):
