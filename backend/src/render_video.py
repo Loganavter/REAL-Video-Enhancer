@@ -700,68 +700,13 @@ class Render:
         report_borders(self.width, self.height, self.borderX, self.borderY)
 
         log("Using backend: " + self.backend)
-        # The engine build below is the long silent stretch the pane used to learn from the stdout words
-        # "This may take a while": the slot says it in the phase byte (the log line is untouched).
-        self._write_status(0, phase=PHASE_BUILDING_ENGINE)
-        # upscale has to be called first to get the scale of the upscale model
-        _reload_upscale = False
-        if upscaleModel:
-            _t_model = _perf_counter()
-            self.setupUpscale()
-            _reload_upscale = maybe_hot_unload_upscale(
-                self.upscaleOption, extraRestorationModels, interpolateModel)
-            log(f"phase: model load upscale '{os.path.basename(str(self.upscaleModel))}' "
-                f"{(_perf_counter() - _t_model) * 1000.0:.0f} ms")
-            log("Using Upscaling Model: " + self.upscaleModel)
-        else:
-            self.upscaleTimes = 1  # if no upscaling, it will default to 1
-            self.modelScale = 1
-            
 
-        
-        if extraRestorationModels:
-            for model in extraRestorationModels:
-                _t_model = _perf_counter()
-                extraRestoration = self.setupExtraRestoration(model)
-                if extraRestoration:
-                    if hasattr(extraRestoration, "yuv10_matrix"):
-                        extraRestoration.yuv10_matrix = getattr(self, "yuv10Matrix", "bt709")
-                    log("Using Extra Restoration Model: " + model)
-                    self.extraRestorationModels.append(extraRestoration)
-                    extraRestoration.hotUnload()  # unload model to free up memory for trt enging building
-                    log(f"phase: model load restoration '{os.path.basename(str(model))}' "
-                        f"{(_perf_counter() - _t_model) * 1000.0:.0f} ms")
-        
-
-        if interpolateModel:
-            _t_model = _perf_counter()
-            self.setupInterpolate()
-            log(f"phase: model load interpolation '{os.path.basename(str(self.interpolateModel))}' "
-                f"{(_perf_counter() - _t_model) * 1000.0:.0f} ms")
-            log("Using Interpolation Model: " + self.interpolateModel)
-
-        if upscaleModel and _reload_upscale: # reload after the other models built (unloaded only for that)
-            maybe_hot_reload_upscale(self.upscaleOption, _reload_upscale)
-            log(f"debug: after hotReload option={id(self.upscaleOption)} int8Fit={getattr(self.upscaleOption,'int8Fit','<unset>')}",
-                level=LEVEL_DEBUG)
-
-        for extraRestoration in self.extraRestorationModels:
-            extraRestoration.hotReload()
-
-        # Every engine this job needs is built; the reader/encoder and the first frame are still ahead.
-        self._write_status(0, phase=PHASE_PREPARING)
-
-        if self.modelScale and self.override_upscale_scale:
-            if int(self.modelScale) == int(self.override_upscale_scale):
-                log("Override upscale scale is set to the same value as the model scale, this will not change the output resolution.")
-                self.override_upscale_scale = False
-        
-        log(f"Upscale Times: {self.override_upscale_scale if self.override_upscale_scale else self.upscaleTimes}")
-        log(f"Interpolate Factor: {self.interpolateFactor}")
-        log(f"Total Output Frames: {self.totalOutputFrames}")
-        log("Model Scale: " + str(self.modelScale))
-        log("HDR Mode: " + str(hdr_mode))
-
+        # Reader prefetch overlaps the engine build: every input decision (probe, borders, colour,
+        # bit depth, pipe format) is settled above, so the reader's child ffmpeg can start filling
+        # its 25-frame queue while the model wrappers and engines prepare on this thread. Its
+        # stdout pipe must drain continuously: `start_reader_thread()` starts the queue reader
+        # right away so ffmpeg never blocks on a full pipe. Frame order, PTS and first-frame
+        # content are unchanged - the queue's FIFO is the same one the render loop always read.
         _t_reader = _perf_counter()
         #: Name every published picture by the SOURCE frame's PTS instead of the pipe counter, and rebuild the CFR output
         #: the counter used to get for free (duplicate the previous frame at a PTS gap). ON by default: a compare against
@@ -774,11 +719,6 @@ class Render:
         #: The sidecar handle, opened on the first queued picture and flushed per line: the pane's LIVE tail reads this
         #: file while the render is still writing (see `_note_written_pts`).
         self._names_handle = None
-        #: The SOURCE time of every picture this render WRITES, in output order (duplicates included). Written next to
-        #: the service reports folder (path passed by the frontend; beside the output only without
-        #: one): the export is CFR, so the file's own PTS cannot say which source moment a
-        #: held picture carries, and the compare needs exactly that number to pair the halves
-        #: (`src/ui/video/frame_names.py` reads it).
         self.readBuffer = FFmpegRead(  # input width
             inputFile=inputFile,
             width=self.width,
@@ -801,8 +741,78 @@ class Render:
             ffmpeg_path=ffmpeg_path,
             stamp_pts=self.stamped_frames,
         )
+        self.ffmpegReadThread = self.readBuffer.start_reader_thread()
         log(f"phase: reader open {(_perf_counter() - _t_reader) * 1000.0:.0f} ms")
 
+        # The engine build below is the long silent stretch the pane used to learn from the stdout words
+        # "This may take a while": the slot says it in the phase byte (the log line is untouched).
+        self._write_status(0, phase=PHASE_BUILDING_ENGINE)
+        try:
+            # upscale has to be called first to get the scale of the upscale model
+            _reload_upscale = False
+            if upscaleModel:
+                _t_model = _perf_counter()
+                self.setupUpscale()
+                _reload_upscale = maybe_hot_unload_upscale(
+                    self.upscaleOption, extraRestorationModels, interpolateModel)
+                log(f"phase: model load upscale '{os.path.basename(str(self.upscaleModel))}' "
+                    f"{(_perf_counter() - _t_model) * 1000.0:.0f} ms")
+                log("Using Upscaling Model: " + self.upscaleModel)
+            else:
+                self.upscaleTimes = 1  # if no upscaling, it will default to 1
+                self.modelScale = 1
+            
+
+        
+            if extraRestorationModels:
+                for model in extraRestorationModels:
+                    _t_model = _perf_counter()
+                    extraRestoration = self.setupExtraRestoration(model)
+                    if extraRestoration:
+                        if hasattr(extraRestoration, "yuv10_matrix"):
+                            extraRestoration.yuv10_matrix = getattr(self, "yuv10Matrix", "bt709")
+                        log("Using Extra Restoration Model: " + model)
+                        self.extraRestorationModels.append(extraRestoration)
+                        extraRestoration.hotUnload()  # unload model to free up memory for trt enging building
+                        log(f"phase: model load restoration '{os.path.basename(str(model))}' "
+                            f"{(_perf_counter() - _t_model) * 1000.0:.0f} ms")
+        
+
+            if interpolateModel:
+                _t_model = _perf_counter()
+                self.setupInterpolate()
+                log(f"phase: model load interpolation '{os.path.basename(str(self.interpolateModel))}' "
+                    f"{(_perf_counter() - _t_model) * 1000.0:.0f} ms")
+                log("Using Interpolation Model: " + self.interpolateModel)
+
+            if upscaleModel and _reload_upscale: # reload after the other models built (unloaded only for that)
+                maybe_hot_reload_upscale(self.upscaleOption, _reload_upscale)
+                log(f"debug: after hotReload option={id(self.upscaleOption)} int8Fit={getattr(self.upscaleOption,'int8Fit','<unset>')}",
+                    level=LEVEL_DEBUG)
+
+            for extraRestoration in self.extraRestorationModels:
+                extraRestoration.hotReload()
+
+
+        except BaseException as error:
+            self._abort_early_reader(f"{type(error).__name__}: {error}")
+            raise
+        # Every engine this job needs is built; the writer and the first frame are still ahead.
+        self._write_status(0, phase=PHASE_PREPARING)
+        if self.modelScale and self.override_upscale_scale:
+            if int(self.modelScale) == int(self.override_upscale_scale):
+                log("Override upscale scale is set to the same value as the model scale, this will not change the output resolution.")
+                self.override_upscale_scale = False
+        
+        log(f"Upscale Times: {self.override_upscale_scale if self.override_upscale_scale else self.upscaleTimes}")
+        log(f"Interpolate Factor: {self.interpolateFactor}")
+        log(f"Total Output Frames: {self.totalOutputFrames}")
+        log("Model Scale: " + str(self.modelScale))
+        log("HDR Mode: " + str(hdr_mode))
+
+        # The writer needs `upscaleTimes` from model setup above, so it is constructed here by
+        # default (also when --override_upscale_scale is set): only the reader prefetch overlaps
+        # the engine build.
         from .io.ffmpeg_write import resolve_output_pixel_format
         pixelFormat = resolve_output_pixel_format(
             pixelFormat, self.high_bitdepth, bool(self.interpolateModel))
@@ -1116,12 +1126,8 @@ class Render:
         # Guarded like the render loop: a raising reader or writer leaves the process ALIVE with the pipe wedged - the
         # GUI then polls a live backend at 0 FPS forever (the 2026-11-22 "render that never ends"). The guard exits the
         # process non-zero in the same call and names the thread in its one summary line.
-        self.ffmpegReadThread = Thread(
-            target=guard_render_thread,
-            args=(self.readBuffer.read_frames_into_queue,),
-            kwargs={"path": "FFmpegRead.read_frames_into_queue"},
-            name="reader",
-        )
+        # `ffmpegReadThread` was already started by `readBuffer.start_reader_thread()` before the
+        # engine build so the child's stdout pipe drains during model preparation.
         self.ffmpegWriteThread = Thread(
             target=guard_render_thread,
             args=(self._run_writer,),
@@ -1133,7 +1139,6 @@ class Render:
         )
 
         self.sharedMemoryThread.start()
-        self.ffmpegReadThread.start()
         self.ffmpegWriteThread.start()
         self.renderThread.start()
         log(f"phase: backend init {(_perf_counter() - _t_init) * 1000.0:.0f} ms "
@@ -3299,6 +3304,44 @@ class Render:
                 pass
             self._names_handle = None
 
+    def _abort_early_reader(self, reason: str) -> None:
+        """Tear down the prefetched reader after a failure before the render loop starts.
+
+        The reader thread starts before model/engine setup so its child ffmpeg can decode
+        during that long stretch. If setup raises, the reader's stdout pipe and child must be
+        closed and reaped right here rather than left as an orphan or a daemon thread holding
+        a live ffmpeg. The status slot gets its `Failed` byte before the caller's re-raise.
+        """
+        log(f"phase: failed: {reason}")
+        self._write_status(getattr(self, "_frames_rendered", 0), phase=PHASE_FAILED)
+        try:
+            self._close_early_reader()
+        except Exception as exc:
+            log(f"early reader cleanup: {type(exc).__name__}: {exc}")
+
+    def _close_early_reader(self) -> None:
+        """Close the reader handle, join its daemon thread and reap/kill the child process."""
+        buffer = getattr(self, "readBuffer", None)
+        if buffer is None:
+            return
+        closer = getattr(buffer, "close", None)
+        if callable(closer):
+            closer()
+        thread = getattr(self, "ffmpegReadThread", None) or getattr(buffer, "_reader_thread", None)
+        if thread is not None and thread is not current_thread() and thread.is_alive():
+            thread.join(timeout=5.0)
+        process = getattr(buffer, "readProcess", None)
+        if process is not None:
+            try:
+                if process.poll() is None:
+                    process.kill()
+            except Exception:
+                pass
+            try:
+                process.wait(timeout=5.0)
+            except Exception:
+                pass
+
     def render(self):
         """Run the render loop and settle the status slot truthfully.
 
@@ -3313,6 +3356,7 @@ class Render:
         except BaseException as error:
             log(f"phase: failed: {type(error).__name__}: {error}")
             self._write_status(getattr(self, "_frames_rendered", frames_rendered), phase=PHASE_FAILED)
+            self._close_early_reader()
             raise
 
     def _keep_held_payload(self, frame, payload):
