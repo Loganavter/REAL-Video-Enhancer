@@ -275,18 +275,57 @@ class UpscaleModelWrapper:
         self.set_precision(self.__precision)
         self.__test_model_precision()
 
+    @classmethod
+    def from_fastpath_metadata(cls, metadata, device: torch.device, precision: torch.dtype,
+                               engine=None) -> "UpscaleModelWrapper":
+        """Metadata-backed runtime shell for a verified TensorRT cache hit.
+
+        No weights are loaded: no ``ModelLoader``, no ``torch.load``, no head padding and
+        no scale/precision probe. All model-derived facts come from the schema-1 metadata
+        recorded when the cached engine was built; ``load_model(engine)`` binds the engine
+        through the same inference-helper selection as a full wrapper.
+        """
+        wrapper = cls.__new__(cls)
+        wrapper.__model_path = metadata["model_fingerprint"]["basename"]
+        wrapper.__device = device
+        wrapper.__precision = precision
+        wrapper.__channels = int(metadata["input_channels"])
+        wrapper.__head_pad = int(metadata["headpad"])
+        wrapper.__inference_mode = metadata["inference_mode"]
+        wrapper.__dummy_input_pre_channels = (
+            [3] if metadata["inference_mode"] == "animesr"
+            else ([1, 5] if metadata["inference_mode"] == "tspan" else [1])
+        )
+        wrapper.__arch_name = metadata["arch_name"]
+        wrapper.__param_count = int(metadata["param_count"])
+        wrapper.__supports_half = True
+        wrapper.__scale = int(metadata["model_scale"])
+        wrapper.__model = None
+        wrapper._fastpath_shell = True
+        if engine is not None:
+            wrapper.load_model(engine)
+        return wrapper
+
+    def is_fastpath_shell(self) -> bool:
+        """True when this wrapper is metadata-backed and holds no model weights."""
+        return bool(getattr(self, "_fastpath_shell", False))
+
     def set_precision(self, precision: torch.dtype):
         if precision == torch.float16 and not self.__supports_half:
             log("Model declares supports_half=False (spandrel descriptor); using float32 "
                 "instead of float16 for numerical stability")
             precision = torch.float32
         self.__precision = precision
-        self.__model.to(self.__device, dtype=precision)
+        if self.__model is not None:
+            self.__model.to(self.__device, dtype=precision)
 
     def get_precision(self) -> torch.dtype:
         return self.__precision
 
     def get_model(self):
+        if self.is_fastpath_shell():
+            log("trt cache fastpath: model weights are not loaded in the metadata-backed wrapper")
+            return None
         return self.__model
 
     def get_arch_name(self):
@@ -297,8 +336,18 @@ class UpscaleModelWrapper:
         """
         return self.__arch_name
 
+    def get_inference_mode(self):
+        """The helper family that owns the model's forward (spandrel/animesr/tspan)."""
+        return self.__inference_mode
+
+    def get_input_channels(self) -> int:
+        """Channels of the tensor passed to the inference helper."""
+        return int(self.__channels)
+
     def get_param_count(self) -> int:
         """Parameters in the loaded graph - the level adapter's config-size signal."""
+        if self.is_fastpath_shell():
+            return self.__param_count
         return sum(p.numel() for p in self.__model.parameters())
     
     def get_scale(self):
@@ -360,6 +409,8 @@ class UpscaleModelWrapper:
         return resolve_loaded_scale(declared_scale, probed, self.__model_path, probe_error=probe_error)
 
     def load_state_dict(self, state_dict):
+        if self.is_fastpath_shell():
+            raise RuntimeError("metadata-backed fastpath wrapper has no weights to load")
         self.__model.load_state_dict(state_dict)
 
     def __test_inference(self, test_input:torch.Tensor):
@@ -404,6 +455,8 @@ class UpscaleModelWrapper:
     
     def load_model(self, model=None) -> torch.nn.Module:
         if not model:
+            if self.is_fastpath_shell():
+                raise RuntimeError("metadata-backed fastpath wrapper cannot load model weights")
             from .spandrel import ModelLoader, ImageModelDescriptor, UnsupportedModelError
             try:
                 model = ModelLoader().load_from_file(self.__model_path)
