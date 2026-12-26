@@ -12,6 +12,7 @@ and reused by the preflight cache policy without a GPU.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -31,6 +32,24 @@ PRELU_REWRITE_TAG = "min-relu"
 PRELU_REWRITE_ENV = "RVE_NO_PRELU_REWRITE"
 
 MANIFEST_FILENAME = "trt_engine_manifest.json"
+
+#: Manifest v2 adds ``engine_metadata`` alongside the unchanged ``engines`` map.
+MANIFEST_VERSION = 2
+METADATA_SCHEMA_VERSION = 1
+#: Env flags that alter model-derived transforms (head padding, declared scale probe).
+ENV_FASTPATH_KEYS = ("RVE_NO_HEAD_PAD", "RVE_MODEL_SCALE_PROBE")
+#: Explicit opt-out of full sha256 verification on every cache hit (default: ON).
+#: Set to ``0``/``false``/``no`` only for a deliberate diagnostic A/B; the cheap
+#: size+mtime_ns gate alone cannot detect changed model bytes with untouched mtime.
+FASTPATH_SHA256_ENV = "RVE_TRT_FASTPATH_SHA256"
+_SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
+_METADATA_KEYS = frozenset({
+    "schema_version", "model_fingerprint", "model_scale", "arch_name",
+    "param_count", "precision", "headpad", "inference_mode", "input_channels", "env",
+})
+_FINGERPRINT_KEYS = frozenset({"basename", "size", "mtime_ns", "sha256"})
+_INFERENCE_MODES = frozenset({"spandrel", "animesr", "tspan"})
+_PRECISIONS = frozenset({"fp16", "fp32"})
 
 
 def prelu_rewrite_tag(flavor: str, env: Mapping[str, str] | None = None) -> str:
@@ -379,6 +398,446 @@ def update_manifest(directory: str | os.PathLike, identity: EngineIdentity) -> s
     return write_manifest(directory, entries)
 
 
+# --- manifest v2: pure-stdlib fastpath metadata ---------------------------------------------------
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _read_document(directory: str | os.PathLike) -> dict:
+    """Raw manifest JSON, or ``{}`` on absent/corrupt/non-object input."""
+    try:
+        with open(manifest_path(directory), encoding="utf-8") as handle:
+            document = json.load(handle)
+    except (OSError, ValueError, TypeError):
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def read_manifest_document(directory: str | os.PathLike) -> dict:
+    """Validated v2 document ``{version, engines, engine_metadata}``, or ``{}``.
+
+    Old v1, future versions, corrupt/absent files and documents with missing maps return
+    ``{}`` so the caller fails closed to the full wrapper path without raising.
+    """
+    document = _read_document(directory)
+    version = document.get("version")
+    if not _is_int(version) or version != MANIFEST_VERSION:
+        return {}
+    engines = document.get("engines")
+    metadata = document.get("engine_metadata")
+    if not isinstance(engines, dict) or not isinstance(metadata, dict):
+        return {}
+    return {
+        "version": MANIFEST_VERSION,
+        "engines": {
+            str(name): dict(entry)
+            for name, entry in engines.items()
+            if isinstance(entry, dict)
+        },
+        "engine_metadata": {
+            str(name): dict(entry)
+            for name, entry in metadata.items()
+            if isinstance(entry, dict)
+        },
+    }
+
+
+def read_engine_metadata(directory: str | os.PathLike, filename: str) -> dict | None:
+    """One validated v2 metadata entry by engine filename, or None."""
+    document = read_manifest_document(directory)
+    if not document:
+        return None
+    return document["engine_metadata"].get(str(filename))
+
+
+def _atomic_write_document(directory: str | os.PathLike, document: dict) -> str:
+    path = manifest_path(directory)
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        temporary = f"{path}.tmp"
+        with open(temporary, "w", encoding="utf-8") as handle:
+            json.dump(document, handle, indent=1, sort_keys=True)
+        os.replace(temporary, path)
+    except OSError:
+        pass
+    return path
+
+
+def write_manifest_v2(
+    directory: str | os.PathLike,
+    engines: Mapping[str, Mapping],
+    metadata: Mapping[str, Mapping] | None = None,
+) -> str:
+    """Atomically write a v2 manifest; ``engines`` and ``metadata`` are copied."""
+    return _atomic_write_document(directory, {
+        "version": MANIFEST_VERSION,
+        "engines": {str(name): dict(entry) for name, entry in dict(engines).items()},
+        "engine_metadata": {
+            str(name): (dict(entry) if isinstance(entry, Mapping) else entry)
+            for name, entry in dict(metadata or {}).items()
+        },
+    })
+
+
+def update_engine_metadata(
+    directory: str | os.PathLike, filename: str, metadata: Mapping
+) -> str:
+    """Record one engine's metadata, preserving every sibling entry and metadata/flavor.
+
+    Reads the raw document so a v1 manifest is upgraded in place without dropping its
+    engine entries, and never downgrades another flavor's or kind's metadata.
+    """
+    raw = _read_document(directory)
+    engines = read_manifest(directory)
+    siblings = raw.get("engine_metadata")
+    metadata_map = {
+        str(name): dict(entry)
+        for name, entry in siblings.items()
+        if isinstance(entry, dict)
+    } if isinstance(siblings, dict) else {}
+    metadata_map[str(filename)] = dict(metadata)
+    return write_manifest_v2(directory, engines, metadata_map)
+
+
+def record_built_engine(
+    directory: str | os.PathLike, identity: EngineIdentity, metadata: Mapping | None = None,
+) -> str:
+    """Atomically record a freshly built engine identity and optional schema-1 metadata.
+
+    Preserves every sibling engine entry, metadata entry and flavor/kind; never downgrades
+    a v2 manifest to v1 and never writes metadata for an engine that was not built here.
+    """
+    raw = _read_document(directory)
+    engines = read_manifest(directory)
+    engines[identity.filename()] = identity.to_dict()
+    siblings = raw.get("engine_metadata")
+    metadata_map = {
+        str(name): (dict(entry) if isinstance(entry, dict) else entry)
+        for name, entry in siblings.items()
+    } if isinstance(siblings, dict) else {}
+    if metadata is not None:
+        metadata_map[identity.filename()] = dict(metadata)
+    return write_manifest_v2(directory, engines, metadata_map)
+
+
+def fastpath_env(env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The env flags that change model-derived transforms, in normalized string form."""
+    environ = os.environ if env is None else env
+    return {key: str(environ.get(key, "0")) for key in ENV_FASTPATH_KEYS}
+
+
+def fastpath_sha256_on_hit(env: Mapping[str, str] | None = None) -> bool:
+    """Whether every fastpath hit computes and checks the model's full sha256.
+
+    Default is True: size+mtime_ns is the cheap first gate, and the full sha256 is then
+    verified on every hit so changed model bytes with untouched size/mtime_ns can never
+    reuse a stale engine. ``RVE_TRT_FASTPATH_SHA256=0`` (or ``false``/``no``) is an
+    explicit opt-out for diagnostics only.
+    """
+    environ = os.environ if env is None else env
+    return str(environ.get(FASTPATH_SHA256_ENV, "1")).lower() not in ("0", "false", "no")
+
+
+def sha256_file(path: str | os.PathLike) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def model_fingerprint(model_path: str | os.PathLike, *, verify_sha256: bool = True) -> dict:
+    """``{basename, size, mtime_ns, sha256}`` of the model file (sha256 optional)."""
+    path = os.fspath(model_path)
+    stat = os.stat(path)
+    return {
+        "basename": os.path.basename(path),
+        "size": int(stat.st_size),
+        "mtime_ns": int(stat.st_mtime_ns),
+        "sha256": sha256_file(path) if verify_sha256 else "",
+    }
+
+
+def verify_model_fingerprint(
+    recorded: Mapping, model_path: str | os.PathLike, *,
+    sha256_on_hit: bool | None = None, env: Mapping[str, str] | None = None,
+) -> tuple[bool, str]:
+    """Verify a recorded fingerprint against the current model file.
+
+    Size+mtime_ns+basename is the cheap first check; sha256 is always required in the record
+    and verified on every hit by default (unless ``sha256_on_hit`` is False or
+    ``RVE_TRT_FASTPATH_SHA256=0``). Returns ``(ok, reason)`` with a concise fail-closed
+    reason.
+    """
+    try:
+        if set(recorded) != _FINGERPRINT_KEYS:
+            return False, "incomplete or invalid model fingerprint"
+        if not isinstance(recorded["basename"], str) or not recorded["basename"]:
+            return False, "invalid model fingerprint basename"
+        if not _is_int(recorded["size"]) or recorded["size"] < 0:
+            return False, "invalid model fingerprint size"
+        if not _is_int(recorded["mtime_ns"]) or recorded["mtime_ns"] < 0:
+            return False, "invalid model fingerprint mtime_ns"
+        if not isinstance(recorded["sha256"], str) or not _SHA256_HEX.match(recorded["sha256"]):
+            return False, "invalid model fingerprint sha256"
+        current = model_fingerprint(model_path, verify_sha256=False)
+        if (recorded["basename"] != current["basename"]
+                or recorded["size"] != current["size"]
+                or recorded["mtime_ns"] != current["mtime_ns"]):
+            return False, "model fingerprint size/mtime/basename changed"
+        if sha256_on_hit is None:
+            sha256_on_hit = fastpath_sha256_on_hit(env)
+        if sha256_on_hit:
+            actual = sha256_file(model_path)
+            if actual != recorded["sha256"]:
+                return False, "model fingerprint sha256 changed"
+        return True, ""
+    except (OSError, ValueError, TypeError) as error:
+        return False, f"model fingerprint unavailable: {type(error).__name__}"
+
+
+def build_engine_metadata(
+    model_path: str | os.PathLike, *,
+    model_scale: int, arch_name: str, param_count: int, precision: str,
+    headpad: int, inference_mode: str, input_channels: int,
+    env: Mapping[str, str] | None = None,
+) -> dict:
+    """Construct a schema-1 metadata entry from a real build's model facts."""
+    entry = {
+        "schema_version": METADATA_SCHEMA_VERSION,
+        "model_fingerprint": model_fingerprint(model_path),
+        "model_scale": int(model_scale),
+        "arch_name": str(arch_name or ""),
+        "param_count": int(param_count),
+        "precision": str(precision),
+        "headpad": int(headpad),
+        "inference_mode": str(inference_mode),
+        "input_channels": int(input_channels),
+        "env": fastpath_env(env),
+    }
+    _validate_metadata_entry(entry)
+    return entry
+
+
+def _validate_metadata_entry(entry) -> tuple[dict | None, str]:
+    """Validate a schema-1 entry; returns ``(normalized_copy, "")`` or ``(None, reason)``."""
+    if not isinstance(entry, dict):
+        return None, "metadata entry is not an object"
+    if set(entry) != _METADATA_KEYS:
+        missing = sorted(_METADATA_KEYS - set(entry))
+        extra = sorted(set(entry) - _METADATA_KEYS)
+        return None, f"metadata fields invalid (missing={missing}, extra={extra})"
+    version = entry["schema_version"]
+    if not _is_int(version) or version < 1:
+        return None, f"invalid metadata schema_version {version!r}"
+    if version > METADATA_SCHEMA_VERSION:
+        return None, f"future metadata schema_version {version}"
+    fp = entry["model_fingerprint"]
+    if not isinstance(fp, dict) or set(fp) != _FINGERPRINT_KEYS:
+        return None, "incomplete model_fingerprint"
+    if not isinstance(fp["basename"], str) or not fp["basename"]:
+        return None, "invalid model_fingerprint basename"
+    if not _is_int(fp["size"]) or fp["size"] < 0:
+        return None, "invalid model_fingerprint size"
+    if not _is_int(fp["mtime_ns"]) or fp["mtime_ns"] < 0:
+        return None, "invalid model_fingerprint mtime_ns"
+    if not isinstance(fp["sha256"], str) or not _SHA256_HEX.match(fp["sha256"]):
+        return None, "invalid model_fingerprint sha256"
+    for key, minimum in (("model_scale", 1), ("param_count", 0),
+                         ("headpad", 0), ("input_channels", 1)):
+        value = entry[key]
+        if not _is_int(value) or value < minimum:
+            return None, f"invalid {key} {value!r}"
+    if not isinstance(entry["arch_name"], str):
+        return None, "invalid arch_name"
+    if entry["precision"] not in _PRECISIONS:
+        return None, f"invalid precision {entry['precision']!r}"
+    if entry["inference_mode"] not in _INFERENCE_MODES:
+        return None, f"invalid inference_mode {entry['inference_mode']!r}"
+    env = entry["env"]
+    if not isinstance(env, dict) or set(env) != set(ENV_FASTPATH_KEYS):
+        return None, "incomplete env flags"
+    if any(not isinstance(env[key], str) for key in ENV_FASTPATH_KEYS):
+        return None, "invalid env flags"
+    return {
+        "schema_version": METADATA_SCHEMA_VERSION,
+        "model_fingerprint": dict(fp),
+        "model_scale": int(entry["model_scale"]),
+        "arch_name": entry["arch_name"],
+        "param_count": int(entry["param_count"]),
+        "precision": entry["precision"],
+        "headpad": int(entry["headpad"]),
+        "inference_mode": entry["inference_mode"],
+        "input_channels": int(entry["input_channels"]),
+        "env": {key: env[key] for key in ENV_FASTPATH_KEYS},
+    }, ""
+
+
+def select_fastpath_metadata(
+    directory: str | os.PathLike, model_path: str | os.PathLike, *,
+    env: Mapping[str, str] | None = None, sha256_on_hit: bool | None = None,
+    log: Callable[[str], object] | None = None,
+) -> tuple[dict | None, str]:
+    """Resolve model metadata BEFORE wrapper/identity construction.
+
+    Matches v2 ``engine_metadata`` entries by model basename + size/mtime_ns fingerprint (the
+    engine filename itself depends on scale/headpad geometry, so a filename-keyed lookup is
+    circular). Requires every matching entry to be valid, current, env-compatible and to
+    agree on all model-derived fields. Returns ``(metadata, "")`` or ``(None, reason)``.
+    """
+    emit = log or (lambda message: None)
+    try:
+        with open(manifest_path(directory), encoding="utf-8") as handle:
+            raw = json.load(handle)
+    except FileNotFoundError:
+        reason = "manifest absent"
+        raw = None
+    except (OSError, ValueError, TypeError):
+        reason = "manifest corrupt"
+        raw = None
+    else:
+        if not isinstance(raw, dict):
+            reason = "manifest corrupt"
+        else:
+            version = raw.get("version")
+            if not _is_int(version) or version != MANIFEST_VERSION:
+                reason = f"manifest version {version!r} (expected {MANIFEST_VERSION})"
+            elif not isinstance(raw.get("engines"), dict) or not isinstance(raw.get("engine_metadata"), dict):
+                reason = "manifest missing engines or engine_metadata"
+            else:
+                reason = ""
+    document = read_manifest_document(directory)
+    if not document:
+        emit(f"trt cache fastpath: {reason}; using full model load")
+        return None, reason
+
+    try:
+        cheap = model_fingerprint(model_path, verify_sha256=False)
+    except OSError as error:
+        reason = f"model fingerprint unavailable: {error}"
+        emit(f"trt cache fastpath: {reason}; using full model load")
+        return None, reason
+
+    current_env = fastpath_env(env)
+    found: list[dict] = []
+    for name, entry in document["engine_metadata"].items():
+        fp = entry.get("model_fingerprint") if isinstance(entry, dict) else None
+        if not isinstance(fp, dict):
+            continue
+        if fp.get("basename") != cheap["basename"]:
+            continue
+        if fp.get("size") != cheap["size"] or fp.get("mtime_ns") != cheap["mtime_ns"]:
+            continue
+        valid, why = _validate_metadata_entry(entry)
+        if valid is None:
+            reason = f"invalid engine metadata for {name}: {why}"
+            emit(f"trt cache fastpath: {reason}; using full model load")
+            return None, reason
+        ok, why = verify_model_fingerprint(
+            valid["model_fingerprint"], model_path, sha256_on_hit=sha256_on_hit, env=env,
+        )
+        if not ok:
+            reason = f"model fingerprint mismatch for {name}: {why}"
+            emit(f"trt cache fastpath: {reason}; using full model load")
+            return None, reason
+        if valid["env"] != current_env:
+            reason = f"fastpath env flags changed for {name}"
+            emit(f"trt cache fastpath: {reason}; using full model load")
+            return None, reason
+        found.append(valid)
+
+    if not found:
+        reason = "no verified engine metadata for model"
+        emit(f"trt cache fastpath: {reason}; using full model load")
+        return None, reason
+    canonical = found[0]
+    if any(entry != canonical for entry in found[1:]):
+        reason = "ambiguous engine metadata: matching entries disagree"
+        emit(f"trt cache fastpath: {reason}; using full model load")
+        return None, reason
+    return canonical, ""
+
+
+def validate_fastpath_engine(
+    directory: str | os.PathLike, metadata: Mapping, identity: EngineIdentity,
+    model_path: str | os.PathLike, *,
+    env: Mapping[str, str] | None = None, sha256_on_hit: bool | None = None,
+    log: Callable[[str], object] | None = None,
+) -> tuple[bool, str]:
+    """Validate the exact cached engine entry/file against verified metadata."""
+    emit = log or (lambda message: None)
+    valid, why = _validate_metadata_entry(metadata)
+    if valid is None:
+        reason = f"invalid metadata: {why}"
+        emit(f"trt cache fastpath: {reason}; using full model load")
+        return False, reason
+    ok, why = verify_model_fingerprint(
+        valid["model_fingerprint"], model_path,
+        sha256_on_hit=sha256_on_hit, env=env,
+    )
+    if not ok:
+        reason = f"model fingerprint mismatch: {why}"
+        emit(f"trt cache fastpath: {reason}; using full model load")
+        return False, reason
+    if valid["env"] != fastpath_env(env):
+        reason = "fastpath env flags changed"
+        emit(f"trt cache fastpath: {reason}; using full model load")
+        return False, reason
+    document = read_manifest_document(directory)
+    filename = identity.filename()
+    entry = document["engines"].get(filename) if document else None
+    if entry is None:
+        reason = f"engine entry {filename} missing from manifest"
+        emit(f"trt cache fastpath: {reason}; using full model load")
+        return False, reason
+    if entry != identity.to_dict():
+        reason = f"engine identity mismatch for {filename}"
+        emit(f"trt cache fastpath: {reason}; using full model load")
+        return False, reason
+    if (valid["model_fingerprint"]["basename"] != identity.model
+            or valid["precision"] != identity.precision
+            or valid["headpad"] != identity.headpad
+            or (identity.scale not in (None, "") and int(identity.scale) != valid["model_scale"])):
+        reason = f"engine identity disagrees with metadata for {filename}"
+        emit(f"trt cache fastpath: {reason}; using full model load")
+        return False, reason
+    path = engine_file_path(directory, identity)
+    if not os.path.isfile(path):
+        reason = f"engine file {filename} missing"
+        emit(f"trt cache fastpath: {reason}; using full model load")
+        return False, reason
+    return True, ""
+
+
+def engine_metadata_fingerprint_ok(
+    directory: str | os.PathLike, filename: str, model_path: str | os.PathLike, *,
+    env: Mapping[str, str] | None = None, sha256_on_hit: bool | None = None,
+    log: Callable[[str], object] | None = None,
+) -> bool:
+    """False when an existing engine's recorded metadata belongs to a different model.
+
+    Entries without metadata (legacy/manifest v1) keep the historical filename-based
+    behavior; entries with metadata fail closed to a rebuild on any mismatch.
+    """
+    emit = log or (lambda message: None)
+    metadata = read_engine_metadata(directory, filename)
+    if metadata is None:
+        return True
+    valid, why = _validate_metadata_entry(metadata)
+    if valid is None:
+        emit(f"trt engine metadata for {filename} invalid: {why}; rebuilding")
+        return False
+    if valid["env"] != fastpath_env(env):
+        emit(f"trt engine metadata for {filename}: env flags changed; rebuilding")
+        return False
+    ok, why = verify_model_fingerprint(
+        valid["model_fingerprint"], model_path, sha256_on_hit=sha256_on_hit, env=env,
+    )
+    if not ok:
+        emit(f"trt engine metadata for {filename}: {why}; rebuilding")
+    return ok
+
+
 __all__ = [
     "FLAVORS",
     "FLAVOR_RTX",
@@ -387,18 +846,36 @@ __all__ = [
     "KIND_RAW",
     "KIND_TORCHSCRIPT",
     "MANIFEST_FILENAME",
+    "MANIFEST_VERSION",
+    "METADATA_SCHEMA_VERSION",
+    "ENV_FASTPATH_KEYS",
+    "FASTPATH_SHA256_ENV",
     "EngineIdentity",
+    "build_engine_metadata",
     "cached_engine_flavors",
     "cleanup_stale_engines",
     "engine_appendix",
     "engine_file_path",
+    "engine_metadata_fingerprint_ok",
+    "fastpath_env",
+    "fastpath_sha256_on_hit",
     "has_cached_engine",
     "manifest_path",
+    "model_fingerprint",
     "parse_engine_flavor",
     "parse_engine_kind",
     "parse_engine_tensorrt_version",
     "parse_engine_torch_tensorrt_version",
+    "read_engine_metadata",
     "read_manifest",
+    "read_manifest_document",
+    "record_built_engine",
+    "select_fastpath_metadata",
+    "sha256_file",
+    "update_engine_metadata",
     "update_manifest",
+    "validate_fastpath_engine",
+    "verify_model_fingerprint",
     "write_manifest",
+    "write_manifest_v2",
 ]

@@ -135,12 +135,17 @@ class UpscalePytorch:
         preflight_frames: int | None = None,
         trt_flavor: str | None = None,
         profile_path: str | None = None,
+        allow_fastpath_shell: bool | None = None,
+        int8_fit: str | None = None,
 
     ):
         self.torchUtils = TorchUtils(width=width, height=height,hdr_mode=hdr_mode,device_type=device,
                                      high_bitdepth=high_bitdepth)  
         device = self.torchUtils.handle_device(device, gpu_id=gpu_id)
         self.dtype = self.torchUtils.handle_precision(precision)
+        self._fastpath_requested = allow_fastpath_shell
+        if int8_fit is not None:
+            self.int8Fit = int8_fit
         # the tile path's halo; the experiment that decides whether 18 is enough needs to vary
         # it without a rebuild flag, so an env override is honoured (RVE_TILE_HALO)
         self.tile_pad = int(os.environ.get("RVE_TILE_HALO", tile_pad) or tile_pad)
@@ -222,6 +227,32 @@ class UpscalePytorch:
         self.convertStream = self.torchUtils.init_stream(gpu_id=gpu_id)
         self._load()
 
+    def _fastpath_allowed(self) -> bool:
+        """Whether this job can never need weights and may use the metadata-backed shell."""
+        if self.backend != "tensorrt":
+            return False
+        if os.environ.get("RVE_RAW_TRT", "0") == "1":
+            return False
+        if str(os.environ.get("RVE_TRT_FASTPATH", "1")).lower() in ("0", "false", "no"):
+            return False
+        forced = str(getattr(self, "int8Fit", "fp16") or "fp16").lower()
+        if forced in ("int8", "auto"):
+            return False
+        if self._fastpath_requested is False:
+            return False
+        return True
+
+    def _drop_fastpath_shell(self, reason: str, dtype) -> None:
+        """Re-acquire the full model wrapper before a build or rebuild needs weights."""
+        self.upscale_model_wrapper = UpscaleModelWrapper(
+            model_path=self.modelPath,
+            device=self.device,
+            precision=dtype,
+        )
+        self.dtype = self.upscale_model_wrapper.get_precision()
+        self.scale = self.upscale_model_wrapper.get_scale()
+        log(f"trt cache fastpath: {reason}; loaded full model")
+
     @torch.inference_mode()
     def _load(self):
 
@@ -239,13 +270,41 @@ class UpscalePytorch:
             self.trt_static_shape = True
 
         
+        cache_dir = os.path.dirname(self.modelPath)
+        _requested_dtype = self.dtype
+        _shell_allowed = self._fastpath_allowed()
+
         _t_model_wrapper = time.perf_counter()
         with self.torchUtils.run_stream(self.prepareStream):
-            self.upscale_model_wrapper = UpscaleModelWrapper(
-                model_path=self.modelPath,
-                device=self.device,
-                precision=self.dtype
-            )
+            shell_metadata = None
+            if _shell_allowed:
+                from . import trt_engine_cache as _cache_module
+                _select_metadata = getattr(_cache_module, "select_fastpath_metadata", None)
+                if _select_metadata is not None:
+                    try:
+                        _selected = _select_metadata(cache_dir, self.modelPath, log=log)
+                        if isinstance(_selected, tuple) and len(_selected) == 2 \
+                                and isinstance(_selected[0], dict):
+                            shell_metadata, _reason = _selected
+                    except Exception as error:  # noqa: BLE001 - a bad metadata lookup must fail closed
+                        log(f"trt cache fastpath: metadata lookup failed: {error}; using full model load")
+            if shell_metadata is not None:
+                self.upscale_model_wrapper = UpscaleModelWrapper.from_fastpath_metadata(
+                    shell_metadata,
+                    device=self.device,
+                    precision=(torch.float16 if shell_metadata["precision"] == "fp16"
+                               else torch.float32),
+                )
+                log(f"trt cache fastpath: metadata-backed wrapper for "
+                    f"{shell_metadata['model_fingerprint']['basename']} "
+                    f"(arch={shell_metadata['arch_name']}, scale={shell_metadata['model_scale']}x, "
+                    f"params={shell_metadata['param_count']})")
+            else:
+                self.upscale_model_wrapper = UpscaleModelWrapper(
+                    model_path=self.modelPath,
+                    device=self.device,
+                    precision=_requested_dtype
+                )
             # A model whose descriptor declares supports_half=False (e.g. NAFNet) falls back
             # to float32 inside the wrapper; the engine build and input identity must follow
             # the resolved precision, not the originally requested dtype.
@@ -350,6 +409,7 @@ class UpscalePytorch:
                     generation_for_capability,
                     resolve_preflight,
                 )
+                from . import trt_engine_cache as _cache_module
                 from .trt_engine_cache import (
                     KIND_RAW,
                     KIND_TORCHSCRIPT,
@@ -358,6 +418,8 @@ class UpscalePytorch:
                     prelu_rewrite_tag,
                     update_manifest,
                 )
+                _build_engine_metadata = getattr(_cache_module, "build_engine_metadata", None)
+                _record_built_engine = getattr(_cache_module, "record_built_engine", None)
                 from .trt_flavor import (
                     FLAVOR_AUTO,
                     FLAVORS,
@@ -548,7 +610,48 @@ class UpscalePytorch:
                 log(f"phase: trt preflight {(time.perf_counter() - _t_trt_preflight) * 1000.0:.0f} ms")
 
                 _t_engine_load = time.perf_counter()
+                chosen_identity = identities.get(self.trt_engine_name)
+                if shell_metadata is not None and chosen_identity is not None:
+                    _validate_fastpath = getattr(_cache_module, "validate_fastpath_engine", None)
+                    if _validate_fastpath is not None:
+                        _ok, _reason = _validate_fastpath(
+                            cache_dir, shell_metadata, chosen_identity, self.modelPath, log=log,
+                        )
+                        if not _ok:
+                            self._drop_fastpath_shell(_reason, _requested_dtype)
+                            shell_metadata = None
+
+                def _shell_active():
+                    return bool(getattr(self.upscale_model_wrapper, "is_fastpath_shell", lambda: False)())
+
+                def _record_built(engine_name):
+                    identity = identities.get(engine_name)
+                    if identity is None:
+                        return
+                    entry = None
+                    if _build_engine_metadata is not None:
+                        wrapper = self.upscale_model_wrapper
+                        try:
+                            entry = _build_engine_metadata(
+                                self.modelPath,
+                                model_scale=int(self.scale or wrapper.get_scale()),
+                                arch_name=wrapper.get_arch_name() or "",
+                                param_count=int(wrapper.get_param_count() or 0),
+                                precision=("fp16" if self.dtype == torch.float16 else "fp32"),
+                                headpad=int(wrapper.get_head_pad() or 0),
+                                inference_mode=wrapper.get_inference_mode() or "spandrel",
+                                input_channels=int(wrapper.get_input_channels()),
+                            )
+                        except Exception as error:  # noqa: BLE001 - metadata must never break a build
+                            log(f"trt engine metadata not recorded for {engine_name}: {error}")
+                    else:
+                        update_manifest(cache_dir, identity)
+                        return
+                    _record_built_engine(cache_dir, identity, entry)
+
                 def _build_and_save(engine_name, kind, shapes):
+                    if _shell_active():
+                        self._drop_fastpath_shell("engine build requires model weights", _requested_dtype)
                     trt_engine = trtHandler.build_engine(
                         self.upscale_model_wrapper.get_model(),
                         self.dtype,
@@ -567,10 +670,17 @@ class UpscalePytorch:
                         example_inputs=self.tensorrt_example_inputs,
                         kind=kind,
                     )
-                    identity = identities.get(engine_name)
-                    if identity is not None:
-                        update_manifest(os.path.dirname(self.modelPath), identity)
+                    _record_built(engine_name)
                     return trt_engine
+
+                _fingerprint_ok = getattr(_cache_module, "engine_metadata_fingerprint_ok", None)
+                def _stale_by_fingerprint(engine_name):
+                    if _fingerprint_ok is None:
+                        return False
+                    filename = getattr(identities.get(engine_name), "filename", None)
+                    if filename is None:
+                        return False
+                    return not _fingerprint_ok(cache_dir, filename(), self.modelPath, log=log)
 
                 chosen_dynamic_shapes = None
                 if not self.trt_static_shape:
@@ -584,7 +694,8 @@ class UpscalePytorch:
                     dim_width = _width * modulo
                     chosen_dynamic_shapes = {"x": {2: dim_height, 3: dim_width}}
                 rebuild_shapes = chosen_dynamic_shapes
-                if not trtHandler.check_engine_exists(self.trt_engine_name, kind=engine_kind):
+                if (_stale_by_fingerprint(self.trt_engine_name)
+                        or not trtHandler.check_engine_exists(self.trt_engine_name, kind=engine_kind)):
                     try:
                         _build_and_save(self.trt_engine_name, engine_kind, chosen_dynamic_shapes)
                     except Exception as e:
@@ -593,7 +704,8 @@ class UpscalePytorch:
                             self.trt_engine_name = self.trt_engine_static_name
                             self._engine_kind = static_kind
                             engine_kind = static_kind
-                            if not trtHandler.check_engine_exists(self.trt_engine_static_name, kind=static_kind):
+                            if (_stale_by_fingerprint(self.trt_engine_static_name)
+                                    or not trtHandler.check_engine_exists(self.trt_engine_static_name, kind=static_kind)):
                                 try:
                                     _build_and_save(self.trt_engine_static_name, static_kind, None)
                                 except Exception as static_error:
@@ -610,6 +722,8 @@ class UpscalePytorch:
                     rebuild_shapes = None
 
                 def _rebuild_current():
+                    if _shell_active():
+                        self._drop_fastpath_shell("cached engine rebuild required", _requested_dtype)
                     _build_and_save(chosen_name, chosen_kind, rebuild_shapes)
 
                 model = load_or_rebuild(

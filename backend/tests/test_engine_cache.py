@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import json
 import os
 import sys
 import types
@@ -678,3 +679,312 @@ def test_raw_build_plan_handles_trt11_missing_legacy_flags(runtime, tmp_path, mo
     raw_mod.build_plan(str(onnx), str(plan), fp16=True, tiling="full", optimization_level=5)
     assert legacy_calls.flags == 1
     assert legacy_calls.set_flag == [1]
+
+
+# --- manifest v2 fastpath metadata (additive; existing assertions above are contract) --------------
+def _model_file(directory: Path, name: str = "2x_Custom_Anime.pth",
+                content: bytes = b"fake-model-weights") -> Path:
+    path = directory / name
+    path.write_bytes(content)
+    return path
+
+
+def _metadata(cache, model: Path, **overrides):
+    fields = dict(
+        model_scale=2, arch_name="RealESRGANer", param_count=1234,
+        precision="fp16", headpad=8, inference_mode="spandrel", input_channels=3,
+    )
+    fields.update(overrides)
+    return cache.build_engine_metadata(model, **fields)
+
+
+def _v2_cache(cache, tmp_path: Path, model: Path, identities: dict, metadata: dict,
+              *, create_engine_files: bool = True):
+    cache.write_manifest_v2(tmp_path, identities, metadata)
+    if create_engine_files:
+        for name in identities:
+            path = tmp_path / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fake-engine")
+    return cache.manifest_path(tmp_path)
+
+
+def test_manifest_v2_round_trip_and_legacy_signatures_unchanged(tmp_path):
+    model = _model_file(tmp_path)
+    identity = _identity(headpad=8)
+    meta = _metadata(cache, model)
+    _v2_cache(cache, tmp_path, model, {identity.filename(): identity.to_dict()},
+              {identity.filename(): meta})
+
+    document = cache.read_manifest_document(tmp_path)
+    assert document["version"] == cache.MANIFEST_VERSION == 2
+    assert document["engines"][identity.filename()] == identity.to_dict()
+    assert document["engine_metadata"][identity.filename()] == meta
+    assert cache.read_manifest(tmp_path) == {identity.filename(): identity.to_dict()}
+    assert cache.read_engine_metadata(tmp_path, identity.filename()) == meta
+    assert cache.read_engine_metadata(tmp_path, "missing.engine") is None
+
+    # Legacy write_manifest/update_manifest still produce a v1 document with no metadata.
+    other = _identity(flavor="rtx")
+    cache.update_manifest(tmp_path, other)
+    raw = json.loads((tmp_path / cache.MANIFEST_FILENAME).read_text(encoding="utf-8"))
+    assert raw["version"] == 1
+    assert set(raw) == {"version", "engines"}
+    assert set(cache.read_manifest(tmp_path)) == {identity.filename(), other.filename()}
+    assert cache.read_manifest_document(tmp_path) == {}
+
+
+def test_manifest_v2_rejects_old_absent_corrupt_and_future_versions(tmp_path):
+    model = _model_file(tmp_path)
+    identity = _identity()
+    meta = _metadata(cache, model)
+    logs = []
+
+    assert cache.select_fastpath_metadata(tmp_path, model, log=logs.append)[0] is None
+    assert "manifest absent" in logs[-1]
+
+    (tmp_path / cache.MANIFEST_FILENAME).write_text("{broken", encoding="utf-8")
+    assert cache.read_manifest_document(tmp_path) == {}
+    assert cache.select_fastpath_metadata(tmp_path, model, log=logs.append)[0] is None
+    assert "manifest corrupt" in logs[-1]
+
+    for version in (1, 3, None, "2", True):
+        payload = {"version": version,
+                   "engines": {identity.filename(): identity.to_dict()},
+                   "engine_metadata": {identity.filename(): meta}}
+        (tmp_path / cache.MANIFEST_FILENAME).write_text(json.dumps(payload), encoding="utf-8")
+        assert cache.read_manifest_document(tmp_path) == {}
+        assert cache.select_fastpath_metadata(tmp_path, model, log=logs.append)[0] is None
+        assert "manifest version" in logs[-1]
+
+    for broken in ({"version": 2, "engines": {}},
+                   {"version": 2, "engine_metadata": {}},
+                   {"version": 2, "engines": [], "engine_metadata": {}}):
+        (tmp_path / cache.MANIFEST_FILENAME).write_text(json.dumps(broken), encoding="utf-8")
+        assert cache.read_manifest_document(tmp_path) == {}
+        assert cache.select_fastpath_metadata(tmp_path, model, log=logs.append)[0] is None
+
+
+def test_fastpath_metadata_rejects_future_or_partial_or_invalid_entry_fields(tmp_path):
+    model = _model_file(tmp_path)
+    identity = _identity()
+    good = _metadata(cache, model)
+    logs = []
+
+    def _try(entry):
+        _v2_cache(cache, tmp_path, model, {identity.filename(): identity.to_dict()},
+                  {identity.filename(): entry})
+        result, reason = cache.select_fastpath_metadata(tmp_path, model, log=logs.append)
+        assert result is None and reason, entry
+        assert "trt cache fastpath:" in logs[-1]
+
+    for field, bad in (("schema_version", 2), ("schema_version", 0), ("schema_version", "1"),
+                       ("precision", "int8"), ("inference_mode", "other"),
+                       ("model_scale", 0), ("headpad", -1), ("input_channels", 0),
+                       ("param_count", -5), ("arch_name", 7), ("model_fingerprint", None),
+                       ("env", {})):
+        entry = dict(good)
+        entry[field] = bad
+        _try(entry)
+    partial = dict(good)
+    del partial["model_scale"]
+    _try(partial)
+    fp = dict(good["model_fingerprint"])
+    fp["sha256"] = "short"
+    entry = dict(good, model_fingerprint=fp)
+    _try(entry)
+
+
+def test_fastpath_metadata_fingerprint_and_env_mismatch(tmp_path):
+    model = _model_file(tmp_path)
+    identity = _identity()
+    good = _metadata(cache, model)
+    logs = []
+
+    _v2_cache(cache, tmp_path, model, {identity.filename(): identity.to_dict()},
+              {identity.filename(): good})
+    assert cache.select_fastpath_metadata(tmp_path, model, log=logs.append) == (good, "")
+
+    # Same size, changed bytes, untouched mtime: default sha256-on-hit rejects it,
+    # while an explicit opt-out (diagnostic only) falls back to the cheap gate.
+    same_len = b"fake-model-weightZ"
+    assert len(same_len) == len(b"fake-model-weights")
+    stat = model.stat()
+    model.write_bytes(same_len)
+    os.utime(model, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    result, reason = cache.select_fastpath_metadata(tmp_path, model, log=logs.append)
+    assert result is None and "sha256" in reason
+    assert cache.select_fastpath_metadata(
+        tmp_path, model, sha256_on_hit=False, log=logs.append)[0] == good
+    assert cache.fastpath_sha256_on_hit() is True
+    assert cache.fastpath_sha256_on_hit({cache.FASTPATH_SHA256_ENV: "0"}) is False
+
+    # Size/mtime change fails the cheap check unconditionally.
+    model.write_bytes(b"fake-model-weights-extra")
+    result, reason = cache.select_fastpath_metadata(tmp_path, model, log=logs.append)
+    assert result is None and reason
+
+    # Restore exact bytes and mtime, then verify env flags are compared.
+    model.write_bytes(b"fake-model-weights")
+    os.utime(model, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    result, reason = cache.select_fastpath_metadata(
+        tmp_path, model, env={"RVE_NO_HEAD_PAD": "1"}, log=logs.append)
+    assert result is None and "env flags" in reason
+    assert cache.select_fastpath_metadata(
+        tmp_path, model, sha256_on_hit=True, log=logs.append) == (good, "")
+
+
+def test_fastpath_metadata_requires_agreement_and_rejects_ambiguity(tmp_path):
+    model = _model_file(tmp_path)
+    a = _identity()
+    b = _identity(flavor="rtx")
+    meta = _metadata(cache, model)
+    disagree = dict(meta, model_scale=4)
+    _v2_cache(cache, tmp_path, model,
+              {a.filename(): a.to_dict(), b.filename(): b.to_dict()},
+              {a.filename(): meta, b.filename(): meta})
+    assert cache.select_fastpath_metadata(tmp_path, model) == (meta, "")
+    _v2_cache(cache, tmp_path, model,
+              {a.filename(): a.to_dict(), b.filename(): b.to_dict()},
+              {a.filename(): meta, b.filename(): disagree})
+    result, reason = cache.select_fastpath_metadata(tmp_path, model)
+    assert result is None and "ambiguous" in reason
+
+
+def test_validate_fastpath_engine_checks_identity_filename_file_and_fingerprint(tmp_path):
+    model = _model_file(tmp_path)
+    identity = _identity()
+    meta = _metadata(cache, model)
+    _v2_cache(cache, tmp_path, model, {identity.filename(): identity.to_dict()},
+              {identity.filename(): meta})
+    assert cache.validate_fastpath_engine(tmp_path, meta, identity, model) == (True, "")
+
+    # Identity matches manifest entry but disagrees with metadata on headpad.
+    bad_meta = dict(meta, headpad=0)
+    ok, reason = cache.validate_fastpath_engine(tmp_path, bad_meta, identity, model)
+    assert not ok and "disagrees" in reason
+
+    # Manifest entry differs from the computed identity.
+    engines = {identity.filename(): identity.to_dict()}
+    engines[identity.filename()]["headpad"] = 0
+    _v2_cache(cache, tmp_path, model, engines, {identity.filename(): meta},
+              create_engine_files=False)
+    ok, reason = cache.validate_fastpath_engine(tmp_path, meta, identity, model)
+    assert not ok and "identity mismatch" in reason
+
+    # Exact identity entry but missing engine file.
+    (tmp_path / identity.filename()).unlink()
+    _v2_cache(cache, tmp_path, model, {identity.filename(): identity.to_dict()},
+              {identity.filename(): meta}, create_engine_files=False)
+    ok, reason = cache.validate_fastpath_engine(tmp_path, meta, identity, model)
+    assert not ok and "engine file" in reason
+
+    # Missing engine entry from engines map.
+    _v2_cache(cache, tmp_path, model, {}, {identity.filename(): meta},
+              create_engine_files=False)
+    ok, reason = cache.validate_fastpath_engine(tmp_path, meta, identity, model)
+    assert not ok and "missing from manifest" in reason
+
+    # Changed model file fails validation; no stale engine may be loaded.
+    model.write_bytes(b"different-model-bytes-here")
+    _v2_cache(cache, tmp_path, model, {identity.filename(): identity.to_dict()},
+              {identity.filename(): meta})
+    ok, reason = cache.validate_fastpath_engine(tmp_path, meta, identity, model)
+    assert not ok and "fingerprint" in reason
+
+
+def test_metadata_preserves_siblings_flavors_raw_and_updates_atomically(tmp_path):
+    model = _model_file(tmp_path)
+    std = _identity()
+    rtx = _identity(flavor="rtx")
+    raw = _identity(kind=cache.KIND_RAW)
+    meta = _metadata(cache, model)
+    rtx_meta = dict(meta, precision="fp32", headpad=0)
+    _v2_cache(cache, tmp_path, model,
+              {std.filename(): std.to_dict(),
+               rtx.filename(): rtx.to_dict(),
+               raw.filename(): raw.to_dict()},
+              {std.filename(): meta, rtx.filename(): rtx_meta})
+    for identity in (std, rtx, raw):
+        _write(tmp_path, cache.engine_file_path(tmp_path, identity))
+
+    updated = dict(meta, param_count=9999)
+    cache.update_engine_metadata(tmp_path, raw.filename(), updated)
+    document = cache.read_manifest_document(tmp_path)
+    assert set(document["engines"]) == {std.filename(), rtx.filename(), raw.filename()}
+    assert document["engine_metadata"][std.filename()] == meta
+    assert document["engine_metadata"][rtx.filename()] == rtx_meta
+    assert document["engine_metadata"][raw.filename()] == updated
+    assert not (tmp_path / (cache.MANIFEST_FILENAME + ".tmp")).exists()
+
+    # Upgrading a v1 manifest keeps every existing engine entry and adds metadata.
+    v1_engines = {std.filename(): std.to_dict(), rtx.filename(): rtx.to_dict()}
+    cache.write_manifest(tmp_path, v1_engines)
+    cache.update_engine_metadata(tmp_path, std.filename(), meta)
+    document = cache.read_manifest_document(tmp_path)
+    assert document["engines"] == v1_engines
+    assert document["engine_metadata"] == {std.filename(): meta}
+
+
+def test_record_built_engine_preserves_siblings_and_metadata(tmp_path):
+    model = _model_file(tmp_path)
+    std = _identity()
+    rtx = _identity(flavor="rtx")
+    meta = _metadata(cache, model)
+    rtx_meta = dict(meta, precision="fp32")
+    _v2_cache(cache, tmp_path, model,
+              {std.filename(): std.to_dict(), rtx.filename(): rtx.to_dict()},
+              {std.filename(): meta, rtx.filename(): rtx_meta})
+    new = _identity(flavor="rtx", kind=cache.KIND_RAW)
+    cache.record_built_engine(tmp_path, new, meta)
+    document = cache.read_manifest_document(tmp_path)
+    assert document["version"] == 2
+    assert set(document["engines"]) == {std.filename(), rtx.filename(), new.filename()}
+    assert document["engine_metadata"][std.filename()] == meta
+    assert document["engine_metadata"][rtx.filename()] == rtx_meta
+    assert document["engine_metadata"][new.filename()] == meta
+
+
+def test_engine_metadata_fingerprint_ok_rebuilds_changed_same_basename(tmp_path):
+    model = _model_file(tmp_path)
+    identity = _identity()
+    meta = _metadata(cache, model)
+    _v2_cache(cache, tmp_path, model, {identity.filename(): identity.to_dict()},
+              {identity.filename(): meta})
+    assert cache.engine_metadata_fingerprint_ok(tmp_path, identity.filename(), model)
+
+    model.write_bytes(b"changed-same-basename-model")
+    assert not cache.engine_metadata_fingerprint_ok(tmp_path, identity.filename(), model)
+
+    # Changed bytes with identical size and mtime_ns: default sha256-on-hit must still
+    # reject the stale engine so the full path rebuilds and records fresh metadata.
+    original = tmp_path / "untouched.pth"
+    original.write_bytes(b"fake-model-weights")
+    stable = _metadata(cache, original)
+    cache.update_engine_metadata(tmp_path, identity.filename(), stable)
+    assert cache.engine_metadata_fingerprint_ok(tmp_path, identity.filename(), original)
+    stat = original.stat()
+    original.write_bytes(b"fake-model-weightZ")
+    os.utime(original, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert not cache.engine_metadata_fingerprint_ok(tmp_path, identity.filename(), original)
+    assert cache.engine_metadata_fingerprint_ok(
+        tmp_path, identity.filename(), original,
+        env={cache.FASTPATH_SHA256_ENV: "0"})
+
+    # Legacy engine without metadata keeps the historical filename-only behavior.
+    empty = tmp_path / "legacy"
+    empty.mkdir()
+    assert cache.engine_metadata_fingerprint_ok(empty, identity.filename(), model)
+
+
+def test_identity_keys_and_filenames_unchanged_by_metadata_v2(tmp_path):
+    identity = _identity()
+    baseline_name = identity.filename()
+    baseline_key = identity.key
+    model = _model_file(tmp_path)
+    meta = _metadata(cache, model)
+    cache.update_engine_metadata(tmp_path, baseline_name, meta)
+    assert identity.filename() == baseline_name
+    assert identity.key == baseline_key
+    assert cache.engine_file_path(tmp_path, identity) == str(tmp_path / baseline_name)
+

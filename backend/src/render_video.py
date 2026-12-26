@@ -3999,6 +3999,12 @@ class Render:
 
     def upscalePytorchObject(self, modelPath=None):
         from .pytorch.upscale_torch import UpscalePytorch
+        # The metadata-backed fastpath shell holds no weights: only a job whose resolved
+        # verdict is fp16 (Best preset, or explicit fp16) can never need the int8 body.
+        _fastpath_allowed = (
+            resolve_int8_fit(getattr(self, "int8Fit", None),
+                             getattr(self, "qualityPreset", "best")) == "fp16"
+        )
         return UpscalePytorch(
             modelPath,
             device=self.device,
@@ -4026,6 +4032,7 @@ class Render:
             ),
             trt_flavor=getattr(self, "trt_flavor", None),
             profile_path=self._gpu_profile_read_path(),
+            allow_fastpath_shell=_fastpath_allowed,
         )
     
     def upscaleNCNNObject(self, scale=None, modelPath=None):
