@@ -13,15 +13,11 @@ import collections
 
 import torch
 
-# RTX aliases `tensorrt` after torch_tensorrt installs its proxy; import it first when the
-# selected stack is RTX so a direct import of this module does not lose that alias.
-try:
-    from .trt_flavor import FLAVOR_RTX, active_flavor
-    if active_flavor() == FLAVOR_RTX:
-        import torch_tensorrt  # noqa: F401
-except Exception:
-    pass
-import tensorrt as trt
+# Resolve the cached-load runtime (including the RTX `tensorrt` proxy) without importing
+# the full torch_tensorrt package; the build helpers below only need the bindings.
+from . import trt_runtime
+
+trt = trt_runtime.runtime_modules()[0]
 
 from ..utils.util import log
 

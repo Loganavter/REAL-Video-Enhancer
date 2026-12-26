@@ -77,13 +77,8 @@ NARROW_FORBIDDEN_ROOTS = frozenset({
 
 SHARED_MODULE_SCOPE_ALLOWED_ROOTS = frozenset({"numpy", "cv2"})
 
-# Compile-frontend imports still at module top in tensor_rt_handler.py; W2b removes both the
-# imports and their entries here. `find_startup_import_violations` always reports them; only the
-# real-tree test subtracts these documented exemptions.
-KNOWN_DEFERRED_STARTUP_IMPORTS = {
-    ("src/pytorch/tensor_rt_handler.py", "torch._export.converter.TS2EPConverter"): "W2b",
-    ("src/pytorch/tensor_rt_handler.py", "torch.export.exported_program.ExportedProgram"): "W2b",
-}
+# No compile-frontend imports remain at module scope on the real tree.
+KNOWN_DEFERRED_STARTUP_IMPORTS: dict[tuple[str, str], str] = {}
 
 _DYNAMIC_IMPORT_CALLS = frozenset({"importlib.import_module", "__import__"})
 
@@ -383,8 +378,7 @@ def test_real_tree_static_rules_have_only_documented_deferred_entries():
     remaining = [v for v in all_violations if not _is_deferred(v)]
     assert remaining == [], remaining
     deferred = [v for v in all_violations if _is_deferred(v)]
-    assert len(deferred) == len(KNOWN_DEFERRED_STARTUP_IMPORTS), deferred
-    assert all(wave == "W2b" for wave in KNOWN_DEFERRED_STARTUP_IMPORTS.values())
+    assert deferred == [], deferred
 
 
 # --- subprocess recording-finder import traces -----------------------------------------------

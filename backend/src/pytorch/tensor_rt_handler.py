@@ -71,7 +71,8 @@ def _bootstrap_import() -> TrtFlavorDecision | None:
         # re-resolving auto here would silently replace it with standard.
         return active
     try:
-        return bootstrap_flavor(preflight=FLAVOR_AUTO)
+        return bootstrap_flavor(preflight=FLAVOR_AUTO,
+                                app_root=os.environ.get("RVE_APP_DIR") or None)
     except FlavorUnavailableError:
         if pin in FLAVORS:
             raise
@@ -81,13 +82,12 @@ def _bootstrap_import() -> TrtFlavorDecision | None:
 with suppress_stdout_stderr():
     _IMPORT_FLAVOR_DECISION = _bootstrap_import()
     import torch
-    # torch_tensorrt FIRST: on RTX it installs the `tensorrt` alias; importing tensorrt
-    # first hides the RTX stack (the same bug BackendDetect had).
-    import torch_tensorrt
-    import tensorrt as trt
-    from torch._export.converter import TS2EPConverter
-    from torch.export.exported_program import ExportedProgram
-    from .torch_utils import TorchUtils
+    from . import trt_runtime
+
+    _RUNTIME_STATE = trt_runtime.bootstrap(decision=_IMPORT_FLAVOR_DECISION)
+
+trt = _RUNTIME_STATE.tensorrt
+torch_tensorrt = _RUNTIME_STATE.torch_tensorrt
 
 
 def _runtime_torch_tensorrt_module():
@@ -270,17 +270,17 @@ def _normalize_example_inputs(example_inputs):
         return (example_inputs[0],)
     return tuple(example_inputs)
 
-def torchscript_to_dynamo(
-    model: torch.ScriptModule, example_inputs
-) -> ExportedProgram:
+def torchscript_to_dynamo(model: torch.ScriptModule, example_inputs):
     """Converts a TorchScript module to a Dynamo program."""
+    from torch._export.converter import TS2EPConverter
+
     sample_args = _normalize_example_inputs(example_inputs)
     traced = torch.jit.trace(model, sample_args)
     return TS2EPConverter(traced, sample_args=sample_args, sample_kwargs=None).convert()
 
 def nnmodule_to_dynamo(
     model: torch.nn.Module, example_inputs: list[torch.Tensor], dynamic_shapes=None
-) -> ExportedProgram:
+):
     """Converts a nn.Module to a Dynamo program."""
     return torch.export.export(
         model, tuple(example_inputs), dynamic_shapes=dynamic_shapes
@@ -503,6 +503,8 @@ class TorchTensorRTHandler:
         Returns a Torch TensorRT engine built from the provided model.
         """
         start_time = time.time()
+        from .torch_utils import TorchUtils
+
         self.last_build_s = None
         self.last_build_engine = None
         self.build_seconds.pop(trt_engine_name, None)
@@ -582,6 +584,7 @@ class TorchTensorRTHandler:
                 "a tiled render. The Fast preset FORCES that body with no comparison; a per-video verdict exists "
                 "only under `auto`, which the window does not send (the certification was withdrawn 2026-11-19).")
         
+        torch_tensorrt = trt_runtime.require_compile_frontend()
         with suppress_stdout_stderr():
             from .prelu_rewrite import prelu_rewrite_context
             with prelu_rewrite_context(model, rewrite_prelu) as rewritten:
@@ -683,6 +686,8 @@ class TorchTensorRTHandler:
     def save_engine(self, trt_engine: torch.jit.ScriptModule, trt_engine_name: str,
                     example_inputs: list[torch.Tensor], kind: str | None = None):
         """Saves a TensorRT engine to the specified path."""
+        from .torch_utils import TorchUtils
+
         from .RawTRTEngine import RawTRTEngine
         if isinstance(trt_engine, RawTRTEngine):
             self._kind_overrides[trt_engine_name] = KIND_RAW
@@ -695,6 +700,7 @@ class TorchTensorRTHandler:
         # (torch.jit.save reports "Parent directory ... does not exist" for
         # C:\Users\<кириллица>\... although it exists). Save to an ASCII temp
         # file and move the finished bytes with Python's Unicode-safe APIs.
+        torch_tensorrt = trt_runtime.require_compile_frontend()
         save_torchscript(
             lambda target: torch_tensorrt.save(
                 trt_engine,
