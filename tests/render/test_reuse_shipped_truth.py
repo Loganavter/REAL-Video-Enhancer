@@ -21,6 +21,7 @@ Offscreen, no GPU, no render: the Render methods are driven on ``object.__new__`
 from __future__ import annotations
 
 import inspect
+import os
 import sys
 import types
 from pathlib import Path
@@ -2298,4 +2299,307 @@ def test_decode_probe_frames_requests_a_quiet_reader(monkeypatch):
     with pytest.raises(RuntimeError, match="decoded 0 of 1 probe frames"):
         RV.Render._decode_probe_frames(video, 0.0, 1)
     assert captured.get("quiet") is True
+
+
+# --- first-run per-system pre-scan worker benchmark ---------------------------------------------------------------
+
+def _fake_topology(**changes):
+    topo = {
+        "version": RV._CALIB_PRESCAN_BENCHMARK_VERSION,
+        "platform": sys.platform, "os": "posix", "machine": "x86_64",
+        "logical_cpus": 6, "affinity_cpus": 6,
+        "batch": RV._CALIB_PRESCAN_LR_SCAN_BATCH,
+        "batches": RV._CALIB_PRESCAN_LR_SCAN_BATCHES,
+        "candidates": list(RV._CALIB_PRESCAN_WORKER_CANDIDATES),
+        "default": RV._CALIB_PRESCAN_LR_SCAN_WORKERS,
+    }
+    topo.update(changes)
+    return topo
+
+
+def _stepping_clock(step=0.001):
+    now = [0.0]
+
+    def clock():
+        value = now[0]
+        now[0] += step
+        return value
+    return clock
+
+
+def test_prescan_worker_benchmark_selects_fastest_and_reuses_persisted_cache(tmp_path):
+    """First launch benchmarks once, persists the winner under state/, later launch is a cache hit."""
+    import json
+    path = tmp_path / "state" / RV._CALIB_PRESCAN_BENCHMARK_FILENAME
+    topo = _fake_topology()
+    calls = []
+    timings = {1: 0.90, 2: 0.35, 3: 0.60, 4: 0.80}
+
+    def probe(workers):
+        calls.append(workers)
+        return timings[workers]
+
+    first = RV._resolve_prescan_worker_count(
+        probe=probe, path=str(path), topology=topo, clock=_stepping_clock())
+    assert first == 2
+    assert calls == list(RV._CALIB_PRESCAN_WORKER_CANDIDATES)
+    assert path.is_file()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["version"] == RV._CALIB_PRESCAN_BENCHMARK_VERSION
+    assert data["key"] == RV._prescan_worker_topology_key(topo)
+    assert data["workers"] == 2 and data["topology"] == topo
+
+    def fail_probe(_workers):
+        raise AssertionError("cache hit must not re-benchmark")
+
+    second = RV._resolve_prescan_worker_count(
+        probe=fail_probe, path=str(path), topology=topo, clock=_stepping_clock())
+    assert second == 2
+    assert RV._read_prescan_worker_cache(str(path), topo) == 2
+
+
+def test_prescan_worker_cache_invalidates_on_topology_and_config_change(tmp_path):
+    """A different CPU topology, probe config, or schema version re-runs the benchmark."""
+    path = str(tmp_path / "state" / RV._CALIB_PRESCAN_BENCHMARK_FILENAME)
+    topo = _fake_topology()
+    assert RV._write_prescan_worker_cache(2, path, topo) is True
+    assert RV._read_prescan_worker_cache(path, topo) == 2
+    probe_calls = []
+
+    def probe(workers):
+        probe_calls.append(workers)
+        return 0.1 if workers == 4 else 1.0
+
+    for changed in (
+        _fake_topology(logical_cpus=12),
+        _fake_topology(affinity_cpus=4),
+        _fake_topology(platform="win32"),
+        _fake_topology(batch=RV._CALIB_PRESCAN_LR_SCAN_BATCH + 1),
+        _fake_topology(version=RV._CALIB_PRESCAN_BENCHMARK_VERSION + 1),
+    ):
+        assert RV._read_prescan_worker_cache(path, changed) is None
+        assert RV._resolve_prescan_worker_count(
+            probe=probe, path=path, topology=changed, clock=_stepping_clock()) == 4
+        assert probe_calls
+        probe_calls.clear()
+        assert RV._write_prescan_worker_cache(4, path, changed) is True
+
+
+@pytest.mark.parametrize("payload", [
+    "{not-json",
+    "[]",
+    '{"version": 1}',
+    '{"version": 999, "key": "k", "workers": 2}',
+    '{"version": 1, "key": "wrong", "workers": 2}',
+    '{"version": 1, "key": "__KEY__", "workers": true}',
+    '{"version": 1, "key": "__KEY__", "workers": 99}',
+    '{"version": 1, "key": "__KEY__", "workers": "2"}',
+])
+def test_prescan_worker_corrupt_or_unknown_cache_falls_back_to_default(tmp_path, payload):
+    path = tmp_path / "state" / RV._CALIB_PRESCAN_BENCHMARK_FILENAME
+    path.parent.mkdir(parents=True)
+    topo = _fake_topology()
+    path.write_text(payload.replace("__KEY__", RV._prescan_worker_topology_key(topo)),
+                    encoding="utf-8")
+    assert RV._read_prescan_worker_cache(str(path), topo) is None
+    assert RV._resolve_prescan_worker_count(
+        probe=lambda _w: 0.01, path=str(path), topology=topo,
+        clock=_stepping_clock()) == RV._CALIB_PRESCAN_LR_SCAN_WORKERS
+
+
+def test_prescan_worker_benchmark_failure_timeout_and_unsupported_hardware(monkeypatch, tmp_path):
+    """No probe winner, timeout, unsupported topology or unwritable cache never raises."""
+    topo = _fake_topology()
+    path = str(tmp_path / "state" / RV._CALIB_PRESCAN_BENCHMARK_FILENAME)
+    default = RV._CALIB_PRESCAN_LR_SCAN_WORKERS
+
+    def broken(_workers):
+        raise RuntimeError("probe failed")
+
+    assert RV._benchmark_prescan_workers(broken, clock=_stepping_clock())[0] == default
+    assert RV._resolve_prescan_worker_count(
+        probe=broken, path=path, topology=topo, clock=_stepping_clock()) == default
+    assert RV._resolve_prescan_worker_count(
+        probe=lambda _w: None, path=path, topology=topo, clock=_stepping_clock()) == default
+    assert RV._resolve_prescan_worker_count(
+        probe=broken, path=path, topology=None, clock=_stepping_clock()) == default
+    assert RV._read_prescan_worker_cache(path, None) is None
+    monkeypatch.setattr(RV.os, "cpu_count", lambda: None)
+    assert RV._prescan_worker_topology() is None
+    assert RV._write_prescan_worker_cache(default, path) is False
+
+    # Clock steps past the total budget on the first read: zero candidates run, default wins.
+    seen = []
+
+    def never(_workers):
+        seen.append(_workers)
+        return 0.001
+
+    assert RV._benchmark_prescan_workers(
+        never, clock=_stepping_clock(10.0))[0] == default
+    assert seen == []
+    assert RV._resolve_prescan_worker_count(
+        probe=never, path=path, topology=topo, clock=_stepping_clock(10.0)) == default
+
+    # Unwritable cache location still keeps the winning worker count in memory.
+    blocked_dir = tmp_path / "state" / "no-file"
+    blocked_dir.mkdir(parents=True)
+    (blocked_dir / "cache.json").mkdir()
+    assert RV._resolve_prescan_worker_count(
+        probe=lambda w: 0.01 if w == 4 else 1.0, path=blocked_dir / "cache.json",
+        topology=topo, clock=_stepping_clock()) == 4
+
+
+def test_prescan_worker_benchmark_is_bounded_and_cheap(monkeypatch):
+    """Candidate set, task count and budget are capped; the default probe never reads the source."""
+    assert set(RV._CALIB_PRESCAN_WORKER_CANDIDATES) <= {1, 2, 3, 4}
+    assert RV._CALIB_PRESCAN_BENCHMARK_TASKS <= 16
+    assert RV._CALIB_PRESCAN_BENCHMARK_PER_CANDIDATE_S <= 1.0
+    assert RV._CALIB_PRESCAN_BENCHMARK_TOTAL_BUDGET_S <= 2.0
+
+    seen = []
+
+    def probe(workers):
+        seen.append(workers)
+        return 0.01
+
+    # Tiny clock steps: all candidates run; equal timings break toward the default (3).
+    winner, timings = RV._benchmark_prescan_workers(
+        probe, budget_s=1.0, clock=_stepping_clock(0.001))
+    assert winner == RV._CALIB_PRESCAN_LR_SCAN_WORKERS
+    assert len(seen) == len(RV._CALIB_PRESCAN_WORKER_CANDIDATES)
+    assert len(timings) == len(seen)
+
+    # Coarse clock steps: budget cuts the candidate loop short.
+    seen.clear()
+    RV._benchmark_prescan_workers(probe, budget_s=1.0, clock=_stepping_clock(0.4))
+    assert len(seen) < len(RV._CALIB_PRESCAN_WORKER_CANDIDATES)
+
+    # Default probe is pure numpy: no source decode, no ffmpeg, no model loads.
+    monkeypatch.setattr(RV.Render, "_decode_probe_frames",
+                        lambda *a, **k: pytest.fail("benchmark must not decode the source"))
+    elapsed = RV._default_prescan_worker_probe(2, tasks=2)
+    assert elapsed is not None and elapsed >= 0.0
+    assert RV._prescan_probe_unit(3) > 0.0
+
+
+def test_prescan_worker_cache_path_follows_app_cache_contract(monkeypatch, tmp_path):
+    monkeypatch.setenv("RVE_CACHE_ROOT", str(tmp_path / "root"))
+    assert RV._prescan_worker_cache_path() == os.path.join(
+        str(tmp_path / "root"), "state", RV._CALIB_PRESCAN_BENCHMARK_FILENAME)
+    monkeypatch.delenv("RVE_CACHE_ROOT")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    assert RV._prescan_worker_cache_path().startswith(
+        os.path.join(str(tmp_path / "xdg"), "real-video-enhancer", "state"))
+
+
+def test_prescan_honors_resolved_worker_count_and_injected_decoder_stays_sequential(
+        monkeypatch, fake_torch):
+    """Resolved count reaches all parallel stages; a custom decoder never benchmarks or parallelizes."""
+    rvb = RV
+    video = _prescan_video()
+    assert video._prescan_worker_count() == RV._CALIB_PRESCAN_LR_SCAN_WORKERS
+    assert video._has_builtin_probe_decoder() is True
+    assert video._can_parallel_probe_decode() is True
+
+    pools = []
+    real_executor = None
+
+    class _RecordingPool:
+        def __init__(self, max_workers=None):
+            pools.append(max_workers)
+            self._inner = real_executor(max_workers=max_workers)
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._inner.__exit__(*args)
+
+        def map(self, fn, iterable):
+            return self._inner.map(fn, iterable)
+
+    import concurrent.futures
+    real_executor = concurrent.futures.ThreadPoolExecutor
+    monkeypatch.setattr(concurrent.futures, "ThreadPoolExecutor", _RecordingPool)
+    video._calib_prescan_workers = 2
+    video._decode_probe_frames = lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("no decode"))
+    assert video._can_parallel_probe_decode() is False
+
+    # Injected decoder: no benchmark resolver is called, sequential path untouched.
+    calls = []
+    video._calib_prescan_worker_resolver = lambda: calls.append(1) or 4
+    video._run_calibration_pre_scan()
+    assert calls == []
+    assert video._calib_pre_scan["reason"] == "probe_extractor_unavailable"
+    assert pools == []
+
+    # Built-in decoder + chosen worker count reaches the LR scan's parallel pool.
+    parallel = _prescan_video()
+    parallel._calib_prescan_workers = 2
+    parallel.readBuffer = SimpleNamespace(width=64, height=64, high_bitdepth=True, hdr_mode=False)
+    payload = np.full(64 * 64 * 2, 300, dtype="<u2").tobytes()
+
+    def fake_decode(self, pos, count):
+        return [SimpleNamespace(_bytes=payload, get_frame_tensor=lambda: None)
+                for _ in range(count)]
+
+    monkeypatch.setattr(RV.Render, "_decode_probe_frames", fake_decode)
+    from src.utils import CalibrationSampling
+    monkeypatch.setattr(CalibrationSampling, "assess_calibration_frame",
+                        lambda y, prev, config: SimpleNamespace(eligible=True))
+    plan, _ = parallel._plan_calibration_pre_scan()
+    guided = parallel._lr_guided_probe_plan(plan)
+    assert guided is not None
+    assert pools and all(value == 2 for value in pools), pools
+
+
+def test_prescan_benchmark_preserves_calibration_selection_and_resolver_runs_once(
+        tmp_path, fake_torch, capsys):
+    """Benchmark-selected workers and a cached later launch produce identical calibration reports."""
+    path = str(tmp_path / "state" / RV._CALIB_PRESCAN_BENCHMARK_FILENAME)
+    topo = _fake_topology()
+    probe_calls = []
+
+    def probe(workers):
+        probe_calls.append(workers)
+        return 0.05 if workers == 2 else 0.5
+
+    def run_once(resolver):
+        video = _prescan_video(quality_preset="fast", settle_at=16)
+        video._lastRenderedFrame = None
+        video._calib_probe_extractor = lambda plan: _probe_bursts(len(plan.bursts), plan.burst_frames)
+        for stat, gate in video._calib_gates.items():
+            original = gate.is_duplicate
+
+            def counted(frame_tensor, *, force_miss=False, _orig=original, _gate=gate):
+                _gate.last_delta = (1.0 if stat == "mean_abs" else 3.0) + 0.01
+                _gate.last_guard_rejected = False
+                _gate.last_scene_cut = False
+                return _orig(frame_tensor, force_miss=force_miss)
+            gate.is_duplicate = counted
+        video._calib_prescan_worker_resolver = resolver
+        video._run_calibration_pre_scan()
+        report = video._run_report()["autotuner"]
+        return {"pre_scan": report["pre_scan"],
+                "sampling": report["calibration_sampling"],
+                "selected_statistic": report["selected_statistic"],
+                "candidates": report["candidates"]}
+
+    first = run_once(lambda: RV._resolve_prescan_worker_count(
+        probe=probe, path=path, topology=topo, clock=_stepping_clock()))
+    assert probe_calls == list(RV._CALIB_PRESCAN_WORKER_CANDIDATES)
+    assert RV._read_prescan_worker_cache(path, topo) == 2
+
+    def no_benchmark():
+        raise AssertionError("cached launch must not re-benchmark")
+
+    second = run_once(lambda: RV._resolve_prescan_worker_count(
+        probe=no_benchmark, path=path, topology=topo, clock=_stepping_clock()))
+    third = run_once(lambda: 3)
+    assert first == second == third
+    assert first["pre_scan"]["enabled"] is True
+    assert first["pre_scan"]["reason"] == "ok"
+    assert first["pre_scan"]["winner"] == first["selected_statistic"]
 
