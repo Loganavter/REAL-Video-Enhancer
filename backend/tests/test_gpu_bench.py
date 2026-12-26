@@ -417,3 +417,160 @@ def test_import_guard_static_rules_pass_for_new_module():
     guard = importlib.import_module("backend.tests.unit_tests.test_startup_import_guard")
     source = (Path(__file__).resolve().parents[1] / "src/pytorch/gpu_bench.py").read_text()
     assert guard.find_startup_import_violations(source, "src/pytorch/gpu_bench.py") == []
+
+
+# --- default_runner shape-compatibility regression ----------------------------------------------
+
+class ShapeTorch:
+    """Deterministic fake torch that enforces tensor shapes like real CUDA torch.
+
+    Conv2d keeps H/W (padding=1, stride=1) and sets C to ``weights.shape[0]``;
+    Upsample multiplies H/W by ``scale_factor``; addition raises the real
+    PyTorch RuntimeError shape message when operands disagree.  This reproduces
+    the exact real-GPU failure mode without loading torch or CUDA.
+    """
+
+    def __init__(self):
+        owner = self
+        self.__version__ = "2.15.0+cu132"
+        self.float16 = "float16"
+        self.ops = {"conv2d": 0, "upsample": 0, "add": 0, "synchronize": 0, "randn": 0}
+        self.adds: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
+        self.device = lambda *args: ("cuda",) + args
+        self.cuda = SimpleNamespace(
+            synchronize=self._synchronize,
+            is_available=lambda: True,
+            device_count=lambda: 1,
+            mem_get_info=lambda: (8.0, 10.0),
+            version=lambda: "12.4",
+        )
+
+        class _Conv2d:
+            def __init__(self, in_channels, out_channels, kernel_size, padding=0):
+                self.in_channels = in_channels
+                self.out_channels = out_channels
+                self.kernel_size = kernel_size
+                self.padding = padding
+
+            def to(self, device=None, dtype=None):
+                assert dtype == owner.float16 and device is not None
+                size = (self.out_channels, self.in_channels, *((self.kernel_size,) * 2))
+                self.weight = ShapeTensor(size, owner)
+                self.bias = ShapeTensor((self.out_channels,), owner)
+                return self
+
+            def __call__(self, x):
+                return owner._conv2d(x, self.weight, self.bias, padding=self.padding)
+
+        self.nn = SimpleNamespace(
+            Conv2d=_Conv2d,
+            Upsample=self._Upsample,
+            functional=SimpleNamespace(conv2d=self._conv2d),
+        )
+
+    def _synchronize(self):
+        self.ops["synchronize"] += 1
+
+    def randn(self, *shape, device=None, dtype=None):
+        assert dtype == self.float16
+        assert device is not None
+        self.ops["randn"] += 1
+        return ShapeTensor(shape, self)
+
+    def _conv2d(self, x, weight, bias, padding=0):
+        assert padding == 1
+        assert x.shape[1] == weight.shape[1]
+        self.ops["conv2d"] += 1
+        if bias is not None:
+            assert bias.shape == (weight.shape[0],)
+        return ShapeTensor((x.shape[0], weight.shape[0], x.shape[2], x.shape[3]), self)
+
+    def _Upsample(self, scale_factor, mode, align_corners):
+        assert mode == "bilinear" and align_corners is False
+        owner = self
+
+        class _UpsampleModule:
+            def __call__(self, x):
+                owner.ops["upsample"] += 1
+                return ShapeTensor(
+                    (x.shape[0], x.shape[1], x.shape[2] * scale_factor, x.shape[3] * scale_factor),
+                    owner,
+                )
+
+        return _UpsampleModule()
+
+
+class ShapeTensor:
+    """Minimal tensor carrying only shape and shape-safe elementwise ops."""
+
+    def __init__(self, shape, owner):
+        self.shape = tuple(shape)
+        self._owner = owner
+
+    def _binary(self, other):
+        scalar = isinstance(other, (int, float))
+        right = self.shape if scalar else other.shape
+        self._owner.adds.append((self.shape, right))
+        self._owner.ops["add"] += 1
+        if right != self.shape:
+            raise RuntimeError(
+                f"The size of tensor a ({self.shape[-1]}) must match the size of "
+                f"tensor b ({right[-1]}) at non-singleton dimension 3"
+            )
+        return ShapeTensor(self.shape, self._owner)
+
+    def __add__(self, other):
+        return self._binary(other)
+
+    def __mul__(self, other):
+        return self._binary(other)
+
+    def sum(self):
+        return ShapeTensor((), self._owner)
+
+
+def test_default_runner_all_four_stages_and_compatible_build_cost_shapes():
+    fake_torch = ShapeTorch()
+    timings = bench.default_runner(fake_torch)
+
+    assert set(timings) == set(bench.STAGE_NAMES), timings
+    assert all(value > 0 for value in timings.values()), timings
+    # Every addition in the synthetic graph had matching operands; the build-cost
+    # residual add in particular must not hit the (64 vs 128) shape mismatch.
+    assert fake_torch.adds
+    assert all(left == right for left, right in fake_torch.adds), fake_torch.adds
+    assert ((1, 16, 128, 128), (1, 16, 128, 128)) in fake_torch.adds
+    assert fake_torch.ops["conv2d"] > 0 and fake_torch.ops["upsample"] > 0
+    assert fake_torch.ops["synchronize"] == 2 * len(bench.STAGE_NAMES)
+    # Bounded work: 5 conv2d in conv stage + 5 in upsample stage + 6 in the
+    # 3-call build-cost probe; 5 upsample in upsample stage + 3 in build-cost.
+    assert fake_torch.ops["conv2d"] == 16
+    assert fake_torch.ops["upsample"] == 8
+    assert fake_torch.ops["add"] == 13
+
+
+def test_shape_fake_catches_the_original_conv_upsample_mismatch():
+    fake_torch = ShapeTorch()
+    source = fake_torch.randn(1, 8, 64, 64, device="cuda", dtype=fake_torch.float16)
+    weights = fake_torch.randn(16, 8, 3, 3, device="cuda", dtype=fake_torch.float16)
+    upsample = fake_torch.nn.Upsample(scale_factor=2, mode="bilinear", align_corners=False)
+    base = fake_torch.nn.functional.conv2d(source, weights, None, padding=1)
+    with pytest.raises(RuntimeError, match="dimension 3"):
+        _ = base + upsample(base)
+
+
+def test_default_runner_end_to_end_caches_four_positive_stages(tmp_path, monkeypatch):
+    path = tmp_path / "gpu-default-runner.json"
+    fake_torch = ShapeTorch()
+    # The real backend path imports torch lazily inside _import_torch and calls
+    # default_runner with that module; both are stubbed here with no CUDA needed.
+    monkeypatch.setattr(bench, "_import_torch", lambda: fake_torch)
+    kwargs = _kwargs(tmp_path, runner=None, torch_module=None)
+    kwargs["runtime"] = bench.RuntimeFingerprint(torch_version="2.15.0", cuda_runtime_version="12.4")
+    result = bench.run_gpu_microbench(path, **kwargs)
+    assert result.status == "measured", result
+    assert set(result.timings_s) == set(bench.STAGE_NAMES)
+    assert all(value > 0 for value in result.timings_s.values())
+    assert result.saved is True
+    cache_kwargs = {key: value for key, value in kwargs.items() if key != "runner"}
+    assert bench.cached_gpu_microbench(path, **cache_kwargs).timings_s == result.timings_s

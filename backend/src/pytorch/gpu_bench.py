@@ -241,7 +241,7 @@ def default_runner(torch_module: Any, device: Any = None) -> dict[str, float]:
     own CUDA kernels (no TensorRT engine build).  Returns a mapping of stage name
     to elapsed seconds for the stages that succeeded.
     """
-    import torch  # noqa: PLC0415 - real path only
+    torch = torch_module if torch_module is not None else _import_torch()
 
     nn = torch.nn
     functional = nn.functional
@@ -265,17 +265,20 @@ def default_runner(torch_module: Any, device: Any = None) -> dict[str, float]:
     upsample = nn.Upsample(scale_factor=2, mode="bilinear", align_corners=False)
     source = torch.randn(1, 8, 64, 64, device=target, dtype=dtype)
     weights = torch.randn(16, 8, 3, 3, device=target, dtype=dtype)
+    refine_weights = torch.randn(16, 16, 3, 3, device=target, dtype=dtype)
     buffer = torch.randn(8, 64, 64, device=target, dtype=dtype)
+
+    def _build_cost_graph() -> Any:
+        # Tiny residual conv -> upsample -> conv + skip graph.  Both addends are
+        # (1, 16, 128, 128) fp16; no full model or TensorRT engine is built.
+        skip = upsample(functional.conv2d(source, weights, None, padding=1))
+        refined = functional.conv2d(skip, refine_weights, None, padding=1)
+        return skip + refined
 
     _timed(STAGE_CONV, 3, lambda: functional.conv2d(source, conv.weight, conv.bias, padding=1))
     _timed(STAGE_UPSAMPLE, 3, lambda: upsample(conv(source)))
     _timed(STAGE_MEMORY, 3, lambda: (buffer * 1.001 + 0.001).sum())
-    _timed(
-        STAGE_BUILD_COST,
-        1,
-        lambda: functional.conv2d(source, weights, None, padding=1)
-        + upsample(functional.conv2d(source, weights, None, padding=1)),
-    )
+    _timed(STAGE_BUILD_COST, 1, _build_cost_graph)
     return timings
 
 
