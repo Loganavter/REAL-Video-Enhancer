@@ -51,6 +51,7 @@ def _make_vendor_root(app_root: Path, flavor: str) -> Path:
     name = "trt-rtx-2.15.0" if flavor == "rtx" else "trt-standard-2.15.0"
     root = app_root / "vendor" / name
     (root / "torch_tensorrt" / "lib").mkdir(parents=True)
+    (root / "torch_tensorrt" / "lib" / "libtorchtrt.so").write_bytes(b"")
     (root / "torch_tensorrt" / "lib" / "libtorchtrt_runtime.so").write_bytes(b"")
     for rel in VENDOR_LIBS[flavor]:
         target = root / rel
@@ -130,6 +131,7 @@ def fake_stack(tmp_path, monkeypatch):
     runtime.reset()
     flavor = importlib.import_module(FLAVOR_NAME)
     monkeypatch.setenv("RVE_APP_DIR", str(tmp_path))
+    saved_sys_path = list(sys.path)
     yield SimpleNamespace(
         app_root=tmp_path,
         torch=torch,
@@ -141,6 +143,7 @@ def fake_stack(tmp_path, monkeypatch):
     )
     runtime.reset()
     flavor.set_active_decision(None)
+    sys.path[:] = saved_sys_path
     for name in ("torch_tensorrt", "tensorrt", "tensorrt_rtx", HANDLER_NAME):
         sys.modules.pop(name, None)
 
@@ -184,8 +187,9 @@ def test_direct_loader_preloads_and_exposes_exact_versions(fake_stack, monkeypat
     assert not hasattr(state.torch_tensorrt, "dynamo")
 
     root = stack.app_root / ("vendor/trt-rtx-2.15.0" if flavor == "rtx" else "vendor/trt-standard-2.15.0")
-    expected_load = root / "torch_tensorrt/lib/libtorchtrt_runtime.so"
-    assert str(expected_load) in stack.load_library_calls
+    expected_load = root / "torch_tensorrt/lib/libtorchtrt.so"
+    assert stack.load_library_calls == [str(expected_load)]
+    assert str(root / "torch_tensorrt/lib/libtorchtrt_runtime.so") not in stack.load_library_calls
     loaded_paths = [path for path, _mode in stack.cdll_calls]
     for lib in ("libc10.so", "libc10_cuda.so", "libtorch_cpu.so", "libtorch_cuda.so",
                 "libtorch.so", "libtorch_global_deps.so", "libtorch_cuda_linalg.so"):
@@ -206,6 +210,70 @@ def test_direct_loader_preloads_and_exposes_exact_versions(fake_stack, monkeypat
         assert trt is binding
     assert stack.runtime.state() is state
     assert stack.runtime.bootstrap() is state  # idempotent / re-entrant
+
+
+@pytest.mark.parametrize("flavor", ("rtx", "standard"))
+def test_direct_loader_falls_back_to_runtime_only_lib_when_full_lib_absent(
+    fake_stack, monkeypatch, flavor,
+):
+    stack = fake_stack
+    _install_bindings(monkeypatch, flavor)
+    root = stack.app_root / ("vendor/trt-rtx-2.15.0" if flavor == "rtx" else "vendor/trt-standard-2.15.0")
+    (root / "torch_tensorrt/lib/libtorchtrt.so").unlink()
+    state = stack.runtime.bootstrap(
+        decision=_decision(stack.flavor, flavor), app_root=stack.app_root,
+        torch_module=stack.torch,
+    )
+    assert state.direct is True and state.flavor == flavor
+    assert stack.load_library_calls == [
+        str(root / "torch_tensorrt/lib/libtorchtrt_runtime.so")
+    ]
+
+
+def test_full_lib_names_follow_platform(fake_stack, monkeypatch):
+    stack = fake_stack
+    assert stack.runtime._full_lib_name() == "libtorchtrt.so"
+    assert stack.runtime._runtime_lib_name() == "libtorchtrt_runtime.so"
+    monkeypatch.setattr(stack.runtime.os, "name", "nt")
+    assert stack.runtime._full_lib_name() == "torchtrt.dll"
+    assert stack.runtime._runtime_lib_name() == "torchtrt_runtime.dll"
+
+
+def test_build_path_frontend_import_reuses_full_lib_without_second_registration(
+    fake_stack, monkeypatch,
+):
+    """Once the full lib is loaded, importing the real frontend must not load a second lib."""
+    stack = fake_stack
+    _install_bindings(monkeypatch, "rtx")
+    state = stack.runtime.bootstrap(
+        decision=_decision(stack.flavor, "rtx"), app_root=stack.app_root,
+        torch_module=stack.torch,
+    )
+    assert state.direct is True
+    assert getattr(state.torch_tensorrt, "__rve_minimal_runtime__", False) is True
+    assert not hasattr(state.torch_tensorrt, "dynamo")
+
+    # The real torch_tensorrt package calls torch.ops.load_library(libtorchtrt.so) from its
+    # own directory; dlopen on the same path is a no-op when already loaded by bootstrap.
+    real_tt = types.ModuleType("torch_tensorrt")
+    real_tt.__version__ = "2.15.0"
+    real_tt.dynamo = SimpleNamespace(compile=lambda *a, **k: None)
+    loaded_again = []
+    stack.torch.ops.load_library = lambda path: loaded_again.append(path)
+    finder = types.SimpleNamespace(find_spec=lambda fullname, path=None, target=None: (
+        importlib.util.spec_from_loader(fullname, types.SimpleNamespace(
+            create_module=lambda spec: real_tt, exec_module=lambda module: None),
+            is_package=True) if fullname == "torch_tensorrt" else None))
+    sys.meta_path.insert(0, finder)
+    try:
+        frontend = stack.runtime.require_compile_frontend()
+        assert frontend is real_tt
+        assert frontend.dynamo.compile is not None
+    finally:
+        sys.meta_path.remove(finder)
+    assert loaded_again == []
+    assert len(stack.load_library_calls) == 1
+    assert stack.load_library_calls[0].endswith("/torch_tensorrt/lib/libtorchtrt.so")
 
 
 @pytest.mark.parametrize("flavor", ("rtx", "standard"))
@@ -422,6 +490,7 @@ def _run_trace(*, flavor: str, direct: bool, action: str, app_root: Path) -> dic
         root = Path(APP_ROOT) / "vendor" / VENDOR
         (root / "torch_tensorrt" / "lib").mkdir(parents=True, exist_ok=True)
         if DIRECT:
+            (root / "torch_tensorrt" / "lib" / "libtorchtrt.so").write_bytes(b"")
             (root / "torch_tensorrt" / "lib" / "libtorchtrt_runtime.so").write_bytes(b"")
         for rel in VENDOR_LIBS:
             p = root / rel
@@ -456,6 +525,7 @@ def _run_trace(*, flavor: str, direct: bool, action: str, app_root: Path) -> dic
             "requested": requested,
             "direct": handler._RUNTIME_STATE.direct,
             "flavor": handler._RUNTIME_STATE.flavor,
+            "ops_library": handler._RUNTIME_STATE.ops_library,
             "trt_version": handler.trt.__version__,
             "tt_version": handler.torch_tensorrt.__version__,
             "package_name": handler._runtime_package_name(),
@@ -495,6 +565,7 @@ def test_cached_load_trace_has_no_full_torch_tensorrt_or_compile_frontend(flavor
     trace = _run_trace(flavor=flavor, direct=True, action="cached", app_root=tmp_path)
     requested = trace["requested"]
     assert trace["direct"] is True and trace["flavor"] == flavor
+    assert trace["ops_library"].endswith("/torch_tensorrt/lib/libtorchtrt.so")
     assert trace["trt_version"] == EXACT_VERSIONS[flavor][0]
     assert trace["tt_version"] == EXACT_VERSIONS[flavor][1]
     assert trace["package_name"] == ("tensorrt_rtx" if flavor == "rtx" else "tensorrt")

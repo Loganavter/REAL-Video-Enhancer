@@ -1,15 +1,18 @@
 """Minimal TensorRT runtime bootstrap for cached engines.
 
 Cached TorchScript engines carry ``torch.classes.tensorrt.Engine`` custom ops. Those ops
-are registered by the Torch-TensorRT runtime shared library, not by the Python frontend
-package; importing the full ``torch_tensorrt`` package just to load an existing engine pulls
-in dynamo/export/compile machinery that a cache hit never uses.
+are registered by the Torch-TensorRT shared library, not by the Python frontend package;
+importing the full ``torch_tensorrt`` package just to load an existing engine pulls in
+dynamo/export/compile machinery that a cache hit never uses.
 
 This module owns the cached-load runtime path:
 
 * flavor/vendor-root activation via :mod:`trt_flavor` (one stack per process);
 * preloading the torch and vendor TensorRT shared libraries with ``RTLD_GLOBAL``;
-* registering the runtime shared library through ``torch.ops.load_library``;
+* registering the full Torch-TensorRT shared library through ``torch.ops.load_library``
+  so a later build-path ``import torch_tensorrt`` sees the same library already loaded
+  instead of registering the runtime custom classes a second time (the runtime-only
+  shared library is used when the full library is not present in the vendor root);
 * exposing the minimal TensorRT bindings under ``tensorrt`` (standard) and
   ``tensorrt_rtx`` (RTX, with a ``tensorrt`` proxy so ``import tensorrt as trt`` sees
   the RTX stack);
@@ -19,7 +22,7 @@ This module owns the cached-load runtime path:
 When direct loading is not supported (platform, version, missing library, binding import
 failure) a single logged reason triggers the full ``import torch_tensorrt`` / ``import
 tensorrt`` fallback. The resolved stack is cached per process and re-entrant. The
-compile/export frontend is never imported here: build paths call
+compile/export frontend Python package is never imported here: build paths call
 :func:`require_compile_frontend` explicitly.
 """
 
@@ -47,9 +50,18 @@ from .trt_flavor import (
     vendor_root,
 )
 
-_RUNTIME_LIB_NAME = (
-    "torchtrt_runtime.dll" if os.name == "nt" else "libtorchtrt_runtime.so"
-)
+def _full_lib_name() -> str:
+    return "torchtrt.dll" if os.name == "nt" else "libtorchtrt.so"
+
+
+def _runtime_lib_name() -> str:
+    return (
+        "torchtrt_runtime.dll" if os.name == "nt" else "libtorchtrt_runtime.so"
+    )
+
+
+_FULL_LIB_NAME = _full_lib_name()
+_RUNTIME_LIB_NAME = _runtime_lib_name()
 
 _TORCH_LIBS = (
     "libc10.so",
@@ -94,6 +106,7 @@ class RuntimeState:
     reason: str
     tensorrt_version: str | None
     torch_tensorrt_version: str | None
+    ops_library: str | None = None
 
 
 _LOCK = threading.RLock()
@@ -145,9 +158,23 @@ def _preload_shared_libraries(torch_module, root: str, flavor: str) -> list[str]
 
 
 def _load_ops_library(torch_module, root: str) -> str:
-    path = os.path.join(root, "torch_tensorrt", "lib", _RUNTIME_LIB_NAME)
+    """Load the full Torch-TensorRT library once, falling back to the runtime-only lib.
+
+    ``libtorchtrt.so`` (``torchtrt.dll`` on Windows) registers the same custom classes
+    that ``import torch_tensorrt`` registers, so loading it here makes the later build-path
+    import a no-op for registration. Layouts without the full library fall back to the
+    runtime-only library, which still satisfies cached engine loads.
+    """
+    lib_dir = os.path.join(root, "torch_tensorrt", "lib")
+    full_name, runtime_name = _full_lib_name(), _runtime_lib_name()
+    path = os.path.join(lib_dir, full_name)
     if not os.path.isfile(path):
-        raise FileNotFoundError(f"Torch-TensorRT runtime library not found: {path}")
+        path = os.path.join(lib_dir, runtime_name)
+    if not os.path.isfile(path):
+        raise FileNotFoundError(
+            f"Torch-TensorRT shared library not found in {lib_dir}: "
+            f"{full_name} or {runtime_name}"
+        )
     ops = getattr(torch_module, "ops", None)
     load_library = getattr(ops, "load_library", None) if ops is not None else None
     if load_library is None:
@@ -205,7 +232,7 @@ def _bootstrap_direct(torch_module, flavor: str, app_root: str | None = None,
                       root: str | None = None):
     root = root or vendor_root(flavor, app_root)
     _preload_shared_libraries(torch_module, root, flavor)
-    _load_ops_library(torch_module, root)
+    ops_library = _load_ops_library(torch_module, root)
     binding = _import_binding(_BINDING_PACKAGE[flavor])
     trt_version, tt_version = _versions_from_metadata(flavor, app_root)
     trt_alias, tt_view, proxy_info = _make_compat_views(
@@ -215,7 +242,7 @@ def _bootstrap_direct(torch_module, flavor: str, app_root: str | None = None,
     sys.modules["tensorrt"] = trt_alias
     if flavor == FLAVOR_RTX:
         sys.modules["tensorrt_rtx"] = binding
-    return trt_alias, tt_view, proxy_info, trt_version, tt_version, root
+    return trt_alias, tt_view, proxy_info, trt_version, tt_version, root, ops_library
 
 
 def _bootstrap_full(flavor: str, app_root: str | None = None):
@@ -276,8 +303,8 @@ def bootstrap(*, decision: TrtFlavorDecision | str | None = None,
         if flavor in FLAVORS:
             root = vendor_root(flavor, app_root)
             try:
-                trt_alias, tt_view, _proxy, trt_version, tt_version, _root = _bootstrap_direct(
-                    torch_module, flavor, app_root=app_root, root=root,
+                trt_alias, tt_view, _proxy, trt_version, tt_version, _root, ops_library = (
+                    _bootstrap_direct(torch_module, flavor, app_root=app_root, root=root)
                 )
                 _STATE = RuntimeState(
                     flavor=flavor,
@@ -286,6 +313,7 @@ def bootstrap(*, decision: TrtFlavorDecision | str | None = None,
                     torch_tensorrt=tt_view,
                     direct=True,
                     reason="minimal runtime loaded",
+                    ops_library=ops_library,
                     tensorrt_version=trt_version,
                     torch_tensorrt_version=tt_version,
                 )
