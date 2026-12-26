@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 from dataclasses import dataclass
 from typing import Callable, Literal, Mapping, Sequence
 
@@ -7,6 +8,50 @@ import torch
 
 from .canonicalize import canonicalize_state_dict
 from .model_descriptor import ArchId, Architecture, ModelDescriptor, StateDict
+
+
+class _LazyArchitecture(Architecture[torch.nn.Module]):
+    """Stand-in for an `Architecture` whose package is imported on first use.
+
+    All metadata is known up front, so registry ordering, duplicate detection and
+    lookups never need to import the architecture package. `detect` and `load`
+    resolve the real architecture lazily; `resolve()` returns the real object.
+    """
+
+    def __init__(
+        self,
+        *,
+        id: ArchId | str,
+        name: str | None,
+        module: str,
+        class_name: str,
+        package: str | None = None,
+    ) -> None:
+        super().__init__(id=id, name=name or id, detect=self._detect_lazy)
+        self._module = module
+        self._package = package
+        self._class_name = class_name
+        self._resolved: Architecture[torch.nn.Module] | None = None
+
+    def resolve(self) -> Architecture[torch.nn.Module]:
+        if self._resolved is None:
+            mod = importlib.import_module(self._module, package=self._package)
+            self._resolved = getattr(mod, self._class_name)()
+            assert self._resolved.id == self.id, (
+                f"Lazy architecture {self._module}.{self._class_name} has id "
+                f"{self._resolved.id!r}, expected {self.id!r}"
+            )
+            if self.name != self._resolved.name:
+                self._name = self._resolved.name
+        return self._resolved
+
+    def _detect_lazy(self, state_dict: StateDict) -> bool:
+        return self.resolve().detect(state_dict)
+
+    def load(
+        self, state_dict: StateDict
+    ) -> ImageModelDescriptor[torch.nn.Module] | MaskedImageModelDescriptor[torch.nn.Module]:
+        return self.resolve().load(state_dict)
 
 
 class UnsupportedModelError(Exception):
@@ -51,6 +96,25 @@ class ArchSupport:
         """
         Creates an `ArchSupport` from an `Architecture` by using the architecture's ``detect`` method.
         """
+        return ArchSupport(arch, arch.detect, before)
+
+    @staticmethod
+    def lazy(
+        *,
+        id: ArchId | str,
+        module: str,
+        class_name: str,
+        name: str | None = None,
+        before: tuple[ArchId, ...] = (),
+    ) -> ArchSupport:
+        """Create an `ArchSupport` whose architecture package is imported on first use."""
+        arch = _LazyArchitecture(
+            id=id,
+            name=name,
+            module=module,
+            class_name=class_name,
+            package=__package__,
+        )
         return ArchSupport(arch, arch.detect, before)
 
 
