@@ -366,8 +366,10 @@ def test_stage_hovers_follow_a_pipeline_change(language, qapp):
     assert "Reuse: off" in after and "by cel" not in after
     assert "Scale: \u00d73" in after, "3 differs from the model's native 2, so the row appears"
     assert "Backend" not in after, "the backend is a settings row, not a stage fact"
-    # A stage missing from the new facts is off: it has no hover at all.
-    assert page.infoStages["Denoise"]["button"].toolTip() == ""
+    # A stage missing from the new facts is off: it states Status: off in the page's language.
+    assert page.infoStages["Denoise"]["button"].toolTip() == (
+        f"{i18n.translate('Denoise', 'en')}\n"
+        f"{i18n.translate('Status', 'en')}: {i18n.translate('off', 'en')}")
 
 
 # --- 5. the feed: ProcessTab reads the settings the command reads ---------------------------------

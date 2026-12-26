@@ -313,7 +313,12 @@ def test_long_russian_captions_grow_the_shared_cell_height_in_the_real_shell(
     """
     from sli_ui_toolkit.managers import scaled_px, ui_font
     from sli_ui_toolkit.ui.widgets.buttons.content import RowsContent
-    from src.ui.pages.general_settings import INFO_STAGE_ORDER, INFO_TRACK_GAP_PX, stage_track_height_px
+    from src.ui.pages.general_settings import (
+        INFO_STAGE_ORDER,
+        INFO_TRACK_GAP_PX,
+        stage_track_height_px,
+        stage_underline_band_height_px,
+    )
 
     shell, window, page = _shell(qapp, factor)
     try:
@@ -344,7 +349,8 @@ def test_long_russian_captions_grow_the_shared_cell_height_in_the_real_shell(
             assert general.infoStageRows[key][1].elide and general.infoStageRows[key][2].elide
             main = button.region_rect("main").toAlignedRect()
             needed = RowsContent(rows=general.infoStageRows[key], compact=True).measure_height(main.width())
-            assert button.height() >= stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX)) + needed, (
+            assert button.height() >= (stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX))
+                                       + needed + stage_underline_band_height_px()), (
                 f"{key}'s rows need {needed} px at {main.width()} px, the cell gives {main.height()} px")
             rowlist = list(RowsContent(rows=general.infoStageRows[key], compact=True)._row_layout(main, main.height()))
             for _row, y, h in rowlist:
