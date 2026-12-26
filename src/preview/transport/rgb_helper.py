@@ -30,6 +30,8 @@ import threading
 from multiprocessing import shared_memory
 from pathlib import Path
 
+from ...runtime.runner import frozen_child_environment
+
 __all__ = ["converted", "reset"]
 
 #: One helper per process, one request in flight (a lock serializes concurrent decoders: the compare's and a queue
@@ -216,7 +218,8 @@ def _start():
             continue
         try:
             proc = subprocess.Popen([candidate, worker], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                    stderr=subprocess.DEVNULL, bufsize=0)
+                                    stderr=subprocess.DEVNULL, bufsize=0,
+                                    env=frozen_child_environment())
         except Exception as exc:
             reasons.append(f"{candidate}: {exc}")
             continue

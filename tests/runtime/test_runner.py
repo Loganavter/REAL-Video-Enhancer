@@ -380,3 +380,104 @@ def test_verify_staging_root_on_tick_fires_and_preserves_outcomes(tmp_path):
         on_tick=lambda: (_ for _ in ()).throw(RuntimeError("broken pump")),
     )
     assert swallowed.ok is True
+
+
+def _clear_frozen(monkeypatch):
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+
+
+def _set_frozen(monkeypatch, meipass="/opt/rve/_internal"):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", meipass, raising=False)
+
+
+def test_default_and_build_env_sanitize_frozen_library_path(monkeypatch):
+    _set_frozen(monkeypatch)
+    monkeypatch.setattr(os, "environ", {
+        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH_ORIG": "/usr/local/lib",
+        "KEEP": "yes",
+    })
+
+    env = SubprocessRunner.default_env()
+    assert env["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    assert "LD_LIBRARY_PATH_ORIG" not in env
+    assert env["KEEP"] == "yes"
+    assert env["PIP_NO_INPUT"] == "1"
+    assert env["PYTHONDONTWRITEBYTECODE"] == "1"
+    assert env["PYTHONUNBUFFERED"] == "1"
+    assert env["PIP_DISABLE_PIP_VERSION_CHECK"] == "1"
+
+    explicit = SubprocessRunner.default_env({
+        "LD_LIBRARY_PATH": "/usr/lib:/opt/rve/_internal",
+        "KEEP": "yes",
+    })
+    assert explicit["LD_LIBRARY_PATH"] == "/usr/lib"
+    assert explicit["PIP_NO_INPUT"] == "1"
+
+    runner = SubprocessRunner(base_env={"LD_LIBRARY_PATH_ORIG": "/original/lib", "KEEP": "yes"})
+    built = runner.build_env()
+    assert built["LD_LIBRARY_PATH"] == "/original/lib"
+    assert "LD_LIBRARY_PATH_ORIG" not in built
+    assert runner.build_env({"LD_LIBRARY_PATH_ORIG": "/override/lib"})["LD_LIBRARY_PATH"] == "/override/lib"
+
+
+def test_default_and_build_env_keep_non_frozen_semantics(monkeypatch):
+    _clear_frozen(monkeypatch)
+    monkeypatch.setattr(os, "environ", {
+        "LD_LIBRARY_PATH": "/usr/lib:/opt/rve/_internal",
+        "LD_LIBRARY_PATH_ORIG": "/untouched/lib",
+        "KEEP": "yes",
+    })
+
+    env = SubprocessRunner.default_env()
+    assert env["LD_LIBRARY_PATH"] == "/usr/lib:/opt/rve/_internal"
+    assert env["LD_LIBRARY_PATH_ORIG"] == "/untouched/lib"
+    assert env["KEEP"] == "yes"
+    assert env["PIP_NO_INPUT"] == "1"
+
+    base = {"LD_LIBRARY_PATH": "/usr/lib", "LD_LIBRARY_PATH_ORIG": "/keep/lib"}
+    copied = SubprocessRunner.default_env(base)
+    assert copied["LD_LIBRARY_PATH_ORIG"] == "/keep/lib"
+    assert copied is not base
+    runner = SubprocessRunner(base_env=base)
+    assert runner.build_env()["LD_LIBRARY_PATH_ORIG"] == "/keep/lib"
+    assert runner.build_env({"KEEP": "yes"})["KEEP"] == "yes"
+
+
+def test_runner_run_hands_sanitized_env_to_fake_child_when_frozen(monkeypatch):
+    _set_frozen(monkeypatch)
+    monkeypatch.setattr(os, "environ", {
+        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH_ORIG": "/usr/local/lib",
+        "KEEP": "yes",
+    })
+    calls = []
+
+    class FakeProc:
+        pid = -1
+        returncode = 0
+
+        def __init__(self, *args, **kwargs):
+            calls.append((args, kwargs))
+            self.stdout = iter(["ok\n"])
+            self._done = False
+
+        def poll(self):
+            if not self._done:
+                self._done = True
+                return 0
+            return 0
+
+        def wait(self, timeout=None):
+            return 0
+
+    runner = SubprocessRunner("/opt/python/bin/python3", popen_factory=FakeProc, poll_interval=0.01)
+    result = runner.run(["/opt/python/bin/python3", "-m", "pip", "install", "x"])
+    assert result.returncode == 0
+    _, kwargs = calls[0]
+    assert kwargs["env"]["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    assert "LD_LIBRARY_PATH_ORIG" not in kwargs["env"]
+    assert kwargs["env"]["KEEP"] == "yes"
+    assert kwargs["env"]["PIP_NO_INPUT"] == "1"

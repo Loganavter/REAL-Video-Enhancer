@@ -26,6 +26,9 @@ Runs offscreen only. The live window (the card's look at 1.5/2.0 and a real file
 from __future__ import annotations
 
 import ast
+import json
+import os
+import subprocess
 import sys
 import time
 import types
@@ -538,3 +541,74 @@ def test_no_consumer_reads_the_model_tuple_itself():
         visit(tree, path)
 
     assert offenders == [], f"the model tuple is indexed outside `model_facts`: {offenders}"
+
+
+# --- frozen child env on the two bundled-interpreter scale probes -----------------------------------------------------
+
+
+def _install_scale_probes(monkeypatch, tmp_path):
+    """Fake the portable interpreter's scale-probe subprocess; no real interpreter or model is loaded."""
+    python = tmp_path / "python3"
+    python.write_text("# fake portable interpreter\n", encoding="utf-8")
+    import src.constants as constants
+
+    monkeypatch.setattr(constants, "PYTHON_EXECUTABLE_PATH", str(python))
+    monkeypatch.setattr(constants, "CWD", str(tmp_path))
+
+    calls = []
+
+    def fake_run(argv, *, capture_output, text, timeout, **kwargs):
+        calls.append((argv, {"capture_output": capture_output, "text": text, "timeout": timeout, **kwargs}))
+        model_paths = [arg for arg in argv[4:] if arg.endswith(".pth")]
+        if argv[2] == ModelHandler._SCALE_PROBE:
+            stdout = json.dumps({"scale": 2, "arch": "ESRGAN"}) + "\n"
+        else:
+            assert argv[2] == ModelHandler._SCALE_PROBE_BATCH
+            stdout = "".join(
+                json.dumps({"path": path, "scale": 4, "arch": "RealESRGAN"}) + "\n"
+                for path in model_paths
+            )
+        return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    return calls
+
+
+@pytest.mark.parametrize("frozen", [True, False])
+@pytest.mark.parametrize("batched", [False, True])
+def test_model_scale_probes_pass_sanitized_env_when_frozen_only(
+    monkeypatch, tmp_path, frozen, batched
+):
+    if frozen:
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(sys, "_MEIPASS", "/opt/rve/_internal", raising=False)
+    else:
+        monkeypatch.delattr(sys, "frozen", raising=False)
+        monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/rve/_internal:/usr/lib")
+    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/usr/local/lib")
+    monkeypatch.setenv("KEEP", "yes")
+
+    calls = _install_scale_probes(monkeypatch, tmp_path)
+    model = str(tmp_path / "model.pth")
+    Path(model).write_bytes(b"fake model")
+
+    if batched:
+        result = ModelHandler._probe_model_scales([model])
+        assert result[os.path.realpath(model)][0] == 4
+    else:
+        assert ModelHandler._probe_model_scale(model) == (2, "")
+
+    assert len(calls) == 1
+    argv, kwargs = calls[0]
+    assert argv[0] == str(tmp_path / "python3")
+    assert argv[1] == "-c"
+    assert argv[3] == str(tmp_path)
+    if frozen:
+        env = kwargs["env"]
+        assert env is not None
+        assert env["LD_LIBRARY_PATH"] == "/usr/local/lib"
+        assert "LD_LIBRARY_PATH_ORIG" not in env
+        assert env["KEEP"] == "yes"
+    else:
+        assert kwargs["env"] is None

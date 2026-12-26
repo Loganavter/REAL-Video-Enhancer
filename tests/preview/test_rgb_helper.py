@@ -107,3 +107,72 @@ def test_reset_forgets_the_helper_and_its_windows():
     assert rgb_helper._STATE["proc"] is None
     if had_proc:
         assert rgb_helper._STATE["io"] is None and rgb_helper._STATE["out"] is None
+
+
+def _fake_helper_start(monkeypatch, tmp_path):
+    """Drive `_start` with a fake Popen; no real Python helper process is spawned."""
+    calls = []
+
+    class FakeProc:
+        def __init__(self, *args, **kwargs):
+            calls.append((args, kwargs))
+            self.stdin = None
+            self.stdout = None
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+    worker = tmp_path / "rgb_worker.py"
+    worker.write_text("# fake worker\n", encoding="utf-8")
+    python = tmp_path / "py315t"
+    python.write_text("# fake interpreter\n", encoding="utf-8")
+    monkeypatch.setattr(rgb_helper, "_worker_path", lambda: str(worker))
+    monkeypatch.setattr(rgb_helper, "_candidates", lambda: [str(python)])
+    monkeypatch.setattr(rgb_helper, "_read_message", lambda proc, timeout: {"ready": True, "gil": True})
+    monkeypatch.setattr(rgb_helper.subprocess, "Popen", FakeProc)
+    return calls, python
+
+
+def test_start_sanitizes_env_when_frozen(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", "/opt/rve/_internal", raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/rve/_internal:/usr/lib")
+    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/usr/local/lib")
+    calls, python = _fake_helper_start(monkeypatch, tmp_path)
+    monkeypatch.setenv("RVE_RGB_HELPER_PYTHON", str(python))
+    rgb_helper.reset()
+    try:
+        assert rgb_helper._start() is not None
+    finally:
+        rgb_helper.reset()
+    assert len(calls) == 1
+    (_args, kwargs), = calls
+    assert kwargs["env"] is not None
+    assert kwargs["env"]["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    assert "LD_LIBRARY_PATH_ORIG" not in kwargs["env"]
+    assert kwargs["env"]["RVE_RGB_HELPER_PYTHON"] == str(python)
+
+
+def test_start_keeps_inherited_env_when_not_frozen(monkeypatch, tmp_path):
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/rve/_internal:/usr/lib")
+    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/usr/local/lib")
+    calls, _python = _fake_helper_start(monkeypatch, tmp_path)
+    rgb_helper.reset()
+    try:
+        assert rgb_helper._start() is not None
+    finally:
+        rgb_helper.reset()
+    assert len(calls) == 1
+    (_args, kwargs), = calls
+    assert kwargs["env"] is None
