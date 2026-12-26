@@ -19,6 +19,70 @@ _pipe_enabled = os.environ.get("RVE_PIPE") == "1"
 # whether the race is real.
 _guard_enabled = os.environ.get("RVE_PAYLOAD_GUARD", "1") != "0"
 
+def _packed_yuv420_sample_count(width: int, height: int) -> int:
+    """Sample count of planar 4:2:0: Y plane plus two ceil/2 chroma planes."""
+    return width * height + 2 * ((height + 1) // 2) * ((width + 1) // 2)
+
+
+def _bilinear_upsample_np(plane: np.ndarray, height: int, width: int) -> np.ndarray:
+    """Bilinear upsample matching ``torch.nn.functional.interpolate(align_corners=False)``."""
+    ch, cw = plane.shape
+    rows = (np.arange(height, dtype=np.float32) + 0.5) * (ch / height) - 0.5
+    cols = (np.arange(width, dtype=np.float32) + 0.5) * (cw / width) - 0.5
+    r0 = np.clip(np.floor(rows).astype(np.int32), 0, ch - 1)
+    r1 = np.clip(r0 + 1, 0, ch - 1)
+    c0 = np.clip(np.floor(cols).astype(np.int32), 0, cw - 1)
+    c1 = np.clip(c0 + 1, 0, cw - 1)
+    wy = (rows - np.floor(rows)).astype(np.float32)[:, None]
+    wx = (cols - np.floor(cols)).astype(np.float32)[None, :]
+    top = plane[r0][:, c0] * (1.0 - wx) + plane[r0][:, c1] * wx
+    bottom = plane[r1][:, c0] * (1.0 - wx) + plane[r1][:, c1] * wx
+    return top * (1.0 - wy) + bottom * wy
+
+
+def _packed_yuv420p10_planes(data: bytes, width: int, height: int):
+    """Validate and split packed planar yuv420p10le bytes into (Y, U, V) uint16 views."""
+    expected = _packed_yuv420_sample_count(width, height)
+    raw = np.frombuffer(data, dtype=np.uint16)
+    if raw.size != expected:
+        raise ValueError(
+            f"yuv420p10le payload for {width}x{height}: expected {expected} uint16 samples "
+            f"({expected * 2} bytes), got {raw.size} ({len(data)} bytes)"
+        )
+    n = width * height
+    c = ((height + 1) // 2) * ((width + 1) // 2)
+    return (
+        raw[:n].reshape(height, width),
+        raw[n:n + c].reshape((height + 1) // 2, (width + 1) // 2),
+        raw[n + c:].reshape((height + 1) // 2, (width + 1) // 2),
+    )
+
+
+def _yuv420p10_to_rgb_np(data: bytes, width: int, height: int) -> np.ndarray:
+    """Packed yuv420p10le bytes -> (H, W, 3) uint16 full-range RGB.
+
+    The host counterpart of ``TorchUtils.yuv420p10_to_tensor`` for consumers that need
+    numpy instead of a tensor (scene detection, numpy resize): BT.709 limited range,
+    bilinear chroma upsampling with align_corners=False, clamped to [0, 1] and scaled
+    to uint16 so ``get_np_sdr()`` converts it to uint8 exactly as for an RGB16 frame.
+    """
+    y, u, v = _packed_yuv420p10_planes(data, width, height)
+    yy = (y.astype(np.float32) - 64.0) / 876.0
+    uu = (_bilinear_upsample_np(u.astype(np.float32), height, width) - 512.0) / 896.0
+    vv = (_bilinear_upsample_np(v.astype(np.float32), height, width) - 512.0) / 896.0
+    kr, kb = 0.2126, 0.0722
+    d = 1.0 - kr - kb
+    rgb = np.empty((height, width, 3), dtype=np.float32)
+    rgb[..., 0] = yy + 2.0 * (1.0 - kr) * vv
+    rgb[..., 2] = yy + 2.0 * (1.0 - kb) * uu
+    rgb[..., 1] = (
+        yy
+        - 2.0 * kr * (1.0 - kr) / d * vv
+        - 2.0 * kb * (1.0 - kb) / d * uu
+    )
+    return (np.clip(rgb, 0.0, 1.0) * 65535.0 + 0.5).astype(np.uint16)
+
+
 def _init_pytorch(device, gpu_id, dtype, width, height, hdr_mode, high_bitdepth=None):
     global _pytorch_device, _pytorch_dtype, _torch_utils, _torch, _pytorch_stream
     if _torch_utils is None:
@@ -582,7 +646,26 @@ class Frame:
         return self._np
 
     # --- Conversion helpers ---
+    def _is_packed_yuv_bytes(self, data: bytes) -> bool:
+        """True when the byte payload is packed planar YUV, not interleaved RGB/BGR.
+
+        The reader tags 10-bit SDR frames ``yuv10_input=True``. ``Frame.clone()`` does not
+        copy that flag by contract (see ``render_video._apply_calibration_probe_restoration``),
+        so the exact payload length is also checked: 10-bit planar yuv420p10le is 3 bytes/px
+        while RGB16 is 6 bytes/px, so the two can never be confused at the same geometry.
+        """
+        if getattr(self, "yuv10_input", False):
+            return True
+        if not self.high_bitdepth:
+            return False
+        rgb_bytes = self.width * self.height * 6
+        packed_bytes = _packed_yuv420_sample_count(self.width, self.height) * 2
+        return len(data) == packed_bytes and len(data) != rgb_bytes
+
     def _bytes_to_np(self, data: bytes) -> Any:
+        if self._is_packed_yuv_bytes(data):
+            # 10-bit SDR read pipe: packed planar yuv420p10le, not raw RGB/BGR bytes.
+            return _yuv420p10_to_rgb_np(data, self.width, self.height)
         # Assuming raw RGB/BGR bytes
         channels = 3
         
@@ -604,11 +687,21 @@ class Frame:
                 self._np, new_width, new_height
             )
         if self._bytes is not None:
-            np_frame = self._bytes_to_np(self._bytes)
-            resized_np = resize_image_np(
-                np_frame, new_width, new_height
-            )
-            self._bytes = self._np_to_bytes(resized_np)
+            if self._is_packed_yuv_bytes(self._bytes):
+                # Resize in the packed domain so yuv10_input stays valid for get_frame_tensor().
+                y, u, v = _packed_yuv420p10_planes(self._bytes, self.width, self.height)
+                ny = resize_image_np(y, new_width, new_height)
+                nu = resize_image_np(u, (new_width + 1) // 2, (new_height + 1) // 2)
+                nv = resize_image_np(v, (new_width + 1) // 2, (new_height + 1) // 2)
+                self._bytes = np.concatenate(
+                    (ny.reshape(-1), nu.reshape(-1), nv.reshape(-1))
+                ).astype(np.uint16).tobytes()
+            else:
+                np_frame = self._bytes_to_np(self._bytes)
+                resized_np = resize_image_np(
+                    np_frame, new_width, new_height
+                )
+                self._bytes = self._np_to_bytes(resized_np)
         self.width = new_width
         self.height = new_height
         return self

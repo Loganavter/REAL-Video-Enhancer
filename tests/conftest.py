@@ -445,6 +445,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_int8_probe_modes.py": "inference",
     "test_int8_smoothing.py": "inference",
     "test_interp_factor.py": "inference",
+    "test_interpolate_10bit.py": "render",
     "test_layout_policy.py": "layout",
     "test_layout_scale.py": "layout",
     "test_log_live_status.py": "telemetry",
