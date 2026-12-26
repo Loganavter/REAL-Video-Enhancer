@@ -354,6 +354,61 @@ def test_a_results_full_resolution_box_is_the_size_in_the_outputs_own_name():
         "a 1:1 press composes at the result's real size, not at a scaled lie")
 
 
+def test_a_zoomed_finished_seek_still_matches_the_native_picture_size(monkeypatch):
+    """A zoomed seek on a finished file must paint the same pixel size as the decoder frame that follows it.
+
+    Measured 2026-12-26: after a 2880x2160 render finished, a seek with the picture zoomed painted the one-shot
+    still at the poster cap (960x720) for one frame (`draw ... pic=960x720 zoom=1.037`); the pane's zoom is an
+    absolute source-pixel scale, so that frame read as a huge zoom-out until the native decoder frame arrived.
+    During the render the tail route was used and the bug did not appear. The still's `video_size` and cap must
+    follow the finished output's real size at zoom, while Fit keeps the small poster decode.
+    """
+    import PySide6.QtCore as QtCore
+
+    from src.preview.transport import fast_seek
+
+    path = "/out/clip_24.0fps_2880x2160_(19).mkv"
+    pane = _ResizablePane(fitted=False)
+    tab = _box_tab(pane, output=path, model_scale=2)
+    tab.currentRenderOptions.outputPath = path
+    tab._result_generation = 7
+    tab._decoder_answers_after_a_missed_still = lambda *args, **kwargs: None
+    calls: list[tuple] = []
+
+    def fake_decode(path_, moment, box, **kwargs):
+        calls.append((path_, float(moment), tuple(box), dict(kwargs)))
+        return None
+
+    monkeypatch.setattr(fast_seek, "decode_once", fake_decode)
+
+    class _RunNowPool:
+        def start(self, task):
+            task.run()
+
+    class _FakeThreadPool:
+        @staticmethod
+        def globalInstance():
+            return _RunNowPool()
+
+    class _FakeTimer:
+        @staticmethod
+        def singleShot(*args):
+            args[-1]()
+
+    monkeypatch.setattr(QtCore, "QThreadPool", _FakeThreadPool)
+    monkeypatch.setattr(QtCore, "QTimer", _FakeTimer)
+
+    assert tab._seek_fast_frame(path, 263.974, "file") is True
+    assert len(calls) == 1
+    _, _, box, kwargs = calls[0]
+    assert box == (2880, 2160), "a zoomed seek still must compose at the pane's zoomed box"
+    assert kwargs["video_size"] == (2880, 2160), (
+        "the still must use the output's real 2880x2160 size, not the input's 1440x1080")
+    assert kwargs["cap"] >= 2880, "the poster cap would shrink the zoomed still back to 960px"
+    assert fast_seek.frame_size(kwargs["video_size"], box, cap=kwargs["cap"]) == (2880, 2160), (
+        "the decoded still must match the native decoder frame's pixels or the first frame jumps on zoom")
+
+
 def test_a_fit_to_zoom_transition_reannounces_the_box_and_reopens_the_decoder():
     """The feed must compose at the new box, and the item's decoder - capped when it opened - must reopen at it."""
     pane = _ResizablePane(fitted=True)
