@@ -1133,7 +1133,6 @@ def _prescan_module():
     finally:
         for name in stubbed:
             sys.modules.pop(name, None)
-        sys.modules.pop("src.render_video", None)
 
 
 def test_prescan_worker_cache_identity_tracks_topology_and_config(tmp_path):
