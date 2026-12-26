@@ -592,6 +592,46 @@ def test_the_model_names_fall_back_when_even_cut_names_do_not_fit(qapp):
         "the tooltip must still name the model the row could not print")
 
 
+def _tight_props_width(qapp, job, *, probe_width: int = 1340) -> int:
+    """The table width whose properties column leaves room for one whole model and an elided second one.
+
+    Derived from the row's own font metrics (`QFontMetrics` of the toolkit's `ui_font` at `meta_font`, the same
+    instrument `_fit_props_line` uses) and the row's measured column geometry, so the elision point does not
+    depend on the host's font widths. Two probe rows give the column's linear response to the table width and
+    the column width where the greedy budget reaches the second model.
+    """
+    import os
+
+    from PySide6.QtGui import QFontMetrics
+    from sli_ui_toolkit.managers import ui_font
+
+    from src.ui.queue.queue_rows import _props_join, _props_parts
+
+    full = queue_row_properties(job)
+    stages, container = _props_parts(full)
+    names = [os.path.splitext(name)[0] if name is not None else None for _head, name in stages]
+    assert len(names) >= 3 and names[0] and names[1], f"unexpected pipeline shape: {full!r}"
+
+    _t, _q, probe, _j = _table_row(qapp, width=probe_width, **job.__dict__)
+    fm = QFontMetrics(ui_font(pixel_size=probe._metrics.meta_font))
+    fixed = _props_join([f"{head} ()" if name is not None else head
+                         for (head, _model), name in zip(stages, names)], container)
+    first_w = fm.horizontalAdvance(names[0])
+    second_w = fm.horizontalAdvance(names[1])
+    ellipsis_w = fm.horizontalAdvance("…")
+    # An elided name needs more than a bare ellipsis (see `_fit_props_line`), and must not reach the whole name.
+    lo = first_w + ellipsis_w + fm.horizontalAdvance(names[1].strip()[:1])
+    hi = first_w + second_w - 1
+    assert lo <= hi, f"host font cannot elide the second model into the column: {full!r}"
+    budget = (lo + hi) // 2
+    desired_col = fm.horizontalAdvance(fixed) + budget + 2  # `_fit_props_line`'s 2px slack
+
+    _t2, _q2, probe2, _j2 = _table_row(qapp, width=probe_width + 100, **job.__dict__)
+    slope = (probe2._props_column_width() - probe._props_column_width()) / 100
+    assert slope > 0, "the properties column does not respond to the table width"
+    return int(round(probe_width + (desired_col - probe._props_column_width()) / slope))
+
+
 def test_model_names_are_elided_one_by_one_when_the_column_is_tight(qapp):
     """Reported 2026-12-13: the names were deleted wholesale - one not fitting took every model with it.
 
@@ -599,15 +639,24 @@ def test_model_names_are_elided_one_by_one_when_the_column_is_tight(qapp):
     left to right: a model that fits whole keeps its full name, only the one the budget runs out on is cut with
     an ellipsis, stages after it keep their stage word (and the container) without a model. No `.pth`
     extension is painted (the tooltip still states the full file names).
+
+    The tight width is derived from measured font/column metrics (2026-12-27): a fixed pixel width picked the
+    fourth model for elision on a host with narrower fonts, still within the same greedy contract.
     """
+    import re
+
     from src.ui.queue.queue_rows import _props_line_fits
 
-    table, _queue, row, _job_ = _table_row(qapp, width=1340, **_job_with_models().__dict__)
+    job = _job_with_models()
+    width = _tight_props_width(qapp, job)
+    table, _queue, row, _job_ = _table_row(qapp, width=width, **job.__dict__)
     painted = [row_.text for row_ in row.region_rows(QUEUE_REGION_PROPS)]
     assert len(painted) == 1, painted
     line = painted[0]
     assert "Denoise (drunet_color)" in line, f"the first model was cut although it fits whole: {line!r}"
-    assert "Deblur (deblur-a…)" in line, f"the model the width ran out on was not elided: {line!r}"
+    elided = re.search(r"● Deblur \(([^)]*…)\)", line)
+    assert elided and elided.group(1).endswith("…") and "deblur-anime".startswith(elided.group(1)[:-1]), (
+        f"the model the width ran out on was not elided with an ellipsis: {line!r}")
     assert "Interpolate 2x  ● Upscale 2x · MKV" in line, f"later stages/container lost: {line!r}"
     assert ".pth" not in line, f"the painted line still spends width on extensions: {line!r}"
     assert _props_line_fits(line, row._props_column_width(), row._metrics.meta_font), (
