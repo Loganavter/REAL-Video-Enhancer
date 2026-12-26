@@ -239,6 +239,7 @@ class UpscalePytorch:
             self.trt_static_shape = True
 
         
+        _t_model_wrapper = time.perf_counter()
         with self.torchUtils.run_stream(self.prepareStream):
             self.upscale_model_wrapper = UpscaleModelWrapper(
                 model_path=self.modelPath,
@@ -250,6 +251,7 @@ class UpscalePytorch:
             # the resolved precision, not the originally requested dtype.
             self.dtype = self.upscale_model_wrapper.get_precision()
             self.scale = self.upscale_model_wrapper.get_scale()
+            log(f"phase: model wrapper {(time.perf_counter() - _t_model_wrapper) * 1000.0:.0f} ms")
             
             match self.scale:
                 case 1:
@@ -423,6 +425,7 @@ class UpscalePytorch:
                     )
                     return static, dynamic
 
+                _t_trt_runtime_import = time.perf_counter()
                 # With both stacks installed, --preflight auto must choose the vendor root
                 # before torch_tensorrt/tensorrt is imported. At this point the model arch,
                 # parameter count, padded shape, frame count and engine cache are known, so
@@ -455,7 +458,9 @@ class UpscalePytorch:
                 )
                 from . import tensor_rt_handler as _trt_handler_module
                 from .tensor_rt_handler import TorchTensorRTHandler, load_or_rebuild
+                log(f"phase: trt runtime import {(time.perf_counter() - _t_trt_runtime_import) * 1000.0:.0f} ms")
 
+                _t_trt_preflight = time.perf_counter()
                 # Cache lookup happens BEFORE the preflight build estimate: a compatible cached
                 # engine has zero build wait, so the expensive anchor estimate is skipped.
                 runtime_flavor = _trt_handler_module._flavor_from_package_name(
@@ -540,7 +545,9 @@ class UpscalePytorch:
                 self.trt_engine_name = self.trt_engine_static_name if self.trt_static_shape else self.trt_engine_dynamic_name
                 engine_kind = static_kind if self.trt_static_shape else dynamic_kind
                 self._engine_kind = engine_kind
+                log(f"phase: trt preflight {(time.perf_counter() - _t_trt_preflight) * 1000.0:.0f} ms")
 
+                _t_engine_load = time.perf_counter()
                 def _build_and_save(engine_name, kind, shapes):
                     trt_engine = trtHandler.build_engine(
                         self.upscale_model_wrapper.get_model(),
@@ -609,6 +616,7 @@ class UpscalePytorch:
                     trtHandler, chosen_name, _rebuild_current, kind=chosen_kind,
                 )
                 self.upscale_model_wrapper.load_model(model)
+                log(f"phase: engine load {(time.perf_counter() - _t_engine_load) * 1000.0:.0f} ms")
                 if self.num_streams > 1:
                     engine_path = trtHandler.engine_path(
                         self.trt_engine_name, kind=self._engine_kind,

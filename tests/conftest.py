@@ -451,6 +451,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_log_policy.py": "telemetry",
     "test_log_rotation.py": "telemetry",
     "test_mcp_server.py": "tools",
+    "test_measure_backend_startup.py": "tools",
     "test_model_import_live.py": "app",
     "test_output_colour_bsf.py": "render",
     "test_output_name_tags.py": "render",
