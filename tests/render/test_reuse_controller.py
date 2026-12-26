@@ -610,3 +610,32 @@ def test_top_decision_sits_before_restoration_upscale_and_the_seed_block_stays_i
                   if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                   and node.func.attr == "seed"]
     assert len(seed_calls) == 1, "the frozen seed() pin stays in _render_loop"
+
+
+def test_rendering_phase_and_log_wait_until_after_calibration_pre_scan(monkeypatch):
+    """Probe readers/pre-scan are preparation, not rendering: the slot/log switch only after they settle."""
+    video = _bare_render()
+    events = []
+
+    class _Status:
+        def set(self, **changes):
+            events.append(("status", changes.get("phase")))
+            return len(events)
+
+    video.statusChannel = _Status()
+    video._auto_statistic_dual = True
+    video._calib_pre_scan_tried = False
+
+    def pre_scan():
+        events.append(("pre_scan",))
+
+    video._run_calibration_pre_scan = pre_scan
+    monkeypatch.setattr(RV, "log", lambda message, *a, **k: events.append(("log", message)))
+
+    assert video._render_loop() == 0
+
+    marker = events.index(("pre_scan",))
+    assert ("status", RV.PHASE_RENDERING) not in events[:marker + 1]
+    assert ("log", "Rendering") not in events[:marker + 1]
+    assert ("status", RV.PHASE_RENDERING) in events[marker + 1:]
+    assert ("log", "Rendering") in events[marker + 1:]

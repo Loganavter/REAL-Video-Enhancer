@@ -3212,16 +3212,20 @@ class Render:
     def _render_loop(self) -> int:
         """Move frames from the reader to the writer until the reader is drained; return the frame count."""
         frames_rendered = 0
-        # The engines are built and the reader/writer are up: this thread only moves frames now.
-        self._write_status(0, phase=PHASE_RENDERING)
         # W4: bounded LR-guided pre-scan BEFORE the main loop, so one settle/switch happens
         # before the first reuse and probe frames never become the reuse reference/cache.
+        # The slot stays on Preparing (and the log has not announced Rendering yet): opening
+        # probe readers and calibrating is preparation, not frame rendering.
         if getattr(self, "_auto_statistic_dual", False) and not getattr(self, "_calib_pre_scan_tried", False):
             try:
                 self._run_calibration_pre_scan()
             except Exception as exc:
                 log(f"auto gate: calibration pre-scan failed ({exc}); streaming calibration remains active")
                 self._pre_scan_fallback(f"pre_scan_failed: {exc}")
+        # The engines are built, probes/pre-scan are settled and the reader/writer are up: this thread only
+        # moves frames now.
+        self._write_status(0, phase=PHASE_RENDERING)
+        log("Rendering")
         # GPU air (2026-12-07): no per-process GPU quota exists, so a continuous render starves the desktop.
         # Off unless RVE_GPU_YIELD_PERCENT is set; the share of each frame's own time is slept AFTER the frame is
         # written, so no picture or timestamp can move. See `utils/GpuPacing.py`.
