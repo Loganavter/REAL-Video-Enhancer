@@ -526,6 +526,31 @@ def test_reopening_the_item_holds_the_moment_the_pane_stands_on(decoder):
         f"the picture lands on the moment the pane stood on: {host.pictures}")
 
 
+def test_reopening_after_a_seek_keeps_the_queue_playhead_not_the_render_clock(decoder):
+    """Measured 2026-12-26: zooming after a finished-file seek jumped back to the render's old position.
+
+    A finished 2880x2160 queue item was sought to 135.052 s; `_preview_playhead` still held the moment the live render
+    stood on (359.568 s). A FIT <-> ZOOM transition reopens the queue decoder at the current box; it read the render
+    clock instead of the queue decoder's own position, so it decoded 359.568 s and pulled the scrubber back
+    (`scrub snapback asked_s=135.038 shown_s=359.568`). With the queue decoder present its own playhead is the
+    authoritative moment; the page playhead is only the fallback while a live render feeds the pane.
+    """
+    host = _Host(jobs=[_job("/out/job.mkv")], playhead=359.568)
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller._queue_pane_path = "/out/job.mkv"
+    controller._queue_pane_position = 135.052
+    controller._queue_pane_decoder = SimpleNamespace()      # the finished item's own decoder is the painter
+
+    controller.reopen_at_current()
+
+    assert decoder.instances[-1].seeks == [pytest.approx(135.052)], (
+        "the zoom reopen must keep the queue item's seek, not the stale render playhead")
+    assert host.pictures[-1] == (QUEUE_SOURCE, pytest.approx(135.052)), (
+        f"the reopened picture must stay at the sought moment: {host.pictures}")
+
+
 def test_showing_a_queue_item_re_asserts_the_request_byte(decoder):
     """Pins 421681d8: entering the tab took the EMPTY field (which answers `may_want` for a live render), and showing
     an item then left the renderer's last request byte at True while the queue owned the pane - the renderer was asked

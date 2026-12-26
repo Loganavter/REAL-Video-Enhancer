@@ -636,16 +636,29 @@ class QueuePaneController(QObject):
             telemetry.decision_line("handover refused", ("no-reopen-path",),
                                     why="no-path-to-reopen", source=QUEUE_SOURCE, path="-")
             return
-        # The moment the PANE stands on, not the queue's own clock: while the render feeds the pane that clock still
-        # reads 0.0, and reopening at it jumped the viewer back to the start (measured 2026-12-10: the reopen after a
-        # 1:1 press landed at `position=0.000s` over a frame the pane was showing at 3.670s).
+        # The moment the queue picture stands on: the queue pane's own clock, or the pane's shown moment. The RENDER's
+        # `preview_playhead` is only a fallback for a queue item fed by a live render before its own decoder exists:
+        # for a finished item the queue decoder's position is the user's seek, and the render clock is stale at the
+        # moment the render stood on. Measured 2026-12-26: after seeking a finished 2880x2160 item from 359.568 s to
+        # 135.038 s, zooming out to Fit reopened the decoder at the render's old 359.568 s, painting that frame and
+        # pulling the playhead/scrubber back (`scrub snapback asked_s=135.038 shown_s=359.568`).
         position = float(getattr(self, "_queue_pane_position", 0.0) or 0.0)
         try:
-            standing = float(getattr(self._host.facts(), "preview_playhead", 0.0) or 0.0)
+            shown = self._host.shown_time()
         except Exception:
-            standing = 0.0
-        if standing > 0.0:
-            position = standing
+            shown = None
+        if shown is not None:
+            position = float(shown)
+        elif getattr(self, "_queue_pane_decoder", None) is None:
+            # While the render feeds the pane the queue's own clock still reads 0.0; only then does the page's render
+            # playhead name the moment on screen (measured 2026-12-10: reopen after a 1:1 press landed at 0.000 s over
+            # a frame the pane was showing at 3.670 s).
+            try:
+                standing = float(getattr(self._host.facts(), "preview_playhead", 0.0) or 0.0)
+            except Exception:
+                standing = 0.0
+            if standing > 0.0:
+                position = standing
         self._stop_queue_decoder()
         self.show_item(path, position)
 
