@@ -889,6 +889,7 @@ def _probe_model_scale(path: str) -> tuple[int, str]:
     import subprocess
 
     from ..constants import CWD, PYTHON_EXECUTABLE_PATH
+    from ..runtime.runner import frozen_child_environment
 
     if not os.path.isfile(PYTHON_EXECUTABLE_PATH):
         return 0, "the bundled interpreter is not installed (a source checkout cannot load a model)"
@@ -896,6 +897,7 @@ def _probe_model_scale(path: str) -> tuple[int, str]:
         completed = subprocess.run(
             [PYTHON_EXECUTABLE_PATH, "-c", _SCALE_PROBE, CWD, os.path.realpath(path)],
             capture_output=True, text=True, timeout=180,
+            env=frozen_child_environment(),
         )
     except Exception as exc:
         return 0, f"the probe did not run ({type(exc).__name__}: {exc})"
@@ -949,6 +951,7 @@ def _probe_model_scales(paths: list[str]) -> dict[str, tuple[int, str, str]]:
     import subprocess
 
     from ..constants import CWD, PYTHON_EXECUTABLE_PATH
+    from ..runtime.runner import frozen_child_environment
 
     if not paths:
         return {}
@@ -959,6 +962,7 @@ def _probe_model_scales(paths: list[str]) -> dict[str, tuple[int, str, str]]:
         completed = subprocess.run(
             [PYTHON_EXECUTABLE_PATH, "-c", _SCALE_PROBE_BATCH, CWD, *[os.path.realpath(p) for p in paths]],
             capture_output=True, text=True, timeout=180 + 120 * len(paths),
+            env=frozen_child_environment(),
         )
     except Exception as exc:
         return {p: (0, "", f"the probe did not run ({type(exc).__name__}: {exc})") for p in paths}
