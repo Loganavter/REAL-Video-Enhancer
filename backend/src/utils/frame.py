@@ -707,14 +707,25 @@ class Frame:
         return self
     
     def get_np_sdr(self):
-        """
-        Get the frame as a numpy array in SDR format (H, W, C) with dtype uint8.
+        """Get the frame as a contiguous numpy array in SDR format (H, W, C) with dtype uint8.
+
+        Cached representations disagree on scale: `tensor_to_np` yields a floating 0..1
+        array (non-contiguous `(H, W, 3)` view of a `(1, 3, H, W)` tensor) for upload
+        prefetch, `_yuv420p10_to_rgb_np` yields uint16 full-range RGB, and raw byte
+        payloads yield uint8 or uint16. Normalize on dtype before scaling so scene
+        detection (`cv2.resize`, measured 2026-12-27) always gets uint8 SDR.
         """
         np_frame = self.get_frame_np()
-        if self.high_bitdepth:
-            # Convert from HDR (uint16) to SDR (uint8)
+        if np_frame.dtype.kind == "f":
+            # Tensor-backed frame: already in [0, 1], independent of high_bitdepth.
+            np_frame = (np.clip(np_frame.astype(np.float32), 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+        elif np_frame.dtype == np.uint16 or self.high_bitdepth:
+            # 16-bit data path (HDR uint16 or 10-bit SDR decoded to uint16 RGB).
             np_frame = (np.clip(np_frame.astype(np.float32) / 65535.0, 0, 1) * 255).astype(np.uint8)
-        return np_frame
+        elif np_frame.dtype != np.uint8:
+            np_frame = (np.clip(np_frame.astype(np.float32), 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+        # `astype` returns C-contiguous, but the uint8 fast path can be a non-contiguous view.
+        return np_frame if np_frame.flags["C_CONTIGUOUS"] else np_frame.copy()
 
     
     def carry_identity_from(self, source: "Frame") -> "Frame":

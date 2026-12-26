@@ -310,3 +310,125 @@ def test_interpolation_loop_seam_with_yuv10_frames(scene_detect_module, frame_mo
     assert all(out.yuv10_output is True and out.high_bitdepth is True
                for out, _, _ in emitted)
     assert emitted[-1][2] is True  # the jump from 140 -> 900 is a scene cut
+
+
+def _fake_prefetch_frame(frame_module, width: int, height: int, *,
+                         high_bitdepth: bool, level: float):
+    """Frame after `_upload_worker` called `get_frame_tensor()` on a 0..1 float tensor.
+
+    `_torch_utils.tensor_to_np` is `tensor.squeeze(0).permute(1, 2, 0).cpu().numpy()`,
+    which for a float16 `(1, 3, H, W)` tensor yields a NON-CONTIGUOUS float16
+    `(H, W, 3)` view in [0, 1]. No torch or cv2 is needed to reproduce that shape.
+    """
+    frame = frame_module.Frame(
+        backend="onnx", width=width, height=height, device="cpu", gpu_id=0,
+        hdr_mode=False, dtype="float16", high_bitdepth=high_bitdepth,
+    )
+    chw = np.full((3, height, width), level, dtype=np.float16)
+    noncontiguous = chw.transpose(1, 2, 0)
+    assert not noncontiguous.flags["C_CONTIGUOUS"]
+    frame.set_frame_np(noncontiguous)
+    frame.pts = 0.041666666666666664
+    return frame, chw
+
+
+def _assert_cv2_compatible(arr: np.ndarray):
+    """cv2's Python binding rejects non-contiguous arrays (`resize.cpp:4086`)."""
+    assert arr.dtype == np.uint8
+    assert arr.ndim == 3 and arr.shape[2] == 3
+    assert arr.flags["C_CONTIGUOUS"]
+
+
+@pytest.mark.parametrize("high_bitdepth", [False, True])
+def test_prefetched_float_tensor_returns_contiguous_uint8_sdr(frame_module, high_bitdepth):
+    """The upload-prefetch path must satisfy get_np_sdr's uint8 SDR contract for 8- and 10-bit."""
+    width, height = 8, 6
+    frame, _ = _fake_prefetch_frame(frame_module, width, height,
+                                    high_bitdepth=high_bitdepth, level=0.5)
+
+    sdr = frame.get_np_sdr()
+    _assert_cv2_compatible(sdr)
+    np.testing.assert_array_equal(sdr, np.full((height, width, 3), 128, dtype=np.uint8))
+    assert frame.pts == 0.041666666666666664
+
+
+@pytest.mark.parametrize("high_bitdepth", [False, True])
+def test_prefetched_float_tensor_sdr_uses_scene_detect_resize(
+        scene_detect_module, frame_module, high_bitdepth):
+    """PySceneDetect's cv2.resize call must not see the prefetched float16 view."""
+    width, height = 8, 6
+    for level, expected in [(0.0, 0), (0.5, 128), (1.0, 255)]:
+        frame, _ = _fake_prefetch_frame(frame_module, width, height,
+                                        high_bitdepth=high_bitdepth, level=level)
+        sdr = frame.get_np_sdr()
+        _assert_cv2_compatible(sdr)
+        resized = scene_detect_module.cv2.resize(sdr, (640, 360))
+        assert resized.dtype == np.uint8
+        assert int(resized[0, 0, 0]) == expected
+
+
+def test_prefetched_float_tensor_sdr_preserves_channel_order(frame_module):
+    """Channel order stays (R, G, B) as on the non-prefetched bytes path."""
+    width, height = 2, 2
+    frame = frame_module.Frame(
+        backend="onnx", width=width, height=height, device="cpu", gpu_id=0,
+        hdr_mode=False, dtype="float16", high_bitdepth=False,
+    )
+    chw = np.array([[[0.0, 0.25], [0.5, 0.75]],
+                    [[0.5, 0.75], [1.0, 0.0]],
+                    [[1.0, 0.0], [0.0, 0.5]]], dtype=np.float16)
+    frame.set_frame_np(chw.transpose(1, 2, 0))
+    sdr = frame.get_np_sdr()
+    _assert_cv2_compatible(sdr)
+    np.testing.assert_array_equal(
+        sdr[0], np.array([[0, 128, 255], [64, 191, 0]], dtype=np.uint8)
+    )
+
+
+@pytest.mark.parametrize("high_bitdepth", [False, True])
+def test_tensor_cached_frame_get_np_sdr_via_tensor_to_np(
+        frame_module, monkeypatch, high_bitdepth):
+    """End-to-end cache path: prefetched `_tensor` -> `tensor_to_np` -> `get_np_sdr`.
+
+    Mirrors `TorchUtils.tensor_to_np` (`squeeze(0).permute(1, 2, 0).cpu().numpy()`)
+    with numpy only, leaving `get_frame_np` untouched.
+    """
+    width, height = 4, 3
+
+    class _FakeTensor:
+        def __init__(self, chw):
+            self._chw = chw
+
+        def squeeze(self, dim):
+            assert dim == 0
+            return _FakeTensor(self._chw.squeeze(dim))
+
+        def permute(self, *dims):
+            assert dims == (1, 2, 0)
+            return _FakeTensor(self._chw.transpose(*dims))
+
+        def cpu(self):
+            return self
+
+        def numpy(self):
+            return self._chw
+
+    class _FakeTorchUtils:
+        @staticmethod
+        def tensor_to_np(tensor):
+            return tensor.squeeze(0).permute(1, 2, 0).cpu().numpy()
+
+    monkeypatch.setattr(frame_module, "_torch_utils", _FakeTorchUtils)
+    frame = frame_module.Frame(
+        backend="onnx", width=width, height=height, device="cpu", gpu_id=0,
+        hdr_mode=False, dtype="float16", high_bitdepth=high_bitdepth,
+    )
+    chw = np.full((1, 3, height, width), 0.75, dtype=np.float16)
+    frame.set_frame_tensor(_FakeTensor(chw), sync=False)
+    assert not frame.get_frame_np().flags["C_CONTIGUOUS"]
+
+    sdr = frame.get_np_sdr()
+    _assert_cv2_compatible(sdr)
+    np.testing.assert_array_equal(sdr, np.full((height, width, 3), 191, dtype=np.uint8))
+    assert frame.pts is None
+
