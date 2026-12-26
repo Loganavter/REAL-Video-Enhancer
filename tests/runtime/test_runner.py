@@ -28,7 +28,7 @@ from src.runtime.runner import (  # noqa: E402
     classify_failure,
     run_with_hash_retry,
 )
-from src.runtime.verify import verify_staging_root  # noqa: E402
+from src.runtime.verify import _run_probe_with_tick, build_verify_argv, verify_staging_root  # noqa: E402
 
 
 def test_progress_parser_aggregates_bytes_across_downloads():
@@ -481,3 +481,226 @@ def test_runner_run_hands_sanitized_env_to_fake_child_when_frozen(monkeypatch):
     assert "LD_LIBRARY_PATH_ORIG" not in kwargs["env"]
     assert kwargs["env"]["KEEP"] == "yes"
     assert kwargs["env"]["PIP_NO_INPUT"] == "1"
+
+
+def _verify_frozen_env(monkeypatch, staging, *, with_orig=True):
+    """Run verify_staging_root with frozen state and a fake subprocess.run, returning captured env."""
+    _set_frozen(monkeypatch)
+    env_values = {
+        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "KEEP": "yes",
+    }
+    if with_orig:
+        env_values["LD_LIBRARY_PATH_ORIG"] = "/usr/local/lib"
+    monkeypatch.setattr(os, "environ", env_values)
+    calls: list[dict] = []
+
+    class FakeCompleted:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def capture(**run_kwargs):
+        calls.append(dict(run_kwargs))
+        return FakeCompleted()
+
+    monkeypatch.setattr("src.runtime.verify.subprocess.run", lambda argv, **kw: capture(**kw))
+    result = verify_staging_root(sys.executable, staging, ("demo",), timeout=5)
+    assert result.ok is True
+    assert len(calls) == 1
+    return calls[0]["env"]
+
+
+def test_verify_staging_root_sanitizes_frozen_env_for_subprocess_run(monkeypatch, tmp_path):
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    env = _verify_frozen_env(monkeypatch, staging)
+    assert env["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    assert "LD_LIBRARY_PATH_ORIG" not in env
+    assert env["KEEP"] == "yes"
+    assert env["PYTHONDONTWRITEBYTECODE"] == "1"
+    assert env["PYTHONNOUSERSITE"] == "1"
+    assert env["PYTHONUNBUFFERED"] == "1"
+
+
+def test_verify_staging_root_sanitizes_frozen_env_for_explicit_mapping(monkeypatch, tmp_path):
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    _set_frozen(monkeypatch)
+    monkeypatch.setattr(os, "environ", {"KEEP": "from-parent"})
+    calls: list[dict] = []
+
+    class FakeCompleted:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(argv, **run_kwargs):
+        calls.append(dict(run_kwargs))
+        return FakeCompleted()
+
+    monkeypatch.setattr("src.runtime.verify.subprocess.run", fake_run)
+    explicit = {
+        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH_ORIG": "/explicit/lib",
+        "CUSTOM": "1",
+    }
+    result = verify_staging_root(sys.executable, staging, ("demo",), timeout=5, env=explicit)
+    assert result.ok is True
+    env = calls[0]["env"]
+    assert env["LD_LIBRARY_PATH"] == "/explicit/lib"
+    assert "LD_LIBRARY_PATH_ORIG" not in env
+    assert env["CUSTOM"] == "1"
+    assert "KEEP" not in env
+
+
+def test_verify_staging_root_sanitizes_frozen_env_for_tick_popen(monkeypatch, tmp_path):
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    _set_frozen(monkeypatch)
+    monkeypatch.setattr(os, "environ", {
+        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH_ORIG": "/usr/local/lib",
+        "KEEP": "yes",
+    })
+    calls: list[dict] = []
+
+    class FakeProc:
+        returncode = 0
+
+        def __init__(self, argv, **popen_kwargs):
+            calls.append(dict(popen_kwargs))
+            self.stdout = type("S", (), {"read": lambda self: "", "close": lambda self: None})()
+            self.stderr = type("S", (), {"read": lambda self: "", "close": lambda self: None})()
+
+        def poll(self):
+            return 0
+
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr("src.runtime.verify.subprocess.Popen", FakeProc)
+    result = verify_staging_root(
+        sys.executable, staging, ("demo",), timeout=5, on_tick=lambda: None,
+    )
+    assert result.ok is True
+    assert len(calls) == 1
+    env = calls[0]["env"]
+    assert env["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    assert "LD_LIBRARY_PATH_ORIG" not in env
+    assert env["KEEP"] == "yes"
+    assert env["PYTHONDONTWRITEBYTECODE"] == "1"
+    assert env["PYTHONNOUSERSITE"] == "1"
+    assert env["PYTHONUNBUFFERED"] == "1"
+
+
+def test_run_probe_with_tick_passes_env_to_popen_unchanged(monkeypatch, tmp_path):
+    """_run_probe_with_tick forwards the env supplied by verify_staging_root."""
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    calls: list[dict] = []
+
+    class FakeProc:
+        returncode = 0
+
+        def __init__(self, argv, **popen_kwargs):
+            calls.append(dict(popen_kwargs))
+            self.stdout = type("S", (), {"read": lambda self: "", "close": lambda self: None})()
+            self.stderr = type("S", (), {"read": lambda self: "", "close": lambda self: None})()
+
+        def poll(self):
+            return 0
+
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr("src.runtime.verify.subprocess.Popen", FakeProc)
+    argv = build_verify_argv(sys.executable, staging, ())
+    result = _run_probe_with_tick(argv, {"KEEP": "yes"}, 5, lambda: None)
+    assert result.returncode == 0
+    assert calls[0]["env"] == {"KEEP": "yes"}
+
+
+def test_verify_staging_root_sanitizes_frozen_env_for_subprocess_runner(monkeypatch, tmp_path):
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    calls: list[dict] = []
+
+    class FakeCompleted:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_runner(argv, **run_kwargs):
+        calls.append(dict(run_kwargs))
+        return FakeCompleted()
+
+    _set_frozen(monkeypatch)
+    monkeypatch.setattr(os, "environ", {
+        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH_ORIG": "/usr/local/lib",
+        "KEEP": "yes",
+    })
+    result = verify_staging_root(sys.executable, staging, ("demo",), timeout=5, subprocess_runner=fake_runner)
+    assert result.ok is True
+    assert len(calls) == 1
+    env = calls[0]["env"]
+    assert env["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    assert "LD_LIBRARY_PATH_ORIG" not in env
+    assert calls[0]["shell"] is False
+
+
+def test_verify_staging_root_non_frozen_env_semantics(monkeypatch, tmp_path):
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    _clear_frozen(monkeypatch)
+    parent_env = {
+        "LD_LIBRARY_PATH": "/usr/lib:/opt/rve/_internal",
+        "LD_LIBRARY_PATH_ORIG": "/untouched/lib",
+        "KEEP": "yes",
+    }
+    monkeypatch.setattr(os, "environ", parent_env)
+    calls: list[dict] = []
+
+    class FakeCompleted:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(argv, **run_kwargs):
+        calls.append(dict(run_kwargs))
+        return FakeCompleted()
+
+    monkeypatch.setattr("src.runtime.verify.subprocess.run", fake_run)
+    result = verify_staging_root(sys.executable, staging, ("demo",), timeout=5)
+    assert result.ok is True
+    env = calls[0]["env"]
+    assert env["LD_LIBRARY_PATH"] == "/usr/lib:/opt/rve/_internal"
+    assert env["LD_LIBRARY_PATH_ORIG"] == "/untouched/lib"
+    assert env["KEEP"] == "yes"
+    assert env["PYTHONDONTWRITEBYTECODE"] == "1"
+    assert env["PYTHONNOUSERSITE"] == "1"
+    assert env["PYTHONUNBUFFERED"] == "1"
+    assert env is not parent_env
+
+    explicit = {"LD_LIBRARY_PATH": "/only/lib", "CUSTOM": "1"}
+    result = verify_staging_root(sys.executable, staging, ("demo",), timeout=5, env=explicit)
+    assert result.ok is True
+    env = calls[1]["env"]
+    assert env["LD_LIBRARY_PATH"] == "/only/lib"
+    assert env["CUSTOM"] == "1"
+    assert "KEEP" not in env
+
+
+def test_verify_staging_root_frozen_bundle_strip_without_orig(monkeypatch, tmp_path):
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    _set_frozen(monkeypatch)
+    monkeypatch.setattr(os, "environ", {
+        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "KEEP": "yes",
+    })
+    env = _verify_frozen_env(monkeypatch, staging, with_orig=False)
+    assert env["LD_LIBRARY_PATH"] == "/usr/lib"
+    assert "LD_LIBRARY_PATH_ORIG" not in env
+    assert env["KEEP"] == "yes"

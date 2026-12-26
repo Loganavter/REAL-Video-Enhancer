@@ -18,6 +18,8 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Iterable, Mapping, Sequence
 
+from .runner import frozen_child_environment
+
 # Distribution (PEP 503 canonical) name -> importable top-level module name.
 # Only packages whose import is a safe, meaningful runtime probe are listed; meta
 # packages such as cuda-toolkit or nvidia-* are intentionally not import probes here.
@@ -339,7 +341,8 @@ def verify_staging_root(
             module_tuple,
             "installation_error",
         )
-    probe_env = dict(os.environ if env is None else env)
+    sanitized = frozen_child_environment(env)
+    probe_env = dict(os.environ if sanitized is None else sanitized)
     probe_env["PYTHONDONTWRITEBYTECODE"] = "1"
     probe_env["PYTHONNOUSERSITE"] = "1"
     probe_env.setdefault("PYTHONUNBUFFERED", "1")
