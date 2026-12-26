@@ -4173,7 +4173,24 @@ class ProcessTab:
                 if str(getattr(job, "outputPath", "") or "") == str(path):
                     options = job
                     break
-        video_size = (int(getattr(options, "videoWidth", 0) or 0), int(getattr(options, "videoHeight", 0) or 0))
+        # The one-shot still must be the SAME PICTURE SIZE as the decoder frame the pane already holds. A finished
+        # result is decoded at its native pixels (the queue/file decoders use `max_size=None`), and at a zoom the
+        # view draws at the file's own pixel scale (`_result_scale` is `zoom`, not the fit scale): a poster-capped
+        # 960px still therefore paints a frame at a huge zoom-out until the native decoder frame arrives one frame
+        # later (measured 2026-12-26 on a finished 2880x2160 render: first paint `pic=960x720`, next full-size).
+        # The output's own filename carries the real result size; fall back to the item's current picture size.
+        named = self._size_from_output_name(str(path))
+        own = named or self._pane_picture_size()
+        if own is not None:
+            video_size = (int(own[0]), int(own[1]))
+        else:
+            video_size = (int(getattr(options, "videoWidth", 0) or 0),
+                          int(getattr(options, "videoHeight", 0) or 0))
+        cap = fast_seek.CAP_PX
+        if self._pane_wants_full_pixels():
+            # A zoomed view inspects the picture's own pixels: lift the poster cap to the box/file size. At Fit the
+            # poster cap is fine because both sizes are fitted into the same rect (the still never looks smaller).
+            cap = max(fast_seek.CAP_PX, int(box[0]), int(box[1]), int(video_size[0]), int(video_size[1]))
         moment = float(seconds)
         generation = int(getattr(self, "_result_generation", 0))
         # The press's own line: a still that arrives by another road must be attributable to that road in the log, or
@@ -4182,7 +4199,7 @@ class ProcessTab:
 
         class _OneShot(QRunnable):
             def run(inner) -> None:  # pragma: no cover - a worker hop, exercised live
-                image = fast_seek.decode_once(str(path), moment, box, video_size=video_size)
+                image = fast_seek.decode_once(str(path), moment, box, video_size=video_size, cap=cap)
                 if image is None:
                     # The still could not be read: the press has no picture, so the decoder must answer it after all
                     # (this is the only path where the routes skipped their own seek).
@@ -6579,7 +6596,7 @@ class ProcessTab:
     LOG_LINES_KEPT = 10_000
 
     def _append_status_line(self) -> None:
-        """The curated once-a-second line: `frame 345/9650 · reused 200 (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10`.
+        """The curated once-a-second line: `frame 345/9650 · reused 200 (58%) · 0.53 fps · ETA 0:12:10`.
 
         Every number is one this tick already carries (`_sync_render_status` wrote them - including the reuse gate's
         two counters, which arrive through the status record); the backend's own `FPS: ... ETA:` and periodic

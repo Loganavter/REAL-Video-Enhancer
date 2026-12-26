@@ -2234,3 +2234,68 @@ def test_successful_pre_scan_summary_logs_actual_model_frames(monkeypatch, fake_
     assert "probes 20, model frames 22" in summary_lines[0]
     assert video._run_report()["autotuner"]["pre_scan"]["model_frames_used"] == 22
 
+
+def test_quiet_ffmpeg_reader_suppresses_command_and_termination_stderr_logs(monkeypatch):
+    """Probe readers open and SIGTERM one ffmpeg each; quiet=True must keep that out of the log."""
+    import io
+    import queue
+    from src.io import ffmpeg_read as fr
+
+    emitted = []
+    monkeypatch.setattr(fr, "log", emitted.append)
+    monkeypatch.setattr(
+        fr, "subprocess_popen_without_terminal",
+        lambda *a, **k: SimpleNamespace(stdout=None, stderr=None))
+    reader = fr.FFmpegRead(
+        inputFile="clip.mkv", width=64, height=64, start_time=0, end_time=1,
+        borderX=0, borderY=0, hdr_mode=False, high_bitdepth=True,
+        input_pixel_format="yuv420p10le", ffmpeg_path="ffmpeg", quiet=True)
+    assert emitted == []
+
+    reader._pts_queue = queue.Queue()
+    reader._stderr_tail = ["[out#0/image2pipe] Error closing file: Broken pipe",
+                           "frame= 6 fps=0.0 q=-0.0 Lsize= 22781KiB",
+                           "Exiting normally, received signal 15."]
+    reader.readProcess = SimpleNamespace(stderr=io.BytesIO(b""))
+    reader._drain_pts()
+    assert emitted == []
+    assert reader._pts_queue.get_nowait() is None
+
+    loud = object.__new__(fr.FFmpegRead)
+    loud._quiet = False
+    loud._pts_queue = queue.Queue()
+    loud._stderr_tail = ["frame= 6 fps=0.0", "Exiting normally, received signal 15."]
+    loud.readProcess = SimpleNamespace(stderr=io.BytesIO(b""))
+    loud._drain_pts()
+    assert emitted == ["input reader stderr: frame= 6 fps=0.0",
+                       "input reader stderr: Exiting normally, received signal 15."]
+
+
+def test_decode_probe_frames_requests_a_quiet_reader(monkeypatch):
+    """Calibration probe decodes are short-lived readers: no command or termination stderr in the log."""
+    import src.io.ffmpeg_read as ffmpeg_read
+
+    captured = {}
+
+    class _StubReader:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+        def read_frame(self):
+            return None
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(ffmpeg_read, "FFmpegRead", _StubReader)
+    src = SimpleNamespace(
+        inputFile="clip.mkv", width=64, height=64, borderX=0, borderY=0,
+        hdr_mode=False, high_bitdepth=True, backend="pytorch", device="cuda",
+        gpu_id=0, dtype="float16", color_space=None, color_primaries=None,
+        color_transfer=None, color_range=None, input_pixel_format="yuv420p10le",
+        ffmpeg_path="ffmpeg", stamp_pts=True)
+    video = SimpleNamespace(readBuffer=src, fps=24.0)
+    with pytest.raises(RuntimeError, match="decoded 0 of 1 probe frames"):
+        RV.Render._decode_probe_frames(video, 0.0, 1)
+    assert captured.get("quiet") is True
+

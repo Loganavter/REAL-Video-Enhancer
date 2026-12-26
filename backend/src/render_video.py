@@ -185,6 +185,11 @@ _CALIB_PRESCAN_D1_MARGIN = 0.05         # owner D1: 5 percentage points to prefe
 #: bursts are decoded up front so the eligibility verdict matches the HR burst's frame window.
 _CALIB_PRESCAN_LR_SCAN_BATCH = 12
 _CALIB_PRESCAN_LR_SCAN_BATCHES = 2
+#: Parallel workers for independent short probe decodes (LR scan, burst extraction, extra-wide sweep). Three workers
+#: measured best on the 6-core host: the pre-scan fell to ~7.1 s (vs ~7.4 s at 2 and ~7.6 s at 4 workers) because
+#: concurrent ffmpeg decoders and numpy luma assessment otherwise contend. Deterministic output is re-merged in
+#: candidate order, and a monkeypatched decoder stays sequential.
+_CALIB_PRESCAN_LR_SCAN_WORKERS = 3
 #: Streaming auto calibration gives a dark/fade/credits opening time to reach real content.
 #: 64 observed frames (~2.7 s) exhausted patience on a 4 s black intro and disabled reuse for
 #: the whole render; 600 frames (~25 s at 24 fps) covers a typical studio opening (the measured
@@ -1814,7 +1819,7 @@ class Render:
             color_space=src.color_space, color_primaries=src.color_primaries,
             color_transfer=src.color_transfer, color_range=src.color_range,
             input_pixel_format=src.input_pixel_format, ffmpeg_path=src.ffmpeg_path,
-            stamp_pts=src.stamp_pts,
+            stamp_pts=src.stamp_pts, quiet=True,
         )
         frames = []
         try:
@@ -1956,6 +1961,15 @@ class Render:
             return None
         return None
 
+    def _can_parallel_probe_decode(self) -> bool:
+        """Whether the built-in ffmpeg probe decoder is in use, so independent short decodes may overlap."""
+        decoder = getattr(self, "_decode_probe_frames", None)
+        return (
+            _CALIB_PRESCAN_LR_SCAN_WORKERS > 1
+            and getattr(decoder, "__self__", None) is self
+            and getattr(decoder, "__func__", None) is Render._decode_probe_frames
+        )
+
     def _lr_guided_probe_plan(self, plan):
         """Replace blind probe positions with LR-eligible bursts; None keeps ``plan``.
 
@@ -1986,35 +2000,56 @@ class Render:
         hi = min(max(lo, int(round(0.95 * total))), max_start)
         evaluated = {}
         decoded_any = False
+        use_parallel = self._can_parallel_probe_decode()
 
-        def score(start):
-            nonlocal decoded_any
-            if not (0 <= start <= max_start) or start in evaluated:
-                return
+        def score_one(start):
+            """Decode and score one candidate burst; None when it cannot be scored."""
+            if not (0 <= start <= max_start):
+                return None
             try:
                 frames = self._decode_probe_frames(float(start) / fps, burst_frames)
             except Exception:
-                return
+                return None
             prev = None
             accepted = 0
             for frame in frames:
                 y = self._probe_frame_luma(frame, src)
                 if y is None:
-                    return
+                    return None
                 try:
                     quality = assess_calibration_frame(y, prev, config)
                 except (TypeError, ValueError):
-                    return
+                    return None
                 prev = y
                 if quality.eligible:
                     accepted += 1
-            evaluated[start] = accepted
-            decoded_any = True
+            return accepted
 
         for batch in range(_CALIB_PRESCAN_LR_SCAN_BATCHES):
+            starts = []
+            seen = set()
             for start in _lr_scan_candidate_starts(
                     lo, hi, _CALIB_PRESCAN_LR_SCAN_BATCH, offset=batch):
-                score(int(start))
+                start = int(start)
+                if start not in seen:
+                    seen.add(start)
+                    starts.append(start)
+            starts = [start for start in starts if start not in evaluated]
+            if use_parallel and len(starts) > 1 and len(seen) == len(starts):
+                from concurrent.futures import ThreadPoolExecutor
+
+                with ThreadPoolExecutor(max_workers=min(_CALIB_PRESCAN_LR_SCAN_WORKERS, len(starts))) as pool:
+                    results = list(pool.map(score_one, starts))
+                for start, accepted in zip(starts, results):
+                    if accepted is not None:
+                        evaluated[start] = accepted
+                        decoded_any = True
+            else:
+                for start in starts:
+                    accepted = score_one(start)
+                    if accepted is not None:
+                        evaluated[start] = accepted
+                        decoded_any = True
             if sum(1 for accepted in evaluated.values()
                    if accepted >= burst_frames) >= target:
                 break
@@ -2047,15 +2082,23 @@ class Render:
         extractor = getattr(self, "_calib_probe_extractor", None)
         if extractor is None:
             def extractor(p):
-                out = []
                 fps = float(getattr(self, "fps", 0.0) or 0.0)
                 if fps <= 0.0:
                     raise ValueError("fps unavailable")
                 restoration = getattr(self, "extraRestorationModels", None) or ()
-                for indices in p.bursts:
-                    if not indices:
-                        continue
-                    frames = self._decode_probe_frames(float(indices[0]) / fps, len(indices))
+                pairs = [(indices, len(indices)) for indices in p.bursts if indices]
+                if (self._can_parallel_probe_decode() and len(pairs) > 1):
+                    from concurrent.futures import ThreadPoolExecutor
+
+                    with ThreadPoolExecutor(max_workers=min(_CALIB_PRESCAN_LR_SCAN_WORKERS, len(pairs))) as pool:
+                        decoded = list(pool.map(
+                            lambda item: self._decode_probe_frames(float(item[0][0]) / fps, item[1]),
+                            pairs))
+                else:
+                    decoded = [self._decode_probe_frames(float(indices[0]) / fps, count)
+                               for indices, count in pairs]
+                out = []
+                for (indices, _count), frames in zip(pairs, decoded):
                     lr_list, hr_list = [], []
                     for frame in frames:
                         restored = (self._apply_calibration_probe_restoration(frame)
@@ -2147,14 +2190,28 @@ class Render:
         coarse_gate = clone_gate(gates["coarse"])
         duration = total / fps
         bursts_needed = max(1, min(8, (needed + 1) // 2))
-        for index in range(bursts_needed):
+        positions = [duration * (0.08 + 0.84 * (index + 0.5) / bursts_needed)
+                     for index in range(bursts_needed)]
+
+        def decode_one(position):
+            try:
+                return self._decode_probe_frames(position, 3), None
+            except Exception as exc:
+                return None, exc
+
+        if self._can_parallel_probe_decode() and len(positions) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=min(_CALIB_PRESCAN_LR_SCAN_WORKERS, len(positions))) as pool:
+                decoded = list(pool.map(decode_one, positions))
+        else:
+            decoded = [decode_one(position) for position in positions]
+
+        for position, (frames, error) in zip(positions, decoded):
             if len(rows) >= target_rows:
                 break
-            position = duration * (0.08 + 0.84 * (index + 0.5) / bursts_needed)
-            try:
-                frames = self._decode_probe_frames(position, 3)
-            except Exception as exc:
-                log(f"auto gate: LR-only probe sweep failed at {position:.2f}s ({exc})")
+            if error is not None:
+                log(f"auto gate: LR-only probe sweep failed at {position:.2f}s ({error})")
                 break
             mean_gate.reset()
             coarse_gate.reset()
@@ -2400,14 +2457,61 @@ class Render:
             f"LR share {lr_text}, candidates {cand_text}, winner {info['winner']}, "
             f"fallback_used {info['fallback_used']})")
 
+    def _calib_packed_rgb8_torch(self, tensor, height, width, *, high_bitdepth: bool, matrix: str):
+        """Decode a packed YUV tensor to stride-2 uint8 RGB on the tensor's own device.
+
+        The previous path copied the whole 1-D payload to CPU and decoded it with float64 numpy per probe frame; on
+        the calibration pre-scan that cost ~0.3-0.4 s per frame (~7.4 s for 20 frames, measured 2026-12-26). The
+        arithmetic and rounding match ``utils.CalibrationYuv.packed_yuv_to_rgb8`` byte for byte; the caller keeps
+        the numpy helper as the CPU/no-torch fallback.
+        """
+        if height <= 0 or width <= 0:
+            raise ValueError(f"invalid packed YUV dimensions {height}x{width}")
+        key = str(matrix).strip().lower().replace(".", "").replace("-", "").replace("_", "")
+        if key not in ("bt709", "bt2020") or (not high_bitdepth and key != "bt709"):
+            raise ValueError(f"unsupported packed YUV matrix/depth: {matrix!r}/{high_bitdepth}")
+        ch = (height + 1) // 2
+        cw = (width + 1) // 2
+        expected = height * width + 2 * ch * cw
+        flat = tensor.detach().reshape(-1)
+        if int(flat.numel()) != expected:
+            raise ValueError(
+                f"samples length {int(flat.numel())} does not match {height}x{width} planar YUV "
+                f"(expected {expected})")
+        expected_dtype = torch.uint16 if high_bitdepth else torch.uint8
+        if tensor.dtype != expected_dtype:
+            raise ValueError(f"packed YUV dtype {tensor.dtype} does not match high_bitdepth={high_bitdepth}")
+        y_size = height * width
+        c_size = ch * cw
+        y_plane = flat[:y_size].view(height, width)[::2, ::2].to(torch.float64)
+        u_plane = flat[y_size:y_size + c_size].view(ch, cw).to(torch.float64)
+        v_plane = flat[y_size + c_size:].view(ch, cw).to(torch.float64)
+        if high_bitdepth:
+            y = (y_plane - 64.0) / 876.0
+            cb = (u_plane - 512.0) / 896.0
+            cr = (v_plane - 512.0) / 896.0
+        else:
+            y = (y_plane - 16.0) / 219.0
+            cb = (u_plane - 128.0) / 224.0
+            cr = (v_plane - 128.0) / 224.0
+        if key == "bt2020":
+            kr, kg, kb = 0.2627, 0.6780, 0.0593
+        else:
+            kr, kg, kb = 0.2126, 0.7152, 0.0722
+        r = y + 2.0 * (1.0 - kr) * cr
+        b = y + 2.0 * (1.0 - kb) * cb
+        g = (y - kr * r - kb * b) / kg
+        rgb = torch.stack((r, g, b), dim=0).unsqueeze(0).clamp(0.0, 1.0)
+        return (rgb * 255.0).round().to(torch.uint8)
+
     def _calib_packed_rgb8(self, tensor, hr_frame):
         """Decode a 1-D packed YUV calibration payload to the stride-2 uint8 RGB grid.
 
         The int8 tail can hand over the pipe payload itself (yuv420p uint8 or yuv420p10le
-        uint16) instead of an RGB tensor. Copy only that flat payload to the host and decode
-        it with the pure-numpy helper into the same ``(1, 3, H/2, W/2)`` uint8 grid the RGB
-        path feeds to the acceptance statistic. Any unsupported/corrupt payload returns None
-        (never crash a render) and is counted once for the report.
+        uint16) instead of an RGB tensor. The GPU path keeps the payload on its device and
+        decodes with the same arithmetic as ``utils.CalibrationYuv.packed_yuv_to_rgb8``; the
+        pure-numpy helper stays as the fallback for a numpy/fake tensor. Any unsupported/corrupt
+        payload returns None (never crash a render) and is counted once for the report.
         """
         try:
             from .utils.CalibrationYuv import packed_yuv_to_rgb8
@@ -2418,9 +2522,14 @@ class Render:
                              else "bt709")).lower()
             if not high_bitdepth and matrix != "bt709":
                 matrix = "bt709"
+            height, width = int(hr_frame.height), int(hr_frame.width)
+            tensor_type = getattr(torch, "Tensor", None)
+            if tensor_type is not None and isinstance(tensor, tensor_type):
+                return self._calib_packed_rgb8_torch(
+                    tensor, height, width, high_bitdepth=high_bitdepth, matrix=matrix)
             samples = tensor.detach().reshape(-1).cpu().numpy()
             rgb = packed_yuv_to_rgb8(
-                samples, int(hr_frame.height), int(hr_frame.width),
+                samples, height, width,
                 high_bitdepth=high_bitdepth, matrix=matrix, stride=2)
             out = torch.from_numpy(rgb)
             device = getattr(tensor, "device", None)
@@ -3009,9 +3118,9 @@ class Render:
     def _write_status(self, frames_rendered, phase: int | None = None) -> None:
         """Write the render-status record the pane reads (`utils/DisplayChannel.StatusChannel`).
 
-        Called once per rendered frame and on every phase change. The ETA/FPS here are the SAME arithmetic
-        the log line uses (`InformationWriteOut.remaining_seconds` / the same elapsed division), so the pane
-        and the log cannot disagree about how much is left. A detached channel is a no-op, and a failure in
+        Called once per rendered frame and on every phase change. The ETA/FPS here use the SAME clock and arithmetic
+        as the log line (`InformationWriteOut.remaining_seconds` / `fps_rate`), so the pane and the log cannot
+        disagree about how fast the render runs or how much is left. A detached channel is a no-op, and a failure in
         the slot must never take a render down - the log line is already written by its own path.
         """
         # Remembered here so the failure paths can report the frame the render actually reached: an exception
@@ -3035,13 +3144,18 @@ class Render:
                 # finalise - the user's "а из чего там считается фпс уже после 100%? где-то секунд 5 ещё он что-то
                 # там себе считает" (2026-12-02). The last value computed from real frames is reused instead.
                 if int(frames_rendered) != getattr(self, "_fps_frames_at", None):
-                    elapsed = (info.elapsed_seconds() if hasattr(info, "elapsed_seconds")
-                               else time() - info.startTime)
-                    if elapsed > 0:
-                        # Keep the FRACTION: the card and the queue cell format one decimal, and rounding here made
-                        # that decimal a fake `.0` (measured 2026-12-14: backend rounded 7.4 -> 7.0 in the status block).
-                        self._fps_value = float(frames_rendered) / float(elapsed)
-                        self._fps_frames_at = int(frames_rendered)
+                    rate = getattr(info, "fps_rate", None)
+                    if callable(rate):
+                        # One shared clock for the log line, status record and UI.
+                        self._fps_value = max(0.0, float(rate(frames_rendered)))
+                    else:
+                        elapsed = (info.elapsed_seconds() if hasattr(info, "elapsed_seconds")
+                                   else time() - info.startTime)
+                        self._fps_value = (float(frames_rendered) / float(elapsed)
+                                           if elapsed > 0 else 0.0)
+                    # Keep the FRACTION: the card and the queue cell format one decimal, and rounding here made
+                    # that decimal a fake `.0` (measured 2026-12-14: backend rounded 7.4 -> 7.0 in the status block).
+                    self._fps_frames_at = int(frames_rendered)
                 fps = float(getattr(self, "_fps_value", 0.0))
         changes = {
             "frames_rendered": int(frames_rendered),
@@ -3212,16 +3326,25 @@ class Render:
     def _render_loop(self) -> int:
         """Move frames from the reader to the writer until the reader is drained; return the frame count."""
         frames_rendered = 0
-        # The engines are built and the reader/writer are up: this thread only moves frames now.
-        self._write_status(0, phase=PHASE_RENDERING)
         # W4: bounded LR-guided pre-scan BEFORE the main loop, so one settle/switch happens
         # before the first reuse and probe frames never become the reuse reference/cache.
+        # The slot stays on Preparing (and the log has not announced Rendering yet): opening
+        # probe readers and calibrating is preparation, not frame rendering.
         if getattr(self, "_auto_statistic_dual", False) and not getattr(self, "_calib_pre_scan_tried", False):
             try:
                 self._run_calibration_pre_scan()
             except Exception as exc:
                 log(f"auto gate: calibration pre-scan failed ({exc}); streaming calibration remains active")
                 self._pre_scan_fallback(f"pre_scan_failed: {exc}")
+        # The engines are built, probes/pre-scan are settled and the reader/writer are up: this thread only
+        # moves frames now. The FPS/ETA clock starts here, after preparation, not when the writer object was built
+        # ~15 s earlier with the probes.
+        info = getattr(self, "informationHandler", None)
+        begin_rendering = getattr(info, "begin_rendering", None)
+        if callable(begin_rendering):
+            begin_rendering()
+        self._write_status(0, phase=PHASE_RENDERING)
+        log("Rendering")
         # GPU air (2026-12-07): no per-process GPU quota exists, so a continuous render starves the desktop.
         # Off unless RVE_GPU_YIELD_PERCENT is set; the share of each frame's own time is slept AFTER the frame is
         # written, so no picture or timestamp can move. See `utils/GpuPacing.py`.

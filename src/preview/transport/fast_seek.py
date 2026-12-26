@@ -16,7 +16,8 @@ import subprocess
 
 from PySide6.QtGui import QImage
 
-#: The pane never needs more than this per axis: the poster path has used the same cap since 2026-12-02.
+#: Default cap for a fitted/poster still (row thumbnails, Fit view): a 4K frame would be 24.9 MB of RGB the fitted
+#: pane only scales down. A zoomed pane passes its own cap so the still matches the native decoder frame's size.
 CAP_PX = 960
 #: A one-shot seek that takes longer than this is a broken file, not a slow one: the caller keeps its decoder walk.
 TIMEOUT_S = 20.0

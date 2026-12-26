@@ -879,7 +879,6 @@ class FFmpegWrite(WriteBuffer):
         self.writeQueue.put(frame)
 
     def write_out_frames(self):
-        log("Rendering")
         self.startTime = time.time()
         started_at = time.time()
 

@@ -22,7 +22,7 @@ Three more rules make the pane read like a status report rather than a profiler 
 * :func:`phase_header` turns a phase line into a rule with the phase in it - one bold accent row a reader's eye lands
   on without a second line of whitespace;
 * :class:`LiveStatus` is the curated once-a-second line the page's tick appends (``frame 345/9650 · reused 200
-  (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10``), built from the numbers the tick already carries. The
+  (58%) · 0.53 fps · ETA 0:12:10``), built from the numbers the tick already carries. The
   backend's own ``FPS: ... ETA:`` line stays filtered, so the log never states the same numbers twice;
 * :class:`BuildHistory` and :func:`annotate_build_line` answer "how long until the engine is built" honestly: the
   duration is unknown before it happens, so the start line names the median of the builds this machine actually
@@ -275,16 +275,14 @@ def phase_header(text: str, *, width: int = PHASE_HEADER_WIDTH) -> str:
 
 
 def _rate_text(fps: float) -> list[str]:
-    """The speed half of the status line: fps, and seconds per frame only where the inverse is readable.
+    """The speed half of the status line: fps only; the seconds-per-frame inverse is left out.
 
-    29 fps is `29.3 fps`; `0.03 s/frame` beside it is noise. Below 10 fps the inverse is the number a person wants
-    (a 1.9 s/frame engine is why the render takes hours), so it leads.
+    Sub-10 fps keeps two decimals because a fractional rate matters there; faster runs keep one.
     """
     if fps <= 0:
         return []
-    seconds = 1.0 / fps
     if fps < 10:
-        return [f"{seconds:.1f} s/frame", f"{fps:.2f} fps"]
+        return [f"{fps:.2f} fps"]
     return [f"{fps:.1f} fps"]
 
 
@@ -292,7 +290,7 @@ def status_text(*, fps: float = 0.0, eta: str = "", frame: int = 0, total: int =
                 reused: int = 0, processed: int = 0, task=None) -> str:
     """The one line a person needs while a render runs, or "" when the tick has nothing to say yet.
 
-    Shape: ``frame 345/9650 · reused 200 (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10``.
+    Shape: ``frame 345/9650 · reused 200 (58%) · 0.53 fps · ETA 0:12:10``.
     Progress leads; the reuse gate is stated as a reused count and a whole percent over the frames already inside
     that progress, never as a second ``x/y`` fraction with its own denominator. Counts print as plain digits, with
     no thousands separators, so the row stays compact. Every number comes from the tick's own state (`fps`,

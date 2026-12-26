@@ -56,11 +56,11 @@ GPU = "NVIDIA GeForce RTX 4060 Ti"
 
 def test_the_status_line_is_the_owners_shape_from_the_ticks_numbers():
     assert status_text(fps=0.53, eta="0:12:10", frame=120, total=493) == (
-        "frame 120/493 · 1.9 s/frame · 0.53 fps · ETA 0:12:10")
+        "frame 120/493 · 0.53 fps · ETA 0:12:10")
 
 
 def test_a_fast_render_states_fps_and_not_its_noise_inverse():
-    """29 fps is `29.3 fps`; `0.03 s/frame` beside it would be a number a person has to divide out."""
+    """29 fps is `29.3 fps`."""
     assert status_text(fps=29.34, eta="0:01:00", frame=120, total=493) == "frame 120/493 · 29.3 fps · ETA 0:01:00"
 
 
@@ -69,18 +69,17 @@ def test_nothing_has_rendered_yet_means_no_status_line():
 
 
 def test_the_new_shape_leads_with_progress_then_a_reused_count_and_percent():
-    """Progress first, reuse as a count and whole percent (no 'hit rate', no commas), then rate and ETA."""
+    """Progress first, reuse as a count and whole percent (no 'hit rate', no commas), then fps and ETA."""
     assert status_text(fps=0.53, eta="0:12:10", frame=345, total=9650,
                        reused=200, processed=345) == (
-        "frame 345/9650 · reused 200 (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10")
+        "frame 345/9650 · reused 200 (58%) · 0.53 fps · ETA 0:12:10")
 
 
-def test_a_slow_render_keeps_both_rate_forms_after_the_reuse_segment():
-    """Below 10 fps the inverse still leads the speed half; only its position in the line moved."""
+def test_a_slow_render_keeps_fps_only_after_the_reuse_segment():
+    """Below 10 fps keeps two decimals, without a seconds-per-frame inverse."""
     parts = status_text(fps=0.53, eta="0:12:10", frame=345, total=9650,
                         reused=200, processed=345).split(" · ")
-    assert parts == ["frame 345/9650", "reused 200 (58%)",
-                     "1.9 s/frame", "0.53 fps", "ETA 0:12:10"]
+    assert parts == ["frame 345/9650", "reused 200 (58%)", "0.53 fps", "ETA 0:12:10"]
 
 
 def test_the_reuse_segment_sits_after_frame_and_before_rate_and_eta():
@@ -95,7 +94,7 @@ def test_zero_processed_omits_the_reuse_segment():
     """Gate off, or no decision yet: no percent is invented from 0/0."""
     assert status_text(fps=0.53, eta="0:12:10", frame=120, total=493,
                        reused=0, processed=0) == (
-        "frame 120/493 · 1.9 s/frame · 0.53 fps · ETA 0:12:10")
+        "frame 120/493 · 0.53 fps · ETA 0:12:10")
 
 
 def test_processed_beyond_the_shown_frame_is_clamped_to_it():
@@ -138,20 +137,20 @@ def test_large_counts_are_plain_digits_with_no_thousands_commas():
 
 def test_without_a_total_the_frame_is_bare_and_reuse_still_scopes_to_it():
     assert status_text(fps=0.53, eta="0:12:10", frame=345, processed=345, reused=200) == (
-        "frame 345 · reused 200 (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10")
+        "frame 345 · reused 200 (58%) · 0.53 fps · ETA 0:12:10")
 
 
 def test_a_shown_frame_of_zero_shows_no_reuse_even_with_counters():
     line = status_text(fps=0.53, eta="0:12:10", frame=0, total=493,
                        reused=50, processed=100)
-    assert line == "frame 0/493 · 1.9 s/frame · 0.53 fps · ETA 0:12:10"
+    assert line == "frame 0/493 · 0.53 fps · ETA 0:12:10"
 
 
 def test_the_cadence_is_at_most_one_line_per_second_with_the_clock_passed_in():
     live = LiveStatus(interval=1.0)
     first = live.maybe_line(0.0, fps=0.53, eta="0:12:10", frame=120, total=493)
     assert first is not None and first.level == LEVEL_STATUS
-    assert first.text == "frame 120/493 · 1.9 s/frame · 0.53 fps · ETA 0:12:10"
+    assert first.text == "frame 120/493 · 0.53 fps · ETA 0:12:10"
     assert live.maybe_line(0.5, fps=0.53, eta="0:12:09", frame=121, total=493) is None, "two per second"
     second = live.maybe_line(1.0, fps=0.53, eta="0:12:08", frame=122, total=493)
     assert second is not None and "frame 122/493" in second.text and "ETA 0:12:08" in second.text
@@ -227,7 +226,7 @@ def test_status_rows_are_plain_ink_and_other_levels_keep_their_style(qapp):
     from src.ui.tabs.ProcessTab import ProcessTab
 
     entries = [
-        LogLine("frame 345/9650 · reused 200 (58%) · 1.9 s/frame · 0.53 fps · ETA 0:12:10", LEVEL_STATUS),
+        LogLine("frame 345/9650 · reused 200 (58%) · 0.53 fps · ETA 0:12:10", LEVEL_STATUS),
         LogLine("error: device out of memory", LEVEL_ERROR),
         LogLine("warn: falling back", LEVEL_WARN),
         LogLine("BACKEND: Rendering", LEVEL_PHASE),
