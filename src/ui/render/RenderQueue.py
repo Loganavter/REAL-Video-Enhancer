@@ -997,7 +997,7 @@ def batch_add_message(added: int, *, total: int | None = None) -> str:
         batch = 0
 
     if count and batch:
-        return i18n.trf("Added {added} of {total} to the queue", added=count, total=batch)
+        return i18n.trf("ui.render.batch_add.added_of_total", added=count, total=batch)
     if count:
-        return i18n.trf("Added {added} to the queue", added=count)
-    return i18n.trf("Nothing added")
+        return i18n.trf("ui.render.batch_add.added", added=count)
+    return i18n.trf("ui.render.batch_add.nothing_added")

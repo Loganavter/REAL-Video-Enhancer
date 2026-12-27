@@ -185,12 +185,28 @@ QUEUE_REGION_META = "main.meta"
 #: group: each owns its hover plate, and a group of its own is what keeps the pointer on the title from lighting them.
 QUEUE_ROW_GROUP = "row"
 
-#: The three column captions (catalogue keys, resolved by the page).
-QUEUE_CAPTION_EXPORTS = "Exports"
-QUEUE_CAPTION_PROPERTIES = "Properties"
-QUEUE_CAPTION_STATUS = "Status"
-#: The row's title when the job has no name at all.
-QUEUE_UNTITLED = "Untitled"
+#: The three column captions (semantic JSON-pack keys, resolved by the page).
+QUEUE_CAPTION_EXPORTS = "ui.queue.rows.caption_exports"
+QUEUE_CAPTION_PROPERTIES = "ui.queue.rows.caption_properties"
+QUEUE_CAPTION_STATUS = "ui.queue.rows.caption_status"
+#: The row's title when the job has no name at all (semantic JSON-pack key).
+QUEUE_UNTITLED = "ui.queue.rows.untitled"
+
+#: Internal stage identifiers (kept for accents and comparisons) -> their semantic label keys.
+_QUEUE_STAGE_LABEL_KEYS = {
+    "Decompress": "ui.queue.rows.stage_decompress",
+    "Denoise": "ui.queue.rows.stage_denoise",
+    "Deblur": "ui.queue.rows.stage_deblur",
+    "Interpolate": "ui.queue.rows.stage_interpolate",
+    "Upscale": "ui.queue.rows.stage_upscale",
+}
+
+
+def _english_translate(key: str) -> str:
+    """The default translator for the pure helpers: resolves a dotted key through the English pack."""
+    from ..text import i18n
+
+    return i18n.translate(key, "en")
 
 
 # =====================================================================================================================
@@ -551,11 +567,13 @@ def _estimate(seconds: float) -> str:
     return f"{hours}h{minutes:02d}m"
 
 
-def queue_row_title(job: Any, untitled: str = QUEUE_UNTITLED) -> str:
+def queue_row_title(job: Any, untitled: str | None = None) -> str:
     """The job's name without its folder and extension - "Untitled" when the job carries no name at all."""
     path = str(getattr(job, "inputFile", "") or "")
     stem = os.path.splitext(os.path.basename(path.replace("\\", "/")))[0].strip()
-    return stem or untitled
+    if stem:
+        return stem
+    return _english_translate(QUEUE_UNTITLED) if untitled is None else untitled
 
 
 def queue_row_meta(job: Any) -> str:
@@ -711,10 +729,10 @@ def queue_row_stage_entries(job: Any, translate: Callable[[str], str] | None = N
     to name the upscaler alone, so Denoise and Deblur ran unnamed while the pane said they were on (reported
     2026-12-11). The upscale factor is the job's EFFECTIVE one (`queue_row_effective_scale`).
     """
-    tr = translate or (lambda text: text)
+    tr = translate or _english_translate
 
     def named(stage: str, path: Any, extra: str = "") -> tuple[str, str]:
-        word = f"{tr(stage)}{extra}"
+        word = f"{tr(_QUEUE_STAGE_LABEL_KEYS[stage])}{extra}"
         return stage, (f"{word} ({_model_file_name(path)})" if models and path else word)
 
     entries: list[tuple[str, str]] = []
@@ -779,18 +797,19 @@ def queue_row_status(job: Any, state: Any, *, translate: Callable[[str], str] | 
     elapsed time instead of a fabricated ETA. Nothing here measures a rate: `job` is kept for the call surface both
     views share, not read for arithmetic.
     """
-    tr = translate or (lambda text: text)
+    tr = translate or _english_translate
     if state is None or getattr(state, "status", "pending") == "pending":
         return ("\u2014", "")
     elapsed = float(state.elapsed()) if hasattr(state, "elapsed") else 0.0
     status = getattr(state, "status", "pending")
     if status in ("done", "failed"):
-        return (short_duration(elapsed), tr("Finished" if status == "done" else "Failed"))
+        key = "ui.queue.rows.status_finished" if status == "done" else "ui.queue.rows.status_failed"
+        return (short_duration(elapsed), tr(key))
     if status == "cancelled":
         # A stopped job stays in the queue (measured 2026-12-03) and can be put back: the column states the time it ran
         # and the word for what happened. A job stopped before it ever started has no time to state, so the word keeps
         # the only slot instead of a fabricated `0s`.
-        word = tr("Cancelled")
+        word = tr("ui.queue.rows.status_cancelled")
         return (short_duration(elapsed), word) if elapsed > 0 else (word, "")
     progress = float(getattr(state, "progress", 0.0) or 0.0)
     if progress >= 1.0:
@@ -810,7 +829,7 @@ def queue_row_status(job: Any, state: Any, *, translate: Callable[[str], str] | 
     return (_estimate(elapsed * (1.0 - progress) / max(progress, 1e-6)), fps_text(rate))
 
 
-def queue_row_text(job: Any, *, untitled: str = QUEUE_UNTITLED, translate: Callable[[str], str] | None = None,
+def queue_row_text(job: Any, *, untitled: str | None = None, translate: Callable[[str], str] | None = None,
                    selected: bool = False, tooltip: str | None = None,
                    tr: Callable[[str], str] | None = None,
                    trf: Callable[..., str] | None = None) -> QueueRowText:
@@ -2099,10 +2118,12 @@ class QueueRowButton(Button):
         time, so a language switch changes the tooltip without rewriting the row's text. The path states the full
         path, the resolution line states the resolution and rate, the name states the file's name.
         """
+        from ..text import i18n
+
         if region_id == QUEUE_REGION_PATH_ICON:
-            return self.tr("Open the folder")
+            return i18n.tr("ui.queue.rows.tooltip_open_folder")
         if region_id == QUEUE_REGION_MENU:
-            return self.tr("Queue menu")
+            return i18n.tr("ui.queue.rows.tooltip_queue_menu")
         facts = dict(self._text.region_tooltips)
         if region_id in facts:
             return facts[region_id]

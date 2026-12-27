@@ -62,7 +62,12 @@ MODEL_COMBO_MAX_CHARS = 20
 #: store and `build_command` use; "off" maps onto ("False", "mean_abs") and the other three onto "True" with
 #: their statistic. Labels are catalogue keys translated in `retranslate()`.
 REUSE_MODE_VALUES = ("off", "mean_abs", "coarse", "auto")
-REUSE_MODE_LABELS = ("Off", "Reuse", "Reuse cel", "Auto (calibrate)")
+REUSE_MODE_LABELS = (
+    "ui.process.general_settings.label_off",
+    "ui.process.general_settings.label_reuse",
+    "ui.process.general_settings.label_reuse_cel",
+    "ui.process.general_settings.label_auto_calibrate",
+)
 
 #: The settings row's height in DESIGN px (measured 2026-11-24): the rows, the path fields, the combo boxes and the value
 #: spin boxes all state this one row. It is the toolkit's combobox height (`COMBO_HEIGHT_PX`, the control's own
@@ -99,11 +104,24 @@ INLINE_PAIR_GAP_PX = 6
 #: The render-queue action icon's design px.
 ACTION_ICON_PX = 32
 
-#: The pane's nine rows, in the Designer's order. These are catalogue KEYS, not the text on screen: every name is
-#: painted from `i18n.translate(key)` at build and retranslate time, and the VALUES are stored beside them, so a
-#: language switch rebuilds the block from the data instead of rewriting painted lines.
+#: The pane's nine rows, in the Designer's order. These are internal DATA keys (not the text on screen): every name
+#: is painted from `i18n.translate(_INFO_LABEL_KEYS[key])` at build and retranslate time, and the VALUES are stored
+#: beside them, so a language switch rebuilds the block from the data instead of rewriting painted lines.
 INFO_LABELS = ("FPS:", "Resolution:", "Frame Count:", "Encoder:", "Container:", "Color Space:",
                "Pixel Format:", "Is HDR:", "Bit Depth:")
+
+#: The semantic JSON-pack key each internal facts-row identifier is painted from.
+_INFO_LABEL_KEYS = {
+    "FPS:": "ui.process.general_settings.info_fps",
+    "Resolution:": "ui.process.general_settings.info_resolution",
+    "Frame Count:": "ui.process.general_settings.info_frame_count",
+    "Encoder:": "ui.process.general_settings.info_encoder",
+    "Container:": "ui.process.general_settings.info_container",
+    "Color Space:": "ui.process.general_settings.info_color_space",
+    "Pixel Format:": "ui.process.general_settings.info_pixel_format",
+    "Is HDR:": "ui.process.general_settings.info_is_hdr",
+    "Bit Depth:": "ui.process.general_settings.info_bit_depth",
+}
 
 #: The two facts the Encoder cell can report, named by the settings key each is read from. `encoder` is the row's
 #: setting and is the truth while the app generates the command line; `encoder_command` is the command the user typed,
@@ -151,15 +169,17 @@ def _catalogue_key(text: str) -> str:
     return text
 
 
-#: The card's two sentences, as catalogue KEYS (translated at build/retranslate time, never stored translated).
-INFO_QUEUE_EMPTY = "The render queue is empty."
+#: The card's two sentences, as semantic JSON-pack keys (translated at build/retranslate time, never stored translated).
+INFO_QUEUE_EMPTY = "ui.process.general_settings.queue_empty"
+#: Legacy English sentence kept as the public constant's compatibility alias; the call site uses the dotted key.
 INFO_QUEUE_PIN_TOOLTIP = _catalogue_key("Open the Render Queue tab")
+INFO_QUEUE_PIN_TOOLTIP_KEY = "ui.process.general_settings.tooltip_queue_pin"
 
 #: The card's action is a normal text button ("all"), not a 16 px map-pin icon (measured 2026-12-01). Its height is the
 #: app's shared control height (`ROW_HEIGHT_PX` == `COMBO_HEIGHT_PX`), and its width comes from its text via
 #: `size=(0, ...)` - the same convention `addToRenderQueueButton` uses, so the label is never elided at any factor.
 #: "all" is a catalogue KEY, not the painted word: the Russian locale states its own text for it.
-INFO_QUEUE_PIN_LABEL = "all"
+INFO_QUEUE_PIN_LABEL = "ui.process.general_settings.button_all"
 
 #: The frame-chain ribbon's own DESIGN geometry: a 16 px track band (centred node dot, active underline), a
 #: 4 px gap to the three text rows. The gaps INSIDE a
@@ -221,12 +241,33 @@ INFO_ROW_GAP_PX = 10
 
 #: The five stages in the order the renderer runs them, each with the share of the ribbon's width it takes. The upscale
 #: stage carries the longest value (a model name plus its scale), so it keeps room for a name that elides by design.
-#: The names are catalogue KEYS (`i18n.translate`), never painted text.
+#: The names are internal identifiers (`_STAGE_LABEL_KEYS` maps each to its semantic pack key), never painted text.
 #: (stage key, column share). The shares follow the LABEL width, not the stage's importance: they are measured, not
 #: guessed. At factor 1.0 the captions measure Interpolate 78, Decompress 86, Denoise 60, Deblur 52 and Upscale 58
 #: (plus a model file name, which elides by design); the 13/14/10/9/12 shares keep every caption whole on the shipped
 #: column and let a reflowed band keep its labels when the strip splits into 4+1 or 3+2.
 INFO_STAGE_ORDER = (("Interpolate", 13), ("Decompress", 14), ("Denoise", 10), ("Deblur", 9), ("Upscale", 12))
+
+#: Internal stage identifiers -> their semantic JSON-pack label keys.
+_STAGE_LABEL_KEYS = {
+    "Interpolate": "ui.process.general_settings.label_interpolate",
+    "Decompress": "ui.process.general_settings.label_decompress",
+    "Denoise": "ui.process.general_settings.label_denoise",
+    "Deblur": "ui.process.general_settings.label_deblur",
+    "Upscale": "ui.process.general_settings.label_upscale",
+}
+
+#: Internal run-state words -> their semantic JSON-pack keys.
+_RUN_STATE_KEYS = {
+    "Idle": "ui.process.general_settings.state_idle",
+    "Preparing": "ui.process.general_settings.state_preparing",
+    "Building engine…": "ui.process.general_settings.state_building_engine",
+    "Rendering": "ui.process.general_settings.state_rendering",
+    "Finalising": "ui.process.general_settings.state_finalising",
+    "Paused": "ui.process.general_settings.state_paused",
+    "Failed": "ui.process.general_settings.state_failed",
+    "Not yet started": "ui.process.general_settings.state_not_yet_started",
+}
 
 #: The ribbon's stage key -> the deck's tile id: the one seam between the two catalogues, stated as data. The keys are
 #: catalogue KEYS (never a painted, translated label) and the ids are the `TileDeck` ones the page builds in
@@ -280,7 +321,10 @@ INFO_STAGE_TOOLTIP_MODEL_CHARS = 48
 #: word the user selected ("Fast"), never the raw `--quality_preset` token; an unknown value states nothing at all
 #: rather than guessing a default. The map is the display half of `SettingsTab.QUALITY_PRESET_LABELS` (which maps the
 #: other way, from the combo's label to the stored value).
-INFO_PRESET_LABELS = {"best": "Best quality", "fast": "Fast"}
+INFO_PRESET_LABELS = {
+    "best": "ui.process.general_settings.label_best_quality",
+    "fast": "ui.process.general_settings.label_fast",
+}
 
 #: Qt's spin-box text alignment (`QAbstractSpinBox().alignment()` is AlignLeft|AlignVCenter); the toolkit field
 #: defaults to centre, which would move every value to the middle of its box.
@@ -837,7 +881,7 @@ class GeneralSettingsPage:
         # takes no such pass, and the row height is applied by `_apply_scale` at the end of `build` (and again on
         # every `UiScale.scale_changed`), so this is the size the layout sees.
         self.inputFileSelectButton = Button(parent=self.inputFileContainer,
-            text=QCoreApplication.translate("MainWindow", u"Select Input File", None), variant="surface",
+            text=i18n.tr("ui.process.general_settings.button_select_input_file"), variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
         self.inputFileSelectButton.setObjectName(u"inputFileSelectButton")
@@ -849,7 +893,7 @@ class GeneralSettingsPage:
         self.inputFileSelectButton.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.horizontalLayout_4.addWidget(self.inputFileSelectButton, 1)
         self.batchSelectButton = Button(parent=self.inputFileContainer,
-            text=QCoreApplication.translate("MainWindow", u"Batch Select", None), variant="surface",
+            text=i18n.tr("ui.process.general_settings.button_batch_select"), variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
         self.batchSelectButton.setObjectName(u"batchSelectButton")
@@ -874,7 +918,7 @@ class GeneralSettingsPage:
         scale_layout(self.horizontalLayout_5, spacing=INLINE_PAIR_GAP_PX)
         scale_layout(self.horizontalLayout_5, margins=(0, 0, 0, 0))
         self.outputFileSelectButton = Button(parent=self.outputFileContainer,
-            text=QCoreApplication.translate("MainWindow", u"Select Output Folder", None), variant="surface",
+            text=i18n.tr("ui.process.general_settings.button_select_output_folder"), variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
         self.outputFileSelectButton.setObjectName(u"outputFileSelectButton")
@@ -883,7 +927,7 @@ class GeneralSettingsPage:
         self.outputFileSelectButton.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.horizontalLayout_5.addWidget(self.outputFileSelectButton, 1)
         self.openOutputFolderButton = Button(parent=self.outputFileContainer,
-            text=QCoreApplication.translate("MainWindow", u"Open Output Folder", None), variant="surface",
+            text=i18n.tr("ui.process.general_settings.button_open_output_folder"), variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
         self.openOutputFolderButton.setObjectName(u"openOutputFolderButton")
@@ -1228,7 +1272,7 @@ class GeneralSettingsPage:
         # where its caption is 559 px (measured 2026-12-05 in this clone), so the pair could never fit and clipped its
         # captions even when it had the whole line to itself.
         self.selectPytorchCustomModel = Button(parent=self.generalUpscaleContainer,
-            text=QCoreApplication.translate("MainWindow", u"Select Model (PyTorch/TensorRT/.pth)", None),
+            text=i18n.tr("ui.process.general_settings.button_select_model_pytorch"),
             variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
@@ -1236,7 +1280,7 @@ class GeneralSettingsPage:
         apply(self.selectPytorchCustomModel, BODY_PT)
         self.selectPytorchCustomModel.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.selectNCNNCustomModel = Button(parent=self.generalUpscaleContainer,
-            text=QCoreApplication.translate("MainWindow", u"Select Model (NCNN/.bin+.param)", None),
+            text=i18n.tr("ui.process.general_settings.button_select_model_ncnn"),
             variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
@@ -1489,7 +1533,7 @@ class GeneralSettingsPage:
         self.horizontalLayout_40.setObjectName(u"horizontalLayout_40")
         scale_layout(self.horizontalLayout_40, margins=(0, 0, 0, 0))
         self.addToRenderQueueButton = Button(parent=self.widget_25,
-            text=QCoreApplication.translate("MainWindow", u" Add to Render Queue", None), variant="surface",
+            text=i18n.tr("ui.process.general_settings.button_add_to_render_queue"), variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 35))
         self.addToRenderQueueButton.setObjectName(u"addToRenderQueueButton")
@@ -2121,7 +2165,7 @@ class GeneralSettingsPage:
         self.infoQueueStrip = self.infoQueueRows.header()
         self.infoQueueStrip.setObjectName("videoInfoQueueStrip")
         self.infoQueuePin = Button(parent=self.infoQueueStrip,
-                                   text=QCoreApplication.translate("MainWindow", u"all", None),
+                                   text=i18n.tr(INFO_QUEUE_PIN_LABEL),
                                    variant="surface",
                                    content_align=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
                                    content_padding=(10, 5, 10, 5), corner_radius=10,
@@ -2375,16 +2419,16 @@ class GeneralSettingsPage:
     @staticmethod
     def _fact_name(key: str, language: str | None) -> str:
         """A facts-grid name from the catalogue, without the row's trailing colon (the mockup's cell labels)."""
-        return i18n.translate(key, language).rstrip(":").strip()
+        return i18n.translate(_INFO_LABEL_KEYS[key], language).rstrip(":").strip()
 
     @staticmethod
     def _meta_line(fps: str, frames: str, language: str | None) -> str:
         """`24 fps · 493 frames` under one side of the headline, from that side's own values."""
         parts = []
         if fps:
-            parts.append(f"{fps} {i18n.translate('fps', language)}")
+            parts.append(f"{fps} {i18n.translate('ui.process.general_settings.unit_fps', language)}")
         if frames:
-            parts.append(f"{frames} {i18n.translate('frames', language)}")
+            parts.append(f"{frames} {i18n.translate('ui.process.general_settings.unit_frames', language)}")
         return " · ".join(parts)
 
     def _render_video_info(self, language: str | None = None) -> None:
@@ -2589,13 +2633,13 @@ class GeneralSettingsPage:
             if stage.enabled:
                 value, sub = self._stage_state(stage, language)
             else:
-                value, sub = i18n.translate("off", language), ""
+                value, sub = i18n.translate("ui.process.general_settings.value_off", language), ""
             # An off stage paints name and value muted; the sub line is the muted column at every state; an enabled
             # stage's value takes its stage accent (same colour as its filled dot/underline and deck tile).
             stage_color = None if stage.enabled else muted
             value_color = accent if stage.enabled else muted
             rows = [
-                ButtonRow(text=i18n.translate(key, language), size=INFO_STAGE_FONT_PX,
+                ButtonRow(text=i18n.translate(_STAGE_LABEL_KEYS[key], language), size=INFO_STAGE_FONT_PX,
                           wrap=True, wrap_anywhere=True, reserve_lines=INFO_STAGE_NAME_RESERVE_LINES, elide=False,
                           h_align=Qt.AlignmentFlag.AlignHCenter, color=stage_color),
                 ButtonRow(text=value, size=INFO_STAGE_FONT_PX, elide=True, h_align=Qt.AlignmentFlag.AlignHCenter,
@@ -2630,7 +2674,7 @@ class GeneralSettingsPage:
                     # artwork has no other label; the Russian catalogue entry carries the same translation.
                     control = deck_tile.add_control()
                     if control is not None:
-                        control.setToolTip(i18n.translate("Add", language))
+                        control.setToolTip(i18n.translate("ui.process.general_settings.action_add", language))
 
         # Every stage's rows are now restated, so ONE height can be measured across all five real widths (a language
         # switch changes name lengths, a scale pass changes fonts). State it before the first paint of this pass.
@@ -3036,14 +3080,16 @@ class GeneralSettingsPage:
             # The multiplier IS the interpolation cell: a factor alone, never the model. The model is a hover fact
             # (`_stage_tooltip`) because the ribbon has no room for two parameters and "rife x2 / scale x2" read as if
             # the model were a file the scaling applied to (user's screenshot, 2026-12-02).
-            return (f"×{stage.factor}", "") if stage.factor is not None else (i18n.translate("on", language), "")
+            return ((f"×{stage.factor}", "") if stage.factor is not None
+                    else (i18n.translate("ui.process.general_settings.value_on", language), ""))
         if stage.model and stage.factor is not None:
-            return (stage.model, f"{i18n.translate('scale', language)} ×{stage.factor}")
+            scale = i18n.translate("ui.process.general_settings.value_scale", language)
+            return (stage.model, f"{scale} ×{stage.factor}")
         if stage.model:
             return (stage.model, "")
         if stage.factor is not None:
             return (f"×{stage.factor}", "")
-        return (i18n.translate("on", language), "")
+        return (i18n.translate("ui.process.general_settings.value_on", language), "")
 
     @staticmethod
     def _stage_tooltip(facts: PipelineFacts, stage: PipelineStage, language: str | None) -> str:
@@ -3057,40 +3103,52 @@ class GeneralSettingsPage:
         object only, and the reuse gate is never created while interpolation runs). Interpolate's own switches
         (SloMo, Ensemble, Dynamic scaled flow) and its model live on two tabs and are painted nowhere in the ribbon.
         """
-        name = i18n.translate(stage.key, language)
+        name = i18n.translate(_STAGE_LABEL_KEYS[stage.key], language)
         rows: list[tuple[str, str]] = []
+        on_key = "ui.process.general_settings.value_on"
+        off_key = "ui.process.general_settings.value_off"
+        model_key = "ui.process.general_settings.label_model"
+        status_key = "ui.process.general_settings.label_status"
 
         if not stage.enabled:
-            rows.append((i18n.translate("Status", language), i18n.translate("off", language)))
+            rows.append((i18n.translate(status_key, language), i18n.translate(off_key, language)))
         elif stage.key == "Interpolate":
             if stage.model:
-                rows.append((i18n.translate("Model", language), GeneralSettingsPage._capped(stage.model)))
-            rows.append((i18n.translate("SloMo mode", language), i18n.translate("on" if facts.slomo else "off", language)))
-            rows.append((i18n.translate("Ensemble", language), i18n.translate("on" if facts.ensemble else "off", language)))
-            rows.append((i18n.translate("Dynamic scaled flow", language),
-                         i18n.translate("on" if facts.dynamic_flow else "off", language)))
+                rows.append((i18n.translate(model_key, language), GeneralSettingsPage._capped(stage.model)))
+            rows.append((i18n.translate("ui.process.general_settings.label_slomo_mode_tooltip", language),
+                         i18n.translate(on_key if facts.slomo else off_key, language)))
+            rows.append((i18n.translate("ui.process.general_settings.label_ensemble", language),
+                         i18n.translate(on_key if facts.ensemble else off_key, language)))
+            rows.append((i18n.translate("ui.process.general_settings.label_dynamic_scaled_flow", language),
+                         i18n.translate(on_key if facts.dynamic_flow else off_key, language)))
         elif stage.key == "Upscale":
             if stage.model:
-                rows.append((i18n.translate("Model", language), GeneralSettingsPage._capped(stage.model)))
+                rows.append((i18n.translate(model_key, language), GeneralSettingsPage._capped(stage.model)))
             # The model's own factor is a different fact from its name (measured 2026-12-27): stating `2× native`
             # under `Model` hid the selected filename the cell elided.
             if stage.native is not None:
-                rows.append((i18n.translate("Native scale", language), f"\u00d7{stage.native}"))
+                rows.append((i18n.translate("ui.process.general_settings.label_native_scale", language),
+                             f"\u00d7{stage.native}"))
             # The requested scale is painted in the cell; it is repeated ONLY when it departs from the model's own
             # factor, because that is the case where the cell alone reads as if the model produced it.
             if stage.factor is not None and stage.native is not None and stage.factor != stage.native:
-                rows.append((i18n.translate("Scale", language), f"\u00d7{stage.factor}"))
+                rows.append((i18n.translate("ui.process.general_settings.label_scale", language),
+                             f"\u00d7{stage.factor}"))
             preset_key = INFO_PRESET_LABELS.get(facts.preset)
             if preset_key:
-                body = i18n.translate("int8 body" if facts.preset == "fast" else "fp16 body", language)
-                rows.append((i18n.translate("Quality Preset", language),
+                body = i18n.translate(
+                    "ui.process.general_settings.value_int8_body" if facts.preset == "fast"
+                    else "ui.process.general_settings.value_fp16_body", language)
+                rows.append((i18n.translate("ui.process.general_settings.label_quality_preset", language),
                              f"{i18n.translate(preset_key, language)} \u00b7 {body}"))
-            reuse = "by cel" if (facts.reuse and facts.by_cel) else ("on" if facts.reuse else "off")
-            rows.append((i18n.translate("Reuse", language), i18n.translate(reuse, language)))
+            reuse = ("ui.process.general_settings.value_by_cel"
+                     if (facts.reuse and facts.by_cel) else (on_key if facts.reuse else off_key))
+            rows.append((i18n.translate("ui.process.general_settings.label_reuse", language),
+                         i18n.translate(reuse, language)))
         elif stage.model:
-            rows.append((i18n.translate("Model", language), GeneralSettingsPage._capped(stage.model)))
+            rows.append((i18n.translate(model_key, language), GeneralSettingsPage._capped(stage.model)))
         else:
-            rows.append((i18n.translate("Status", language), i18n.translate("on", language)))
+            rows.append((i18n.translate(status_key, language), i18n.translate(on_key, language)))
 
         lines = [name] + [f"{label}: {value}" for label, value in rows]
         return "\n".join(lines)
@@ -3114,7 +3172,8 @@ class GeneralSettingsPage:
                                            if self._video_values else "")
         frame = min(self._run_frame, total) if total else self._run_frame
         total_text = str(total) if total else u"\u2014"
-        self.infoFrameLine.setText(i18n.translate("frame ", language) + f"{frame} / {total_text}")
+        self.infoFrameLine.setText(i18n.translate("ui.process.general_settings.frame_prefix", language)
+                                   + f"{frame} / {total_text}")
         eta = self._run_eta or u"\u2014"
         percent = self._run_percent
         fps = self._run_fps or u"\u2014"
@@ -3144,15 +3203,16 @@ class GeneralSettingsPage:
         self.infoProgress.setValue(frame if total else 0)
         # Whole percent: the frame counter beside it carries the precision, and `%g` printed five decimals
         # ("7.39336%") where a reader only needs to see that the bar moves (measured 2026-12-09).
-        self.infoRemainingLine.setText(f"{percent:.0f}% · {eta}" + i18n.translate(" left", language))
+        self.infoRemainingLine.setText(f"{percent:.0f}% · {eta}"
+                                       + i18n.translate("ui.process.general_settings.left_suffix", language))
         # Label left, number right: the word is catalogue text set once, the value never carries it.
-        self.infoFpsLabel.setText(i18n.translate("fps", language))
+        self.infoFpsLabel.setText(i18n.translate("ui.process.general_settings.unit_fps", language))
         self.infoFps.setText(str(fps))
         # The plate is TIGHT: label + gap + the three reserved digits + the plate's own insets. A language switch
         # changes the word's width, so the width is restated with the text.
         self.infoFpsPlate.setFixedWidth(self._fps_plate_width_px())
-        self.infoStatus.setText(i18n.translate(self._run_state, language))
-        self.infoElapsed.setText(elapsed + i18n.translate(" elapsed", language))
+        self.infoStatus.setText(i18n.translate(_RUN_STATE_KEYS.get(self._run_state, self._run_state), language))
+        self.infoElapsed.setText(elapsed + i18n.translate("ui.process.general_settings.elapsed_suffix", language))
 
     @staticmethod
     def _task_elapsed_text(state) -> str:
@@ -3509,39 +3569,39 @@ class GeneralSettingsPage:
             opener.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def retranslate(self, language: str | None = None) -> None:
-        self.inputFileSelectButton.setText(QCoreApplication.translate("MainWindow", u"Select Input File", None))
-        self.batchSelectButton.setText(QCoreApplication.translate("MainWindow", u"Batch Select", None))
-        self.outputFileSelectButton.setText(QCoreApplication.translate("MainWindow", u"Select Output Folder", None))
-        self.openOutputFolderButton.setText(QCoreApplication.translate("MainWindow", u"Open Output Folder", None))
-        self.label_12.setText(QCoreApplication.translate("MainWindow", u"Backend", None))
-        self.label_76.setText(QCoreApplication.translate("MainWindow", u"Interpolate", None))
+        self.inputFileSelectButton.setText(i18n.tr("ui.process.general_settings.button_select_input_file"))
+        self.batchSelectButton.setText(i18n.tr("ui.process.general_settings.button_batch_select"))
+        self.outputFileSelectButton.setText(i18n.tr("ui.process.general_settings.button_select_output_folder"))
+        self.openOutputFolderButton.setText(i18n.tr("ui.process.general_settings.button_open_output_folder"))
+        self.label_12.setText(i18n.tr("ui.process.general_settings.label_backend"))
+        self.label_76.setText(i18n.tr("ui.process.general_settings.label_interpolate"))
         self.interpolateCheckBox.setText("")
-        self.label_14.setText(QCoreApplication.translate("MainWindow", u"Interpolate Model", None))
-        self.label_11.setText(QCoreApplication.translate("MainWindow", u"Interpolation Multiplier", None))
-        self.label_36.setText(QCoreApplication.translate("MainWindow", u"SloMo Mode", None))
+        self.label_14.setText(i18n.tr("ui.process.general_settings.label_interpolate_model"))
+        self.label_11.setText(i18n.tr("ui.process.general_settings.label_interpolation_multiplier"))
+        self.label_36.setText(i18n.tr("ui.process.general_settings.label_slomo_mode"))
         self.sloMoModeCheckBox.setText("")
         self.sloMoModeCheckBox.setToolTip(i18n.tooltip(
-            'Increase video length instead of framerate when interpolating.',
-            'Audio and Subtitles will not be transfered to output video.'
+            "ui.process.general_settings.tooltip_slomo_title",
+            "ui.process.general_settings.tooltip_slomo_line_1",
         ))
-        self.label_86.setText(QCoreApplication.translate("MainWindow", u"Decompress", None))
+        self.label_86.setText(i18n.tr("ui.process.general_settings.label_decompress"))
         self.decompressCheckBox.setText("")
-        self.label_87.setText(QCoreApplication.translate("MainWindow", u"Decompress Model", None))
-        self.label_82.setText(QCoreApplication.translate("MainWindow", u"Denoise", None))
+        self.label_87.setText(i18n.tr("ui.process.general_settings.label_decompress_model"))
+        self.label_82.setText(i18n.tr("ui.process.general_settings.label_denoise"))
         self.denoiseCheckBox.setText("")
-        self.label_83.setText(QCoreApplication.translate("MainWindow", u"Denoise Model", None))
-        self.label_78.setText(QCoreApplication.translate("MainWindow", u"Deblur", None))
+        self.label_83.setText(i18n.tr("ui.process.general_settings.label_denoise_model"))
+        self.label_78.setText(i18n.tr("ui.process.general_settings.label_deblur"))
         self.deblurCheckBox.setText("")
-        self.label_79.setText(QCoreApplication.translate("MainWindow", u"Deblur Model", None))
-        self.label_77.setText(QCoreApplication.translate("MainWindow", u"Upscale", None))
+        self.label_79.setText(i18n.tr("ui.process.general_settings.label_deblur_model"))
+        self.label_77.setText(i18n.tr("ui.process.general_settings.label_upscale"))
         self.upscaleCheckBox.setText("")
-        self.label_7.setText(QCoreApplication.translate("MainWindow", u"Upscale Model", None))
+        self.label_7.setText(i18n.tr("ui.process.general_settings.label_upscale_model"))
         self._fit_model_row_labels()
-        # The import row's own three strings, moved with it from the Download page (the catalogue keys are unchanged,
-        # so the Russian lines in `src/ui/text/i18n.py` follow the row).
-        self.customModelImportLabel.setText(QCoreApplication.translate("MainWindow", u"Import Custom Upscale Model", None))
-        self.selectNCNNCustomModel.setText(QCoreApplication.translate("MainWindow", u"Select Model (NCNN/.bin+.param)", None))
-        self.selectPytorchCustomModel.setText(QCoreApplication.translate("MainWindow", u"Select Model (PyTorch/TensorRT/.pth)", None))
+        # The import row's own three strings, moved with it from the Download page (the semantic pack keys carry the
+        # same exact English and Russian strings).
+        self.customModelImportLabel.setText(i18n.tr("ui.process.general_settings.label_import_custom_model"))
+        self.selectNCNNCustomModel.setText(i18n.tr("ui.process.general_settings.button_select_model_ncnn"))
+        self.selectPytorchCustomModel.setText(i18n.tr("ui.process.general_settings.button_select_model_pytorch"))
         # The deck's faces carry the stage names: ONE catalogue key each, the same ones the rows use.
         for tile_id, title in (("interpolate", self.label_76.text()), ("decompress", self.label_86.text()),
                                ("denoise", self.label_82.text()), ("deblur", self.label_78.text()),
@@ -3556,7 +3616,7 @@ class GeneralSettingsPage:
             # The enable card's caption is a catalogue key ("On"), like the rest of the page.
             on_label = self._deck_on_labels.get(tile_id)
             if on_label is not None:
-                on_label.setText(QCoreApplication.translate("MainWindow", u"On", None))
+                on_label.setText(i18n.tr("ui.process.general_settings.label_on"))
         # The artwork is localized too (measured 2026-12-07). Both pictures of
         # every stage follow the page's language; the switch happens IN PLACE - `TilePreview.set_language`
         # carries the phase over and seeks the new layer to the same frame, so a playing clip neither restarts
@@ -3564,29 +3624,24 @@ class GeneralSettingsPage:
         artwork_language = language or i18n.current_language()
         for preview in (*self._tile_previews.values(), *self._header_previews.values()):
             preview.set_language(artwork_language)
-        self.label_72.setText(QCoreApplication.translate("MainWindow", u"Upscale Scale", None))
+        self.label_72.setText(i18n.tr("ui.process.general_settings.label_upscale_scale"))
         self.upscaleScaleSpinBox.setToolTip(i18n.tooltip(
-            'Upscale Scale:',
-            '- Custom output scale no matter the model. Will run AI on video frame once, and scale the image to match the multiplier. Useful for 4x models.'
+            "ui.process.general_settings.tooltip_upscale_scale_title",
+            "ui.process.general_settings.tooltip_upscale_scale_line_1",
         ))
-        self.qualityPresetLabel.setText(QCoreApplication.translate("MainWindow", u"Quality Preset", None))
-        self.reuseModeLabel.setText(QCoreApplication.translate("MainWindow", u"Frame Reuse", None))
-        self.qualityPresetComboBox.setItemText(0, QCoreApplication.translate("MainWindow", u"Best quality", None))
-        self.qualityPresetComboBox.setItemText(1, QCoreApplication.translate("MainWindow", u"Fast", None))
+        self.qualityPresetLabel.setText(i18n.tr("ui.process.general_settings.label_quality_preset"))
+        self.reuseModeLabel.setText(i18n.tr("ui.process.general_settings.label_frame_reuse"))
+        self.qualityPresetComboBox.setItemText(0, i18n.tr("ui.process.general_settings.label_best_quality"))
+        self.qualityPresetComboBox.setItemText(1, i18n.tr("ui.process.general_settings.label_fast"))
         # VALUE for the backend (`--quality_preset`); the text is a catalogue label.
         self.qualityPresetComboBox.setItemData(0, "best")
         self.qualityPresetComboBox.setItemData(1, "fast")
-        for index, label in enumerate((
-            QCoreApplication.translate("MainWindow", u"Off", None),
-            QCoreApplication.translate("MainWindow", u"Reuse", None),
-            QCoreApplication.translate("MainWindow", u"Reuse cel", None),
-            QCoreApplication.translate("MainWindow", u"Auto (calibrate)", None),
-        )):
-            self.reuseMode.setItemText(index, label)
-        self.addToRenderQueueButton.setText(QCoreApplication.translate("MainWindow", u" Add to Render Queue", None))
+        for index, key in enumerate(REUSE_MODE_LABELS):
+            self.reuseMode.setItemText(index, i18n.tr(key))
+        self.addToRenderQueueButton.setText(i18n.tr("ui.process.general_settings.button_add_to_render_queue"))
         # The queue card's button states two catalogue keys; the four-row list below it is data, not text.
-        self.infoQueuePin.setText(QCoreApplication.translate("MainWindow", u"all", None))
-        self.infoQueuePin.setToolTip(i18n.tooltip(INFO_QUEUE_PIN_TOOLTIP))
+        self.infoQueuePin.setText(i18n.tr(INFO_QUEUE_PIN_LABEL))
+        self.infoQueuePin.setToolTip(i18n.tooltip(INFO_QUEUE_PIN_TOOLTIP_KEY))
         # Last: the pane re-renders from its STORED values, so the nine row names follow the catalogue while the
         # values a loaded video put there stay byte-identical.
         self._render_video_info(language)
