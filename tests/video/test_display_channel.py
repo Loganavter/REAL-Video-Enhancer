@@ -119,8 +119,11 @@ def test_a_payload_larger_than_the_slot_is_refused_not_truncated():
     channel = _channel(box=(2, 2))
     try:
         _ask(channel)
-        assert channel.slot_size == 2 * 12, "a slot holds the result AND its original"
-        assert channel.publish(_frame(0, 4, 4), 4, 4) is False
+        assert channel.slot_size >= 2 * 12, "a slot holds the result AND its original"
+        # The block can be page/granularity padded by the OS (Windows), so oversize against the real slot size.
+        too_high = channel.slot_size // 6 + 2
+        assert too_high * 2 * 3 > channel.slot_size
+        assert channel.publish(_frame(0, 2, too_high), 2, too_high) is False
         assert channel.seq == 0
     finally:
         channel.close()
@@ -254,7 +257,7 @@ def test_an_old_reader_still_gets_the_result_out_of_a_pair_payload():
         # and the header's first eight fields are where they always were: an old reader's offsets still land.
         old_fields = DC.HEADER.unpack_from(channel._shm.buf, 0)[:8]
         assert old_fields[1:4] == (2, 2, DC.FMT_RGB888)
-        assert channel.slot_size == 2 * 2 * 2 * 3, "the slot holds a pair, so an old reader's picture fits twice"
+        assert channel.slot_size >= 2 * 2 * 2 * 3, "the slot holds a pair, so an old reader's picture fits twice"
     finally:
         channel.close()
 

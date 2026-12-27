@@ -259,7 +259,7 @@ def _page_generation_writers():
                     if isinstance(target, ast.Name):
                         port_names.add(target.id)
         for write in _page_writes(tree, port_names):
-            found.append((str(path.relative_to(_ROOT)), write))
+            found.append((path.relative_to(_ROOT).as_posix(), write))
     return found
 
 
@@ -298,6 +298,6 @@ def test_only_next_result_generation_calls_the_mint_seam():
         for node in ast.walk(tree):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                     and node.func.attr == "minted"):
-                callers.append(str(path.relative_to(_ROOT)))
+                callers.append(path.relative_to(_ROOT).as_posix())
     assert sorted(set(callers)) == ["src/preview/use_cases/job.py"], (
         f"the port's mint seam has a second caller: {callers}")
