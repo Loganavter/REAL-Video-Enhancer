@@ -339,6 +339,29 @@ def test_status_initial_empty_and_json_serializable(tmp_path):
     assert payload["manifest_digest"] == status.manifest_digest
 
 
+def test_default_site_packages_dir_resolves_windows_embedded_python_layout(tmp_path):
+    root = tmp_path / "win"
+    exe = root / "python" / "python" / "python.exe"
+    site_packages = root / "python" / "python" / "Lib" / "site-packages"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("", encoding="utf-8")
+    site_packages.mkdir(parents=True)
+
+    assert RuntimeManager._default_site_packages_dir(str(root), str(exe)) == str(site_packages)
+
+
+def test_default_site_packages_dir_resolves_posix_python_layout(tmp_path, monkeypatch):
+    monkeypatch.setattr(manager_module.sys, "platform", "linux")
+    root = tmp_path / "posix"
+    exe = root / "python" / "python" / "bin" / "python3"
+    site_packages = root / "python" / "python" / "lib" / "python3.12" / "site-packages"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("", encoding="utf-8")
+    site_packages.mkdir(parents=True)
+
+    assert RuntimeManager._default_site_packages_dir(str(root), str(exe)) == str(site_packages)
+
+
 # --- channel install, marker, argv and atomic swap -------------------------------------
 
 
