@@ -69,7 +69,7 @@
 | VRAM | 4 GB - NCNN | 8 GB - TensorRT (Nvidia, why keep making 8gb cards?)
 | RAM | 16 GB | 32 GB
 | Storage | 1 GB free - NCNN | 16 GB free - TensorRT
-| Operating System | Windows 10/11 64bit / MacOS 14+ | Any modern Linux distro (Ubuntu 22.04+)
+| Operating System | Windows 10/11 64bit / MacOS 15+ | Any modern Linux distro (Ubuntu 22.04+)
 
 # Models:
 ### Interpolate Models:
@@ -104,7 +104,7 @@
   | Backend | Hardware | 
   |--|--|
   | TensorRT | NVIDIA RTX GPUs
-  | PyTorch  | CUDA 12.6 and ROCm 6.2 capable GPUs
+  | PyTorch  | CUDA 13.2 and ROCm 6.2 capable GPUs
   | NCNN | Vulkan 1.3 capable GPUs
  
 # FAQ
@@ -134,10 +134,10 @@
 # Cloning:
 ```
 # Nightly
-git clone --recurse-submodules https://github.com/TNTwise/REAL-Video-Enhancer 
+git clone https://github.com/TNTwise/REAL-Video-Enhancer
 
 # Stable
-git clone --recurse-submodules https://github.com/TNTwise/REAL-Video-Enhancer --branch 2.4.1
+git clone https://github.com/TNTwise/REAL-Video-Enhancer --branch 2.4.1
 ```
 # Building:
 

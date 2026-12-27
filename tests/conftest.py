@@ -337,6 +337,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_backend_handler.py": "app",
     "test_backend_undefined_names.py": "contracts",
     "test_app_undefined_names.py": "gate",
+    "test_architecture_layers.py": "contracts",
     "test_bare_variant.py": "ui",
     "test_border_detect.py": "video",
     "test_borders_line.py": "video",

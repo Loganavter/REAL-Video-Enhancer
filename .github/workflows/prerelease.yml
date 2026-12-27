@@ -86,7 +86,6 @@ jobs:
       - name: Compress backend
         run: |
           set -e
-          git submodule update --init --recursive
           rm -rf backend/src/pytorch/spandrel/.github
           tar czf backend-v${{ env.APP_VERSION }}.tar.gz backend/
 
