@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
 
-from src.ui.queue.queue_rows import render_queue  # noqa: E402
+from src.ui.widgets.queue_table import render_queue  # noqa: E402
 
 
 @pytest.fixture(scope="module")

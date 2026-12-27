@@ -51,7 +51,7 @@ from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from src.ui.tabs.ProcessTab import queue_menu_entries  # noqa: E402
-from src.ui.queue.queue_rows import (  # noqa: E402
+from src.ui.widgets.queue_table import (  # noqa: E402
     QUEUE_REGION_MENU,
     QueueRowMetrics,
     RenderQueueTable,
@@ -316,7 +316,7 @@ def test_clicking_the_kebab_on_an_unselected_row_leaves_selection_and_current_al
     """
     from PySide6.QtWidgets import QWidget
     from src.ui.render.RenderQueue import RenderQueue
-    from src.ui.queue.queue_rows import RenderQueueTable, QueueRowMetrics
+    from src.ui.widgets.queue_table import RenderQueueTable, QueueRowMetrics
     from src.ui.tabs.ProcessTab import ProcessTab
 
     tab_list = RenderQueueTable(metrics=QueueRowMetrics.resolve(), selection_mode="extended")

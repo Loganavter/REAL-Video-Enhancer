@@ -6,7 +6,7 @@
     50% failed after 3m12s. killed by SIGTERM (stopped from outside the app)
 
 Kept Qt-free so `tests/test_render_jobs.py` can run on the portable interpreter; the painting half lives in
-`src/ui/queue/queue_rows.py`.
+`src/ui/widgets/queue_table/`.
 
 Every user-visible sentence is a semantic JSON-pack key passed through an injected `tr`/`trf` callable (the UI passes
 `i18n.translate`/`i18n.trf`); the Qt-free defaults resolve the English reference pack so portable callers and English

@@ -40,7 +40,7 @@ from src.ui.queue.queue_previews import (  # noqa: E402
     QueuePreviewCache,
     preview_key,
 )
-from src.ui.queue.queue_rows import QUEUE_THUMB_H_PX, QUEUE_THUMB_W_PX, RenderQueueTable  # noqa: E402
+from src.ui.widgets.queue_table import QUEUE_THUMB_H_PX, QUEUE_THUMB_W_PX, RenderQueueTable  # noqa: E402
 
 NAMES = 300
 TABLE_SIZE = (520, 460)

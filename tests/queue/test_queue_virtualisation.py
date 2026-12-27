@@ -37,7 +37,7 @@ if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
 from src.ui.render.RenderQueue import RenderQueue  # noqa: E402
-from src.ui.queue.queue_rows import (VISIBLE_RANGE_OVERSCAN_SCREENS, RenderQueueTable, queue_row_painter,
+from src.ui.widgets.queue_table import (VISIBLE_RANGE_OVERSCAN_SCREENS, RenderQueueTable, queue_row_painter,
                                queue_row_text, queue_tooltip)  # noqa: E402
 
 #: Enough rows that "built everything" and "built the window" are different numbers by an order of magnitude.
@@ -366,7 +366,7 @@ def _row_paints(table: RenderQueueTable, qapp, *, steps: int = 40, dy: int = 5) 
     """
     from PySide6.QtCore import QEvent, QObject
 
-    from src.ui.queue.queue_rows import QueueRowButton
+    from src.ui.widgets.queue_table import QueueRowButton
 
     counts = {"n": 0}
 
@@ -394,7 +394,7 @@ def _row_paints(table: RenderQueueTable, qapp, *, steps: int = 40, dy: int = 5) 
 
 def test_the_switch_is_off_and_the_painted_path_is_a_construction_choice(qapp, unit_factor):
     """`PAINTED_ROWS` is False, a bare table is on the widget path, and a host can ask for the painted one."""
-    from src.ui.queue.queue_rows import PAINTED_ROWS
+    from src.ui.widgets.queue_table import PAINTED_ROWS
 
     assert PAINTED_ROWS is False, "the painted path became the default without being proven"
     assert _painted(painted=False).body().is_painted() is False
@@ -793,7 +793,7 @@ def test_a_jump_restates_a_rebound_row_in_one_region_pass(qapp, unit_factor):
     while the text shaping it existed for was 6 ms (measured 2026-12-10). The count IS the cost, so it is what this
     pins; the region CONTENTS are pinned by the row's own tests, which read the painted texts back.
     """
-    from src.ui.queue.queue_rows import QueueRowButton
+    from src.ui.widgets.queue_table import QueueRowButton
 
     table = _table(qapp)
     table.set_rows(_names())

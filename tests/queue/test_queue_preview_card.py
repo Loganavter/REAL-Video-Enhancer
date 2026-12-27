@@ -80,7 +80,7 @@ from src.ui.pages.general_settings import (  # noqa: E402
     INFO_QUEUE_ROWS,
     GeneralSettingsPage,
 )
-from src.ui.queue.queue_rows import (  # noqa: E402
+from src.ui.widgets.queue_table import (  # noqa: E402
     QUEUE_CAPTION_EXPORTS,
     QUEUE_CAPTION_PROPERTIES,
     QUEUE_CAPTION_STATUS,
@@ -174,7 +174,7 @@ def _wired(qapp):
     The tab's list is a real `RenderQueueTable` now (the same class the card builds), in the tab's extended selection
     mode - that is what `RenderQueue.qlistwidget` writes its rows into and what the model's selection reads back.
     """
-    from src.ui.queue.queue_rows import QueueRowMetrics, RenderQueueTable
+    from src.ui.widgets.queue_table import QueueRowMetrics, RenderQueueTable
 
     page = _page(qapp)
     tab_list = RenderQueueTable(metrics=QueueRowMetrics.resolve(), selection_mode="extended")
@@ -542,7 +542,7 @@ def _edge_run(row):
     `y = height - 2` is below the thumbnail, the badge and the text baselines, so only a row-wide background can paint
     there; per-region plates leave the column gaps at the surface colour and split the run.
     """
-    from src.ui.queue.queue_rows import QUEUE_ROW_RADIUS_PX
+    from src.ui.widgets.queue_table import QUEUE_ROW_RADIUS_PX
 
     image = row.grab().toImage()
     y = row.height() - 2
@@ -563,7 +563,7 @@ def test_the_card_row_paints_one_full_row_plate(qapp, language):
     """
     from PySide6.QtGui import QColor
 
-    from src.ui.queue.queue_rows import QUEUE_REGION_PLATE, QueueRowColors
+    from src.ui.widgets.queue_table import QUEUE_REGION_PLATE, QueueRowColors
 
     wired = _wired(qapp)
     page, queue, tab = wired.page, wired.queue, wired.tab

@@ -65,7 +65,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import QObject, QThread, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
-from src.ui.render import shared_flag
+from src.ipc import shared_flag
 from src.ui.tabs.ProcessTab import COMPARE_LEAD_FRAMES, COMPARE_POOL_FRAMES, ProcessTab  # noqa: E402
 from src.preview.engine import LoanAsked, OwnerNamed, Source  # noqa: E402
 from src.preview.shadow import MismatchView  # noqa: E402

@@ -652,7 +652,7 @@ def test_prefer_scale_matched_model_matches_displayed_remembered_label(monkeypat
 
 
 def test_queue_row_state_tooltip_is_language_aware_and_restores(language, tmp_path):
-    from src.ui.queue import queue_rows
+    from src.ui.widgets import queue_table
 
     state = _state("rendering", progress=0.5, elapsed=lambda: 10.0, source_seconds=20.0,
                    produced_seconds=lambda: 5.0, fps=24.0)
@@ -662,7 +662,7 @@ def test_queue_row_state_tooltip_is_language_aware_and_restores(language, tmp_pa
                           interpolateModelFile=None, deblurModelFile=None, denoiseModelFile=None,
                           decompressModelFile=None, ensemble=False, state=state)
     queue = SimpleNamespace(getQueue=lambda: [job])
-    provider = queue_rows.queue_tooltip(queue)
+    provider = queue_table.queue_tooltip(queue)
 
     english = provider(0)
     assert english == state_text(state) == "50% 10s of 20s at 24.0fps. Duration: 5s of 20s"
@@ -683,6 +683,6 @@ def test_queue_row_state_tooltip_is_language_aware_and_restores(language, tmp_pa
     assert legacy_queue_tooltip(queue, tr=tr, trf=trf)(0) == russian
 
     # A row built without a provider can take the translators directly.
-    direct = queue_rows.queue_row_text(job, tr=tr, trf=trf)
+    direct = queue_table.queue_row_text(job, tr=tr, trf=trf)
     assert direct.tooltip == russian
-    assert queue_rows.queue_row_text(job).tooltip == english
+    assert queue_table.queue_row_text(job).tooltip == english

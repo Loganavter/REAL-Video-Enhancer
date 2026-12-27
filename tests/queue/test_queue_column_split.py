@@ -34,7 +34,7 @@ if "resources_rc" not in sys.modules:
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
-from src.ui.queue.queue_rows import (  # noqa: E402
+from src.ui.widgets.queue_table import (  # noqa: E402
     QUEUE_CAPTION_EXPORTS,
     QUEUE_CAPTION_PROPERTIES,
     QUEUE_CAPTION_STATUS,
@@ -485,7 +485,7 @@ def test_captions_and_row_regions_follow_a_window_resize(qapp):
     """
     from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-    from src.ui.queue.queue_rows import QueueHeaderStrip
+    from src.ui.widgets.queue_table import QueueHeaderStrip
 
     _toolkit(qapp)
     table = RenderQueueTable()

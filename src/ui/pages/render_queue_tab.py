@@ -20,7 +20,7 @@ from sli_ui_toolkit.widgets import SurfacePanel
 # uses (measured 2026-12-02). It keeps the old list's call surface (`count`, `selectedRows`, `currentRowChanged`, ...), so the model, the
 # queue menu and the capture channel stay on the same names.
 from src.ui.pages.handles import RenderQueueHandles
-from ..queue.queue_rows import render_queue
+from ..widgets.queue_table import render_queue
 from ..text import i18n
 from ..layout.layout_metrics import scale_layout
 

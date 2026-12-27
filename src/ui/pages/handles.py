@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only; this module must import without PySide6
     from PySide6.QtCore import QObject
-    from ..queue.queue_rows import RenderQueueTable
+    from ..widgets.queue_table import RenderQueueTable
     from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QWidget
     from sli_ui_toolkit.widgets import (
         Button,
@@ -172,7 +172,7 @@ class ProcPageHandles:
 class RenderQueueHandles:
     """The Render Queue tab (`src/ui/pages/render_queue_tab.py`)."""
 
-    #: `src.ui.queue.queue_rows.RenderQueueTable` - the same widget class the video-info pane's compact card builds.
+    #: `src.ui.widgets.queue_table.RenderQueueTable` - the same widget class the video-info pane's compact card builds.
     renderQueueListWidget: "RenderQueueTable"
 
 

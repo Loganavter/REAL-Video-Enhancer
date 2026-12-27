@@ -32,7 +32,7 @@ from ..render.render_log import (
     load_engine_build_history,
 )
 from ...preview.transport import telemetry
-from ..render import shared_flag
+from ...ipc import shared_flag
 
 from ..animation.AnimationHandler import AnimationHandler
 from ..dialogs.QTcustom import (
@@ -1021,7 +1021,7 @@ def queue_menu_owns_press(tab, global_pos) -> bool:
     if row is None:
         return False
     try:
-        from ..queue.queue_rows import QUEUE_REGION_MENU
+        from ..widgets.queue_table import QUEUE_REGION_MENU
     except Exception:                 # pragma: no cover - a tree without the row module
         return False
     try:
@@ -3001,7 +3001,7 @@ class ProcessTab:
         table calls the painter to draw a row. The card's pin is wired here too, because selecting an inner tab is the
         page's glue business, not the page's (the page does not know `processSettingsContainer`).
         """
-        from ..queue.queue_rows import QUEUE_THUMB_H_PX, QUEUE_THUMB_W_PX, queue_row_painter, queue_tooltip
+        from ..widgets.queue_table import QUEUE_THUMB_H_PX, QUEUE_THUMB_W_PX, queue_row_painter, queue_tooltip
         from ...preview.transport import fast_seek
 
         queue = self.parent.renderQueue
