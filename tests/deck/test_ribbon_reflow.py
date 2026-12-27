@@ -62,6 +62,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 
 from src.ui.text import i18n
 from src.ui.pages.general_settings import (  # noqa: E402
+    _STAGE_LABEL_KEYS,
     INFO_RIBBON_BAND_ROWS,
     INFO_RIBBON_BUTTON_GAP_PX,
     INFO_RIBBON_STRIP_PAD_PX,
@@ -116,6 +117,37 @@ PARTS = ("button",)
 NAME_ROW, VALUE_ROW, SUB_ROW = 0, 1, 2
 #: The three parts of the cell, in the order `_stage_regions` builds them.
 MAIN_REGION, ACCENT_REGION = "main", "accent"
+
+
+#: Legacy English source strings -> the semantic JSON-pack keys that now back the ribbon/tooltip text.
+#: The test asserts against the real catalogue through these keys, never against the old source strings
+#: (`i18n.translate` returns an unknown key unchanged, so a legacy source key would assert vacuously).
+_PACK_KEYS = {
+    "Status": "ui.process.general_settings.label_status",
+    "Model": "ui.process.general_settings.label_model",
+    "SloMo mode": "ui.process.general_settings.label_slomo_mode_tooltip",
+    "Ensemble": "ui.process.general_settings.label_ensemble",
+    "Dynamic scaled flow": "ui.process.general_settings.label_dynamic_scaled_flow",
+    "Native scale": "ui.process.general_settings.label_native_scale",
+    "Scale": "ui.process.general_settings.label_scale",
+    "Quality Preset": "ui.process.general_settings.label_quality_preset",
+    "Reuse": "ui.process.general_settings.label_reuse",
+    "Backend": "ui.process.general_settings.label_backend",
+    "Fast": "ui.process.general_settings.label_fast",
+    "int8 body": "ui.process.general_settings.value_int8_body",
+    "on": "ui.process.general_settings.value_on",
+    "off": "ui.process.general_settings.value_off",
+    "by cel": "ui.process.general_settings.value_by_cel",
+}
+
+
+def _pack_tr(source_or_key: str, lang: str) -> str:
+    """Resolve a stage identifier or legacy label to its JSON pack text in ``lang``."""
+    key = _STAGE_LABEL_KEYS.get(source_or_key) or _PACK_KEYS.get(source_or_key)
+    assert key is not None, f"no semantic JSON-pack key for {source_or_key!r}"
+    value = i18n.translate(key, lang)
+    assert value != key, f"missing {lang} pack value for {key}"
+    return value
 
 
 @pytest.fixture()
@@ -744,45 +776,45 @@ def test_a_hover_states_only_what_the_cell_cannot(language, qapp):
         tip = button.toolTip()
         assert tip.strip(), f"{key} must always have a non-empty tooltip"
         assert "<" not in tip and ">" not in tip, "the hover text is plain text, not raw markup"
-        assert tip.splitlines()[0] == i18n.translate(key, "en"), f"{key}'s hover must start with its translated name"
+        assert tip.splitlines()[0] == _pack_tr(key, "en"), f"{key}'s hover must start with its translated name"
         assert not any(not line.strip() or ":" not in line for line in tip.splitlines()[1:]), (
             f"{key}'s hover has a blank or unlabelled fact row: {tip!r}")
 
     # Off stages state their status, not silence.
     for key in ("Decompress", "Deblur"):
         assert page.infoStages[key]["button"].toolTip().splitlines() == [
-            i18n.translate(key, "en"),
-            f"{i18n.translate('Status', 'en')}: {i18n.translate('off', 'en')}",
+            _pack_tr(key, "en"),
+            f"{_pack_tr('Status', 'en')}: {_pack_tr('off', 'en')}",
         ], f"{key} is off and must state Status: off"
 
     # Restoration stages carry their capped model.
     assert page.infoStages["Denoise"]["button"].toolTip().splitlines() == [
-        i18n.translate("Denoise", "en"),
-        f"{i18n.translate('Model', 'en')}: drunet_color.pth",
+        _pack_tr("Denoise", "en"),
+        f"{_pack_tr('Model', 'en')}: drunet_color.pth",
     ]
 
     interp = page.infoStages["Interpolate"]["button"].toolTip().splitlines()
-    assert interp[0] == i18n.translate("Interpolate", "en")
+    assert interp[0] == _pack_tr("Interpolate", "en")
     assert interp[1:] == [
-        f"{i18n.translate('Model', 'en')}: rife-v4.26",
-        f"{i18n.translate('SloMo mode', 'en')}: {i18n.translate('on', 'en')}",
-        f"{i18n.translate('Ensemble', 'en')}: {i18n.translate('on', 'en')}",
-        f"{i18n.translate('Dynamic scaled flow', 'en')}: {i18n.translate('off', 'en')}",
+        f"{_pack_tr('Model', 'en')}: rife-v4.26",
+        f"{_pack_tr('SloMo mode', 'en')}: {_pack_tr('on', 'en')}",
+        f"{_pack_tr('Ensemble', 'en')}: {_pack_tr('on', 'en')}",
+        f"{_pack_tr('Dynamic scaled flow', 'en')}: {_pack_tr('off', 'en')}",
     ]
 
     upscale = page.infoStages["Upscale"]["button"].toolTip().splitlines()
-    assert upscale[0] == i18n.translate("Upscale", "en")
-    assert upscale[1] == f"{i18n.translate('Model', 'en')}: 2x-Custom-Anime(1).pth"
-    assert upscale[2] == f"{i18n.translate('Native scale', 'en')}: \u00d72"
+    assert upscale[0] == _pack_tr("Upscale", "en")
+    assert upscale[1] == f"{_pack_tr('Model', 'en')}: 2x-Custom-Anime(1).pth"
+    assert upscale[2] == f"{_pack_tr('Native scale', 'en')}: \u00d72"
     # requested == native, so the cell's `scale x2` is not repeated
-    assert not any(line.startswith(f"{i18n.translate('Scale', 'en')}:") for line in upscale)
-    assert (f"{i18n.translate('Quality Preset', 'en')}: {i18n.translate('Fast', 'en')} \u00b7 "
-            f"{i18n.translate('int8 body', 'en')}") in upscale
-    assert f"{i18n.translate('Reuse', 'en')}: {i18n.translate('by cel', 'en')}" in upscale
+    assert not any(line.startswith(f"{_pack_tr('Scale', 'en')}:") for line in upscale)
+    assert (f"{_pack_tr('Quality Preset', 'en')}: {_pack_tr('Fast', 'en')} \u00b7 "
+            f"{_pack_tr('int8 body', 'en')}") in upscale
+    assert f"{_pack_tr('Reuse', 'en')}: {_pack_tr('by cel', 'en')}" in upscale
     # The stage-shared settings never reach a stage that does not read them.
     joined = "\n".join(upscale)
-    assert i18n.translate("Backend", "en") not in joined
-    assert interp and i18n.translate("Reuse", "en") not in "\n".join(interp)
+    assert _pack_tr("Backend", "en") not in joined
+    assert interp and _pack_tr("Reuse", "en") not in "\n".join(interp)
 
 
 def test_an_upscale_scale_row_appears_only_when_it_departs_from_native(language, qapp):
@@ -793,10 +825,10 @@ def test_an_upscale_scale_row_appears_only_when_it_departs_from_native(language,
         backend="tensorrt", preset="best", reuse=False))
     _settle(qapp)
     lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
-    assert f"{i18n.translate('Scale', 'en')}: \u00d72" in lines
-    assert f"{i18n.translate('Model', 'en')}: 4xNomos8k_span_otf_medium" in lines
-    assert f"{i18n.translate('Native scale', 'en')}: \u00d74" in lines
-    assert f"{i18n.translate('Reuse', 'en')}: {i18n.translate('off', 'en')}" in lines
+    assert f"{_pack_tr('Scale', 'en')}: \u00d72" in lines
+    assert f"{_pack_tr('Model', 'en')}: 4xNomos8k_span_otf_medium" in lines
+    assert f"{_pack_tr('Native scale', 'en')}: \u00d74" in lines
+    assert f"{_pack_tr('Reuse', 'en')}: {_pack_tr('off', 'en')}" in lines
 
 
 def test_a_long_model_name_is_capped_in_the_hover_text(language, qapp):
@@ -809,7 +841,7 @@ def test_a_long_model_name_is_capped_in_the_hover_text(language, qapp):
     assert model not in tip
     assert "\u2026" in tip
     model_line = tip.splitlines()[1]
-    assert model_line.startswith(f"{i18n.translate('Model', 'en')}: ")
+    assert model_line.startswith(f"{_pack_tr('Model', 'en')}: ")
     painted = model_line.split(": ", 1)[1]
     assert len(painted) <= INFO_STAGE_TOOLTIP_MODEL_CHARS, "the MODEL is capped, the label is not"
     assert painted == model[:INFO_STAGE_TOOLTIP_MODEL_CHARS - 1] + "\u2026"
@@ -828,25 +860,25 @@ def test_upscale_hover_states_the_selected_model_with_or_without_a_native_scale(
     page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, model, 2, None),), backend="tensorrt"))
     _settle(qapp)
     lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
-    assert lines[0] == i18n.translate("Upscale", lang)
-    assert lines[1] == f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(model)}"
+    assert lines[0] == _pack_tr("Upscale", lang)
+    assert lines[1] == f"{_pack_tr('Model', lang)}: {GeneralSettingsPage._capped(model)}"
     assert model not in "\n".join(lines)
-    assert not any(line.startswith(f"{i18n.translate('Native scale', lang)}: ") for line in lines[1:])
-    assert not any(line.startswith(f"{i18n.translate('Scale', lang)}: ") for line in lines[1:])
+    assert not any(line.startswith(f"{_pack_tr('Native scale', lang)}: ") for line in lines[1:])
+    assert not any(line.startswith(f"{_pack_tr('Scale', lang)}: ") for line in lines[1:])
     # With a native factor: the model row stays, the native factor gets its own labelled row.
     page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, model, 2, 2),), backend="tensorrt"))
     _settle(qapp)
     lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
-    assert lines[1] == f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(model)}"
-    assert f"{i18n.translate('Native scale', lang)}: \u00d72" in lines[1:]
-    assert not any(line.startswith(f"{i18n.translate('Scale', lang)}: ") for line in lines[1:])
+    assert lines[1] == f"{_pack_tr('Model', lang)}: {GeneralSettingsPage._capped(model)}"
+    assert f"{_pack_tr('Native scale', lang)}: \u00d72" in lines[1:]
+    assert not any(line.startswith(f"{_pack_tr('Scale', lang)}: ") for line in lines[1:])
     # No model at all: the Model row is omitted, the tooltip still has its facts.
     page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, "", 2, None),), backend="tensorrt"))
     _settle(qapp)
     lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
-    assert lines[0] == i18n.translate("Upscale", lang)
-    assert not any(line.startswith(f"{i18n.translate('Model', lang)}: ") for line in lines[1:])
-    assert any(line.startswith(f"{i18n.translate('Reuse', lang)}: ") for line in lines[1:])
+    assert lines[0] == _pack_tr("Upscale", lang)
+    assert not any(line.startswith(f"{_pack_tr('Model', lang)}: ") for line in lines[1:])
+    assert any(line.startswith(f"{_pack_tr('Reuse', lang)}: ") for line in lines[1:])
 
 
 def test_stage_hover_follows_the_language_switch(language, qapp):
@@ -854,8 +886,8 @@ def test_stage_hover_follows_the_language_switch(language, qapp):
     page = _page(qapp)
     before = {key: page.infoStages[key]["button"].toolTip() for key, _share in INFO_STAGE_ORDER}
     assert before["Deblur"].splitlines() == [
-        i18n.translate("Deblur", "en"),
-        f"{i18n.translate('Status', 'en')}: {i18n.translate('off', 'en')}",
+        _pack_tr("Deblur", "en"),
+        f"{_pack_tr('Status', 'en')}: {_pack_tr('off', 'en')}",
     ], "an off stage states Status: off in English"
 
     language.emit_language_changed("ru")
@@ -864,19 +896,19 @@ def test_stage_hover_follows_the_language_switch(language, qapp):
     assert after != before
     for key, _share in INFO_STAGE_ORDER:
         assert after[key].strip() and after[key] != before[key], f"{key}'s hover did not follow the language switch"
-        assert after[key].splitlines()[0] == i18n.translate(key, "ru"), f"{key}'s Russian stage name is missing"
+        assert after[key].splitlines()[0] == _pack_tr(key, "ru"), f"{key}'s Russian stage name is missing"
     assert after["Deblur"].splitlines() == [
-        i18n.translate("Deblur", "ru"),
-        f"{i18n.translate('Status', 'ru')}: {i18n.translate('off', 'ru')}",
+        _pack_tr("Deblur", "ru"),
+        f"{_pack_tr('Status', 'ru')}: {_pack_tr('off', 'ru')}",
     ], "an off stage states Status: выкл in Russian"
-    assert f"{i18n.translate('Model', 'ru')}: drunet_color.pth" in after["Denoise"]
+    assert f"{_pack_tr('Model', 'ru')}: drunet_color.pth" in after["Denoise"]
     upscale = after["Upscale"].splitlines()
-    assert upscale[0] == i18n.translate("Upscale", "ru")
-    assert f"{i18n.translate('Model', 'ru')}: 2x-Custom-Anime(1).pth" in upscale
-    assert f"{i18n.translate('Native scale', 'ru')}: \u00d72" in upscale
-    assert (f"{i18n.translate('Quality Preset', 'ru')}: {i18n.translate('Fast', 'ru')} \u00b7 "
-            f"{i18n.translate('int8 body', 'ru')}") in upscale
-    assert f"{i18n.translate('Reuse', 'ru')}: {i18n.translate('by cel', 'ru')}" in upscale
+    assert upscale[0] == _pack_tr("Upscale", "ru")
+    assert f"{_pack_tr('Model', 'ru')}: 2x-Custom-Anime(1).pth" in upscale
+    assert f"{_pack_tr('Native scale', 'ru')}: \u00d72" in upscale
+    assert (f"{_pack_tr('Quality Preset', 'ru')}: {_pack_tr('Fast', 'ru')} \u00b7 "
+            f"{_pack_tr('int8 body', 'ru')}") in upscale
+    assert f"{_pack_tr('Reuse', 'ru')}: {_pack_tr('by cel', 'ru')}" in upscale
     assert "rife-v4.26" in after["Interpolate"], "a language switch must not rewrite a model filename"
 
     language.emit_language_changed("en")
@@ -1006,7 +1038,7 @@ def test_russian_captions_wrap_into_two_reserved_lines_at_every_card_width(langu
     wrapped_long = []
     for key, _share in INFO_STAGE_ORDER:
         spec = page.infoStageRows[key][NAME_ROW]
-        assert spec.text == i18n.translate(key, "ru"), f"{key}'s name row is not the Russian catalogue text"
+        assert spec.text == _pack_tr(key, "ru"), f"{key}'s name row is not the Russian catalogue text"
         _assert_name_wrap_contract(page, key)
         assert _name_lines(page, key) <= INFO_STAGE_NAME_RESERVE_LINES
         assert _name_lines(page, key, reserve=False) <= INFO_STAGE_NAME_RESERVE_LINES
@@ -1045,7 +1077,7 @@ def test_english_captions_use_one_line_of_the_same_reserved_height(language, qap
     english_ys = []
     for key, _share in INFO_STAGE_ORDER:
         spec = page.infoStageRows[key][NAME_ROW]
-        assert spec.text == i18n.translate(key, "en")
+        assert spec.text == _pack_tr(key, "en")
         _assert_name_wrap_contract(page, key)
         assert _name_lines(page, key, reserve=False) == 1, f"{key}'s English name needs more than one natural line"
         assert page.infoStages[key]["button"].height() == english_height
@@ -1295,32 +1327,32 @@ def test_every_stage_button_has_a_translated_tooltip_in_mixed_and_all_off_plans(
             tip = page.infoStages[key]["button"].toolTip()
             lines = tip.splitlines()
             assert tip.strip(), f"{key} has no tooltip in {lang}"
-            assert lines[0] == i18n.translate(key, lang), f"{key}'s first line is not its translated name in {lang}"
+            assert lines[0] == _pack_tr(key, lang), f"{key}'s first line is not its translated name in {lang}"
             assert lines[1:], f"{key} has no fact row in {lang}"
             assert all(line.strip() and ": " in line for line in lines[1:]), (
                 f"{key} has a blank or unlabelled fact row: {tip!r}")
             assert "<" not in tip and ">" not in tip, "the hover text must be plain text"
             stage = next((s for s in plan.stages if s.key == key), PipelineStage(key))
             if not stage.enabled:
-                assert lines[1] == f"{i18n.translate('Status', lang)}: {i18n.translate('off', lang)}"
+                assert lines[1] == f"{_pack_tr('Status', lang)}: {_pack_tr('off', lang)}"
             elif key in ("Decompress", "Denoise", "Deblur"):
-                expected = (f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(stage.model)}"
+                expected = (f"{_pack_tr('Model', lang)}: {GeneralSettingsPage._capped(stage.model)}"
                             if stage.model else
-                            f"{i18n.translate('Status', lang)}: {i18n.translate('on', lang)}")
+                            f"{_pack_tr('Status', lang)}: {_pack_tr('on', lang)}")
                 assert lines[1:2] == [expected]
             elif key == "Interpolate":
-                assert lines[1] == f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(stage.model)}"
+                assert lines[1] == f"{_pack_tr('Model', lang)}: {GeneralSettingsPage._capped(stage.model)}"
             elif key == "Upscale":
                 if stage.model:
-                    assert lines[1] == f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(stage.model)}"
+                    assert lines[1] == f"{_pack_tr('Model', lang)}: {GeneralSettingsPage._capped(stage.model)}"
                 else:
-                    assert not any(line.startswith(f"{i18n.translate('Model', lang)}: ") for line in lines[1:])
-                expected_native = f"{i18n.translate('Native scale', lang)}: \u00d7{stage.native}"
+                    assert not any(line.startswith(f"{_pack_tr('Model', lang)}: ") for line in lines[1:])
+                expected_native = f"{_pack_tr('Native scale', lang)}: \u00d7{stage.native}"
                 assert (expected_native in lines[1:]) == (stage.native is not None)
-                assert (f"{i18n.translate('Scale', lang)}: \u00d7{stage.factor}" in lines[1:]) == (
+                assert (f"{_pack_tr('Scale', lang)}: \u00d7{stage.factor}" in lines[1:]) == (
                     stage.factor is not None and stage.native is not None and stage.factor != stage.native)
                 expected_reuse = ("by cel" if plan.reuse and plan.by_cel else "on" if plan.reuse else "off")
-                assert lines[-1] == f"{i18n.translate('Reuse', lang)}: {i18n.translate(expected_reuse, lang)}"
+                assert lines[-1] == f"{_pack_tr('Reuse', lang)}: {_pack_tr(expected_reuse, lang)}"
 
 
 def test_the_active_underline_has_a_gap_above_it_and_padding_below(language, qapp, scale_state):
