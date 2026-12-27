@@ -15,35 +15,13 @@ from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayou
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `CheckBox` where it had a
 # `QCheckBox`, `Button` where it had a `QPushButton`. Nothing here needs a Qt-shaped compatibility adapter.
-from sli_ui_toolkit.widgets import Button, CheckBox, ComboBox, Slider, SurfacePanel, Text
+from sli_ui_toolkit.widgets import Button, ComboBox, Slider, SurfacePanel, Text
 from ..text.typography import apply, available_families, BODY_PT
 from src.ui.pages.handles import AppSettingsHandles
+from src.ui.pages.row_controls import row_checkbox
 from sli_ui_toolkit.managers import MAX_FACTOR, MIN_FACTOR
 from ..text import i18n
 from ..layout.layout_metrics import scale_layout
-
-
-def _row_checkbox(parent) -> CheckBox:
-    """A toolkit `CheckBox` shaped for an RVE settings row.
-
-    Two statements the row needs and the toolkit control does not carry as constructor arguments:
-
-    * **the row size.** `CheckBox` builds on `Button`'s standalone control size, so an empty box is a fixed 36x36
-      square (measured offscreen: `minimumSize() == maximumSize() == 36x36`, hint 24x30). RVE's row box is the
-      indicator plus its label - the row's own height decides - so the square is released here.
-    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/tabs/SettingsTab.py` writes the setting from
-      it). The toolkit declares `stateChanged`, but emits it from `setCheckState` only: a plain two-state click or
-      `setChecked` emits `toggled(bool)` alone (measured), so without this line a click would never be persisted.
-
-    Both belong in the toolkit's `CheckBox` (a `size=` for a row shape, `stateChanged` on every state change); until
-    it grows them they are stated once here instead of once per widget.
-    """
-    box = CheckBox(parent=parent)
-    box.setMinimumSize(0, 0)
-    box.setMaximumSize(16777215, 16777215)
-    box.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-    box.toggled.connect(lambda checked: box.stateChanged.emit(2 if checked else 0))
-    return box
 
 
 class RveSettingsPage:
@@ -74,7 +52,7 @@ class RveSettingsPage:
         self.horizontalLayout_21.addWidget(self.label_19)
         self.horizontalSpacer_2 = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_21.addItem(self.horizontalSpacer_2)
-        self.preview_enabled = _row_checkbox(self.previewEnabledContainer)
+        self.preview_enabled = row_checkbox(self.previewEnabledContainer)
         self.preview_enabled.setObjectName(u"preview_enabled")
         self.horizontalLayout_21.addWidget(self.preview_enabled)
         self.verticalLayout_20.addWidget(self.previewEnabledContainer)
@@ -90,7 +68,7 @@ class RveSettingsPage:
         self.horizontalLayout_12.addWidget(self.label_23)
         self.horizontalSpacer_5 = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_12.addItem(self.horizontalSpacer_5)
-        self.discord_rich_presence = _row_checkbox(self.discordRPCSettingsContainer)
+        self.discord_rich_presence = row_checkbox(self.discordRPCSettingsContainer)
         self.discord_rich_presence.setObjectName(u"discord_rich_presence")
         self.horizontalLayout_12.addWidget(self.discord_rich_presence)
         self.verticalLayout_20.addWidget(self.discordRPCSettingsContainer)
@@ -104,7 +82,7 @@ class RveSettingsPage:
         apply(self.pixelFormatDepthWarningLabel, BODY_PT)
         self.pixelFormatDepthWarningLayout.addWidget(self.pixelFormatDepthWarningLabel)
         self.pixelFormatDepthWarningLayout.addStretch(1)
-        self.pixel_format_depth_warning = _row_checkbox(self.GUIOptionsContainer)
+        self.pixel_format_depth_warning = row_checkbox(self.GUIOptionsContainer)
         self.pixel_format_depth_warning.setObjectName(u"pixel_format_depth_warning")
         self.pixelFormatDepthWarningLayout.addWidget(self.pixel_format_depth_warning)
         self.verticalLayout_20.addLayout(self.pixelFormatDepthWarningLayout)
@@ -118,7 +96,7 @@ class RveSettingsPage:
         apply(self.showReuseSelectorLabel, BODY_PT)
         self.showReuseSelectorLayout.addWidget(self.showReuseSelectorLabel)
         self.showReuseSelectorLayout.addStretch(1)
-        self.show_reuse_selector = _row_checkbox(self.GUIOptionsContainer)
+        self.show_reuse_selector = row_checkbox(self.GUIOptionsContainer)
         self.show_reuse_selector.setObjectName(u"show_reuse_selector")
         self.showReuseSelectorLayout.addWidget(self.show_reuse_selector)
         self.verticalLayout_20.addLayout(self.showReuseSelectorLayout)
