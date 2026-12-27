@@ -375,7 +375,7 @@ def test_general_settings_queue_tooltip_and_retranslate_models_hook(language, qa
 
 
 def _controls(qapp):
-    from src.preview.controls import PreviewControls
+    from src.preview.widgets.controls import PreviewControls
     from src.preview.state import PreviewPhase, PreviewState
 
     pane = QWidget()
@@ -392,7 +392,7 @@ def _controls(qapp):
 
 
 def test_preview_action_labels_descriptions_and_tooltips_refresh_in_place(language, qapp):
-    from src.preview.controls import (
+    from src.preview.widgets.controls import (
         CONTROL_DESCRIPTION,
         CONTROL_DESCRIPTION_KEY,
         OVERFLOW_DESCRIPTION,
@@ -401,7 +401,7 @@ def test_preview_action_labels_descriptions_and_tooltips_refresh_in_place(langua
         PANE_DESCRIPTION,
         PANE_DESCRIPTION_KEY,
     )
-    from src.preview.timeline import SCRUBBER_DESCRIPTION, SCRUBBER_DESCRIPTION_KEY
+    from src.preview.widgets.timeline import SCRUBBER_DESCRIPTION, SCRUBBER_DESCRIPTION_KEY
 
     pane, controls = _controls(qapp)
     fit = controls.button("zoom_fit")
@@ -454,7 +454,7 @@ def test_preview_action_labels_descriptions_and_tooltips_refresh_in_place(langua
 
 
 def test_preview_unprocessed_and_failed_notes_follow_the_switch(language, qapp):
-    from src.preview.controls import (
+    from src.preview.widgets.controls import (
         FAILED_NOTE,
         FAILED_NOTE_KEY,
         UNPROCESSED_NOTE,

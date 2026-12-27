@@ -7,7 +7,7 @@ first thing measured is the thing that can be wrong in the most ways (texture up
 The pane carries **two surfaces, one playhead** (`set_view_mode`, 2026-11-24): the render result and the source
 picture, shown as `single` (today's pane), `sbs` (result right, original left, half the width each) or `split` (one
 picture, the original left of a vertical divider). They are two draws inside the SAME RHI pass - one clear per frame.
-The pane paints NO strip and takes NO seek: `src/preview/controls.py` builds the one transport bar (its scrubber is
+The pane paints NO strip and takes NO seek: `src/preview/widgets/controls.py` builds the one transport bar (its scrubber is
 `PreviewTimeline`), and a seek reaches the host through the controller in seconds. The pane's own painted strip, its
 four gesture guards and its fraction-valued `seekRequested`/`seekBlocked` were the second implementation of both and
 are deleted (audit 2026-11-27 §6.6; CODE_PATTERNS §2 "one writer per fact").
@@ -200,7 +200,7 @@ class VideoPreviewSurface(QRhiWidget):
         #: straight-alpha multiply tint; (1,1,1,0.55) dims a stale frame while a seek is in flight
         self._tint = (1.0, 1.0, 1.0, 1.0)
         #: (rendered, total, playhead, duration) - the two time bases the plan keeps apart. The pane does not paint a
-        #: strip: the transport bar (`preview/controls.py` + `preview/timeline.py`) shows these, and the pane keeps them
+        #: strip: the transport bar (`preview/widgets/controls.py` + `preview/widgets/timeline.py`) shows these, and the pane keeps them
         #: for the HUD-less draw log and for the standing-source ask (`_request_standing_original`).
         self._progress = (0.0, 0.0, 0.0, 0.0)
         self._panning = False
@@ -1016,7 +1016,7 @@ class VideoPreviewSurface(QRhiWidget):
         pictures are drawn at the RESULT's source-pixel scale**, so a feature is the same apparent size on both sides.
         The original's zoom is derived from the result - it is never stored separately - and neither picture is
         stretched into its half: each keeps its own aspect and is letterboxed on its own. A seek is the TRANSPORT bar's
-        gesture (`preview/timeline.py`), outside this widget, so it means the same playhead in every mode without the
+        gesture (`preview/widgets/timeline.py`), outside this widget, so it means the same playhead in every mode without the
         pane owning a second strip.
 
         Outside "single" the source picture is a STANDING pane - there is no button to hold - so opening a compare mode
@@ -1304,7 +1304,7 @@ class VideoPreviewSurface(QRhiWidget):
     def set_strip_visible(self, visible: bool) -> None:
         """RETIRED with the pane's painted strip: inert on purpose, and the only survivor of that organ.
 
-        The shipped window is the one `src/preview/controls.py` builds - a transport bar with a real scrubber
+        The shipped window is the one `src/preview/widgets/controls.py` builds - a transport bar with a real scrubber
         (`PreviewTimeline`) - and it is installed by `ProcessTab._install_preview_controls`, which still makes this
         call because that file belongs to another lane in this wave. Two RHI pixel tests also call it to keep chrome
         out of their sampled rect. Three callers, one method: it is kept as a NAMED entry point so no caller logs a

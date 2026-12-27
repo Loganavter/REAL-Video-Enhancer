@@ -5029,7 +5029,7 @@ class ProcessTab:
         if zoom_changed is not None and hasattr(zoom_changed, "connect"):
             zoom_changed.connect(self._on_preview_zoom_changed)
         try:
-            from ...preview.controls import PreviewControls
+            from ...preview.widgets.controls import PreviewControls
 
             controls = PreviewControls(pane, pane=pane)
         except Exception as exc:
