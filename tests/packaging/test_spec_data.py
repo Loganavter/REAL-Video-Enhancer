@@ -45,9 +45,21 @@ def test_app_data_collects_every_required_root():
         if dest == "assets/tiles":
             assert source.endswith(".webp")
 
-    # i18n packs keep their language subdirectories.
-    assert "pack.json" in grouped["src/ui/text/i18n_packs/en"]
-    assert "pack.json" in grouped["src/ui/text/i18n_packs/ru"]
+    # i18n packs keep their language/domain subdirectories and every shipped JSON is collected.
+    pack_root = REPO_ROOT / "src/ui/text/i18n_packs"
+    pack_files = sorted(pack_root.rglob("*.json"))
+    assert pack_files, "no JSON translation packs discovered"
+    assert not list(pack_root.glob("*/pack.json")), "obsolete empty pack.json placeholders must stay removed"
+    pair_set = {(source, dest) for source, dest in entries}
+    for pack in pack_files:
+        dest = pack.parent.relative_to(REPO_ROOT).as_posix()
+        assert (str(pack), dest) in pair_set, f"translation pack not collected: {pack}"
+    assert "src/ui/text/i18n_packs/en/ui/rve_settings.json" in {
+        (Path(dest) / Path(source).name).as_posix() for source, dest in entries
+    }
+    assert "src/ui/text/i18n_packs/ru/ui/rve_settings.json" in {
+        (Path(dest) / Path(source).name).as_posix() for source, dest in entries
+    }
 
     # Theme data sits next to its loader so Path(__file__).with_name("themes.json") resolves frozen.
     assert "themes.json" in grouped["src/ui/theme"]
@@ -65,8 +77,14 @@ def test_required_app_data_categories():
         assert category in groups
         assert groups[category], f"{category} has no discovered source files"
     assert "src/ui/text/fonts/FiraMono-Medium.ttf" in groups["fonts"]
-    assert "src/ui/text/i18n_packs/en/pack.json" in groups["i18n_packs"]
-    assert "src/ui/text/i18n_packs/ru/pack.json" in groups["i18n_packs"]
+    expected_packs = {
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in (REPO_ROOT / "src/ui/text/i18n_packs").rglob("*.json")
+    }
+    assert set(groups["i18n_packs"]) == expected_packs
+    assert "src/ui/text/i18n_packs/en/ui/rve_settings.json" in groups["i18n_packs"]
+    assert "src/ui/text/i18n_packs/ru/ui/rve_settings.json" in groups["i18n_packs"]
+    assert not any(path.endswith("/pack.json") for path in groups["i18n_packs"])
     assert groups["themes"] == ("src/ui/theme/themes.json",)
     assert groups["changelog"] == ("CHANGELOG.md",)
     assert groups["license"] == ("LICENSE",)

@@ -1,7 +1,7 @@
 """Wave D surface tests: downloads/models RU catalogue, display labels and retranslation.
 
 Covers the owned download/model surfaces without network, subprocess threads or a real display:
-* the ``ru_downloads`` domain module is pure data with non-empty RU values, matching placeholders and no markup;
+* the downloads/models JSON packs mirror en/ru keys with non-empty RU values, matching placeholders and no markup;
 * ``DownloadDeps``/``DownloadModels``/``DownloadTab`` translate their user-visible titles, reasons and popups;
 * ``DownloadTab``'s stateful TensorRT status tooltip is rebuilt through ``DownloadPagePage.retranslate()`` on a
   language switch and the page widgets keep their identity;
@@ -12,6 +12,7 @@ Covers the owned download/model surfaces without network, subprocess threads or 
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import string
@@ -41,6 +42,30 @@ def _placeholders(text: str) -> set[str]:
         if name:
             found.add(name)
     return found
+
+
+_PACK_FILES = {
+    "en": ROOT / "src/ui/text/i18n_packs/en/ui/downloads.json",
+    "ru": ROOT / "src/ui/text/i18n_packs/ru/ui/downloads.json",
+}
+
+
+def _flatten_pack(data: dict, prefix: str = "") -> dict[str, str]:
+    flat: dict[str, str] = {}
+    for key, value in data.items():
+        dotted = f"{prefix}.{key}" if prefix else key
+        if isinstance(value, dict):
+            flat.update(_flatten_pack(value, dotted))
+        else:
+            flat[dotted] = value
+    return flat
+
+
+def _downloads_packs() -> tuple[dict[str, str], dict[str, str]]:
+    return (
+        _flatten_pack(json.loads(_PACK_FILES["en"].read_text(encoding="utf-8"))),
+        _flatten_pack(json.loads(_PACK_FILES["ru"].read_text(encoding="utf-8"))),
+    )
 
 
 @pytest.fixture()
@@ -77,25 +102,23 @@ def handler_env(language):
 # --- catalogue ------------------------------------------------------------------------------------------------
 
 
-def test_ru_downloads_module_is_well_formed_russian_catalogue():
-    from src.ui.text import ru_downloads
-
-    table = ru_downloads.RU
-    assert isinstance(table, dict) and table, "ru_downloads must carry the wave D keys"
-    for key, value in table.items():
-        assert isinstance(key, str) and isinstance(value, str)
+def test_downloads_ru_pack_is_well_formed_russian_catalogue():
+    en, ru = _downloads_packs()
+    assert set(en) == set(ru) and ru, "downloads packs must mirror their semantic key set"
+    for key, value in ru.items():
+        english = en[key]
+        assert isinstance(value, str) and isinstance(english, str)
         assert key.strip() and value.strip(), key
-        assert value != key, f"RU value equals English source key {key!r}"
         assert not re.search(r"</?[A-Za-z][^>]*>", value), f"markup in RU value for {key!r}"
-        assert _placeholders(key) == _placeholders(value), (
-            key, sorted(_placeholders(key)), sorted(_placeholders(value))
+        assert _placeholders(english) == _placeholders(value), (
+            key, sorted(_placeholders(english)), sorted(_placeholders(value))
         )
 
 
 def test_every_model_display_label_has_a_translation(handler_env):
     language, ModelHandler = handler_env
-    from src.ui.text import ru_downloads
 
+    _en, ru = _downloads_packs()
     labels: set[str] = set()
     for backend in ("ncnn", "pytorch", "tensorrt", "directml"):
         for table in ModelHandler.getModels(backend):
@@ -104,8 +127,10 @@ def test_every_model_display_label_has_a_translation(handler_env):
     display_labels = labels - {"sudo_scene_detect"}
     assert len(display_labels) == 51, f"expected 51 model display labels, got {len(display_labels)}"
     for label in display_labels:
-        assert label in ru_downloads.RU, f"missing RU translation for model label {label!r}"
-        translated = ru_downloads.RU[label]
+        key = ModelHandler._MODEL_LABEL_KEYS.get(label)
+        assert key is not None, f"missing semantic key for model label {label!r}"
+        assert key in ru, f"missing RU pack translation for model label {label!r} ({key})"
+        translated = ru[key]
         assert translated.strip() and translated != label
     # User custom model file names are data, never translated or rewritten by the reverse map.
     for custom in ("2x-AniScale.pth", "2x-Futsuu-Anime(1).pth", "2x-LD-Anime-Compact.pth", "2x_Ani4K_Compact_35000.pth"):
@@ -114,15 +139,18 @@ def test_every_model_display_label_has_a_translation(handler_env):
 
 
 def test_model_label_translations_preserve_leading_scale_and_proper_names():
-    from src.ui.text import ru_downloads
+    from src.models import ModelHandler
 
-    for label in ru_downloads.RU:
-        if label.startswith(("RIFE ", "GMFSS", "Nomos8k", "DeH264", "SPAN", "AniSD", "ESRGAN", "DeH264")):
-            ru = ru_downloads.RU[label]
-            assert ru != label and any("А" <= ch <= "я" for ch in ru), (label, ru)
-    assert ru_downloads.RU["sudo_maxxvit"].startswith("sudo_maxxvit")
-    assert "(4X)" in ru_downloads.RU["Nomos8k (Realistic) (High Quality Source) (4X) (Fast)"]
-    assert "(2X)" in ru_downloads.RU["RealCUGAN Pro (Animation) (2X) (Slow)"]
+    _en, ru = _downloads_packs()
+    for label, key in ModelHandler._MODEL_LABEL_KEYS.items():
+        if label.startswith(("RIFE ", "GMFSS", "Nomos8k", "DeH264", "SPAN", "AniSD", "ESRGAN")):
+            translated = ru[key]
+            assert translated != label and any("А" <= ch <= "я" for ch in translated), (label, translated)
+    assert ru[ModelHandler._MODEL_LABEL_KEYS["sudo_maxxvit"]].startswith("sudo_maxxvit")
+    assert "(4X)" in ru[ModelHandler._MODEL_LABEL_KEYS[
+        "Nomos8k (Realistic) (High Quality Source) (4X) (Fast)"]]
+    assert "(2X)" in ru[ModelHandler._MODEL_LABEL_KEYS[
+        "RealCUGAN Pro (Animation) (2X) (Slow)"]]
 
 
 # --- DownloadDeps / DownloadModels ---------------------------------------------------------------------------

@@ -1,9 +1,9 @@
-"""Wave I3: queue/process/render strings resolve from the semantic JSON packs and keep legacy fallback.
+"""Wave I3 (and I6 cleanup): queue/process/render strings resolve from the semantic JSON packs.
 
 Pins the migrated queue-properties/rows/menu, process General page and render failure/jobs/batch strings:
 the en and ru pack files mirror each other, the facade looks up dotted keys (plain, trf and tooltip), a real
-GeneralSettingsPage retranslates live en -> ru -> en without being rebuilt, and the untouched legacy source-key
-catalogue still resolves for un-migrated surfaces.
+GeneralSettingsPage retranslates live en -> ru -> en without being rebuilt, and the legacy source-key catalogue no
+longer resolves.
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ _OWNED = (
     ROOT / "src/ui/render/RenderQueue.py",
     ROOT / "src/ui/render/render_failure.py",
     ROOT / "src/ui/render/render_jobs.py",
+    ROOT / "src/render_jobs.py",
+    ROOT / "src/jobs/render_job.py",
 )
 _PACK_FILES = {
     "en": ROOT / "src/ui/text/i18n_packs/en/ui/queue.json",
@@ -204,10 +206,14 @@ def test_real_page_retranslates_live_en_ru_en_without_rebuilding(language, qapp)
         scale.set_factor(factor_before)
 
 
-def test_legacy_source_key_lookup_remains_untouched_for_unmigrated_strings(language):
+def test_legacy_source_key_lookup_is_gone(language):
     i18n = language
-    # `ProcPage`/`SettingsPage` are outside this wave and still resolve their legacy English source keys.
+    assert not hasattr(i18n, "TRANSLATIONS")
+    # The semantic keys still translate exactly; their legacy English source strings no longer do.
+    assert i18n.translate("ui.shell.process_page.tab_encoder_options", "ru") == "Параметры кодирования"
+    assert i18n.translate("ui.shell.process_page.label_start_time", "ru") == "Начало (секунды)"
+    assert i18n.translate("ui.rve_settings.label_language", "ru") == "Язык"
     assert i18n.translate("Encoder Options", "en") == "Encoder Options"
-    assert i18n.translate("Encoder Options", "ru") == "Параметры кодирования"
-    assert i18n.translate("Start Time (seconds)", "ru") == "Начало (секунды)"
-    assert i18n.translate("Language", "ru") == "Язык"
+    assert i18n.translate("Encoder Options", "ru") == "Encoder Options"
+    assert i18n.translate("Start Time (seconds)", "ru") == "Start Time (seconds)"
+    assert i18n.translate("Language", "ru") == "Language"

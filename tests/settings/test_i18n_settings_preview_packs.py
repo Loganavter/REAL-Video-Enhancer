@@ -4,8 +4,8 @@ The packs under ``src/ui/text/i18n_packs/{en,ru}/ui/{settings,preview}.json`` ar
 truth for the migrated call sites in the five settings pages, `SettingsTab`, the preview action
 catalog, preview controls/timeline and the ORIGINAL badge. These tests pin the en/ru key parity,
 exact English and Russian values (including markup and `{field}` templates), a real offscreen
-language switch on built widgets, and the untouched legacy source-key fallback for un-migrated
-sites.
+language switch on built widgets, and the pack-only fallback contract (legacy source keys no longer
+resolve).
 
 Runs offscreen only; the live pointer/layout appearance of the switched labels is
 `LIVE-PROOF WANTED` in the cell's `DONE.md`.
@@ -226,10 +226,12 @@ def test_migrated_settings_and_preview_labels_switch_en_ru_en_without_rebuilding
     assert (id(advanced_root), id(output_root), id(render_root), id(fit)) == widget_ids
 
 
-def test_unmigrated_legacy_source_key_lookup_stays_untouched():
+def test_legacy_source_key_lookup_is_gone():
     from src.ui.text import i18n
 
-    # `general_settings.py` (wave I3/I4) still uses the legacy English-source-key table.
-    assert i18n.TRANSLATIONS["ru"]["Open the Render Queue tab"] == "Открыть вкладку очереди рендера"
-    assert i18n.translate("Open the Render Queue tab", "ru") == "Открыть вкладку очереди рендера"
+    assert not hasattr(i18n, "TRANSLATIONS")
+    key = "ui.process.general_settings.tooltip_queue_pin"
+    assert i18n.translate(key, "ru") == "Открыть вкладку очереди рендера"
+    assert i18n.translate(key, "en") == "Open the Render Queue tab"
+    assert i18n.translate("Open the Render Queue tab", "ru") == "Open the Render Queue tab"
     assert i18n.translate("Open the Render Queue tab", "en") == "Open the Render Queue tab"

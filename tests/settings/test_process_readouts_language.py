@@ -166,11 +166,13 @@ def test_the_page_carries_no_eta_fps_status_labels(qapp):
 
 
 def test_the_catalogue_no_longer_carries_the_removed_prefix_keys(language):
-    """The dead keys went with the labels; the info pane's own `FPS:` row name stays."""
-    table = language.TRANSLATIONS["ru"]
-    still_there = [key for key in REMOVED_KEYS if key in table]
-    assert still_there == [], f"a catalogue key survived its only writer: {still_there}"
-    assert language.translate("FPS:", "ru") == "К/с:", "the info pane's row name lost its translation"
+    """The dead source keys went with the labels; the info pane's own semantic `info_fps` key stays."""
+    assert not hasattr(language, "TRANSLATIONS")
+    still_there = [key for key in REMOVED_KEYS if language.translate(key, "ru") != key]
+    assert still_there == [], f"a legacy catalogue key survived its only writer: {still_there}"
+    assert language.translate("FPS:", "ru") == "FPS:", "legacy source keys must not resolve"
+    assert language.translate("ui.process.general_settings.info_fps", "ru") == "К/с:", (
+        "the info pane's row name lost its translation")
 
 
 def test_a_switch_repaints_no_readout_and_does_not_raise(language, qapp):

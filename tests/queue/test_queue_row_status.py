@@ -215,8 +215,13 @@ def test_the_words_come_through_the_translate_path():
     assert queue_row_status(_job(), _state("done", 301.0, 1.0), translate=ru) == ("5m1s", "Завершено")
     assert queue_row_status(_job(), _state("failed", 85.0), translate=ru) == ("1m25s", "Ошибка")
     assert queue_row_status(_job(), _state("cancelled", 24.0), translate=ru) == ("24s", "Отменено")
-    for key in ("Finished", "Failed", "Cancelled"):
-        assert key in i18n.TRANSLATIONS["ru"], f"the ru catalogue lost the status word {key!r}"
+    assert not hasattr(i18n, "TRANSLATIONS")
+    for key, expected in (
+        ("ui.queue.rows.status_finished", "Завершено"),
+        ("ui.queue.rows.status_failed", "Ошибка"),
+        ("ui.queue.rows.status_cancelled", "Отменено"),
+    ):
+        assert i18n.translate(key, "ru") == expected, f"the ru pack lost the status word {key!r}"
 
 
 def test_a_language_switch_repaints_the_status_word(qapp):

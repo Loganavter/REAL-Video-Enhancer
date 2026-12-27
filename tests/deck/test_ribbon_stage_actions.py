@@ -496,12 +496,13 @@ def test_the_rail_card_states_its_name_and_its_cells_facts(language, qapp):
 
     # The rail's ADD control names itself, in the page's language (measured 2026-12-07): a 24 px glyph over the artwork has no other label. This fixture runs the page in English (the `language`
     # fixture IS the i18n module), and the Russian entry is pinned in the catalogue itself.
+    add_key = "ui.process.general_settings.action_add"
     for key in KEYS:
         control = deck.tile(INFO_STAGE_TILE_IDS[key]).add_control()
         assert control is not None
-        assert control.toolTip() == i18n.translate("Add"), (
+        assert control.toolTip() == i18n.translate(add_key), (
             f"{key}'s add control must name itself: {control.toolTip()!r}")
-    assert i18n.TRANSLATIONS["ru"]["Add"] == "Добавить", "the Russian catalogue lost the control's name"
+    assert i18n.translate(add_key, "ru") == "Добавить", "the Russian pack lost the control's name"
 
     # A plan change repaints both surfaces from the same facts.
     page.set_pipeline(PLAN_MOVED)

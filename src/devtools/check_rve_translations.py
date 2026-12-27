@@ -1,15 +1,16 @@
 """Deterministic i18n gate for RVE's production UI code.
 
-The app uses an *English-source-key* adapter (`src/ui/text/i18n.py`): the English text is the key, the Russian
-table maps it, and a missing key falls back to English. This module is the static half of the gate:
+The app uses a *semantic dotted-key* catalogue stored as toolkit-native JSON packs under
+``src/ui/text/i18n_packs/{en,ru}/**.json`` (for example ``ui.rve_settings.label_language``). This module is the
+static half of the gate:
 
 * a semantic AST scanner over production UI code (widget text setters, toolkit constructors, app dialogs/toasts,
   painted text, app text-bearing dataclasses) that flags raw prose literals and f-strings;
-* a catalogue pass over ``TRANSLATIONS["ru"]`` (missing static keys, placeholder parity, empty values, duplicate
-  source keys, markup in translated prose) plus a few known dynamic translation domains (run-state words, encoder
-  speed rungs and tune labels as catalogue keys);
-* a nested toolkit JSON pack pass over ``src/ui/text/i18n_packs/{en,ru}/**.json`` (dotted keys, en/ru parity,
-  empty values, duplicates within a locale, fail-closed malformed JSON) whose keys join missing-key resolution;
+* a catalogue pass over the nested JSON packs (strict semantic dotted keys, en/ru parity, placeholder parity, empty
+  values, duplicates within a locale, markup in translated prose, fail-closed malformed JSON) plus a few known dynamic
+  translation domains (encoder speed rungs and tune labels as semantic pack keys);
+* a strict call-site pass: every literal key passed through a translation wrapper must be a semantic dotted key present
+  in the packs; a legacy English source-string key or ``QCoreApplication.translate`` call is a finding;
 * a baseline ratchet stored in ``src/devtools/i18n_allowlist.txt``. Current debt is accepted by per-rule/per-file
   counts; missing keys and other catalogue findings are accepted only as explicit entries with a reason. New raw
   sites, new missing keys or a baseline count increase fail.
@@ -55,10 +56,10 @@ RULE_RAW_SINK = "raw-sink"
 RULE_RAW_BINDING = "raw-binding"
 RULE_RAW_HELPER = "raw-helper"
 RULE_MISSING_KEY = "missing-key"
+RULE_LEGACY_SOURCE_KEY = "legacy-source-key"
+RULE_QCA_TRANSLATE = "qca-translate"
 RULE_DOMAIN_KEY = "domain-key"
 RULE_PLACEHOLDER_MISMATCH = "placeholder-mismatch"
-RULE_EMPTY_TRANSLATION = "empty-translation"
-RULE_DUPLICATE_KEY = "duplicate-key"
 RULE_MARKUP = "markup"
 RULE_SUPPRESSION_NO_REASON = "suppression-no-reason"
 RULE_PACK_MISSING_KEY = "pack-missing-key"
@@ -68,8 +69,8 @@ RULE_PACK_DUPLICATE_KEY = "pack-duplicate-key"
 
 BASELINE_RULES = frozenset({RULE_RAW_SINK, RULE_RAW_BINDING, RULE_RAW_HELPER})
 ALL_RULES = frozenset({
-    RULE_RAW_SINK, RULE_RAW_BINDING, RULE_RAW_HELPER, RULE_MISSING_KEY, RULE_DOMAIN_KEY,
-    RULE_PLACEHOLDER_MISMATCH, RULE_EMPTY_TRANSLATION, RULE_DUPLICATE_KEY, RULE_MARKUP,
+    RULE_RAW_SINK, RULE_RAW_BINDING, RULE_RAW_HELPER, RULE_MISSING_KEY, RULE_LEGACY_SOURCE_KEY,
+    RULE_QCA_TRANSLATE, RULE_DOMAIN_KEY, RULE_PLACEHOLDER_MISMATCH, RULE_MARKUP,
     RULE_SUPPRESSION_NO_REASON, RULE_PACK_MISSING_KEY, RULE_PACK_EXTRA_KEY,
     RULE_PACK_EMPTY_VALUE, RULE_PACK_DUPLICATE_KEY,
 })
@@ -241,15 +242,12 @@ class Finding:
 class Catalogue:
     path: str
     keys: dict[str, str] = field(default_factory=dict)
-    key_lines: dict[str, int] = field(default_factory=dict)
-    duplicates: list[tuple[str, int, int]] = field(default_factory=list)
-    legacy_keys: dict[str, str] = field(default_factory=dict)
     pack_keys: dict[str, str] = field(default_factory=dict)
     pack_findings: list[Finding] = field(default_factory=list)
 
     def has_key(self, key: str) -> bool:
-        """True when *key* resolves in either the legacy RU table or the JSON packs."""
-        return key in self.keys or key in self.pack_keys
+        """True when *key* is a semantic dotted key present in the JSON packs."""
+        return key in self.pack_keys
 
 
 def _catalogue_path(root: Path) -> Path:
@@ -331,7 +329,7 @@ def load_packs(root: Path) -> tuple[dict[str, str], list[Finding]]:
     """
     base = root / _PACK_ROOT_REL
     if not base.is_dir():
-        return {}, []
+        raise ScanError(f"translation pack root not found: {_PACK_ROOT_REL}")
 
     findings: list[Finding] = []
     seen_findings: set[tuple[str, str, str]] = set()
@@ -347,8 +345,11 @@ def load_packs(root: Path) -> tuple[dict[str, str], list[Finding]]:
     for locale in _PACK_LOCALES:
         lang_dir = base / locale
         if not lang_dir.is_dir():
-            continue
-        for file_path in sorted(lang_dir.rglob("*.json")):
+            raise ScanError(f"translation pack locale directory missing: {_PACK_ROOT_REL}/{locale}")
+        pack_files = sorted(lang_dir.rglob("*.json"))
+        if not pack_files:
+            raise ScanError(f"no JSON translation packs under {_PACK_ROOT_REL}/{locale}")
+        for file_path in pack_files:
             rel = file_path.relative_to(root).as_posix()
             entries, local_duplicates = _read_pack_file(file_path, rel)
             for subject_key, detail in local_duplicates:
@@ -357,6 +358,10 @@ def load_packs(root: Path) -> tuple[dict[str, str], list[Finding]]:
                     f'duplicate pack key "{subject_key}" in {rel}', detail=detail,
                 )
             for dotted_key, entry in entries:
+                if not _looks_like_pack_key(dotted_key):
+                    raise ScanError(
+                        f"malformed JSON pack {rel}: key {dotted_key!r} is not a semantic dotted key"
+                    )
                 previous = locale_entries[locale].get(dotted_key)
                 if previous is not None:
                     emit(
@@ -392,6 +397,25 @@ def load_packs(root: Path) -> tuple[dict[str, str], list[Finding]]:
                     f'empty {locale} pack value for "{dotted_key}"',
                     detail=locale,
                 )
+    for dotted_key in sorted(set(en_entries) & set(ru_entries)):
+        en_entry = en_entries[dotted_key]
+        ru_entry = ru_entries[dotted_key]
+        if not ru_entry.value.strip():
+            continue
+        if _MARKUP_RE.search(ru_entry.value):
+            emit(
+                RULE_MARKUP, ru_entry.rel, ru_entry.line, dotted_key,
+                f'markup in translated value for "{dotted_key}": {ru_entry.value[:80]!r}',
+                detail="ru",
+            )
+        en_ph = placeholders(en_entry.value)
+        ru_ph = placeholders(ru_entry.value)
+        if en_ph != ru_ph:
+            emit(
+                RULE_PLACEHOLDER_MISMATCH, ru_entry.rel, ru_entry.line, dotted_key,
+                f'placeholder mismatch for "{dotted_key}": en={sorted(en_ph)} ru={sorted(ru_ph)}',
+                detail="en/ru",
+            )
 
     pack_keys: dict[str, str] = {}
     for dotted_key in sorted(set(en_entries) | set(ru_entries)):
@@ -402,103 +426,22 @@ def load_packs(root: Path) -> tuple[dict[str, str], list[Finding]]:
     return pack_keys, findings
 
 
-#: Static RU catalogue domain modules merged after the base literal, in deterministic order. Missing files are
-#: tolerated (synthetic scanner fixtures only create i18n.py); an existing file must expose a literal ``RU`` dict.
-_RU_DOMAIN_MODULES = (
-    "src/ui/text/ru_queue.py",
-    "src/ui/text/ru_shell.py",
-    "src/ui/text/ru_downloads.py",
-    "src/ui/text/ru_settings.py",
-)
-
-
-def _merge_ru_module(root: Path, rel_path: str, catalogue: Catalogue) -> None:
-    """AST-parse one domain module's ``RU`` dict into ``catalogue`` (fail closed on a malformed literal)."""
-    path = root / rel_path
-    if not path.is_file():
-        return
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except (OSError, SyntaxError) as exc:
-        raise ScanError(f"cannot parse RU catalogue module {rel_path}: {exc}") from exc
-    ru_node = None
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            if any(isinstance(t, ast.Name) and t.id == "RU" for t in node.targets):
-                ru_node = node.value
-                break
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "RU":
-            ru_node = node.value
-            break
-    if not isinstance(ru_node, ast.Dict):
-        raise ScanError(f"RU table not found in {rel_path}")
-    for k_node, v_node in zip(ru_node.keys, ru_node.values):
-        if not (isinstance(k_node, ast.Constant) and isinstance(k_node.value, str)):
-            line = getattr(k_node if k_node is not None else v_node, "lineno", 1)
-            raise ScanError(f"{rel_path}:{line}: RU table key must be a string literal")
-        key = k_node.value
-        try:
-            value = ast.literal_eval(v_node)
-        except Exception as exc:
-            raise ScanError(f"{rel_path}:{k_node.lineno}: non-literal RU value for {key!r}") from exc
-        if not isinstance(value, str):
-            raise ScanError(f"{rel_path}:{k_node.lineno}: RU value for {key!r} must be a string literal")
-        if key in catalogue.key_lines:
-            catalogue.duplicates.append((key, k_node.lineno, catalogue.key_lines[key]))
-        else:
-            catalogue.key_lines[key] = k_node.lineno
-        catalogue.keys[key] = value
-
-
 def load_catalogue(root: Path) -> Catalogue:
+    """Load the semantic-key catalogue from the toolkit JSON packs (the single source of truth).
+
+    The legacy English-source tables and ``ru_*`` importable modules are gone; a missing catalogue source or a
+    missing/malformed pack tree fails closed with :class:`ScanError`.
+    """
     path = _catalogue_path(root)
     if not path.is_file():
-        raise ScanError(f"catalogue not found: {path}")
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    ru_node = None
-    for node in ast.walk(tree):
-        target_name = None
-        value_node = None
-        if isinstance(node, ast.Assign):
-            if any(isinstance(t, ast.Name) and t.id == "TRANSLATIONS" for t in node.targets):
-                target_name = "TRANSLATIONS"
-                value_node = node.value
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "TRANSLATIONS":
-            target_name = "TRANSLATIONS"
-            value_node = node.value
-        if target_name == "TRANSLATIONS" and isinstance(value_node, ast.Dict):
-            for k, v in zip(value_node.keys, value_node.values):
-                if isinstance(k, ast.Constant) and k.value == "ru" and isinstance(v, ast.Dict):
-                    ru_node = v
-                    break
-            break
-    if ru_node is None:
-        raise ScanError(f"TRANSLATIONS['ru'] not found in {path}")
-    catalogue = Catalogue(path="src/ui/text/i18n.py")
-    for k_node, v_node in zip(ru_node.keys, ru_node.values):
-        if not (isinstance(k_node, ast.Constant) and isinstance(k_node.value, str)):
-            continue
-        key = k_node.value
-        if key in catalogue.key_lines:
-            catalogue.duplicates.append((key, k_node.lineno, catalogue.key_lines[key]))
-        else:
-            catalogue.key_lines[key] = k_node.lineno
-        try:
-            value = ast.literal_eval(v_node)
-        except Exception:
-            continue
-        if isinstance(value, str):
-            catalogue.keys[key] = value
-    for rel_path in _RU_DOMAIN_MODULES:
-        _merge_ru_module(root, rel_path, catalogue)
-    catalogue.legacy_keys = dict(catalogue.keys)
+        raise ScanError(f"catalogue facade not found: {path}")
     pack_keys, pack_findings = load_packs(root)
-    catalogue.pack_keys = pack_keys
-    catalogue.pack_findings = pack_findings
-    for key, value in pack_keys.items():
-        if key not in catalogue.keys:
-            catalogue.keys[key] = value
-    return catalogue
+    return Catalogue(
+        path="src/ui/text/i18n.py",
+        keys=dict(pack_keys),
+        pack_keys=pack_keys,
+        pack_findings=pack_findings,
+    )
 
 
 class ScanError(RuntimeError):
@@ -1142,7 +1085,7 @@ class _FileScanner:
             self._walk(child)
 
     # -- catalogue / translation wrappers ----------------------------------------------------------------
-    def _check_key(self, node: ast.AST, call_line: int, *, allow_data: bool = True, rule: str = RULE_MISSING_KEY,
+    def _check_key(self, node: ast.AST, call_line: int, *, rule: str = RULE_MISSING_KEY,
                    _seen: set[int] | None = None) -> None:
         if isinstance(node, ast.Name):
             seen = _seen if _seen is not None else set()
@@ -1153,17 +1096,22 @@ class _FileScanner:
                 if id(binding) in seen:
                     continue
                 seen.add(id(binding))
-                self._check_key(binding, call_line, allow_data=allow_data, rule=rule, _seen=seen)
+                self._check_key(binding, call_line, rule=rule, _seen=seen)
             return
         template = _template_of(node)
         if template is None:
             return
         template_text = template.template
-        if allow_data and not template.is_fstring and not _has_prose(template_text) and not _is_key_candidate(template_text):
-            return
+        if not template.is_fstring:
+            if not template_text.strip():
+                return
+            if not _looks_like_pack_key(template_text):
+                # A literal English source string is no longer a catalogue key.
+                if (_has_prose(template_text) or _is_key_candidate(template_text)
+                        or template_text in PROPER_NAMES):
+                    self._add(RULE_LEGACY_SOURCE_KEY, node, template_text, call_line)
+                return
         if self.catalogue.has_key(template_text):
-            return
-        if not template.is_fstring and not _is_key_candidate(template_text) and not _looks_like_pack_key(template_text):
             return
         self._add(rule, node, template_text, call_line)
 
@@ -1173,9 +1121,11 @@ class _FileScanner:
         if kind is None:
             return
         if kind == "qca":
+            # The source-string QTranslator bridge is gone; Qt's translate no longer resolves JSON packs.
             key_node = _arg_or_kw(node, 1)
-            if key_node is not None:
-                self._check_key(key_node, node.lineno)
+            template = _template_of(key_node) if key_node is not None else None
+            subject = template.template if template is not None else "QCoreApplication.translate"
+            self._add(RULE_QCA_TRANSLATE, node, subject, node.lineno)
         elif kind == "tooltip":
             # Every positional argument (title and each line) is a catalogue part.
             for arg in node.args:
@@ -1448,7 +1398,7 @@ class _FileScanner:
 
 def _looks_like_pack_key(text: str) -> bool:
     """True for semantic dotted JSON-pack keys such as ``ui.rve_settings.label_language``."""
-    return bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)+", text))
+    return bool(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_][A-Za-z0-9_-]*)+", text))
 
 
 def _is_key_candidate(text: str) -> bool:
@@ -1472,38 +1422,16 @@ def _is_key_candidate(text: str) -> bool:
 
 
 def _catalogue_findings(catalogue: Catalogue) -> list[Finding]:
-    findings: list[Finding] = []
-    path = catalogue.path
-    for key, line, first_line in catalogue.duplicates:
-        findings.append(Finding(
-            RULE_DUPLICATE_KEY, path, line, 0, key,
-            f'duplicate source key "{key}" (first defined at line {first_line})',
-            detail=f"first at line {first_line}",
-        ))
-    findings.extend(catalogue.pack_findings)
-    for key, value in catalogue.legacy_keys.items():
-        line = catalogue.key_lines.get(key, 1)
-        if not value.strip():
-            findings.append(Finding(RULE_EMPTY_TRANSLATION, path, line, 0, key, f'empty translation for "{key}"'))
-        else:
-            if _MARKUP_RE.search(value):
-                findings.append(Finding(
-                    RULE_MARKUP, path, line, 0, key, f'markup in translated value for "{key}": {value[:80]!r}'))
-            key_ph = placeholders(key)
-            value_ph = placeholders(value)
-            if key_ph != value_ph:
-                findings.append(Finding(
-                    RULE_PLACEHOLDER_MISMATCH, path, line, 0, key,
-                    f'placeholder mismatch for "{key}": key={sorted(key_ph)} ru={sorted(value_ph)}'))
-    return findings
+    return list(catalogue.pack_findings)
 
 
 # --------------------------------------------------------------------------------------------------------------------
 # Dynamic translation domains (known finite key families passed through variables)
 # --------------------------------------------------------------------------------------------------------------------
 
-_DOMAIN_KEY_FILES = {
-    "src/preview/transport/channel.py": {"PHASE_NAMES": "run-state"},
+#: Module-level semantic-key maps in product source: values must be dotted pack keys present in the catalogue.
+_SEMANTIC_KEY_MAP_FILES = {
+    "src/ui/pages/general_settings.py": ("_INFO_LABEL_KEYS", "_STAGE_LABEL_KEYS", "_RUN_STATE_KEYS"),
 }
 _SPEED_RUNG_FILES = ("src/models/VideoEncoderCatalog.py",)
 
@@ -1529,8 +1457,8 @@ def _domain_findings(root: Path, catalogue: Catalogue) -> list[Finding]:
         seen.add(key)
         findings.append(Finding(rule, rel, line, 0, subject, snippet, detail=detail))
 
-    # 1. Dict/tuple constant domains explicitly known to feed a translation wrapper via a variable.
-    for rel, table_map in _DOMAIN_KEY_FILES.items():
+    # 1. Semantic-key map tables whose values are reached through variables or subscripts.
+    for rel, table_names in _SEMANTIC_KEY_MAP_FILES.items():
         path = root / rel
         if not path.is_file():
             continue
@@ -1538,18 +1466,18 @@ def _domain_findings(root: Path, catalogue: Catalogue) -> list[Finding]:
         for node in ast.walk(tree):
             if isinstance(node, ast.Assign):
                 for target in node.targets:
-                    if isinstance(target, ast.Name) and target.id in table_map:
+                    if isinstance(target, ast.Name) and target.id in table_names:
                         for value_node in (node.value.values if isinstance(node.value, ast.Dict) else []):
                             if isinstance(value_node, ast.Constant) and isinstance(value_node.value, str):
                                 key = value_node.value
-                                if key not in catalogue.keys and _has_prose(key):
+                                if not _looks_like_pack_key(key) or not catalogue.has_key(key):
                                     _emit(
                                         RULE_DOMAIN_KEY, rel, value_node.lineno, key,
-                                        f'{table_map[target.id]} key "{key}" is missing from ru catalogue',
-                                        table_map[target.id],
+                                        f'{target.id} key "{key}" is missing from the JSON packs',
+                                        target.id,
                                     )
-    # 2. Encoder speed rungs and tune labels (both translated via QCoreApplication.translate(label) in
-    #    encoder_options.populate_video_encoder_speed / populate_video_tune): every word label is a catalogue key.
+    # 2. Encoder speed rungs and tune labels: each word label resolves the semantic
+    #    `ui.settings.encoder.speed.<label>` / `ui.settings.encoder.tune.<label>` pack key.
     for rel in _SPEED_RUNG_FILES:
         path = root / rel
         if not path.is_file():
@@ -1572,20 +1500,22 @@ def _domain_findings(root: Path, catalogue: Catalogue) -> list[Finding]:
                             tune_labels.append((value, tunes.lineno))
         for table_name, entries in speed_tables.items():
             for value, line in entries:
-                # Numeric/NVENC tokens (p1..p7, 13..0, 8..0, 1..7) are technical data; only word labels are keys.
+                # Numeric/NVENC tokens (1..7, 13..0, 8..0, p1..p7) are technical data; only word labels are keys.
                 if not re.fullmatch(r"[A-Za-z_]+", value):
                     continue
-                if value not in catalogue.keys:
+                key = f"ui.settings.encoder.speed.{value}"
+                if not catalogue.has_key(key):
                     _emit(
-                        RULE_DOMAIN_KEY, rel, line, value,
-                        f'encoder speed rung "{value}" is missing from ru catalogue',
+                        RULE_DOMAIN_KEY, rel, line, key,
+                        f'encoder speed rung label "{key}" is missing from the JSON packs',
                         f"{table_name}",
                     )
         for value, line in [("default", 1)] + tune_labels:
-            if value not in catalogue.keys:
+            key = f"ui.settings.encoder.tune.{value}"
+            if not catalogue.has_key(key):
                 _emit(
-                    RULE_DOMAIN_KEY, rel, line, value,
-                    f'encoder tune label "{value}" is missing from ru catalogue',
+                    RULE_DOMAIN_KEY, rel, line, key,
+                    f'encoder tune label "{key}" is missing from the JSON packs',
                     "encoder-tune",
                 )
     return findings

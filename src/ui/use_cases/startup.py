@@ -18,7 +18,9 @@ Two rules the functions keep:
 from __future__ import annotations
 
 import ast
+import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
 
@@ -143,35 +145,34 @@ def _split_field(line: str) -> tuple[str, str] | None:
     return label.strip(), value.strip()
 
 
-# The report's English source strings live as module constants so the registered helper functions carry no raw prose
-# literals of their own; callers pass `i18n.translate`/`i18n.trf` (default: identity/English, keeping this module
-# importable without Qt).
-_REPORT_SYSTEM_HEADING = "System Information:"
-_REPORT_SOFTWARE_HEADING = "Software Information:"
-_REPORT_OS_TEMPLATE = "  OS: {os_info}"
-_REPORT_CPU_TEMPLATE = "  CPU: {cpu_info}"
-_REPORT_GPU_NONE = "  GPU: Not detected"
-_REPORT_GPU_TEMPLATE = "  GPU: {gpu}"
-_REPORT_GPU_INDEXED_TEMPLATE = "  GPU {index}: {name}"
-_REPORT_RAM_TEMPLATE = "  RAM: {ram_info}"
-_REPORT_APP_VERSION_TEMPLATE = "  REAL Video Enhancer: {app_version}"
-_REPORT_PYTHON_TEMPLATE = "  Python: {python_version}"
-_REPORT_LOCAL_BACKEND_TEMPLATE = "  Local backend: {value}"
-_REPORT_WORKING_DIR_TEMPLATE = "  Working directory: {working_directory}"
-_REPORT_RVE_BACKEND_TEMPLATE = "  RVE Backend: {version}"
-_REPORT_TENSORRT_TEMPLATE = "  TensorRT: {tensorrt}"
-_REPORT_TORCH_TENSORRT_TEMPLATE = "  Torch-TensorRT: {torch_tensorrt}"
-_REPORT_TENSORRT_FLAVORS_TEMPLATE = "  TensorRT flavors: {flavors}"
-_REPORT_PYTORCH_TEMPLATE = "  PyTorch: {pytorch}"
-_REPORT_NCNN_TEMPLATE = "  NCNN: {ncnn}"
-_REPORT_FP16_SUPPORT_TEMPLATE = "  FP16 support: {value}"
-_REPORT_BACKENDS_TEMPLATE = "  Backends: {backends}"
-_REPORT_YES = "Yes"
-_REPORT_NO = "No"
+#: Semantic JSON-pack keys for the report's lines. The registered helper functions carry no raw prose literals of
+#: their own; callers pass `i18n.translate`/`i18n.trf`, while the Qt-free default resolves the English reference pack
+#: so portable callers and English output stay byte-identical.
+_REPORT_SYSTEM_HEADING = "ui.startup.system_heading"
+_REPORT_SOFTWARE_HEADING = "ui.startup.software_heading"
+_REPORT_OS_TEMPLATE = "ui.startup.line_os"
+_REPORT_CPU_TEMPLATE = "ui.startup.line_cpu"
+_REPORT_GPU_NONE = "ui.startup.line_gpu_none"
+_REPORT_GPU_TEMPLATE = "ui.startup.line_gpu"
+_REPORT_GPU_INDEXED_TEMPLATE = "ui.startup.line_gpu_indexed"
+_REPORT_RAM_TEMPLATE = "ui.startup.line_ram"
+_REPORT_APP_VERSION_TEMPLATE = "ui.startup.line_app_version"
+_REPORT_PYTHON_TEMPLATE = "ui.startup.line_python"
+_REPORT_LOCAL_BACKEND_TEMPLATE = "ui.startup.line_local_backend"
+_REPORT_WORKING_DIR_TEMPLATE = "ui.startup.line_working_directory"
+_REPORT_RVE_BACKEND_TEMPLATE = "ui.startup.line_rve_backend"
+_REPORT_TENSORRT_TEMPLATE = "ui.startup.line_tensorrt"
+_REPORT_TORCH_TENSORRT_TEMPLATE = "ui.startup.line_torch_tensorrt"
+_REPORT_TENSORRT_FLAVORS_TEMPLATE = "ui.startup.line_tensorrt_flavors"
+_REPORT_PYTORCH_TEMPLATE = "ui.startup.line_pytorch"
+_REPORT_NCNN_TEMPLATE = "ui.startup.line_ncnn"
+_REPORT_FP16_SUPPORT_TEMPLATE = "ui.startup.line_fp16_support"
+_REPORT_BACKENDS_TEMPLATE = "ui.startup.line_backends"
+_REPORT_YES = "ui.startup.yes"
+_REPORT_NO = "ui.startup.no"
 
-#: Semantic pack keys for each report line, keyed by the English source constant. `format_system_report` keeps its
-#: no-Qt English identity default; the UI translation seam (`MainWindow._home_report_text`) maps each source key
-#: through this table before calling `i18n.tr` / `i18n.trf`.
+#: Compatibility map kept for `MainWindow._home_report_text`: its values are already the semantic pack keys, so the
+#: lookup is an identity on the modern call path.
 REPORT_PACK_KEYS: dict[str, str] = {
     _REPORT_SYSTEM_HEADING: "ui.startup.system_heading",
     _REPORT_SOFTWARE_HEADING: "ui.startup.software_heading",
@@ -197,9 +198,29 @@ REPORT_PACK_KEYS: dict[str, str] = {
     _REPORT_NO: "ui.startup.no",
 }
 
+_REPORT_PACK_PATH = Path(__file__).resolve().parents[1] / "text" / "i18n_packs" / "en" / "ui" / "shell.json"
+_REPORT_EN_PACK: dict | None = None
+
+
+def _english_report_text(key: str) -> str:
+    """Resolve a semantic report key through the English JSON pack without importing Qt."""
+    global _REPORT_EN_PACK
+    if _REPORT_EN_PACK is None:
+        try:
+            parsed = json.loads(_REPORT_PACK_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            parsed = {}
+        _REPORT_EN_PACK = parsed if isinstance(parsed, dict) else {}
+    current = _REPORT_EN_PACK
+    for part in str(key).split("."):
+        if not isinstance(current, dict) or part not in current:
+            return key
+        current = current[part]
+    return current if isinstance(current, str) else key
+
 
 def _format_yes_no(value, tr: Callable[[str], str] | None = None) -> str:
-    tr = tr or (lambda text: text)
+    tr = tr or _english_report_text
     return tr(_REPORT_YES) if str(value).strip().lower() == "true" else tr(_REPORT_NO)
 
 
@@ -267,9 +288,10 @@ def format_system_report(
     redundant TensorRT availability flags collapse into the selected version/flavor.
 
     `tr` / `trf` are the injected translation seams (`i18n.translate` / `i18n.trf` at the UI boundary). The defaults
-    are identity/English so this module stays importable without Qt and produces byte-identical English output.
+    resolve the English reference pack so this module stays importable without Qt and produces byte-identical English
+    output.
     """
-    tr = tr or (lambda text: text)
+    tr = tr or _english_report_text
     if trf is None:
         def trf(template: str, **fields) -> str:
             rendered = tr(template)
