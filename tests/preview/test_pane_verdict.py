@@ -121,7 +121,7 @@ def test_one_state_push_reads_the_verdict_outputs():
 
 
 def test_the_strip_reads_the_state_the_push_filled():
-    source = (ROOT / "src" / "preview" / "timeline.py").read_text(encoding="utf-8")
+    source = (ROOT / "src" / "preview" / "widgets" / "timeline.py").read_text(encoding="utf-8")
     set_state = source.split("def set_state", 1)[1].split("\n    def ", 1)[0]
     assert "progress_percent()" in set_state, "the blue band no longer reads the verdict-fed state number"
     state_src = (ROOT / "src" / "preview" / "state.py").read_text(encoding="utf-8")

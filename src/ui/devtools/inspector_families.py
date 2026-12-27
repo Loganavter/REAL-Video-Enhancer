@@ -97,7 +97,7 @@ def _install() -> None:
             ("focusable_count", lambda w: len(w.focus_chain())),
         )) + from_qt_props(widget)
         return WidgetInspection(family="rve.preview_band", state=state,
-                                docs="src/preview/controls.py")
+                                docs="src/preview/widgets/controls.py")
 
     _RAIL_NAMES = ("homeBtn", "processBtn", "settingsBtn", "downloadBtn")
 

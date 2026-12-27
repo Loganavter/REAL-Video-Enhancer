@@ -33,7 +33,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
 
-from src.preview.controls import PreviewControls  # noqa: E402
+from src.preview.widgets.controls import PreviewControls  # noqa: E402
 from src.preview.state import (  # noqa: E402
     PreviewBackendKind,
     PreviewPhase,
@@ -150,7 +150,7 @@ def test_clock_only_scrub_apply_is_recorded_but_not_logged_at_level_one(monkeypa
     telemetry.set_writer(lambda line, which: captured.append((line, which)))
     try:
         monkeypatch.setenv(telemetry.ENV_NAME, "1")
-        from src.preview.timeline import PreviewTimeline
+        from src.preview.widgets.timeline import PreviewTimeline
 
         timeline = PreviewTimeline()
         timeline.resize(400, 24)

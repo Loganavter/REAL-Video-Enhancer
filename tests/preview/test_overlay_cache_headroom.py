@@ -40,7 +40,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
 
-from src.preview.controls import PreviewControls  # noqa: E402
+from src.preview.widgets.controls import PreviewControls  # noqa: E402
 from src.preview.state import (  # noqa: E402
     PreviewBackendKind,
     PreviewPhase,
