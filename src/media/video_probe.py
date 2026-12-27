@@ -9,18 +9,19 @@ Both rules came from one traceback (measured 2026-11-22):
 * `getData()` divided by that `fps` without asking whether it was there.
 
 Python-only on purpose: `src/constants.py` imports PySide6, so anything reachable from there cannot be exercised by the
-portable harness interpreter. The one backend import below (`utils.pixel_depth`) is stdlib-only for the same reason.
+portable harness interpreter. The shared pure rules below (`src/core/pixel_depth.py`, `src/core/color_signal.py`)
+are Qt-free and stdlib-only for the same reason.
 """
 
 from __future__ import annotations
 
 import os
 
-#: The bit-depth rule itself lives in the backend tree, where the renderer's pipe decision reads it
-#: (`backend/rve_backend/utils/video_info.py:get_bit_depth`); this module re-exports it so the app and the
-#: backend answer the same depth for the same name. See `backend/rve_backend/utils/pixel_depth.py` for why
-#: the direction is app -> backend and not the reverse.
-from backend.rve_backend.utils.pixel_depth import source_bit_depth as _source_bit_depth
+#: The bit-depth rule lives in the shared pure core, where the frontend computes the delivery depth. The
+#: frozen backend keeps its own twin (`backend/rve_backend/utils/pixel_depth.py`) whose pipe decision
+#: (`backend/rve_backend/utils/video_info.py:get_bit_depth`) answers the same depth; the two copies are
+#: pinned to agree by `tests/gate/test_source_facts_agreement.py`.
+from ..core.pixel_depth import source_bit_depth as _source_bit_depth
 
 
 def is_probeable_input(path: str) -> bool:
@@ -86,16 +87,14 @@ def hdr_mode_wanted(auto_hdr: str, is_hdr, bit_depth) -> bool:
 
 #: The two transfer functions a consumer display cannot show without tone mapping. Everything else (`bt709`,
 #: `bt2020-10`, `smpte170m`, `iec61966-2-1`) is SDR, however many bits the samples take.
-from backend.rve_backend.utils.color_signal import HDR_TRANSFERS, is_hdr_signal  # noqa: E402,F401  (one definition)
+from ..core.color_signal import HDR_TRANSFERS, is_hdr_signal  # noqa: E402,F401  (shared pure core rule)
 
 
-
-#: The delivery depth, re-exported rather than re-implemented: `backend/rve_backend/utils/pixel_depth.py`
-#: holds the ONE rule and the renderer's pipe decision answers through the same function
-#: (`backend/rve_backend/utils/video_info.py:get_bit_depth`). The direction is app -> backend because the
-#: backend runs with `backend/` as `src` and cannot import this tree (see the module docstring
-#: there). One file must not be 8-bit in the pipe and 10-bit on the card (measured 2026-12-09:
-#: `p010le`, `yuv420p12le` and `rgb48le` all read 8 through the old `"p10le" in text` test).
+#: The delivery depth, re-exported rather than re-implemented: `src/core/pixel_depth.py` holds the app's
+#: rule and the frozen backend's twin (`backend/rve_backend/utils/pixel_depth.py`) is pinned to agree by
+#: `tests/gate/test_source_facts_agreement.py`. One file must not be 8-bit in the pipe and 10-bit on the
+#: card (measured 2026-12-09: `p010le`, `yuv420p12le` and `rgb48le` all read 8 through the old
+#: `"p10le" in text` test).
 source_bit_depth = _source_bit_depth
 
 

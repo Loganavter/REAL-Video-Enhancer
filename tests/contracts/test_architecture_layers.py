@@ -339,6 +339,11 @@ def test_allowlist_entries_carry_reasons() -> None:
             {"src/ui/pages/bad.py": "from backend.rve_backend.utils.ffprobe import parse\n"},
             ("src/ui/pages/bad.py", "backend.rve_backend.utils.ffprobe"),
         ),
+        (
+            "backend_import",
+            {"src/core/bad.py": "from backend.rve_backend.pytorch.trt_flavor import normalize_flavor\n"},
+            ("src/core/bad.py", "backend.rve_backend.pytorch.trt_flavor"),
+        ),
     ],
 )
 def test_scanner_detects_synthetic_violation(rule, sources, expected) -> None:
