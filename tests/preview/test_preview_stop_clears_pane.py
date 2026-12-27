@@ -29,20 +29,12 @@ from __future__ import annotations
 import sys
 import time
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-# The app and the backend both live in a `src` namespace package: the suite's conftest puts the backend first, so the
-# app root goes first for this module (the same preamble as `test_unprocessed_preview.py` / `test_render_job.py`).
-_ROOT = str(Path(__file__).resolve().parents[2])
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {"brand_raw": "unknown"}}),
                       ("pypresence", {"Presence": object})):
     try:  # pragma: no cover - the branch depends on the interpreter

@@ -29,13 +29,6 @@ from types import SimpleNamespace
 import pytest
 
 _ROOT = str(Path(__file__).resolve().parents[2])
-# BOTH the app and the backend live in a `src` directory (namespace packages). The suite's conftest puts the backend
-# first, which would make `src.ui` the backend's - `facts` lives in the APP's tree. The house pattern, kept identical
-# to `test_preview_state_tick.py` so module order cannot change the answer.
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
 
 from src.preview.facts import (  # noqa: E402
     clip_duration,
@@ -45,7 +38,6 @@ from src.preview.facts import (  # noqa: E402
 )
 from src.preview.state import PreviewBackendKind, PreviewState  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 _PROBE = SimpleNamespace(videoFrameCount=493, videoFps=24.0)
 _CLIP = 493 / 24.0                      # 20.5416... s, the user's clip

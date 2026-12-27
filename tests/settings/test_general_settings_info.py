@@ -23,7 +23,6 @@ from __future__ import annotations
 import sys
 import time
 import types
-from pathlib import Path
 
 import pytest
 
@@ -33,10 +32,7 @@ pytest.importorskip("sli_ui_toolkit")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-#: The app checkout root: `ProcessTab` pulls `src.constants`, and the suite's conftest puts the backend's `src`
-#: first (the same seam `test_preview_state_tick.py` resolves). The app's optional runtime imports are stubbed only
-#: when this interpreter lacks them.
-_ROOT = str(Path(__file__).resolve().parents[2])
+#: The app's optional runtime imports are stubbed only when this interpreter lacks them.
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
                       ("pypresence", {"Presence": object})):
     try:  # pragma: no cover - the branch depends on the interpreter
@@ -238,17 +234,7 @@ def test_the_tick_feeds_the_run_card_and_idle_returns_it_to_the_placeholder(lang
     wiring: the page's card carries exactly the numbers the tab already holds, and a tick with no live render returns
     it to its idle state instead of freezing the last job's numbers.
     """
-    # `ProcessTab` needs the APP's `src.constants`; the suite's conftest puts the backend's `src` first (the same
-    # dance `test_preview_state_tick.py` does), and the ordering is restored so later modules are untouched.
-    _path_before = list(sys.path)
-    if _ROOT in sys.path:
-        sys.path.remove(_ROOT)
-    sys.path.insert(0, _ROOT)
-    sys.modules.pop("src.constants", None)
-    try:
-        from src.ui.tabs.ProcessTab import ProcessTab
-    finally:
-        sys.path[:] = _path_before
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     page = _page(qapp)
     page.set_video_info(VALUES)

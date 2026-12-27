@@ -13,8 +13,8 @@ import types
 
 import pytest
 
-# The same module object RenderVideo's local import binds (conftest puts `backend/`
-# on sys.path as `src`). Patching it must patch the functions the render calls.
+# The same module object RenderVideo's local import binds (the backend package is
+# `backend.rve_backend`, resolved from the repo root). Patching it must patch the functions the render calls.
 from backend.rve_backend.utils import VramBudget as vb
 
 GIB = 1024 ** 3

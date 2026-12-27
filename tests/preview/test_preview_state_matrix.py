@@ -33,21 +33,10 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# Both the app and the backend live in a `src` namespace package; the suite's conftest puts the backend first, which
-# would make `src.constants` the backend's module. The app root goes first for this module (the same house pattern as
-# `test_display_wiring.py` / `test_preview_frame_on_demand.py`), and the cached entry is dropped so the app's own
-# `constants` is what `ProcessTab` resolves.
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports: stub them ONLY when the interpreter does not have them.
 try:  # pragma: no cover - the branch taken depends on the interpreter
@@ -77,8 +66,6 @@ from src.preview.widgets import video_preview as pane_module  # noqa: E402
 from src.preview.pair import MAX_PAIR_STALE_S  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
-# Leave the suite's path order as it was (the house pattern): the app modules are imported and bound now.
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 def _painted(pane):
     """The pair the pane says is on screen (`CommittedPair`), or None. The only way a row asks 'what is painted'."""

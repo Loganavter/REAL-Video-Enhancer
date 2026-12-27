@@ -13,14 +13,9 @@ Pure argument-list tests: no ffmpeg, no GPU, no torch/cv2. `object.__new__` skip
 from __future__ import annotations
 
 import io
-import os
-import sys
 
 import pytest
 
-_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if _ROOT not in sys.path:
-    sys.path.insert(0, _ROOT)
 
 from backend.rve_backend.io import ffmpeg_write as FB  # noqa: E402
 from src.render import inference_limit as IL  # noqa: E402

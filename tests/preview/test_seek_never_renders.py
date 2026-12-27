@@ -21,11 +21,6 @@ from types import SimpleNamespace
 import pytest
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
-_ORIGINAL_SYS_PATH = list(sys.path)
-if str(_ROOT) in sys.path:
-    sys.path.remove(str(_ROOT))
-sys.path.insert(0, str(_ROOT))
-sys.modules.pop("src.constants", None)
 
 try:  # pragma: no cover - depends on the interpreter
     import cpuinfo  # noqa: F401
@@ -44,7 +39,6 @@ pytest.importorskip("PySide6")
 
 from src.preview.use_cases import seek  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 class _Ticket:

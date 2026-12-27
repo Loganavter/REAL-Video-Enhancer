@@ -21,21 +21,12 @@ the tab keeps (the shape of `test_display_wiring.py`'s `_tab()` helper, without 
 
 from __future__ import annotations
 
-import pathlib
 import sys
 import types
 from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(pathlib.Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-# The app and the backend both live in a `src` namespace package; the app's `src.constants` is the one the use cases
-# and `ProcessTab` resolve (same pattern as `test_display_wiring.py`).
-sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports: stub them ONLY when the interpreter does not have them. The use cases import
 # `src.Util` lazily (for the log), so a namespace-user call reaches these.
@@ -61,7 +52,6 @@ from src.preview.session import PreviewSession  # noqa: E402
 from src.preview.state import PreviewBackendKind, PreviewCommand  # noqa: E402
 from src.preview.use_cases import job, seek, transport  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 # --- the user and its collaborators ---------------------------------------------------------------

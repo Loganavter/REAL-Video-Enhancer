@@ -74,10 +74,9 @@ def test_the_constructor_default_is_the_shipped_one():
 # --- the CLI help names the real default --------------------------------------------------------------------------
 
 def _backend_help() -> str:
-    """`rve-backend.py --help`, run from `backend/` so `src` is the BACKEND's package (the app has one too).
+    """`rve-backend.py --help`, run from `backend/` so the script resolves its `rve_backend` package.
 
-    Importing the script in this process would resolve `src.version` to the app's module, so the CLI is read the
-    way a person reads it: one subprocess, help only, no render.
+    The CLI is read the way a person reads it: one subprocess, help only, no render.
     """
     import subprocess
 

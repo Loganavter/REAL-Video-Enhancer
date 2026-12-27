@@ -45,15 +45,6 @@ from pathlib import Path
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# The app and the backend both live in a `src` namespace package; the suite's conftest puts the backend first. The
-# channel's own overwrite gate imports the app's `ProcessTab` (its sentence and its predicate), so the app root goes
-# first for this module - the preamble `test_control_start_refusal.py` uses.
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 try:  # pragma: no cover - the branch taken depends on the interpreter
     import cpuinfo  # noqa: F401
@@ -77,7 +68,6 @@ from PySide6.QtWidgets import QProgressBar, QPushButton, QStackedWidget, QWidget
 from src.ui.tabs.ProcessTab import OVERWRITE_QUESTION  # noqa: E402
 from src.ui.capture import capture_server
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 # --- the doubles: only the attribute paths the live code touches ---------------------------------

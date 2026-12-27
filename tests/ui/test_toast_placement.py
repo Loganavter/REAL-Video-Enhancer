@@ -20,21 +20,12 @@ pytest.importorskip("PySide6")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from pathlib import Path  # noqa: E402
 
 from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
 
 
 def _toasts():
-    """Import the app's module with the REPO ROOT first on the path.
-
-    The suite's conftest puts `backend/` ahead of the root, so a bare `import src...` can resolve to
-    `backend/rve_backend/constants.py` (which has no `CWD`) when this file is run on its own. Putting the root back in front for
-    this one import keeps the module resolvable both in the full suite (where it is already imported) and alone.
-    """
-    root = str(Path(__file__).resolve().parents[2])
-    if not sys.path or sys.path[0] != root:
-        sys.path.insert(0, root)
+    """Import the app's toolkit-dialogs module on demand."""
     from src.ui.dialogs import toolkit_dialogs as module
 
     return module

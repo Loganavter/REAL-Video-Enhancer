@@ -19,17 +19,9 @@ from __future__ import annotations
 import os
 import sys
 import types
-from pathlib import Path
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# The suite puts the backend root first, which makes `src` the backend package. The app owns its own `src` (the
-# feed lives under it), so for this module the app root goes first - the same dance `test_display_wiring.py` does.
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
 # The app's optional runtime imports: stub them ONLY when the interpreter does not have them, so this module never
 # shadows a real install for the rest of the suite (the page imports the whole window module).
 try:  # pragma: no cover - the branch taken depends on the interpreter
@@ -60,7 +52,6 @@ from src.preview.transport.channel import (  # noqa: E402
 )
 from src.preview.transport.feed import PreviewFeed  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 _SEGMENT_COUNTER = 0
 

@@ -33,15 +33,9 @@ from __future__ import annotations
 
 import contextlib
 import math
-import os
-import sys
 
 import numpy as np
 import pytest
-
-BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if BACKEND_DIR not in sys.path:
-    sys.path.insert(0, BACKEND_DIR)
 
 pytest.importorskip("torch")  # torch lives in the app's interpreter, not the system one
 from backend.rve_backend.pytorch import FusedTail as FT  # noqa: E402

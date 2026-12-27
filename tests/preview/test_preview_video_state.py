@@ -13,21 +13,12 @@ the video line is ONE line per change at level 2 and nothing at level 1.
 
 from __future__ import annotations
 
-import pathlib
 import sys
 import types
 from types import SimpleNamespace
 
 import pytest
 
-_ROOTS = pathlib.Path(__file__).resolve().parents[2]
-# BOTH the app and the backend own a `src` directory (namespace packages); `ProcessTab` needs the APP's
-# `src.constants`, so the app root goes first (the house order of `test_preview_ask.py`).
-_ORIGINAL_SYS_PATH = list(sys.path)
-if str(_ROOTS) in sys.path:
-    sys.path.remove(str(_ROOTS))
-sys.path.insert(0, str(_ROOTS))
-sys.modules.pop("src.constants", None)
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *args, **kwargs: {}}),
                       ("pypresence", {"Presence": object})):
     try:  # pragma: no cover - the branch depends on the interpreter
@@ -45,7 +36,6 @@ from src.preview.shadow import MismatchView, ShadowEngine  # noqa: E402
 from src.preview.transport import telemetry  # noqa: E402
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 @pytest.fixture()

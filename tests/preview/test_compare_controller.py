@@ -20,21 +20,12 @@ from __future__ import annotations
 import sys
 import time
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-# The app and the backend both live in a `src` namespace package: the suite's conftest puts the backend first, so the
-# app root goes first for this module (the same preamble as `test_render_job.py` / `test_queue_pane_compare.py`).
-_ROOT = str(Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports: stub them ONLY when this interpreter does not carry them (the house pattern).
 try:  # pragma: no cover - the branch taken depends on the interpreter
@@ -60,7 +51,6 @@ from src.preview.use_cases import supply  # noqa: E402
 from src.preview.use_cases import transport  # noqa: E402
 from src.preview.transport import telemetry  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 FPS = 24.0
 ASK = 6.548                                   # the user's ask, and the moment the pane shows

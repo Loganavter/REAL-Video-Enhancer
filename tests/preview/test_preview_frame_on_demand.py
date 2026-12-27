@@ -32,20 +32,10 @@ import os
 import struct
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# BOTH the app and the backend live in a `src` directory (namespace packages). The suite's conftest puts the backend
-# first, which makes `src.constants` the backend's module - `ProcessTab` needs the app's. The house pattern is
-# `test_seek_ceiling.py`/`test_display_wiring.py`; keep it identical so module order cannot change the answer.
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports: stub them ONLY when the interpreter does not have them.
 try:  # pragma: no cover - the branch taken depends on the interpreter
@@ -71,8 +61,6 @@ from src.preview.transport.channel import DisplayReader  # noqa: E402
 from src.preview.transport.frames import FrameRef  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
-# Leave the suite's path order as it was (see `test_seek_ceiling.py`): the app modules are imported and bound now.
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 #: 120 frames at 24 fps: a 5 s clip, so 30 % of the strip is 1.5 s and 12 % produced is 0.6 s.
 CLIP = SimpleNamespace(videoFrameCount=120, videoFps=24)

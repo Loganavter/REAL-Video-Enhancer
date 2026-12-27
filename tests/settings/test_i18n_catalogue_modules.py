@@ -21,8 +21,6 @@ pytest.importorskip("PySide6")
 pytest.importorskip("sli_ui_toolkit")
 
 ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 SCANNER_PATH = ROOT / "src" / "devtools" / "check_rve_translations.py"
 
 DOMAIN_MODULES = (

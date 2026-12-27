@@ -22,12 +22,6 @@ from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
                       ("pypresence", {"Presence": object})):
@@ -57,7 +51,6 @@ if _TESTS_DIR not in sys.path:
     sys.path.insert(0, _TESTS_DIR)
 from test_preview_owner import TABLE as OWNER_TABLE  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 # --- the recording pane: the ledger IS the pane ----------------------------------------------------

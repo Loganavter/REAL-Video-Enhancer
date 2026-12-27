@@ -12,12 +12,6 @@ from pathlib import Path
 
 import pytest
 
-# House namespace pattern for app modules (the suite's conftest puts backend first).
-_ROOT = str(Path(__file__).resolve().parents[2])
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 from src.runtime.manifest import load_manifest  # noqa: E402
 from src.runtime.select import HostProbe, select_channel  # noqa: E402

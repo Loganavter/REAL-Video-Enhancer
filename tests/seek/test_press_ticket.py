@@ -9,15 +9,6 @@ terminal path goes through one of `settled`/`refused`/`superseded`/`abandoned`.
 
 from __future__ import annotations
 
-import pathlib
-import sys
-
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
-
 from src.preview.transport import telemetry  # noqa: E402
 from src.preview.transport.press import PressTicket  # noqa: E402
 

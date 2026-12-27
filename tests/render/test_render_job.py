@@ -21,28 +21,18 @@ from __future__ import annotations
 
 import sys
 import time
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-# The app and the backend both live in a `src` namespace package: the suite's conftest puts the backend first, so the
-# app root goes first for this module (the same preamble as `test_display_wiring.py` / `test_preview_after_start.py`).
-_ROOT = str(Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 from src.jobs import render_job  # noqa: E402
 from src.jobs.render_job import RenderJobController  # noqa: E402
 from src.preview.source_register import SourceRegister  # noqa: E402
 from src.preview.use_cases import seek  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 # --- fakes ------------------------------------------------------------------------------------------

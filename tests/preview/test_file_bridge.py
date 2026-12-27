@@ -11,17 +11,10 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 try:  # pragma: no cover - the branch depends on the interpreter
     import cpuinfo  # noqa: F401
@@ -43,7 +36,6 @@ from src.preview.sink import FILE, TAIL  # noqa: E402
 import src.preview.transport.decode as decode_module  # noqa: E402
 import src.preview.transport.tail as tail_module  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 class _Signal:

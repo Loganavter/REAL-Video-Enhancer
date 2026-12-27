@@ -9,22 +9,12 @@ without either. A test that drives `_pane_result` directly passes over that seam
 
 from __future__ import annotations
 
-import sys
 import types
-from pathlib import Path
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# The app and the backend both own a `src` package. The suite's conftest puts the backend first, so `src.constants`
-# would be the backend's module; the app's `ProcessTab` needs its own. The app root goes first for this module and
-# the already-imported `src.constants` is dropped, the same dance `tests/seek/test_seek_ceiling.py` documents.
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 from src.ui.tabs import ProcessTab as module  # noqa: E402
 

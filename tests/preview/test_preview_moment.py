@@ -12,21 +12,12 @@ the pre-change src and fail on its ANSWERS.
 
 from __future__ import annotations
 
-import pathlib
 import sys
 import types
 from types import SimpleNamespace
 
 import pytest
 
-_ROOTS = pathlib.Path(__file__).resolve().parents[2]
-# BOTH the app and the backend own a `src` directory; the app's `ProcessTab` needs ITS `src.constants` (the house
-# order of `test_pause_answers_requests.py`).
-_ORIGINAL_SYS_PATH = list(sys.path)
-if str(_ROOTS) in sys.path:
-    sys.path.remove(str(_ROOTS))
-sys.path.insert(0, str(_ROOTS))
-sys.modules.pop("src.constants", None)
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *args, **kwargs: {}}),
                       ("pypresence", {"Presence": object})):
     try:  # pragma: no cover - the branch depends on the interpreter
@@ -45,7 +36,6 @@ from src.preview.decision import Picture, may_paint                          # n
 from src.ui.tabs.ProcessTab import ProcessTab                               # noqa: E402
 from tests.preview.page_presenter import install_presenter                  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 class _RefusingPane:

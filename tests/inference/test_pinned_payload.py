@@ -24,17 +24,12 @@ lives outside the worker jail):
 from __future__ import annotations
 
 import logging
-import os
 import sys
 import threading
 import time
 
 import numpy as np
 import pytest
-
-BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if BACKEND_DIR not in sys.path:
-    sys.path.insert(0, BACKEND_DIR)
 
 from backend.rve_backend.utils.frame import PINNED_POOL_SLOTS, Frame, PinnedSlotPool, _as_byte_view
 

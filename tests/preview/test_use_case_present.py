@@ -24,20 +24,10 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# Both the app and the backend live in a `src` namespace package; the suite's conftest puts the backend first, which
-# would make `src.constants` - and therefore `src.Util`, which `modes.py` logs through - the backend's module. The app
-# root goes first for this module (the same house pattern as `test_display_wiring.py`), and the cached entry is dropped.
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports: stub them ONLY when the interpreter does not have them.
 try:  # pragma: no cover - the branch taken depends on the interpreter
@@ -58,8 +48,6 @@ pytest.importorskip("PySide6")
 from src.preview.source_register import SourceRegister  # noqa: E402
 from src.preview.use_cases import present, supply  # noqa: E402
 
-# Leave the suite's path order as it was (the house pattern): the app modules are imported and bound now.
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 #: One frame at 24 fps, and the lead the supply keeps ahead of the playhead (`ProcessTab.COMPARE_LEAD_FRAMES` = 3).
 FRAME = 1.0 / 24.0

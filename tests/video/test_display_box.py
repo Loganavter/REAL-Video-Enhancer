@@ -13,15 +13,8 @@ These tests drive both sides in one process against one segment, which is exactl
 from __future__ import annotations
 
 import os
-import pathlib
-import sys
 
 import pytest
-
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-for entry in (str(ROOT), str(ROOT / "src")):
-    if entry not in sys.path:
-        sys.path.insert(0, entry)
 
 from src.preview.transport.channel import BOX_FAILED, BOX_READY, BOX_REQUESTED, DisplayBoxWriter  # noqa: E402
 from backend.rve_backend.utils.DisplayChannel import DisplayBoxState  # noqa: E402

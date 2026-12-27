@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -64,9 +63,6 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
-#: The app checkout root. `ProcessTab` pulls the APP's `src.constants` while the suite's conftest puts the backend's
-#: `src` first (the same seam `test_general_settings_info.py` resolves).
-_ROOT = str(Path(__file__).resolve().parents[2])
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QWidget  # noqa: E402
@@ -155,16 +151,8 @@ def _host(qapp):
 
 
 def _process_tab():
-    """`src.ui.tabs.ProcessTab`, imported with the APP's `src` ahead of the backend's (the repo's own dance)."""
-    path_before = list(sys.path)
-    if _ROOT in sys.path:
-        sys.path.remove(_ROOT)
-    sys.path.insert(0, _ROOT)
-    sys.modules.pop("src.constants", None)
-    try:
-        from src.ui.tabs.ProcessTab import ProcessTab
-    finally:
-        sys.path[:] = path_before
+    """`src.ui.tabs.ProcessTab`, imported on demand for the tests that build it."""
+    from src.ui.tabs.ProcessTab import ProcessTab
     return ProcessTab
 
 

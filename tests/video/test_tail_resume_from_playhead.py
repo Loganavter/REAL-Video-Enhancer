@@ -28,20 +28,12 @@ Files live under the clone's `scratch/` - this cell may not write outside its wo
 from __future__ import annotations
 
 import os
-import sys
 import time
 from pathlib import Path
 
 import pytest
 
-# `harness/tests/conftest.py` puts `backend/` on `sys.path`, and `backend/rve_backend/constants.py` then shadows the app's
-# own - the same preamble `test_file_bridge.py` needs, for the same import (`src.Util`).
 _ROOT = str(Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 pytest.importorskip("PySide6")
 
@@ -56,7 +48,6 @@ from src.preview.transport.tail import LiveTailThread  # noqa: E402
 from test_file_bridge import _Host  # noqa: E402
 from test_video_tail import FPS, FRAME_BYTES, _FakeContainer, _FakeStream  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 #: How far a published picture may be from the asked moment: one frame of the fake file, plus rounding.
 ONE_FRAME = 1.0 / FPS + 1e-6
