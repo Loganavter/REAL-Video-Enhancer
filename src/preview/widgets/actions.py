@@ -21,11 +21,11 @@ from PySide6.QtGui import QColor, QIcon
 
 from sli_ui_toolkit.widgets import Button, Layer
 
-from ..ui.theme.toolkit_theme import BARE_VARIANT
-from ..ui.text import i18n
+from ...ui.theme.toolkit_theme import BARE_VARIANT
+from ...ui.text import i18n
 
-from .state import PreviewCommand, PreviewState
-from .verbs import can_run
+from ..state import PreviewCommand, PreviewState
+from ..verbs import can_run
 
 #: The app's own SVG set (compiled into `resources_rc`): the same icons the page's buttons carry.
 ICON_PREFIX = ":/icons/icons/"
@@ -43,7 +43,7 @@ def icon(name: str) -> QIcon:
     """The app's glyph as a THEMED VECTOR: `QIcon(path)` answers every size with its own raster size (asked 48, got 24),
     which is how a glyph ends up small inside its control (measured 2026-12-05). The resolver renders at the requested size
     and tints with the theme ink; `themed_glyph` then applies the bar's own ink on top."""
-    from ..ui.theme.icons import themed_icon
+    from ...ui.theme.icons import themed_icon
 
     return themed_icon(f"{ICON_PREFIX}{name}.svg")
 

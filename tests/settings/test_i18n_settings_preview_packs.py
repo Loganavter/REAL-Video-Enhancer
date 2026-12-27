@@ -34,7 +34,7 @@ OWNED_SOURCES = (
     "src/ui/pages/output_settings.py",
     "src/ui/pages/encoder_options.py",
     "src/ui/tabs/SettingsTab.py",
-    "src/preview/actions.py",
+    "src/preview/widgets/actions.py",
     "src/preview/widgets/controls.py",
     "src/preview/widgets/timeline.py",
     "src/preview/widgets/video_preview.py",
@@ -180,7 +180,7 @@ def test_migrated_settings_and_preview_labels_switch_en_ru_en_without_rebuilding
     from src.ui.pages.advanced_settings import AdvancedSettingsPage
     from src.ui.pages.output_settings import OutputSettingsPage
     from src.ui.pages.render_settings import RenderSettingsPage
-    from src.preview.actions import ACTIONS, build_button, retranslate_action_button
+    from src.preview.widgets.actions import ACTIONS, build_button, retranslate_action_button
     from src.preview.widgets.controls import CONTROL_DESCRIPTION_KEY
 
     advanced = AdvancedSettingsPage()

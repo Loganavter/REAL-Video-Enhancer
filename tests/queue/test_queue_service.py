@@ -71,6 +71,29 @@ def _service(store=None) -> QueueService:
                         exists=os.path.isfile, message=MESSAGE)
 
 
+def test_constructing_without_the_injected_page_policy_is_a_type_error():
+    with pytest.raises(TypeError):
+        QueueService(RenderQueue())
+    with pytest.raises(TypeError):
+        QueueService(RenderQueue(), exists=lambda path: False)
+    with pytest.raises(TypeError):
+        QueueService(RenderQueue(), message=MESSAGE)
+
+
+def test_the_message_may_be_a_callable_resolved_per_refusal(tmp_path):
+    existing = tmp_path / "out.mkv"
+    existing.write_bytes(b"old render")
+    calls = []
+    service = QueueService(RenderQueue(), exists=os.path.isfile,
+                           message=lambda: calls.append(1) or MESSAGE)
+
+    result = service.add("/in/clip.mp4", str(existing))
+
+    assert isinstance(result, OverwriteRequired)
+    assert result.message == MESSAGE
+    assert calls == [1]
+
+
 def _tree_signature(folder: Path):
     """Every file under `folder`: name, size, mtime and bytes - the "disk did not move" evidence."""
     return sorted((p.relative_to(folder).as_posix(), p.stat().st_size, p.stat().st_mtime_ns, p.read_bytes())
@@ -291,3 +314,39 @@ def test_the_modules_that_decide_stay_qt_free_at_import():
             "sys.exit(1 if bad else 0)")
     completed = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True)
     assert completed.returncode == 0, completed.stderr or "importing the service loaded PySide6"
+
+
+def _imported_modules(path: Path) -> list[tuple[int, str]]:
+    """Every import target of `path`, with relative imports resolved from `src.ui.queue.service`."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    found: list[tuple[int, str]] = []
+    package = ["src", "ui", "queue"]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                found.append((node.lineno, alias.name))
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if node.level:
+                up = node.level - 1
+                if up <= len(package):
+                    parts = package[: len(package) - up] + (module.split(".") if module else [])
+                    module = ".".join(parts)
+            found.append((node.lineno, module))
+    return found
+
+
+def test_the_service_imports_no_src_ui_module_and_has_no_page_policy_fallback():
+    """The page policy is injected: the service never imports ProcessTab or any other `src.ui` module."""
+    source_path = ROOT / "src/ui/queue/service.py"
+    modules = _imported_modules(source_path)
+    ui_modules = [f"line {line}: {module}" for line, module in modules
+                  if module == "src.ui" or module.startswith("src.ui.")
+                  or module == "ui" or module.startswith("ui.")]
+    assert not ui_modules, f"service.py imports UI modules: {ui_modules}"
+    page_imports = [f"line {line}: {module}" for line, module in modules if "ProcessTab" in module]
+    assert not page_imports, f"service.py imports the page: {page_imports}"
+    tree = ast.parse(source_path.read_text(encoding="utf-8"))
+    defined = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+    assert "_default_message" not in defined and "_default_exists" not in defined, (
+        "the service may not carry a page-policy fallback; callers inject exists/message")

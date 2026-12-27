@@ -674,11 +674,12 @@ def queue_service(window):
     if service is not None:
         return service
     from ..queue.service import QueueService
+    from ..tabs.ProcessTab import OVERWRITE_QUESTION, would_ask_for_overwrite
 
     store = getattr(window, "renderQueue", None)
     if store is None:
         raise AttributeError("this window has no renderQueue to command")
-    service = QueueService(store)
+    service = QueueService(store, exists=would_ask_for_overwrite, message=lambda: OVERWRITE_QUESTION)
     try:
         owner.queue_service = service
     except Exception:                         # pragma: no cover - a slot that refuses attributes

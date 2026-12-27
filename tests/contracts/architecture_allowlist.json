@@ -6,5 +6,10 @@
   "pages_tabs": [],
   "widgets_forbidden": [],
   "preview_ui": [],
-  "backend_import": []
+  "backend_import": [],
+  "models_ui": [],
+  "integrations_ui": [],
+  "backendhandler_ui": [],
+  "queue_service_ui": [],
+  "preview_core_ui": []
 }

@@ -1,11 +1,14 @@
 """Shrink-only architecture contract for the app package layering.
 
 The layers this gate freezes are deliberately modest and all measured from the current tree:
-the Qt-free core packages, the jobs edge into UI, the UI page/widget direction, the preview
-widgets' foundation-only UI imports, the preview package's ban on importing the jobs package
-(one-way: jobs may read preview, preview reads the shared pure leaves), and the frontend ->
-backend package boundary. Every rule is an AST scan over ``src/**/*.py`` (top-level and
-function-body imports alike); no module is imported and no widget is built.
+the Qt-free core packages; the UI-free domain layers (models, integrations, Backendhandler and
+the queue service, which takes its page policy injected); the jobs edge into UI; the UI
+page/widget direction; the preview split - preview core (everything outside ``src/preview/widgets``)
+imports no ``src.ui`` module at all, while preview widgets may import only the foundation
+packages (theme/text/layout); the preview package's ban on importing the jobs package (one-way:
+jobs may read preview, preview reads the shared pure leaves); and the frontend -> backend package
+boundary. Every rule is an AST scan over ``src/**/*.py`` (top-level and function-body imports
+alike); no module is imported and no widget is built.
 
 A violation may only remain in ``architecture_allowlist.json`` with a reason. The allowlist is
 shrink-only in both directions: a new unlisted edge fails, and an entry whose edge disappeared
@@ -38,6 +41,11 @@ RULE_NAMES = (
     "widgets_forbidden",
     "preview_ui",
     "backend_import",
+    "models_ui",
+    "integrations_ui",
+    "backendhandler_ui",
+    "queue_service_ui",
+    "preview_core_ui",
 )
 
 
@@ -241,6 +249,15 @@ _PREDICATES = {
         and not _matches(e.target, PREVIEW_UI_FOUNDATIONS)
     ),
     "backend_import": lambda e: _in_dir(e.source, "src") and _is_backend(e.target),
+    "models_ui": lambda e: _in_dir(e.source, "src/models") and _is_ui(e.target),
+    "integrations_ui": lambda e: _in_dir(e.source, "src/integrations") and _is_ui(e.target),
+    "backendhandler_ui": lambda e: e.source == "src/Backendhandler.py" and _is_ui(e.target),
+    "queue_service_ui": lambda e: e.source == "src/ui/queue/service.py" and _is_ui(e.target),
+    "preview_core_ui": lambda e: (
+        _in_dir(e.source, "src/preview")
+        and not _in_dir(e.source, "src/preview/widgets")
+        and _is_ui(e.target)
+    ),
 }
 
 
@@ -344,6 +361,31 @@ def test_allowlist_entries_carry_reasons() -> None:
             {"src/core/bad.py": "from backend.rve_backend.pytorch.trt_flavor import normalize_flavor\n"},
             ("src/core/bad.py", "backend.rve_backend.pytorch.trt_flavor"),
         ),
+        (
+            "models_ui",
+            {"src/models/bad.py": "from ..ui.text import i18n\n"},
+            ("src/models/bad.py", "src.ui.text"),
+        ),
+        (
+            "integrations_ui",
+            {"src/integrations/bad.py": "from ..ui.dialogs import X\n"},
+            ("src/integrations/bad.py", "src.ui.dialogs"),
+        ),
+        (
+            "backendhandler_ui",
+            {"src/Backendhandler.py": "def f():\n    from .ui.text import i18n\n"},
+            ("src/Backendhandler.py", "src.ui.text"),
+        ),
+        (
+            "queue_service_ui",
+            {"src/ui/queue/service.py": "def f():\n    from ..tabs.ProcessTab import OVERWRITE_QUESTION\n"},
+            ("src/ui/queue/service.py", "src.ui.tabs.ProcessTab"),
+        ),
+        (
+            "preview_core_ui",
+            {"src/preview/ok.py": "def f():\n    from ..ui.theme import tokens\n"},
+            ("src/preview/ok.py", "src.ui.theme"),
+        ),
     ],
 )
 def test_scanner_detects_synthetic_violation(rule, sources, expected) -> None:
@@ -353,6 +395,19 @@ def test_scanner_detects_synthetic_violation(rule, sources, expected) -> None:
 
 def test_preview_foundation_imports_are_allowed() -> None:
     sources = {
+        "src/preview/widgets/ok.py": (
+            "from ...ui.theme.toolkit_theme import tokens\n"
+            "from ...ui.text import i18n\n"
+            "from ...ui.layout.layout_metrics import metrics\n"
+        )
+    }
+    violations, _, _ = _evaluate(sources, {})
+    assert not violations["preview_ui"], violations["preview_ui"]
+    assert not violations["preview_core_ui"], violations["preview_core_ui"]
+
+
+def test_preview_core_gets_no_widget_foundation_exception() -> None:
+    sources = {
         "src/preview/ok.py": (
             "from ..ui.theme.toolkit_theme import tokens\n"
             "from ..ui.text import i18n\n"
@@ -360,7 +415,12 @@ def test_preview_foundation_imports_are_allowed() -> None:
         )
     }
     violations, _, _ = _evaluate(sources, {})
-    assert not violations["preview_ui"], violations["preview_ui"]
+    assert not violations["preview_ui"], "preview_ui keeps its foundation allowance for widgets"
+    assert {
+        ("src/preview/ok.py", "src.ui.theme.toolkit_theme"),
+        ("src/preview/ok.py", "src.ui.text"),
+        ("src/preview/ok.py", "src.ui.layout.layout_metrics"),
+    } <= violations["preview_core_ui"]
 
 
 def test_allowlisted_edge_passes_and_disappearing_edge_is_stale() -> None:

@@ -84,7 +84,7 @@ from PySide6.QtGui import QKeySequence                           # noqa: E402
 from PySide6.QtTest import QTest                                 # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget              # noqa: E402
 
-from src.preview.actions import ACTIONS, actions_for, enabled_for  # noqa: E402
+from src.preview.widgets.actions import ACTIONS, actions_for, enabled_for  # noqa: E402
 from src.preview.widgets.controls import PreviewControls                 # noqa: E402
 from src.preview.state import (                                  # noqa: E402
     PreviewBackendKind,
