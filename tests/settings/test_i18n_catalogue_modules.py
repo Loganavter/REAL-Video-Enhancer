@@ -251,13 +251,20 @@ def test_scanner_fails_closed_on_malformed_domain_module(tmp_path, module_source
 def test_real_tree_scanner_catalogue_matches_base_plus_modules_without_duplicates():
     catalogue = scanner.load_catalogue(ROOT)
     assert catalogue.duplicates == [], catalogue.duplicates
+    assert catalogue.pack_findings == [], catalogue.pack_findings
     ru_node = _base_literal_node()
     base_keys = [key.value for key in ru_node.keys]
     assert len(base_keys) == BASE_RU_KEY_COUNT
-    expected_keys = set(base_keys)
+    expected_legacy_keys = set(base_keys)
     for name in DOMAIN_MODULES:
         module = importlib.import_module(f"src.ui.text.{name[:-3]}")
-        expected_keys |= set(module.RU)
+        expected_legacy_keys |= set(module.RU)
+    pack_keys, pack_findings = scanner.load_packs(ROOT)
+    assert pack_findings == []
+    assert "ui.rve_settings.label_language" in pack_keys
+    expected_keys = expected_legacy_keys | set(pack_keys)
+    assert set(catalogue.legacy_keys) == expected_legacy_keys
+    assert set(catalogue.pack_keys) == set(pack_keys)
     assert set(catalogue.keys) == expected_keys
     assert len(catalogue.keys) == len(expected_keys)
     assert catalogue.path == "src/ui/text/i18n.py"

@@ -1,0 +1,23 @@
+{
+  "ui": {
+    "rve_settings": {
+      "label_preview_enabled": "Предпросмотр включён",
+      "label_discord_rich_presence": "Активность в Discord",
+      "label_pixel_format_depth_warning": "Предупреждать при битности ниже исходной",
+      "label_show_reuse_selector": "Показывать выбор режима переиспользования кадров",
+      "label_language": "Язык",
+      "label_font_family": "Шрифт",
+      "label_ui_scale": "Масштаб интерфейса",
+      "label_appearance": "Оформление",
+      "theme_dark": "Тёмное",
+      "theme_light": "Светлое",
+      "font_default": "По умолчанию",
+      "font_system": "Системный",
+      "button_open_rve_folder": "Открыть папку RVE",
+      "tooltip_discord": "Показывать REAL Video Enhancer в Discord.",
+      "tooltip_pixel_format_depth_title": "Предупреждение о глубине формата пикселей:",
+      "tooltip_pixel_format_depth_line_1": "- Если выбранный формат мельче исходного видео, поле «Формат пикселей» получит красную рамку, а формат, соответствующий исходнику, будет подсвечен в списке.",
+      "tooltip_pixel_format_depth_line_2": "- Отключите, если сознательно кодируете в меньшей битности."
+    }
+  }
+}

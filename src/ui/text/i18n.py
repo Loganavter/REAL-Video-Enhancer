@@ -38,6 +38,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QObject, QTranslator
 
+import sli_ui_toolkit.i18n as _toolkit_i18n
 from sli_ui_toolkit.i18n import (
     configure_i18n as _configure_toolkit_i18n,
     emit_language_changed as _toolkit_emit_language_changed,
@@ -470,10 +471,9 @@ TRANSLATIONS["ru"] = _merge_ru_tables(
     TRANSLATIONS["ru"], _RU_QUEUE, _RU_SHELL, _RU_DOWNLOADS, _RU_SETTINGS
 )
 
-#: The toolkit's loader still runs on every `emit_language_changed` (it rebuilds its own pack cache). This root holds
-#: one empty pack per language, so the loader neither warns nor serves anything: the callable above is the only
-#: backend (`configure_i18n(translator=…)` takes precedence inside `tr()`). It exists to keep the toolkit's own
-#: contract quiet, not as a second catalogue.
+#: The toolkit's JSON pack root. Nested JSON files per language (`en/ui/rve_settings.json`, `ru/ui/rve_settings.json`)
+#: are loaded by the toolkit's native `TranslationManager`; the legacy `TRANSLATIONS` table remains a fallback for
+#: source-string keys until all pages are migrated. The existing empty `pack.json` files stay for packaging.
 PACK_ROOT = Path(__file__).resolve().parent / "i18n_packs"
 
 #: The language in force. Cached here because the QTranslator consults it on every lookup and because
@@ -499,13 +499,46 @@ def current_language() -> str:
     return _current_language
 
 
+def _pack_translation(text: str, language: str) -> str | None:
+    """Resolve a semantic dotted key through the toolkit's JSON pack, or return None when it is absent/empty.
+
+    The toolkit's `TranslationManager` owns JSON discovery and nested lookup; this facade never parses pack files
+    itself. A miss returns the requested key unchanged (the toolkit's contract), which is how we distinguish a miss
+    from a real translation.
+    """
+    manager = getattr(_toolkit_i18n, "_manager", None)
+    if manager is None:
+        return None
+    if getattr(manager, "_i18n_root", None) is None:
+        manager.set_i18n_root(PACK_ROOT)
+    pack = manager.ensure_loaded(language)
+    value = manager.get_from(pack, text)
+    if isinstance(value, str) and value != text and value.strip():
+        return value
+    return None
+
+
 def translate(text: str, language: str | None = None) -> str:
     """`text` in `language` (default: the language in force); the source string when the key is missing.
 
-    A table entry that is empty or missing falls back to `text` - the same rule as a missing language, so a half-filled
-    catalogue can never blank a label.
+    Two catalogues are consulted during the transition:
+
+    1. semantic dotted keys resolve through the toolkit's JSON packs under `PACK_ROOT` (the requested language first,
+       then English if a translation is missing or empty);
+    2. legacy English source-string keys resolve through `TRANSLATIONS` exactly as before.
+
+    A missing or empty value falls back to `text` - the same rule as a missing language, so a half-filled catalogue
+    can never blank a label.
     """
-    table = TRANSLATIONS.get(validate_language(language or _current_language))
+    lang = validate_language(language or _current_language)
+    translated = _pack_translation(text, lang)
+    if translated is not None:
+        return translated
+    if lang != DEFAULT_LANGUAGE:
+        translated = _pack_translation(text, DEFAULT_LANGUAGE)
+        if translated is not None:
+            return translated
+    table = TRANSLATIONS.get(lang)
     if not table:
         return text
     translated = table.get(text)
