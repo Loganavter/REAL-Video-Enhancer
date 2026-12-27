@@ -35,7 +35,14 @@ if str(ROOT) not in sys.path:
 
 FONT_DIR = ROOT / "src" / "ui" / "text" / "fonts"
 FAMILY = "Fira Mono Medium"
+#: Windows/Qt reports the TTF's typographic family ("Fira Mono") for the same bundled face Linux calls
+#: "Fira Mono Medium"; the app canonicalises the name to FAMILY, and the resolved QFontInfo may carry either.
+FAMILY_ALIASES = ("Fira Mono",)
 TTFS = ("FiraMono-Medium.ttf",)
+
+
+def _is_bundled_family(name: str) -> bool:
+    return name == FAMILY or name in FAMILY_ALIASES
 
 
 def _ensure():
@@ -75,11 +82,12 @@ def test_ensure_registers_a_family_qt_actually_resolves(qapp):
     registered = _ensure()
 
     assert FAMILY in registered, f"ensure() reported {registered!r}, not {FAMILY!r}"
-    assert FAMILY in QFontDatabase.families(), "Qt does not list the bundled family"
+    assert any(_is_bundled_family(name) for name in QFontDatabase.families()), (
+        "Qt does not list the bundled family")
 
     requested = QFont(FAMILY)
     resolved = QFontInfo(requested).family()
-    assert resolved.startswith(FAMILY), f"QFont({FAMILY!r}) resolved to {resolved!r}"
+    assert _is_bundled_family(resolved), f"QFont({FAMILY!r}) resolved to {resolved!r}"
     assert "Noto" not in resolved
 
 
@@ -104,7 +112,7 @@ def test_only_the_medium_face_is_registered_and_offered(qapp):
     assert "Fira Mono" not in families, "the Medium file's legacy alias must not be offered as a second bundled face"
 
     info = QFontInfo(QFont(FAMILY))
-    assert info.family() == FAMILY
+    assert _is_bundled_family(info.family()), info.family()
 
 
 def test_a_missing_file_is_reported_and_does_not_raise(qapp, monkeypatch, caplog):
@@ -154,6 +162,6 @@ def test_the_home_display_label_resolves_to_the_bundled_face(qapp):
 
     font = label.font()
     info = QFontInfo(font)
-    assert info.family().startswith(FAMILY), f"the display label resolved to {info.family()!r}"
+    assert _is_bundled_family(info.family()), f"the display label resolved to {info.family()!r}"
     assert "Noto" not in info.family()
     assert info.pointSizeF() == pytest.approx(25.0, abs=0.5), f"read the wrong label: {info.pointSizeF()} pt"
