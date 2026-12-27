@@ -230,7 +230,7 @@ def test_the_backend_prints_the_record_on_every_render():
 
 
 def test_the_glue_keeps_the_box_with_the_job_and_crops_the_source():
-    # The render-log loop moved into the job controller (phase 5b-4: `preview/render_job.py::RenderJobController.
+    # The render-log loop moved into the job controller (phase 5b-4: `src/jobs/render_job.py::RenderJobController.
     # worker`), so the assertion follows the body, as it did for the frame path below. The loop asks the page for the
     # parse (`borders_box` -> `parse_borders_line`) and keeps the box with the job through `_set_host`; the page still
     # owns the parser and the `borders_box` delegator.

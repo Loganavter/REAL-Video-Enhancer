@@ -1,6 +1,6 @@
 """The interface face is a setting: one key, one selector, one apply path through the toolkit's `UiFont`.
 
-`tests/test_window_typography.py` already proves the mechanism - `UiFont.set_family` reaches an already-built
+`tests/window/test_window_typography.py` already proves the mechanism - `UiFont.set_family` reaches an already-built
 `Text` and `Button`. This file pins the feature built on it: RVE Settings offers the families this machine can render
 (the bundled face first) above the app's own default, the choice is persisted as `font_family`, a restart opens in it,
 and a live switch repaints the built tree without rebuilding it.

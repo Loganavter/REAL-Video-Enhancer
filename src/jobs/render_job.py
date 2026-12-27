@@ -463,7 +463,7 @@ class RenderJobController(QObject):
                     if "it/s" in line:
                         textOutput = textOutput[:-1]
                     # FPS, ETA, the frame count and the status words are NOT parsed out of this stream any
-                    # more: the backend writes them to its status block (`video/channel.py: STATUS`) and
+                    # more: the backend writes them to its status block (`src/preview/transport/channel.py: STATUS`) and
                     # `_sync_render_status` reads them on the 100 ms tick. The render log below still gets
                     # every event, and the status lines are still printed for the log file a person reads.
                     #

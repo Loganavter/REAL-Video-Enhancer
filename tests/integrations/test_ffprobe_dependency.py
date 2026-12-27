@@ -14,7 +14,7 @@ import pytest
 
 _ROOT = str(Path(__file__).resolve().parents[2])
 # App and backend are both `src` namespace packages; conftest puts backend first, so the app root goes
-# first for this module (the house pattern in tests/integrations/test_download_deps_trt.py).
+# first for this module (the house pattern in tests/integrations/test_download_tab_trt.py).
 _ORIGINAL_SYS_PATH = list(sys.path)
 if _ROOT in sys.path:
     sys.path.remove(_ROOT)

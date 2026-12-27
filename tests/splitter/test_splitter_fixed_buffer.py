@@ -22,7 +22,7 @@ What each pin proves:
 Run the display arm on a leased Xvfb, never the user's screen:
 
     DISPLAY=<leased> QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 RVE_UI_RHI_BACKEND=opengl \\
-    python3 -m pytest tests/test_splitter_fixed_buffer.py -q -o addopts="" -p no:cacheprovider
+    python3 -m pytest tests/splitter/test_splitter_fixed_buffer.py -q -o addopts="" -p no:cacheprovider
 """
 
 from __future__ import annotations

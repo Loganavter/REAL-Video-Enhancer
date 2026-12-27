@@ -101,7 +101,7 @@ def test_a_no_changes_nothing_so_there_is_nothing_to_restore():
 def test_run_asks_before_it_touches_the_pane():
     """A direct `run()` caller gets the same guarantee: "No" leaves the transport and the pane untouched.
 
-    The body moved to `preview/render_job.py::RenderJobController.start` (phase 5b-4), so the ORDER is asserted where
+    The body moved to `src/jobs/render_job.py::RenderJobController.start` (phase 5b-4), so the ORDER is asserted where
     it now lives and the page's `run` is asserted to reach it.
     """
     body = _function("start", Path("src/jobs/render_job.py"))

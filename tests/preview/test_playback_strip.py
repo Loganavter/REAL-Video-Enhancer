@@ -1,6 +1,6 @@
 """The compare boundary's colours: the toolkit's own tokens, resolved at paint time.
 
-The transport bar (`src/preview/controls.py` + `preview/timeline.py`) owns the strip and the time display - its
+The transport bar (`src/preview/widgets/controls.py` + `src/preview/widgets/timeline.py`) owns the strip and the time display - its
 readout, its formatter and its produced band are pinned in `test_preview_controls.py`.
 
 The pane keeps only the compare boundary (the `sbs` seam and the `split` divider), whose colours come from

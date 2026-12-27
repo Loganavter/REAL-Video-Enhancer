@@ -241,7 +241,7 @@ def test_the_click_path_still_reaches_the_question():
     """`run()` is the button's slot: it must keep reaching `checkForOverwrite`, which calls `askForOverwrite`.
 
     A verb that deleted that call, or a start path that routed around it, would be a second start path. The body moved
-    to `preview/render_job.py::RenderJobController.start` (phase 5b-4), so the slot's LINK is asserted on the page and
+    to `src/jobs/render_job.py::RenderJobController.start` (phase 5b-4), so the slot's LINK is asserted on the page and
     the question itself where it now lives.
     """
     from src.jobs.render_job import RenderJobController

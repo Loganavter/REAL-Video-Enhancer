@@ -212,7 +212,7 @@ def _handle_names() -> set[str]:
     Until 2026-11-23 the shell copied each page's public attributes onto the window, and THIS was the surface a
     `QMainWindow` member could collide with: `centralWidget` was one of the copied names, so `window.centralWidget()`
     was a `TypeError`. The copy is gone; the declared surface is `WindowHandles`, so the names come from there - the
-    same set `tests/test_page_handles.py` requires the glue to read through.
+    same set `tests/contracts/test_page_handles.py` requires the glue to read through.
     """
     names: set[str] = set()
     for field in dataclasses.fields(handles.WindowHandles):

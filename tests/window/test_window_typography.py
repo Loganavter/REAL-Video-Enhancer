@@ -1,6 +1,6 @@
 """The built shell's type follows the toolkit's font path - labels AND controls, live.
 
-`tests/test_typography_scale.py` pins `src/ui/text/typography.py` on bare widgets. The user-visible claim is one
+`tests/ui/test_typography_scale.py` pins `src/ui/text/typography.py` on bare widgets. The user-visible claim is one
 layer up: the fonts a real `MainWindowShell` builds its pages with are the toolkit-resolved ones, so a `UiScale` or
 family change made while the window is open reaches the widgets the user reads, with no rebuild. This file pins that
 end-to-end path on the real shell (offscreen, resource blob stubbed - the same shape `test_window_scale.py` uses).

@@ -6,7 +6,7 @@ namespace packages cannot shadow each other. Before this file existed each invoc
 ``PYTHONPATH``, which is why the same suite was green in one shell and an ImportError in another.
 
 It also owns the two guards that would otherwise need plugins this interpreter does not have
-(plan-rve-transfer-the sibling app-2026-11-21 §3, correction 1):
+(plan-rve-transfer-the-sibling-app-2026-11-21 §3, correction 1):
 
 * **process-wide Qt state** - ``QT_QPA_PLATFORM`` is pinned to ``offscreen`` before any test imports
   Qt, a session ``qapp`` fixture hands out the one ``QApplication``, and every test's teardown sweeps
@@ -295,10 +295,10 @@ def _hang_guard(request):
 #
 # * `TYPE_MARKERS` - exactly ONE subject per file (`-m preview`, `-m render`, `-m queue`, ...), derived from what the
 #   first test in each file actually imports and asserts, not from the basename alone;
-# * `SLOW_FILES` - the orthogonal wall-time shelf from the junit of the full run (2681 tests / 350 s), opt out with
+# * `SLOW_FILES` - the orthogonal wall-time shelf from the junit of the full run, opt out with
 #   `-m "not slow"`. A slow file keeps its subject marker as well. The marker is spelled exactly `slow`: a second name
 #   (`tier-slow`) would sit outside `-m "not slow"` and silently never be excluded (measured while writing this:
-#   11 marked files, 7 tests deselected).
+#   8 marked files; docs/TESTING.md's slow shelf table is the authoritative list).
 #
 # Both tables are keyed by BASENAME, and `test_*` files are grouped into their type's directory under `tests/`.
 # A test file inherits its type ONLY by being listed

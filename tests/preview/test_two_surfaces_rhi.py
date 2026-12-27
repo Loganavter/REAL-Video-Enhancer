@@ -35,7 +35,7 @@ Run it on a leased display (never the user's screen):
 
     DISPLAY=<leased> QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 RVE_UI_RHI_BACKEND=opengl \\
     RVE_RHI_PROOF_DIR=/path/to/proof \\
-    python3 -m pytest tests/test_two_surfaces_rhi.py -q -o addopts="" -p no:cacheprovider
+    python3 -m pytest tests/preview/test_two_surfaces_rhi.py -q -o addopts="" -p no:cacheprovider
 
 With `RVE_RHI_PROOF_DIR` set, each grabbed picture is saved as `<mode>-<dpr>x.png`; unset, nothing is written.
 """

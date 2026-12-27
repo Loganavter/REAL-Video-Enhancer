@@ -5,7 +5,7 @@
     100% end for 5m1s, 18hr ago. Duration: 7min
     50% failed after 3m12s. killed by SIGTERM (stopped from outside the app)
 
-Kept Qt-free so `tests/test_render_jobs.py` can run on the portable interpreter; the painting half lives in
+Kept Qt-free so `tests/render/test_render_jobs.py` can run on the portable interpreter; the painting half lives in
 `src/ui/widgets/queue_table/`. The pass verdict (`PassVerdict`, `pass_verdict`, `pane_keeps_its_frame`, `job_ok`)
 lives here too: pure and Qt-free, so the preview hand-over and the job controller read one rule without an import cycle.
 

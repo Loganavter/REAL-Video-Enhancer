@@ -7,7 +7,7 @@ not have and hid the ones it does: on NVENC it showed `placebo` where the option
 it showed `medium` where the option is an integer, and on libvpx-vp9 it offered a `-preset` that encoder
 does not define (measured on the bundled ffmpeg: `-preset nonsense` exits 0 because the flag is ignored).
 
-`src/VideoEncoderCatalog.py` (committed c8ae8f0b) is the one table. This file reads the row through the
+`src/models/VideoEncoderCatalog.py` (committed c8ae8f0b) is the one table. This file reads the row through the
 real settings glue, so a row populated apart from the table, a codec switch that keeps a value the codec
 cannot run, or a rebuild that writes once per item fails here instead of in a user's settings file.
 

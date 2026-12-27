@@ -80,7 +80,7 @@ def log_error(message: str):
 # FFmpeg.InformationWriteOut.realTimePrint repaints a single status line with "\r" on stdout
 # while a render runs, and never ends it with "\n". Everything else writes whole lines, and the
 # front end merges stderr into stdout and reads that pipe line by line
-# (src/ui/ProcessTab.py), so a record written while the progress line is open is appended to its
+# (src/ui/tabs/ProcessTab.py), so a record written while the progress line is open is appended to its
 # tail: "ETA: 0:03:19host timeline: upload 0.12 ..." reaches the ETA label and the output box.
 # A writer that emits a whole line therefore ends the in-place line first.
 _inplace_line_open = False
@@ -304,7 +304,7 @@ def resize_image_bytes(image_bytes: bytes, width: int, height: int, target_width
 
 #: Packed planar 4:2:0 formats the override resize can re-scale, with their sample width in bytes.
 #:
-#: Verified in `backend/rve_backend/pytorch/TorchUtils.py` (not assumed):
+#: Verified in `backend/rve_backend/pytorch/torch_utils.py` (not assumed):
 #:   * `tensor_to_yuv420p`   -> `cat(Y, U, V)`, all `uint8`;
 #:   * `tensor_to_yuv420p10` -> `cat(Y, U, V)` in `uint16` for `yuv420p10le`, and
 #:                              `cat(Y << 6, interleave(U << 6, V << 6))` for `p010le`.

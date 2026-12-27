@@ -12,7 +12,7 @@ has already unlinked it, or the backend is killed mid-render, the tracker prints
 
 and, worse than the noise, a surviving backend would unlink the GUI's segments on its way out. Attach through this
 module instead: `track=False` on 3.13+, and an explicit `unregister` on the 3.12 backend interpreter (which has no
-`track=` parameter). The user (`src/ui/shared_flag.py`) does the same from the other side.
+`track=` parameter). The user (`src/ipc/shared_flag.py`) does the same from the other side.
 """
 
 from __future__ import annotations

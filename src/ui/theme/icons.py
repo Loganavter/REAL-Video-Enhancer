@@ -1,6 +1,6 @@
 """One themed-vector icon resolver for the whole app.
 
-The app's SVG set (`src/resources/icons/*.svg`, 25 files) is drawn for the DARK theme: every glyph strokes white. A single flat
+The app's icon set (`src/resources/icons/`: 26 SVGs on disk - 25 shipped in `resources.qrc` plus the app-id SVG - and `logo-v2.ico`) is drawn for the DARK theme: every glyph strokes white. A single flat
 directory is fine - the sibling app does the same and lets the toolkit's `IconService` pick `dark/` or `light/` when a set
 ships both - but a white glyph on the light theme's plates is literally invisible on a beige rail, on a white capsule, on
 a white field.

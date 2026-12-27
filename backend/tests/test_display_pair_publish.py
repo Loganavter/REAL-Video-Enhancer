@@ -20,7 +20,7 @@ consumes the pair yet (phase 4b does). What is pinned here:
 * a block too small for a pair still shows its result: a courtesy must never cost the picture.
 
 This interpreter has no torch/cv2: the module is imported with bare stubs (the trick
-`backend/tests/test_source_publish_staging.py` uses) and the stubs are removed again at import time so
+`backend/tests/test_fps_series.py` uses) and the stubs are removed again at import time so
 later tests still skip rather than importing a fake.
 """
 

@@ -417,7 +417,7 @@ class VideoPreviewSurface(QRhiWidget):
 
         THE pane's result write: `_frame`/`_planes_size`/`_pending_frame_obj`, `_shown`/`_shown_time` (the moment
         baseline), `_result_frame_seconds`/`_painted_generation` and the result half of `_result_gap` are decided here and
-        nowhere else (`tests/test_preview_picture_ownership.py` fails on a second writer). The clear below also drops
+        nowhere else (`tests/preview/test_preview_picture_ownership.py` fails on a second writer). The clear below also drops
         the source half; `_apply_source_picture` is the one method that DECIDES a source picture.
         """
         cleared = image is None and planes_frame is None
@@ -894,7 +894,7 @@ class VideoPreviewSurface(QRhiWidget):
         THE pane's source write: `_original`, `_original_shown`, `_original_time` and `_original_changed` are decided
         here and nowhere else, except the clear in `_accept_result` that drops them with the result (a clear is a clear,
         CODE_PATTERNS §12). A second writer of any of them is a second owner of the compare's left half - the test
-        `tests/test_preview_picture_ownership.py` fails on one.
+        `tests/preview/test_preview_picture_ownership.py` fails on one.
 
         The source is **stretched up to the rendered frame's size with nearest-neighbour** (`FastTransformation`): the
         cheapest interpolation there is, and the only one that adds no information. The comparison then shows two

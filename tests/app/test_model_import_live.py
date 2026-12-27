@@ -2,7 +2,7 @@
 
 User report (2026-12-04): *whoever is on the model work should also make adding a model not require an app restart.*
 
-Measured shape at this base: the model lists are filled ONCE, from `src/ModelHandler.py` (`getModels` hands out the
+Measured shape at this base: the model lists are filled ONCE, from `src/models/ModelHandler.py` (`getModels` hands out the
 module-level tables), so an import wrote the file and the entry only appeared after the next launch. The row itself
 even said so ("Please restart the app for the changes to take effect").
 
