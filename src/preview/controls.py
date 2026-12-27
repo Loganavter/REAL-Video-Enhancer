@@ -157,34 +157,39 @@ def transport_spec(spec: ActionSpec) -> ActionSpec:
 
 
 def _catalogue_key(text: str) -> str:
-    """Mark an English source string as a catalogue key (translated where the plate paints it, not at import)."""
+    """Mark an English source string as the reference text whose pack key is stated beside it."""
     return text
 
 
-#: What the pane states at a moment the upscaler has not produced yet (measured 2026-12-04). The sentence is a
-#: catalogue KEY (`ru_settings.py`), resolved in the language in force at paint/switch time.
+#: What the pane states at a moment the upscaler has not produced yet (measured 2026-12-04).
 UNPROCESSED_NOTE = _catalogue_key("Video is not processed yet")
+UNPROCESSED_NOTE_KEY = "ui.preview.controls.note_unprocessed"
 
 #: What the same plate says when the shown item's job FAILED: the row's status and the pane's sentence must not
 #: contradict each other (user's report 2026-12-09: a "Failed" row under "Video is not processed yet").
 FAILED_NOTE = _catalogue_key("The render failed - no output was produced")
+FAILED_NOTE_KEY = "ui.preview.controls.note_failed"
 
-#: The screen-reader sentences of the bars and the overflow affordance (catalogue keys, translated per switch).
+#: The screen-reader sentences of the bars and the overflow affordance (pack keys, translated per switch).
 CONTROL_DESCRIPTION = (
     "Preview control. Left/Right or Home/End move along the bar; Enter/Space activate; "
     "Up/Down leave the bar."
 )
+CONTROL_DESCRIPTION_KEY = "ui.preview.controls.description_control"
 OVERFLOW_DESCRIPTION = (
     "More preview tools. Left/Right or Home/End move along the bar; Enter/Space open; "
     "Up/Down leave."
 )
+OVERFLOW_DESCRIPTION_KEY = "ui.preview.controls.description_overflow"
 OVERFLOW_TOOLTIP_KEY = "More preview tools"
+OVERFLOW_TOOLTIP_PACK_KEY = "ui.preview.controls.tooltip_overflow"
 PANE_DESCRIPTION = (
     "Preview. Space plays or pauses; Left/Right seek one second back or forward, "
     "Shift+Left/Right ten; comma and period step one frame; Home and End go to the ends; "
     "1, 2 and 3 choose single, side by side or split; plus and minus zoom, 0 fits, "
     "9 is one to one; F11 toggles full screen."
 )
+PANE_DESCRIPTION_KEY = "ui.preview.controls.description_pane"
 
 
 #: The two inks a bar glyph may take. Two literals, ONE decision: `glyph_ink` picks between them from the lightness of
@@ -1057,7 +1062,7 @@ class PreviewControls(QWidget):
         # because the shortcuts in `_build_shortcuts` are WidgetShortcut on the pane (they fire when the PANE has
         # focus, not when a child button does).
         button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        button.setAccessibleDescription(i18n.translate(CONTROL_DESCRIPTION))
+        button.setAccessibleDescription(i18n.translate(CONTROL_DESCRIPTION_KEY))
         self._nav_buttons.append(button)
         button.installEventFilter(self)
         if spec.checkable:
@@ -1161,7 +1166,7 @@ class PreviewControls(QWidget):
         row.setContentsMargins(pad, scaled_px(2), pad, scaled_px(2))
         row.setSpacing(0)
         self.unprocessed_text = Text(
-            i18n.translate(UNPROCESSED_NOTE), variant="caption", color_token="label.text", parent=plate)
+            i18n.translate(UNPROCESSED_NOTE_KEY), variant="caption", color_token="label.text", parent=plate)
         self.unprocessed_text.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         row.addWidget(self.unprocessed_text)
         plate.setVisible(False)
@@ -1184,10 +1189,10 @@ class PreviewControls(QWidget):
         self.overflow_button = Button(text="\u2026", variant="surface", size=(scaled_px(30), scaled_px(30)),
                                       parent=self.top_bar)
         self.overflow_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.overflow_button.setAccessibleDescription(i18n.translate(OVERFLOW_DESCRIPTION))
+        self.overflow_button.setAccessibleDescription(i18n.translate(OVERFLOW_DESCRIPTION_KEY))
         self._nav_buttons.append(self.overflow_button)
         self.overflow_button.installEventFilter(self)
-        self.overflow_button.setToolTip(i18n.translate(OVERFLOW_TOOLTIP_KEY))
+        self.overflow_button.setToolTip(i18n.translate(OVERFLOW_TOOLTIP_PACK_KEY))
         self.overflow_button.clicked.connect(self._show_overflow_menu)
         self.overflow_button.setVisible(False)
         layout.addWidget(self.overflow_button)
@@ -1227,7 +1232,7 @@ class PreviewControls(QWidget):
         answers when it has the focus, exactly as it did for the strip's presses.
         """
         # The map is a contract, so the pane states it where a screen reader and a live probe can read it.
-        self._pane.setAccessibleDescription(i18n.translate(PANE_DESCRIPTION))
+        self._pane.setAccessibleDescription(i18n.translate(PANE_DESCRIPTION_KEY))
         self._shortcuts: list[QShortcut] = []
         for spec in ACTIONS:
             if not spec.shortcut:
@@ -1363,7 +1368,7 @@ class PreviewControls(QWidget):
     def _unprocessed_caption(self) -> str:
         """The plate's sentence in the language in force, following the state's failed flag."""
         state = getattr(self, "_state", None)
-        key = FAILED_NOTE if bool(getattr(state, "failed", False)) else UNPROCESSED_NOTE
+        key = FAILED_NOTE_KEY if bool(getattr(state, "failed", False)) else UNPROCESSED_NOTE_KEY
         return i18n.translate(key)
 
     def _retranslate_texts(self, language: str | None = None) -> None:
@@ -1372,14 +1377,14 @@ class PreviewControls(QWidget):
             spec = self._specs.get(spec_id)
             if spec is not None:
                 retranslate_action_button(button, spec)
-            button.setAccessibleDescription(i18n.translate(CONTROL_DESCRIPTION))
+            button.setAccessibleDescription(i18n.translate(CONTROL_DESCRIPTION_KEY))
         overflow = getattr(self, "overflow_button", None)
         if overflow is not None:
-            overflow.setAccessibleDescription(i18n.translate(OVERFLOW_DESCRIPTION))
-            overflow.setToolTip(i18n.translate(OVERFLOW_TOOLTIP_KEY))
+            overflow.setAccessibleDescription(i18n.translate(OVERFLOW_DESCRIPTION_KEY))
+            overflow.setToolTip(i18n.translate(OVERFLOW_TOOLTIP_PACK_KEY))
         pane = getattr(self, "_pane", None)
         if pane is not None:
-            pane.setAccessibleDescription(i18n.translate(PANE_DESCRIPTION))
+            pane.setAccessibleDescription(i18n.translate(PANE_DESCRIPTION_KEY))
         label = getattr(self, "unprocessed_text", None)
         if label is not None:
             caption = self._unprocessed_caption()

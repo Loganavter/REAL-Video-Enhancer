@@ -519,7 +519,7 @@ def test_domain_raw_rule_is_retired_not_left_as_dead_allowlist_state(tmp_path):
 
 
 def test_encoder_tune_labels_flow_through_the_translation_seam():
-    """Wave O translates tune labels via QCoreApplication.translate; the scanner rule assumes this seam."""
+    """Wave I5 translates tune labels through the i18n facade and `ui.settings.encoder.tune.*` pack keys."""
     import ast
 
     tree = ast.parse((ROOT / "src" / "ui" / "pages" / "encoder_options.py").read_text(encoding="utf-8"))
@@ -527,21 +527,32 @@ def test_encoder_tune_labels_flow_through_the_translation_seam():
         node for node in ast.walk(tree)
         if isinstance(node, ast.FunctionDef) and node.name == "populate_video_tune"
     )
-    translate_arg_names: list[str] = []
-    for node in ast.walk(func):
-        if not isinstance(node, ast.Call):
-            continue
-        chain = scanner._attr_chain(node.func)
-        if scanner._is_qca_translate(chain) and len(node.args) >= 2:
-            key_arg = node.args[1]
-            if isinstance(key_arg, ast.Name):
-                translate_arg_names.append(key_arg.id)
-    assert "label" in translate_arg_names, (
-        "populate_video_tune must pass its tune label through QCoreApplication.translate")
+    tune_label_calls = [
+        node for node in ast.walk(func)
+        if isinstance(node, ast.Call) and scanner._attr_chain(node.func)[-1:] == ["_tune_label"]
+    ]
+    assert tune_label_calls, "populate_video_tune must translate each tune label via _tune_label"
     assert any(
         isinstance(node, ast.Call) and scanner._attr_chain(node.func)[-1:] == ["tune_options"]
         for node in ast.walk(func)
     ), "populate_video_tune must source its labels from catalog.tune_options(codec)"
+
+    from src.models import VideoEncoderCatalog as catalog
+    from src.ui.pages.encoder_options import _tune_label
+    from src.ui.text import i18n
+
+    before = i18n.current_language()
+    try:
+        i18n.configure_i18n("en")
+        assert _tune_label("film") == "film"
+        i18n.emit_language_changed("ru")
+        assert _tune_label("film") == "кино"
+        assert _tune_label("default") == "по умолчанию"
+        i18n.emit_language_changed("en")
+        assert _tune_label("film") == "film"
+    finally:
+        i18n.emit_language_changed(before)
+        i18n.configure_i18n(before)
 
 
 def test_new_raw_violation_beyond_baseline_fails_and_write_baseline_records_reason(tmp_path, capsys):

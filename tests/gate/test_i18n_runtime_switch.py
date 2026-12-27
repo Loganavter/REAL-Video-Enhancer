@@ -562,9 +562,13 @@ def test_real_shell_language_switch_scans_channels_with_known_debt_only(i18n_env
         known_misses, miss_violations = analyze_lookup_misses(misses, table, KNOWN_MISSING_KEYS)
         assert not miss_violations, "\n".join(miss_violations)
         assert known_misses == [], known_misses
-        # Numeric tile sizes and any local custom-model filenames are data lookup tokens; prose misses fail above.
+        # Numeric tile sizes now resolve from semantic pack keys; any local custom-model filenames are data
+        # lookup tokens; prose misses fail above.
         assert all(_is_data_lookup_key(key) or key in table for key in misses), misses
-        assert any(m in {"64", "128", "256", "384", "512"} for m in misses)
+        for size in ("64", "128", "256", "384", "512"):
+            key = f"ui.settings.advanced.tile_size_{size}"
+            assert i18n.translate(key, "en") == size
+            assert i18n.translate(key, "ru") == size
 
         # Merged model-combo retranslation seam (D's getModels display view + Q's retranslateModels + O's hook):
         # the real combos carry Russian display labels, keep their selected indices and widget identity.

@@ -9,7 +9,7 @@ counts that gate records.
 
 from __future__ import annotations
 
-from PySide6.QtCore import (QCoreApplication, QSize, Qt)
+from PySide6.QtCore import (QSize, Qt)
 from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout,
     QWidget)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
@@ -215,36 +215,36 @@ class OutputSettingsPage:
         self.horizontalLayout_25.setSpacing(scaled_px(TIGHT_GAP_PX))
 
     def retranslate(self, language: str | None = None) -> None:
-        self.label_20.setText(QCoreApplication.translate("MainWindow", u"Scene Change Detection Enabled", None))
+        self.label_20.setText(i18n.tr("ui.settings.output.label_scene_change_enabled"))
         self.scene_change_detection_enabled.setText("")
-        self.label_37.setText(QCoreApplication.translate("MainWindow", u"Scene Change Detection Method", None))
+        self.label_37.setText(i18n.tr("ui.settings.output.label_scene_change_method"))
         self.scene_change_detection_method.setItemText(0, u"mean")
         self.scene_change_detection_method.setItemText(1, u"mean_segmented")
         self.scene_change_detection_method.setItemText(2, u"sudo_scene_detect")
         self.scene_change_detection_method.setItemText(3, u"pyscenedetect")
-        self.label_30.setText(QCoreApplication.translate("MainWindow", u"Scene Change Detection Threshold", None))
-        self.label_48.setText(QCoreApplication.translate("MainWindow", u"Auto Border Cropping", None))
+        self.label_30.setText(i18n.tr("ui.settings.output.label_scene_change_threshold"))
+        self.label_48.setText(i18n.tr("ui.settings.output.label_auto_border_cropping"))
         self.auto_border_cropping.setText("")
         # Tooltips are catalogue documents assembled from parts (`src/ui/text/i18n.py::tooltip`), so they are rebuilt in
         # the same pass as the labels: a `setToolTip` left in `build()` keeps the language the page was built in.
         self.scene_change_detection_enabled.setToolTip(i18n.tooltip(
-            'Scene Change Detection Enabled:',
-            '- Enabled: Attempts to detect when scenes change in a video.',
-            'When running an interpolation, it will avoide interpolating over these scene changes.'
+            "ui.settings.output.tooltip_scene_enabled_title",
+            "ui.settings.output.tooltip_scene_enabled_line_1",
+            "ui.settings.output.tooltip_scene_enabled_line_2",
         ))
         self.scene_change_detection_method.setToolTip(i18n.tooltip(
-            'Scene Change Detection Method',
-            '- mean: fastest, least accurate',
-            '- mean (segmented): fast, prone to overdetection',
-            '- pyscenedetect: slow, accuate (Recommended)'
+            "ui.settings.output.tooltip_scene_method_title",
+            "ui.settings.output.tooltip_scene_method_line_mean",
+            "ui.settings.output.tooltip_scene_method_line_mean_segmented",
+            "ui.settings.output.tooltip_scene_method_line_pyscenedetect",
         ))
         self.scene_change_detection_threshold.setToolTip(i18n.tooltip(
-            'Scene Change Detection Threshold',
-            '- Lower number: higher chance of detecting scene changes, with risk of overdetection.',
-            '- Higher number: lower chance of detecting scene changes, with risk of underdetection.',
-            '- Recommended: 2-3 for real life, 4 for animation.'
+            "ui.settings.output.tooltip_scene_threshold_title",
+            "ui.settings.output.tooltip_scene_threshold_line_lower",
+            "ui.settings.output.tooltip_scene_threshold_line_higher",
+            "ui.settings.output.tooltip_scene_threshold_line_recommended",
         ))
         self.auto_border_cropping.setToolTip(i18n.tooltip(
-            'Audo Border Cropping:',
-            '- Will automatically remove black bars if they are present throughout a video, can increase performance.'
+            "ui.settings.output.tooltip_border_cropping_title",
+            "ui.settings.output.tooltip_border_cropping_line_1",
         ))

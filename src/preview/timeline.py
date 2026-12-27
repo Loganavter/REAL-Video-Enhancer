@@ -50,13 +50,14 @@ TRACK_STEPS = 1000
 MARKER_WIDTH = 1
 MARKER_ALPHA = 0.5
 
-#: The scrubber's screen-reader transport map (a catalogue key, restated on every language switch).
+#: The scrubber's screen-reader transport map (restated on every language switch).
 SCRUBBER_DESCRIPTION = (
     "Scrubber. Space plays or pauses; Left/Right seek one second, Shift ten; "
     "comma and period step one frame; Home and End go to the ends. "
     "Enter enters edit mode and captures the position; arrows then seek; "
     "Enter commits and Esc reverts."
 )
+SCRUBBER_DESCRIPTION_KEY = "ui.preview.timeline.description_scrubber"
 
 #: How many recent scrub actions the widget keeps for the control surface (`state:preview_timeline` -> `scrub`).
 #: The preview's own telemetry is `preview-log.txt`; this is the same session's answer for THIS control, in memory, so a
@@ -330,7 +331,7 @@ class PreviewTimeline(Slider):
         # bubble: the strip sits in the transport row, where a bubble covers the picture on every pass of the pointer
         # (measured 2026-12-08). Enter remains the explicit value-edit gate (NAVIGATION.md §1.1); the transport keys
         # work directly while the scrubber holds focus, exactly like the focused timeline in the sibling app.
-        self.setAccessibleDescription(i18n.translate(SCRUBBER_DESCRIPTION))
+        self.setAccessibleDescription(i18n.translate(SCRUBBER_DESCRIPTION_KEY))
         self._state = PreviewState()
         #: Whether a structural `set_state` has run: `apply_clock` before it takes the full pass, never a partial one.
         self._has_state = False
@@ -378,7 +379,7 @@ class PreviewTimeline(Slider):
 
     def _retranslate_accessible(self, language: str | None = None) -> None:
         """Restate the scrubber's accessible description in the language in force."""
-        self.setAccessibleDescription(i18n.translate(SCRUBBER_DESCRIPTION))
+        self.setAccessibleDescription(i18n.translate(SCRUBBER_DESCRIPTION_KEY))
 
     # -- state -----------------------------------------------------------------------------------
 
