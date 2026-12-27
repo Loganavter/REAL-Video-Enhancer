@@ -68,7 +68,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("sli_ui_toolkit")
 
 from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QMouseEvent  # noqa: E402
+from PySide6.QtGui import QFontMetricsF, QMouseEvent  # noqa: E402
 
 from src.sidecar_paths import report_path_for_output  # noqa: E402
 from src.ui.render.RenderQueue import JobState  # noqa: E402
@@ -204,6 +204,61 @@ def _move(chart, x: float, y: float | None = None) -> None:
         Qt.KeyboardModifier.NoModifier,
     )
     chart.mouseMoveEvent(event)
+
+
+# --- (0) the top tick label has breathing room above the plot -------------------------------------------------
+
+
+@pytest.mark.parametrize("factor", [1.0, 1.25, 1.5])
+def test_the_top_tick_label_has_breathing_room_above_the_widget_top(factor):
+    """The top y tick is centered on the box's top, so TOP must clear half the real label height plus air.
+
+    With TOP=10 design px the label rect started ~1.8 px below the widget's top edge at scale 1.0 and its glyphs
+    nearly touched it; the top of the chart read cramped. The label rect's top, measured with the chart's own font,
+    must now sit at least `scaled_px(6)` below the widget top at every scale.
+    """
+    from sli_ui_toolkit.managers import UiScale, scaled_px
+
+    scale = UiScale.get_instance()
+    before = scale.factor()
+    scale.set_factor(factor)
+    try:
+        chart = _chart()
+        metrics = QFontMetricsF(chart._label_font())
+        label_top = chart.plot_box().top() - metrics.height() / 2.0
+        assert label_top >= scaled_px(6), (
+            f"at factor {factor} the top tick label rect starts {label_top:.2f} px below the widget top; "
+            f"it needs at least {scaled_px(6):.2f} px of breathing room"
+        )
+    finally:
+        scale.set_factor(before)
+
+
+def test_the_extra_top_room_does_not_shrink_the_plotted_box():
+    """TOP and HEIGHT grew together by 8 design px: the curve still gets its 92 design px of height."""
+    from sli_ui_toolkit.managers import UiScale, scaled_px
+
+    scale = UiScale.get_instance()
+    before = scale.factor()
+    scale.set_factor(1.0)
+    try:
+        assert (
+            properties_module.FPS_CHART_HEIGHT_PX
+            - properties_module.FPS_CHART_TOP_PX
+            - properties_module.FPS_CHART_BOTTOM_PX
+        ) == 92
+        chart = _chart()
+        assert chart.height() == scaled_px(properties_module.FPS_CHART_HEIGHT_PX)
+        assert chart.plot_box().top() == pytest.approx(scaled_px(properties_module.FPS_CHART_TOP_PX))
+        assert chart.plot_box().height() == pytest.approx(
+            scaled_px(
+                properties_module.FPS_CHART_HEIGHT_PX
+                - properties_module.FPS_CHART_TOP_PX
+                - properties_module.FPS_CHART_BOTTOM_PX
+            )
+        )
+    finally:
+        scale.set_factor(before)
 
 
 # --- (a) the axis top is robust, the spike stays readable through the cursor -----------------------------------
