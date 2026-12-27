@@ -24,23 +24,62 @@ from pathlib import Path
 
 DEFAULT_TIMEOUT_S = 15.0
 
-#: How long a SIGTERM gets before the stop path escalates to SIGKILL. A Qt window closes in well under a second; the
-#: grace exists for a render that is inside a long native call, not for a hung process.
+#: How long a SIGTERM gets before the stop path escalates to a forced kill. A Qt window closes in well under a second;
+#: the grace exists for a render that is inside a long native call, not for a hung process.
 STOP_GRACE_S = 10.0
+
+
+def _win_pid_alive(pid: int) -> bool:
+    """Windows process probe using `OpenProcess` + `GetExitCodeProcess` instead of signalling the pid.
+
+    On Windows `signal.CTRL_C_EVENT` is 0, so `os.kill(pid, 0)` is NOT a liveness probe: CPython routes a kill with
+    that signal to `GenerateConsoleCtrlEvent(CTRL_C_EVENT, pid)`, interrupting the target (and the caller's console
+    process group) instead of checking whether it exists. A process we cannot query because of access rights exists,
+    so ERROR_ACCESS_DENIED counts as alive.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    STILL_ACTIVE = 259
+    ERROR_ACCESS_DENIED = 5
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return ctypes.get_last_error() == ERROR_ACCESS_DENIED
+    try:
+        exit_code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+            return False
+        return exit_code.value == STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def _pid_alive(pid: int) -> bool:
     """Whether `pid` is a live process.
 
-    `os.kill(pid, 0)` also succeeds for a zombie - a process that exited but whose parent has not reaped it yet - and
-    that is exactly what a just-killed child looks like to the caller that killed it. Reading the state letter from
-    `/proc/<pid>/stat` keeps `running` honest there; hosts without /proc fall back to the signal probe.
+    On POSIX, `os.kill(pid, 0)` also succeeds for a zombie - a process that exited but whose parent has not reaped it
+    yet - and that is exactly what a just-killed child looks like to the caller that killed it. Reading the state
+    letter from `/proc/<pid>/stat` keeps `running` honest there; hosts without /proc fall back to the signal probe.
+    Windows must never use `os.kill(pid, 0)`: its `CTRL_C_EVENT` is 0, so CPython turns that probe into a console
+    interrupt aimed at the target; `_win_pid_alive` queries the process handle instead.
 
     0 and negative values are process GROUPS, not processes: `kill(0, 0)` probes this server's own group and answers
     "alive", and signalling 0 would hit every process the server was started with. A pid file holding 0 is garbage.
     """
     if pid <= 0:
         return False
+    if os.name == "nt":
+        return _win_pid_alive(pid)
     try:
         os.kill(pid, 0)
     except OSError:
@@ -223,7 +262,11 @@ class RveBackend:
         }
 
     def _terminate(self, pid: int, grace: float = STOP_GRACE_S) -> bool:
-        """SIGTERM `pid`, wait up to `grace`, then SIGKILL. True when the process is gone afterwards."""
+        """SIGTERM `pid`, wait up to `grace`, then force-kill it. True when the process is gone afterwards.
+
+        On Windows `os.kill(pid, SIGTERM)` calls `TerminateProcess`; `signal.SIGKILL` does not exist there, so the
+        escalation repeats SIGTERM instead.
+        """
         try:
             os.kill(pid, signal.SIGTERM)
         except ProcessLookupError:
@@ -236,7 +279,7 @@ class RveBackend:
                 return True
             time.sleep(0.05)
         try:
-            os.kill(pid, signal.SIGKILL)
+            os.kill(pid, signal.SIGTERM if os.name == "nt" else signal.SIGKILL)
         except OSError:
             return not _pid_alive(pid)
         for _ in range(40):
