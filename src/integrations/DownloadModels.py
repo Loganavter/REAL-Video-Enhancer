@@ -43,7 +43,7 @@ class DownloadModel:
             "https://github.com/TNTwise/real-video-enhancer-models/releases/download/models/"
             + self.downloadModelFile
         )
-        title = i18n.trf("Downloading: {name}", name=self.downloadModelFile)
+        title = i18n.trf("ui.downloads.models_downloading", name=self.downloadModelFile)
         DownloadProgressPopup(
             link=url, title=title, downloadLocation=self.downloadModelPath
         )

@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 
-from PySide6.QtCore import (QCoreApplication, QSize, Qt)
+from PySide6.QtCore import (QSize, Qt)
 from PySide6.QtGui import (QColor)
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem,
     QVBoxLayout, QWidget)
@@ -123,20 +123,20 @@ def summarize_runtime(
 def render_runtime_summary(summary: RuntimeSummary | None) -> str:
     """Render the read-only runtime block in the language currently in force."""
     if summary is None:
-        return i18n.tr("Detecting runtime...")
+        return i18n.tr("ui.downloads.runtime_detecting")
     vendors = [vendor.upper() for vendor in summary.gpu_vendors if vendor and vendor != "cpu"]
-    gpu_text = ", ".join(sorted(dict.fromkeys(vendors))) or i18n.tr("none detected")
+    gpu_text = ", ".join(sorted(dict.fromkeys(vendors))) or i18n.tr("ui.downloads.runtime_gpu_none_detected")
     if summary.compute_capability is not None:
         try:
             gpu_text += f" (cc {int(summary.compute_capability[0])}.{int(summary.compute_capability[1])})"
         except (TypeError, ValueError, IndexError):
             pass
-    lines = [i18n.trf("Detected GPU: {gpu}", gpu=gpu_text)]
+    lines = [i18n.trf("ui.downloads.runtime_detected_gpu", gpu=gpu_text)]
     if summary.channel_id:
-        lines.append(i18n.trf("Selected runtime: {channel}", channel=summary.channel_label))
+        lines.append(i18n.trf("ui.downloads.runtime_selected", channel=summary.channel_label))
     else:
-        lines.append(i18n.tr("Selected runtime: unavailable"))
-        lines.append(i18n.trf("Runtime selection refused: {reason}", reason=summary.reason))
+        lines.append(i18n.tr("ui.downloads.runtime_selected_unavailable"))
+        lines.append(i18n.trf("ui.downloads.runtime_selection_refused", reason=summary.reason))
     return "\n".join(lines)
 
 
@@ -594,31 +594,31 @@ class DownloadPagePage:
         # The custom-model import row is the upscale card's now (`src/ui/pages/general_settings.py`), so its three
         # strings moved with it and are no longer this page's to state.
         self.uninstallAppBtn.setText("")
-        self.label_67.setText(QCoreApplication.translate("MainWindow", u"Uninstall App", None))
-        self.label_4.setText(QCoreApplication.translate("MainWindow", u"Backends", None))
-        self.low_storage_label.setText(QCoreApplication.translate("MainWindow", u"Your PC does not have enough storage for PyTorch/TensorRT. Please free up at least 15gb.", None))
+        self.label_67.setText(i18n.tr("ui.downloads.label_uninstall_app"))
+        self.label_4.setText(i18n.tr("ui.downloads.label_backends"))
+        self.low_storage_label.setText(i18n.tr("ui.downloads.label_low_storage"))
         self._apply_runtime_summary()
         # same as label_64: an ImageLabel has no text channel, so the Designer's empty `setText` has no work
         self.downloadRecommendedBtn.setText("")
-        self.label_25.setText(QCoreApplication.translate("MainWindow", u"Install Recommended Dependencies", None))
+        self.label_25.setText(i18n.tr("ui.downloads.label_install_recommended"))
         self.downloadNCNNBtn.setText("")
         self.uninstallNCNNBtn.setText("")
-        self.label_10.setText(QCoreApplication.translate("MainWindow", u"NCNN Vulkan (All GPUs, slower inference, small download)", None))
+        self.label_10.setText(i18n.tr("ui.downloads.label_ncnn_vulkan"))
         self.downloadTorchBtn.setText("")
         self.uninstallTorchBtn.setText("")
-        self.label_6.setText(QCoreApplication.translate("MainWindow", u"PyTorch (NVIDIA/CUDA, AMD/ROCm (Linux Only), INTEL/xpu, MacOS/MPS)", None))
+        self.label_6.setText(i18n.tr("ui.downloads.label_pytorch"))
         self.downloadTensorRTBtn.setText("")
         self.uninstallTensorRTBtn.setText("")
-        self.label_8.setText(QCoreApplication.translate("MainWindow", u"TensorRT: NVIDIA RTX 20 series and up, fastest inference, largest download", None))
+        self.label_8.setText(i18n.tr("ui.downloads.label_tensorrt"))
         self.downloadDirectMLBtn.setText("")
         self.uninstallDirectMLBtn.setText("")
-        self.label_28.setText(QCoreApplication.translate("MainWindow", u"DirectML - NOT IMPLEMENTED YET (All DirectX12 capable GPUs, faster inference, small download, Windows only)", None))
+        self.label_28.setText(i18n.tr("ui.downloads.label_directml"))
         trt_tooltip = i18n.tooltip(
-            'TensorRT stacks',
-            '- standard TensorRT: full TensorRT engine with the fastest per-frame inference; best for long clips (largest download).',
-            '- TensorRT-RTX: fast engine builds with a smaller portable engine; usually a little slower per frame, best for short clips.',
-            '- macOS and non-x64 systems: TensorRT is unavailable.',
-            '- Windows x64: both stacks are offered conditionally; cp312 wheels are listed for both stacks, but Windows runtime execution is not yet verified.',
+            "ui.downloads.tooltip_tensorrt_stacks_title",
+            "ui.downloads.tooltip_tensorrt_stacks_standard",
+            "ui.downloads.tooltip_tensorrt_stacks_rtx",
+            "ui.downloads.tooltip_tensorrt_stacks_macos",
+            "ui.downloads.tooltip_tensorrt_stacks_windows",
         )
         self.label_8.setToolTip(trt_tooltip)
         self.downloadTensorRTBtn.setToolTip(trt_tooltip)

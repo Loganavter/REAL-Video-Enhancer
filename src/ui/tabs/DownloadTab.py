@@ -97,21 +97,21 @@ def _when_rejection(when, probe) -> str | None:
     platform = normalize_platform(probe.platform)
     if platform not in when.platforms:
         return i18n.trf(
-            "platform {platform} is not supported (supports {supports})",
+            "ui.downloads.reason_platform_unsupported",
             platform=platform or "<empty>",
             supports=list(when.platforms),
         )
     arch = normalize_arch(probe.arch)
     if arch not in when.arches:
         return i18n.trf(
-            "architecture {arch} is not supported (supports {supports})",
+            "ui.downloads.reason_architecture_unsupported",
             arch=arch or "<empty>",
             supports=list(when.arches),
         )
     python_mm = _python_major_minor(probe.python_version)
     if when.python != python_mm:
         return i18n.trf(
-            "Python {version} does not match required {required}",
+            "ui.downloads.reason_python_version_mismatch",
             version=python_mm or "<empty>",
             required=when.python,
         )
@@ -123,18 +123,18 @@ def _when_rejection(when, probe) -> str | None:
         if tuple(when.gpu_vendors) == ("cpu",):
             if gpu_vendors:
                 return i18n.trf(
-                    "requires a CPU-only host but GPU vendors are present: {vendors}",
+                    "ui.downloads.reason_cpu_only_host",
                     vendors=", ".join(sorted(gpu_vendors)),
                 )
         elif not (set(when.gpu_vendors) & probe_vendors):
             return i18n.trf(
-                "requires GPU vendor {vendors}",
+                "ui.downloads.reason_gpu_vendor",
                 vendors="/".join(when.gpu_vendors),
             )
     if when.min_driver is not None:
         if not probe.driver_version or not _dotted_ge(probe.driver_version, when.min_driver):
             return i18n.trf(
-                "driver {driver} is below minimum {minimum}",
+                "ui.downloads.reason_driver_below_minimum",
                 driver=probe.driver_version or "unknown",
                 minimum=when.min_driver,
             )
@@ -147,7 +147,7 @@ def _when_rejection(when, probe) -> str | None:
                 else "unknown"
             )
             return i18n.trf(
-                "compute capability {current} is below minimum {minimum}",
+                "ui.downloads.reason_compute_capability_below_minimum",
                 current=current,
                 minimum=f"{minimum[0]}.{minimum[1]}",
             )
@@ -171,21 +171,21 @@ def error_kind_text(error_kind: str) -> str:
     """User-facing structured reason for one RuntimeAction failure kind."""
     kind = str(error_kind or "").strip()
     if kind == "network":
-        return i18n.tr("Network error while downloading the runtime")
+        return i18n.tr("ui.downloads.error_network")
     if kind == "hash_mismatch":
-        return i18n.tr("Downloaded package failed hash verification")
+        return i18n.tr("ui.downloads.error_hash_mismatch")
     if kind == "unsupported_gpu":
-        return i18n.tr("This GPU or driver is not supported by the selected runtime")
+        return i18n.tr("ui.downloads.error_unsupported_gpu")
     if kind == "disk_space":
-        return i18n.tr("Not enough free disk space for the runtime")
+        return i18n.tr("ui.downloads.error_disk_space")
     if kind == "cancelled":
-        return i18n.tr("Runtime operation cancelled")
-    return i18n.tr("Runtime installation failed")
+        return i18n.tr("ui.downloads.error_cancelled")
+    return i18n.tr("ui.downloads.error_installation_failed")
 
 
 def runtime_failure_text(result: RuntimeAction, *, install: bool = True, detail_limit: int = 240) -> str:
     """Failure popup text: translated heading + structured reason + optional error detail."""
-    title = i18n.tr("Download Failed!") if install else i18n.tr("Uninstall Failed!")
+    title = i18n.tr("ui.downloads.failure_download") if install else i18n.tr("ui.downloads.failure_uninstall")
     kind_line = error_kind_text(result.error_kind)
     detail = str(result.message or "").strip()
     if detail and detail != kind_line:
@@ -199,27 +199,27 @@ def format_runtime_event(event: RuntimeEvent) -> str:
     """One structured stage line for the progress popup (no raw pip lines)."""
     stage = event.stage
     if stage == STAGE_PREPARING:
-        return i18n.tr("Preparing runtime")
+        return i18n.tr("ui.downloads.stage_preparing")
     if stage == STAGE_DOWNLOADING:
         if event.total_bytes > 0:
             percent = max(0, min(100, int(round(event.done_bytes * 100.0 / event.total_bytes))))
             return i18n.trf(
-                "Downloading runtime packages: {percent}% ({done} / {total})",
+                "ui.downloads.stage_downloading_progress",
                 percent=percent,
                 done=format_download_size(event.done_bytes),
                 total=format_download_size(event.total_bytes),
             )
-        return i18n.tr("Downloading runtime packages")
+        return i18n.tr("ui.downloads.stage_downloading")
     if stage == STAGE_INSTALLING:
-        return i18n.tr("Installing runtime packages")
+        return i18n.tr("ui.downloads.stage_installing")
     if stage == STAGE_VERIFYING:
-        return i18n.tr("Verifying runtime")
+        return i18n.tr("ui.downloads.stage_verifying")
     if stage == STAGE_DONE:
-        return i18n.tr("Runtime ready")
+        return i18n.tr("ui.downloads.stage_ready")
     if stage == STAGE_FAILED:
-        return i18n.tr("Runtime operation failed")
+        return i18n.tr("ui.downloads.stage_failed")
     if stage == STAGE_CANCELLED:
-        return i18n.tr("Runtime operation cancelled")
+        return i18n.tr("ui.downloads.error_cancelled")
     return str(event.message or "")
 
 
@@ -260,13 +260,13 @@ def tensorrt_stack_status_text(platform: str, arch: str, python: str, manifest=N
             disk_free_bytes=10**12,
         )
     if manifest is None:
-        return i18n.tr("TensorRT is unavailable: runtime manifest could not be loaded")
+        return i18n.tr("ui.downloads.trt_unavailable_manifest")
     available, reasons = available_stacks(manifest, probe)
     if not available:
-        reason = "; ".join(reasons) or i18n.tr("no compatible stack in the manifest")
-        return i18n.trf("TensorRT is unavailable on this system: {reason}", reason=reason)
-    parts = [i18n.trf("{stack}: available", stack=stack.label) for stack in available]
-    return i18n.trf("TensorRT stacks: {stacks}", stacks="; ".join(parts))
+        reason = "; ".join(reasons) or i18n.tr("ui.downloads.trt_no_compatible_stack")
+        return i18n.trf("ui.downloads.trt_unavailable_reason", reason=reason)
+    parts = [i18n.trf("ui.downloads.trt_stack_available", stack=stack.label) for stack in available]
+    return i18n.trf("ui.downloads.trt_stacks_status", stacks="; ".join(parts))
 
 
 class DownloadTab:
@@ -401,7 +401,7 @@ class DownloadTab:
                 channel_label="",
                 required_bytes=0,
                 installed=False,
-                reason=i18n.tr("runtime manifest could not be loaded"),
+                reason=i18n.tr("ui.downloads.manifest_could_not_be_loaded"),
             )
         override = (os.environ.get("RVE_RUNTIME_CHANNEL") or "").strip() or None
         backend = "pytorch"
@@ -436,7 +436,7 @@ class DownloadTab:
                 channel_label="",
                 required_bytes=0,
                 installed=False,
-                reason=i18n.tr("runtime manifest could not be loaded"),
+                reason=i18n.tr("ui.downloads.manifest_could_not_be_loaded"),
             )
         override = (os.environ.get("RVE_RUNTIME_CHANNEL") or "").strip() or None
         if override:
@@ -524,7 +524,7 @@ class DownloadTab:
     def uninstallApp(self):
         from src.ui.dialogs.toolkit_dialogs import confirm
 
-        if confirm(self.parent, i18n.tr("Are you sure you want to uninstall?")):
+        if confirm(self.parent, i18n.tr("ui.downloads.confirm_uninstall")):
             os.chdir(HOME_PATH)  # fix for windows, as you cant delete a directory in use.
             FileHandler().removeFolder(CWD)
             os._exit(0)
@@ -753,7 +753,7 @@ class DownloadTab:
         if result.ok:
             self._refresh_after_change()
             if not self.skip_info_popup:
-                RegularQTPopup(i18n.tr("Installation Complete" if install else "Uninstall Complete"))
+                RegularQTPopup(i18n.tr("ui.downloads.popup_installation_complete" if install else "ui.downloads.popup_uninstall_complete"))
             return True
         detail = str(result.message or "").strip()
         if detail:
@@ -767,7 +767,7 @@ class DownloadTab:
         return False
 
     def _no_manager_result(self, install: bool) -> bool:
-        result = RuntimeAction(False, "installation_error", i18n.tr("runtime manifest could not be loaded"))
+        result = RuntimeAction(False, "installation_error", i18n.tr("ui.downloads.manifest_could_not_be_loaded"))
         return self._handle_action_result(
             result, install=install, action_label="install" if install else "uninstall"
         )
@@ -826,7 +826,7 @@ class DownloadTab:
         """Install or uninstall one runtime component ("torch"/"ncnn"/"tensorrt")."""
         dep_key = str(dep or "").strip().lower()
         if dep_key == "directml":
-            RegularQTPopup(i18n.tr("DirectML is not available."))
+            RegularQTPopup(i18n.tr("ui.downloads.popup_directml_unavailable"))
             return False
         if dep_key in ("torch", "pytorch"):
             return self._download_channel_backend("pytorch", install)
@@ -834,7 +834,7 @@ class DownloadTab:
             return self._download_channel_backend("ncnn", install)
         if dep_key == "tensorrt":
             return self._download_tensorrt(install)
-        RegularQTPopup(i18n.trf("Unknown runtime component: {component}", component=dep_key))
+        RegularQTPopup(i18n.trf("ui.downloads.popup_unknown_component", component=dep_key))
         return False
 
     def _download_channel_backend(self, backend: str, install: bool) -> bool:
@@ -854,7 +854,7 @@ class DownloadTab:
                 return False
             channel_id = summary.channel_id
             result = self._run_install_operation(
-                "Installing runtime",
+                "ui.downloads.popup_installing_runtime",
                 lambda on_event: manager.install_channel(channel_id, on_event=on_event),
             )
             if result.ok:
@@ -873,9 +873,9 @@ class DownloadTab:
                     installed_ids.append(installed.id)
         if not installed_ids:
             message = (
-                i18n.tr("No NCNN runtime is installed.")
+                i18n.tr("ui.downloads.popup_no_ncnn_installed")
                 if backend == "ncnn"
-                else i18n.tr("No PyTorch runtime is installed.")
+                else i18n.tr("ui.downloads.popup_no_pytorch_installed")
             )
             result = RuntimeAction(False, "installation_error", message)
             return self._handle_action_result(result, install=False, action_label=backend)
@@ -898,7 +898,7 @@ class DownloadTab:
         if install:
             available, reasons = available_stacks(manifest, self._current_probe())
             if not available:
-                reason = "; ".join(reasons) or i18n.tr("no compatible stack in the manifest")
+                reason = "; ".join(reasons) or i18n.tr("ui.downloads.trt_no_compatible_stack")
                 result = RuntimeAction(False, "unsupported_gpu", reason)
                 return self._handle_action_result(result, install=True, action_label="tensorrt")
             if not NetworkCheckPopup("https://pypi.org/"):
@@ -913,7 +913,7 @@ class DownloadTab:
                     last = action
                 return last
 
-            result = self._run_install_operation("Installing TensorRT stack", operation)
+            result = self._run_install_operation("ui.downloads.popup_installing_tensorrt", operation)
             if result.ok:
                 required_channel = ""
                 for stack in available:
@@ -935,7 +935,7 @@ class DownloadTab:
             result = RuntimeAction(
                 False,
                 "installation_error",
-                i18n.tr("No TensorRT stack is installed."),
+                i18n.tr("ui.downloads.popup_no_tensorrt_installed"),
             )
             return self._handle_action_result(result, install=False, action_label="tensorrt")
         last = RuntimeAction(True, "", "")
