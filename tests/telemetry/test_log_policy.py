@@ -224,7 +224,10 @@ def test_platform_cache_root_defaults(monkeypatch, tmp_path, platform, localappd
     from src import app_paths
 
     home = tmp_path / "home"
+    # POSIX `expanduser("~")` reads HOME; Windows `ntpath.expanduser` reads USERPROFILE. Stage both so the
+    # simulated platform branches resolve to tmp_path/home on every host.
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setattr(app_paths.sys, "platform", platform)
     monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
     monkeypatch.delenv("RVE_CACHE_ROOT", raising=False)

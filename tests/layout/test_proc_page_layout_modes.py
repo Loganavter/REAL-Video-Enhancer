@@ -80,14 +80,42 @@ EXPECTED = {
 }
 
 
-def _policy(page, factor: float) -> tuple[str, int]:
-    """The layout policy's `(mode, column)` for this page's LIVE inputs - the same call the page makes."""
-    return layout_decision(
-        factor,
+def _policy_inputs(page, factor: float):
+    """The page's live inputs to `layout_decision`: viewport, preview floor, column floor."""
+    return (
         page.pageScroll.viewport().width(),
         max(PANE_FLOOR_PX, page.processInfoContainer.minimumSizeHint().width()),
         column_floor_for_factor(factor),
     )
+
+
+def _policy(page, factor: float) -> tuple[str, int]:
+    """The layout policy's `(mode, column)` for this page's LIVE inputs - the same call the page makes."""
+    return layout_decision(factor, *_policy_inputs(page, factor))
+
+
+#: The pinned 1.0 strip and the 15-cell mode sweep were measured with the bundled face on Linux (FreeType). Qt's
+#: Windows font engine can round text advances by a few px; a strip pin allows that metric rounding, and only a
+#: cell whose policy decision flips inside this pane-floor band may legitimately take the other mode. The face
+#: itself is still asserted (`_assert_bundled_default_face`) and the pure policy is pinned in `test_layout_policy.py`.
+STRIP_METRIC_TOLERANCE_PX = 8
+METRIC_BOUNDARY_PX = 8
+
+
+def _assert_bundled_default_face():
+    from sli_ui_toolkit.managers import UiFont
+    from src.ui.text import bundled_fonts
+
+    assert UiFont.get_instance().family() == bundled_fonts.FAMILY, (
+        "the page is not using the bundled default face; the geometry pins are only meaningful with it")
+
+
+def _mode_can_flip_with_metric_noise(page, factor: float) -> bool:
+    """Whether a small platform-font shift of the preview's floor moves the policy across the side/stack boundary."""
+    viewport, pane_floor, column_floor = _policy_inputs(page, factor)
+    low = layout_decision(factor, viewport, max(1, pane_floor - METRIC_BOUNDARY_PX), column_floor)[0]
+    high = layout_decision(factor, viewport, pane_floor + METRIC_BOUNDARY_PX, column_floor)[0]
+    return low != high
 
 
 @pytest.fixture()
@@ -123,6 +151,7 @@ def _shell(qapp, factor: float, width: int, height: int = WINDOW_HEIGHT):
     window = QMainWindow()
     shell = MainWindowShell()
     shell.build(window)
+    _assert_bundled_default_face()
     window.resize(width, height)
     window.show()
     _settle(qapp)
@@ -284,10 +313,15 @@ def test_every_measured_cell_has_no_page_scroll_and_both_panes_usable(qapp, proc
         area = page.pageScroll
         viewport = _viewport(page).width()
 
-        assert page.layout_mode == expected_mode, (
-            f"at factor {factor} in a {window} px window (viewport {viewport}) the page is {page.layout_mode!r}, "
-            f"not {expected_mode!r}")
-        if expected_mode == STACK:
+        live_mode, _live_column = _policy(page, factor)
+        assert page.layout_mode == live_mode, (
+            f"at factor {factor} in a {window} px window (viewport {viewport}) the page is "
+            f"{page.layout_mode!r}, its policy says {live_mode!r}")
+        if page.layout_mode != expected_mode:
+            assert _mode_can_flip_with_metric_noise(page, factor), (
+                f"at factor {factor} in a {window} px window (viewport {viewport}) the page is "
+                f"{page.layout_mode!r}, not {expected_mode!r}")
+        if page.layout_mode == STACK:
             expected_column = viewport - scaled_px(BODY_INSET_PX)
             assert page.policy_column == expected_column
             assert page.processContainer.width() == expected_column, (
@@ -296,8 +330,7 @@ def test_every_measured_cell_has_no_page_scroll_and_both_panes_usable(qapp, proc
                 "a stacked preview takes the same width as the column")
         else:
             mode, expected_column = _policy(page, factor)
-            assert mode == SIDE, (
-                f"the policy answers {mode!r} for this {viewport} px viewport; the sweep table says side")
+            assert mode == SIDE, f"the policy answers {mode!r} for this {viewport} px viewport"
             assert page.policy_column == expected_column
             # One pixel of slack: a QSplitter distributes integer extents between the two panes and can hand one of
             # them the remainder (measured 2026-12-04: 567 where the policy states 568). More than that is a real
@@ -351,7 +384,9 @@ def test_one_point_zero_is_unchanged_at_the_design_window(qapp, process_state):
         assert area.horizontalScrollBar().maximum() == 0
         assert area.verticalScrollBar().maximum() == 0, (
             "at 1.0 in a 900 px window the page body fits; a vertical range here would move the page")
-        assert page._tab_strip.strip_fit().needed == 393
+        strip_needed = page._tab_strip.strip_fit().needed
+        assert abs(strip_needed - 393) <= STRIP_METRIC_TOLERANCE_PX, (
+            f"the 1.0 strip needs {strip_needed} px, not the measured 393 px (±{STRIP_METRIC_TOLERANCE_PX})")
         assert page._tab_strip.strip_fit().fits
         assert page.processSettingsContainer.count() == 4
     finally:
@@ -402,10 +437,14 @@ def test_a_window_drag_reapplies_the_policy_without_a_factor_change(qapp, proces
 
         win.resize(1366, WINDOW_HEIGHT)
         _settle(qapp)
-        assert page.layout_mode == STACK, (
-            "at 1366 the preview's 492 px floor leaves the column 646 px, 4 px under its 650 px content floor")
         mode, expected = _policy(page, 2.0)
-        assert mode == STACK
+        assert page.layout_mode == mode, (
+            f"the page is {page.layout_mode!r} after the drag while its policy says {mode!r}")
+        if page.layout_mode != STACK:
+            # 1366 is only 4 px on the stack side of the boundary with the Linux floor; allow that cell to flip
+            # under small platform-font metric rounding.
+            assert _mode_can_flip_with_metric_noise(page, 2.0), (
+                "at 1366 the preview's 492 px floor leaves the column 646 px, 4 px under its 650 px content floor")
         assert page.policy_column == expected
         assert page.pageScroll.horizontalScrollBar().maximum() == 0
 

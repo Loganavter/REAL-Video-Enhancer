@@ -59,6 +59,19 @@ STRIP_ENGLISH = {1.0: 393, 1.5: 591, 2.0: 788}
 #: host's own row has to carry.
 STRIP_RUSSIAN_1_5 = 688
 
+#: The strip pins were measured with the bundled face on Linux (FreeType). Qt's Windows font engine can round text
+#: advances by a few design px; the face itself is asserted (`_assert_bundled_default_face`) so the tolerance only
+#: absorbs platform metric rounding, not a fallback face or a label change.
+STRIP_METRIC_TOLERANCE_PX = 8
+
+
+def _assert_bundled_default_face():
+    from sli_ui_toolkit.managers import UiFont
+    from src.ui.text import bundled_fonts
+
+    assert UiFont.get_instance().family() == bundled_fonts.FAMILY, (
+        "the page is not using the bundled default face; the strip pins are only meaningful with it")
+
 #: The size every layout gate measures the shell at; the body fits its content here at 1.0, so 1.0 geometry is
 #: unchanged by the scroll area.
 FIT_SIZE = (1163, 900)
@@ -109,6 +122,7 @@ def _shell(qapp, factor: float, *, language: str = "en", size=DEFAULT_SIZE):
     window = QMainWindow()
     shell = MainWindowShell()
     shell.build(window)
+    _assert_bundled_default_face()
     window.resize(*size)
     window.show()
     for _ in range(10):
@@ -299,11 +313,13 @@ def test_the_english_strip_fits_the_column_it_scales_with(qapp, process_state):
             page = shell.procPage_page
             bar = page.processSettingsContainer.tabBar()
             fit = page._tab_strip.strip_fit()
-            assert bar.required_width() == expected_need, (
-                f"the English strip needs {bar.required_width()} px at factor {factor}; re-measure the labels before "
-                "editing this pin")
-            assert fit.needed == expected_need
-            assert fit.fits, f"{expected_need} px of labels in a {page.processContainer.width()} px column"
+            tolerance = round(STRIP_METRIC_TOLERANCE_PX * factor)
+            assert abs(bar.required_width() - expected_need) <= tolerance, (
+                f"the English strip needs {bar.required_width()} px at factor {factor}, not the measured "
+                f"{expected_need} px (±{tolerance}); re-measure the labels before editing this pin")
+            assert fit.needed == bar.required_width()
+            assert abs(fit.needed - expected_need) <= tolerance
+            assert fit.fits, f"{fit.needed} px of labels in a {page.processContainer.width()} px column"
             assert fit.available == page.processContainer.width()
         finally:
             window.close()
@@ -320,7 +336,10 @@ def test_the_russian_strip_overflows_and_the_host_carries_the_last_tab(qapp, pro
         bar = host.tabBar()
         column = page.processContainer.width()
 
-        assert bar.required_width() == STRIP_RUSSIAN_1_5
+        tolerance = round(STRIP_METRIC_TOLERANCE_PX * 1.5)
+        assert abs(bar.required_width() - STRIP_RUSSIAN_1_5) <= tolerance, (
+            f"the Russian strip needs {bar.required_width()} px at 1.5, not the measured "
+            f"{STRIP_RUSSIAN_1_5} px (±{tolerance})")
         assert bar.required_width() > column, "this pin needs a strip that does not fit its column"
         assert not page._tab_strip.strip_fit().fits
 

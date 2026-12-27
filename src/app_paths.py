@@ -53,7 +53,7 @@ def _platform_cache_root() -> str:
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser(
             os.path.join("~", "AppData", "Local"))
     else:
-        base = os.path.expanduser("~/.cache")
+        base = os.path.expanduser(os.path.join("~", ".cache"))
     return os.path.join(base, APP_DIRNAME)
 
 

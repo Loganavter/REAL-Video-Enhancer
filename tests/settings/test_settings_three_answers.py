@@ -83,8 +83,9 @@ def test_a_file_that_is_not_utf8_keeps_the_defaults_and_is_not_rewritten(tmp_pat
 
 
 def test_a_path_that_is_a_directory_is_readable_as_a_failure_not_a_crash(tmp_path, monkeypatch):
-    """`open()` on a directory raises `IsADirectoryError`, which is not the class the old handler caught: the launch
-    died in `Settings.__init__`. It is a read failure like any other now - and nothing is written over the directory.
+    """Opening a directory as a file is an `OSError`: `IsADirectoryError` on POSIX, `PermissionError` on Windows.
+    Neither was the class the old handler caught: the launch died in `Settings.__init__`. It is a read failure like
+    any other now - and nothing is written over the directory.
     """
     target = tmp_path / "settings.txt"
     target.mkdir()
@@ -95,14 +96,17 @@ def test_a_path_that_is_a_directory_is_readable_as_a_failure_not_a_crash(tmp_pat
 
     settings = Settings(settings_file=str(target), default_output_folder="/fixed/Videos")
 
+    expected_error = "PermissionError" if os.name == "nt" else "IsADirectoryError"
     assert target.is_dir() and kept.read_text(encoding="utf-8") == "user data"
     assert not (tmp_path / "settings.txt.tmp").exists(), "the defaults were written next to an unreadable target"
     assert settings.settings == settings.defaultSettings
-    assert settings.readError == "IsADirectoryError"
-    assert any("IsADirectoryError" in line and str(target) in line for line in logged), logged
+    assert settings.readError == expected_error
+    assert any(expected_error in line and str(target) in line for line in logged), logged
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file; the failure cannot be staged")
+@pytest.mark.skipif(
+    os.name == "nt" or (getattr(os, "geteuid", lambda: 1)() == 0),
+    reason="POSIX mode bits: root reads a mode-0 file and Windows cannot stage a permission-deny read")
 def test_a_file_the_process_cannot_read_keeps_the_defaults(tmp_path, monkeypatch):
     path = tmp_path / "settings.txt"
     path.write_text("precision,float32\n", encoding="utf-8")
