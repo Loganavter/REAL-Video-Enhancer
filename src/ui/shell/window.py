@@ -1043,11 +1043,10 @@ class MainWindowShell:
         # The product name, not the Qt context: the field used to read "MainWindow" in the title bar of BOTH languages
         # (the source string doubled as the context). A product name is not translated, so no catalogue key is added.
         self._window.setWindowTitle("REAL Video Enhancer")
-        # (measured 2026-12-04) ("нужно добавить этим 4м кнопкам тултипы"): each rail button names its page on hover. The
-        # strings go through the catalogue like every tab title; the four words are not in `TRANSLATIONS` yet, so a
-        # Russian UI shows the English word until the catalogue carries them (falling back to the source is the
-        # table's stated rule - a second translation table here would be the drift this seam exists to prevent).
-        self.homeBtn.setToolTip(i18n.translate("Home", language))
-        self.processBtn.setToolTip(i18n.translate("Process", language))
-        self.settingsBtn.setToolTip(i18n.translate("Settings", language))
-        self.downloadBtn.setToolTip(i18n.translate("Download", language))
+        # (measured 2026-12-04) ("нужно добавить этим 4м кнопкам тултипы"): each rail button names its page on hover.
+        # The four words resolve from the shell pack like every tab title; `_current_language` is already selected
+        # before the toolkit fans `retranslate(lang)` out, so `i18n.tr` answers in `language`.
+        self.homeBtn.setToolTip(i18n.tr("ui.shell.rail.home"))
+        self.processBtn.setToolTip(i18n.tr("ui.shell.rail.process"))
+        self.settingsBtn.setToolTip(i18n.tr("ui.shell.rail.settings"))
+        self.downloadBtn.setToolTip(i18n.tr("ui.shell.rail.download"))

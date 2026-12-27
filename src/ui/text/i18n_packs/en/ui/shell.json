@@ -1,0 +1,160 @@
+{
+  "ui": {
+    "shell": {
+      "rail": {
+        "home": "Home",
+        "process": "Process",
+        "settings": "Settings",
+        "download": "Download"
+      },
+      "settings_page": {
+        "tab_rve": "RVE Settings",
+        "tab_output": "Output Settings",
+        "tab_render": "Render Settings",
+        "tab_advanced": "Advanced",
+        "button_apply": "Apply",
+        "button_reset": "Reset Settings"
+      },
+      "process_page": {
+        "label_start_time": "Start Time (seconds)",
+        "label_end_time": "End Time (seconds)",
+        "button_render_preview": "Render Preview",
+        "tab_general": "General",
+        "tab_encoder_options": "Encoder Options",
+        "tab_render_queue": "Render Queue",
+        "tooltip_preview_title": "Render Preview:",
+        "tooltip_preview_line_1": "- Renders a small portion of the video to show the results (most useful for upscaling)",
+        "tooltip_band_expand": "Expand the preview band",
+        "tooltip_band_collapse": "Collapse the preview band"
+      },
+      "depth_warning": {
+        "body": "Warning: the selected bit depth ({chosen} bit) is below the source video's ({depth} bit). This can shift colours in the output. In most cases we recommend using the source bit depth. If you know what you are doing, you can turn this warning off in the Settings.",
+        "recommended": "This is the recommended setting"
+      }
+    },
+    "logs": {
+      "tab_logs": "Logs"
+    },
+    "home": {
+      "accessible_description": "Read-only document. Home/End jump to the start/end; PageUp/PageDown scroll; Up/Down leave the pane; Tab moves focus on.",
+      "release_notes_fallback": "_No release notes bundled._",
+      "label_support_me": "Support Me!",
+      "status_tip_support_me": "\"Support Me!\"",
+      "label_github_page": "GitHub Page"
+    },
+    "startup": {
+      "system_heading": "System Information:",
+      "software_heading": "Software Information:",
+      "line_os": "  OS: {os_info}",
+      "line_cpu": "  CPU: {cpu_info}",
+      "line_gpu_none": "  GPU: Not detected",
+      "line_gpu": "  GPU: {gpu}",
+      "line_gpu_indexed": "  GPU {index}: {name}",
+      "line_ram": "  RAM: {ram_info}",
+      "line_app_version": "  REAL Video Enhancer: {app_version}",
+      "line_python": "  Python: {python_version}",
+      "line_local_backend": "  Local backend: {value}",
+      "line_working_directory": "  Working directory: {working_directory}",
+      "line_rve_backend": "  RVE Backend: {version}",
+      "line_tensorrt": "  TensorRT: {tensorrt}",
+      "line_torch_tensorrt": "  Torch-TensorRT: {torch_tensorrt}",
+      "line_tensorrt_flavors": "  TensorRT flavors: {flavors}",
+      "line_pytorch": "  PyTorch: {pytorch}",
+      "line_ncnn": "  NCNN: {ncnn}",
+      "line_fp16_support": "  FP16 support: {value}",
+      "line_backends": "  Backends: {backends}",
+      "yes": "Yes",
+      "no": "No"
+    },
+    "dialogs": {
+      "buttons": {
+        "yes": "Yes",
+        "no": "No",
+        "cancel": "Cancel",
+        "ok": "OK"
+      },
+      "download_progress": {
+        "title": "Downloading",
+        "progress": "{title} — {percent}%"
+      },
+      "setup_download": {
+        "title": "Setting up REAL Video Enhancer",
+        "preparing": "Preparing downloads...",
+        "step": "Step {i}/{n} — {title}",
+        "finishing": "(finishing)",
+        "failed": "Download failed: {message}",
+        "step_error": "{title}: {error}"
+      },
+      "backend_popup": {
+        "title": "Setting Up Backend",
+        "return_code": "Process finished with return code {code}"
+      },
+      "command_output": {
+        "title": "Running Command",
+        "download_mb": "Downloading {done} / {total} MB ({percent}%)",
+        "download_percent": "Downloading {percent}%",
+        "installing": "Installing packages..."
+      },
+      "text_output": {
+        "title": "Information"
+      }
+    },
+    "background": {
+      "network": {
+        "no_connection": "No Network Connection",
+        "required": "Network is required for this action!\nPlease connect to a network."
+      },
+      "backend": {
+        "error_detected": "ERROR DETECTED IN BACKEND SETUP!\n{output}",
+        "fatal_error": "FATAL ERROR"
+      },
+      "main_window": {
+        "simple_install_question": "Do you want to use simple installation?\n(Recommended for most users)",
+        "backend_required_tooltip": "Please install at least one backend to enable processing.",
+        "welcome_no_backend": "Welcome to REAL Video Enhancer!\nPlease install at least one backend to get started.",
+        "end_time_error": "End time must be greater than start time!",
+        "video_not_loaded": "Video is not loaded!",
+        "select_model": "Please select at least one model!",
+        "unable_download_model": "Unable to download model, please check your network and try again.",
+        "unable_download_scene_model": "Unable to download scene detection model, please check your network and try again.",
+        "unable_add_queue": "Unable to add to render queue.\nModel can't be downloaded.\nPlease check your network and try again.",
+        "still_adding_folder": "Still adding the folder...",
+        "still_reading_file": "Still reading the file...",
+        "still_reading_folder": "Still reading the folder - adding every file when it finishes.",
+        "no_videos_loaded": "No videos loaded - pick the folder again.",
+        "output_file_in_queue": "Output file already in queue!",
+        "added_to_queue": "{name} Added to queue!",
+        "adding_videos": "Adding videos: {current} / {total}",
+        "render_queue_empty": "Render queue is empty!",
+        "nothing_to_render": "Nothing to render: every job is finished, cancelled or failed.",
+        "cannot_start": "Cannot start: {why}",
+        "select_video_file": "Please select a video file!",
+        "no_valid_videos": "No valid videos found in the selected folder!",
+        "multi_file": "Multi File",
+        "not_valid_input": "Not a valid input!",
+        "reading_videos": "Reading videos: {current} / {total}",
+        "no_videos_read": "No videos could be read - {count} refused: {names}",
+        "loaded_of_videos": "Loaded {loaded} of {total} videos - {count} could not be read: {names}",
+        "loaded_videos": "Loaded {loaded} videos",
+        "could_not_read_folder": "Could not read the folder: {message}",
+        "filter_video_files": "Video files (*.mp4 *.mov *.webm *.mkv);;All Files (*)",
+        "select_file": "Select File",
+        "select_input_directory": "Select Input Directory",
+        "filter_pytorch_model": "PyTorch Model (*.pth *.safetensors)",
+        "select_pytorch_model": "Select PyTorch Model",
+        "select_model_file": "Please select a model file!",
+        "model_imported": "Model imported successfully!\nPlease restart the app for the changes to take effect.",
+        "model_import_failed": "Failed to import model!\nPlease try again.",
+        "filter_ncnn_bin": "NCNN Bin (*.bin)",
+        "select_ncnn_bin": "Select NCNN Bin",
+        "select_bin_file": "Please select a bin file!",
+        "select_ncnn_param": "Select NCNN Param",
+        "select_param_file": "Please select a param file!",
+        "select_output_directory": "Select Output Directory",
+        "confirm_exit": "Are you sure you want to exit?",
+        "instance_running_text": "Another instance of REAL Video Enhancer is already running.\n\nUse --allow-multiple (or --unlock) to start another copy.",
+        "instance_running_heading": "Instance Running"
+      }
+    }
+  }
+}

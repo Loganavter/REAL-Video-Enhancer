@@ -63,8 +63,8 @@ class BackendHandler:
                 # Preserve the existing fatal-error contract: one popup for the first failing probe in plan
                 # order, then exit. The manifest probe loop reports failure the same way the legacy probe did.
                 TextOutputPopup(
-                    i18n.trf("ERROR DETECTED IN BACKEND SETUP!\n{output}", output=output),
-                    title=i18n.translate("FATAL ERROR"),
+                    i18n.trf("ui.background.backend.error_detected", output=output),
+                    title=i18n.tr("ui.background.backend.fatal_error"),
                 )
                 exit(1)
             raw_outputs.append(output)

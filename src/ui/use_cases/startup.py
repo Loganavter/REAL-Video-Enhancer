@@ -169,6 +169,34 @@ _REPORT_BACKENDS_TEMPLATE = "  Backends: {backends}"
 _REPORT_YES = "Yes"
 _REPORT_NO = "No"
 
+#: Semantic pack keys for each report line, keyed by the English source constant. `format_system_report` keeps its
+#: no-Qt English identity default; the UI translation seam (`MainWindow._home_report_text`) maps each source key
+#: through this table before calling `i18n.tr` / `i18n.trf`.
+REPORT_PACK_KEYS: dict[str, str] = {
+    _REPORT_SYSTEM_HEADING: "ui.startup.system_heading",
+    _REPORT_SOFTWARE_HEADING: "ui.startup.software_heading",
+    _REPORT_OS_TEMPLATE: "ui.startup.line_os",
+    _REPORT_CPU_TEMPLATE: "ui.startup.line_cpu",
+    _REPORT_GPU_NONE: "ui.startup.line_gpu_none",
+    _REPORT_GPU_TEMPLATE: "ui.startup.line_gpu",
+    _REPORT_GPU_INDEXED_TEMPLATE: "ui.startup.line_gpu_indexed",
+    _REPORT_RAM_TEMPLATE: "ui.startup.line_ram",
+    _REPORT_APP_VERSION_TEMPLATE: "ui.startup.line_app_version",
+    _REPORT_PYTHON_TEMPLATE: "ui.startup.line_python",
+    _REPORT_LOCAL_BACKEND_TEMPLATE: "ui.startup.line_local_backend",
+    _REPORT_WORKING_DIR_TEMPLATE: "ui.startup.line_working_directory",
+    _REPORT_RVE_BACKEND_TEMPLATE: "ui.startup.line_rve_backend",
+    _REPORT_TENSORRT_TEMPLATE: "ui.startup.line_tensorrt",
+    _REPORT_TORCH_TENSORRT_TEMPLATE: "ui.startup.line_torch_tensorrt",
+    _REPORT_TENSORRT_FLAVORS_TEMPLATE: "ui.startup.line_tensorrt_flavors",
+    _REPORT_PYTORCH_TEMPLATE: "ui.startup.line_pytorch",
+    _REPORT_NCNN_TEMPLATE: "ui.startup.line_ncnn",
+    _REPORT_FP16_SUPPORT_TEMPLATE: "ui.startup.line_fp16_support",
+    _REPORT_BACKENDS_TEMPLATE: "ui.startup.line_backends",
+    _REPORT_YES: "ui.startup.yes",
+    _REPORT_NO: "ui.startup.no",
+}
+
 
 def _format_yes_no(value, tr: Callable[[str], str] | None = None) -> str:
     tr = tr or (lambda text: text)

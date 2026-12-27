@@ -9,7 +9,7 @@ counts that gate records.
 
 from __future__ import annotations
 
-from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QSize, Qt)
+from PySide6.QtCore import (QEvent, QObject, QSize, Qt)
 from PySide6.QtGui import (QPixmap)
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem,
     QWidget)
@@ -68,13 +68,7 @@ class ReadOnlyScrollKeys(QObject):
 
     def _apply_language_description(self, language: str | None = None) -> None:
         """Restate the accessible description in the current language (called by the toolkit language pass)."""
-        self.pane.setAccessibleDescription(
-            i18n.translate(
-                "Read-only document. Home/End jump to the start/end; PageUp/PageDown scroll; "
-                "Up/Down leave the pane; Tab moves focus on.",
-                language,
-            )
-        )
+        self.pane.setAccessibleDescription(i18n.tr("ui.home.accessible_description"))
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt spelling
         if watched is not self.pane or event.type() != QEvent.Type.KeyPress:
@@ -278,11 +272,11 @@ class HomePagePage:
             self.systemInfoText.setText(text)
 
     def retranslate(self, language: str | None = None) -> None:
-        self.label_13.setText(QCoreApplication.translate("MainWindow", u"Support Me!", None))
-        self.kofiBtn.setToolTip(QCoreApplication.translate("MainWindow", u"Support Me!", None))
-        self.kofiBtn.setStatusTip(QCoreApplication.translate("MainWindow", u"\"Support Me!\"", None))
+        self.label_13.setText(i18n.tr("ui.home.label_support_me"))
+        self.kofiBtn.setToolTip(i18n.tr("ui.home.label_support_me"))
+        self.kofiBtn.setStatusTip(i18n.tr("ui.home.status_tip_support_me"))
         self.kofiBtn.setText("")
-        self.label_16.setText(QCoreApplication.translate("MainWindow", u"GitHub Page", None))
+        self.label_16.setText(i18n.tr("ui.home.label_github_page"))
         self.githubBtn.setText("")
         # `setText("")` is gone with the stock label: an ImageLabel has no text channel ("no text" is its default)
         # The product name, not a label to translate.

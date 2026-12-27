@@ -155,7 +155,7 @@ class UpdateGUIThread(QThread):
 # already uses (`from .ui.QTcustom import ...`) and the helpers below that never belonged to a popup.
 def NetworkCheckPopup(hostname="https://raw.githubusercontent.com") -> bool:
     if not networkCheck(hostname=hostname):
-        RegularQTPopup(i18n.translate("No Network Connection"))
+        RegularQTPopup(i18n.tr("ui.background.network.no_connection"))
         return False
     # return true if network connection
     return True
@@ -164,7 +164,7 @@ def needs_network_else_exit():
     # Ask fresh: `constants.has_network()` caches its first answer forever, so a single failed probe at launch
     # (or a network that comes up later) would make every download action exit with "Network is required".
     if not networkCheck():
-        RegularQTPopup(i18n.translate("Network is required for this action!\nPlease connect to a network."))
+        RegularQTPopup(i18n.tr("ui.background.network.required"))
         os._exit(1)
 
 

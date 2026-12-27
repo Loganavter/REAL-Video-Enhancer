@@ -9,7 +9,7 @@ counts that gate records.
 
 from __future__ import annotations
 
-from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QSize, Qt)
+from PySide6.QtCore import (QEvent, QObject, QSize, Qt)
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout,
     QWidget)
@@ -242,11 +242,11 @@ class SettingsPagePage:
         ] + [self.widget_4]
 
     def retranslate(self, language: str | None = None) -> None:
-        self.tabWidget.setTabText(self.tabWidget.indexOf(self.rveSettings), QCoreApplication.translate("MainWindow", u"RVE Settings", None))
-        self.tabWidget.setTabText(self.tabWidget.indexOf(self.outputSettings), QCoreApplication.translate("MainWindow", u"Output Settings", None))
-        self.tabWidget.setTabText(self.tabWidget.indexOf(self.renderSettings), QCoreApplication.translate("MainWindow", u"Render Settings", None))
-        self.tabWidget.setTabText(self.tabWidget.indexOf(self.advancedSettings), QCoreApplication.translate("MainWindow", u"Advanced", None))
+        self.tabWidget.setTabText(self.tabWidget.indexOf(self.rveSettings), i18n.tr("ui.shell.settings_page.tab_rve"))
+        self.tabWidget.setTabText(self.tabWidget.indexOf(self.outputSettings), i18n.tr("ui.shell.settings_page.tab_output"))
+        self.tabWidget.setTabText(self.tabWidget.indexOf(self.renderSettings), i18n.tr("ui.shell.settings_page.tab_render"))
+        self.tabWidget.setTabText(self.tabWidget.indexOf(self.advancedSettings), i18n.tr("ui.shell.settings_page.tab_advanced"))
         # The strip measures the real labels, not the placeholders it was built with.
         self._tab_strip.refresh()
-        self.applySettingsBtn.setText(QCoreApplication.translate("MainWindow", u"Apply", None))
-        self.resetSettingsBtn.setText(QCoreApplication.translate("MainWindow", u"Reset Settings", None))
+        self.applySettingsBtn.setText(i18n.tr("ui.shell.settings_page.button_apply"))
+        self.resetSettingsBtn.setText(i18n.tr("ui.shell.settings_page.button_reset"))

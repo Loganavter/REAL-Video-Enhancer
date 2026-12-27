@@ -1,0 +1,160 @@
+{
+  "ui": {
+    "shell": {
+      "rail": {
+        "home": "Главная",
+        "process": "Процесс",
+        "settings": "Настройки",
+        "download": "Загрузки"
+      },
+      "settings_page": {
+        "tab_rve": "Настройки RVE",
+        "tab_output": "Настройки вывода",
+        "tab_render": "Настройки рендера",
+        "tab_advanced": "Дополнительно",
+        "button_apply": "Применить",
+        "button_reset": "Сбросить настройки"
+      },
+      "process_page": {
+        "label_start_time": "Начало (секунды)",
+        "label_end_time": "Конец (секунды)",
+        "button_render_preview": "Предпросмотр рендера",
+        "tab_general": "Общие",
+        "tab_encoder_options": "Параметры кодирования",
+        "tab_render_queue": "Очередь рендера",
+        "tooltip_preview_title": "Предпросмотр рендера:",
+        "tooltip_preview_line_1": "- Рендерит небольшой фрагмент видео, чтобы показать результат (полезнее всего для увеличения)",
+        "tooltip_band_expand": "Развернуть полосу превью",
+        "tooltip_band_collapse": "Свернуть полосу превью"
+      },
+      "depth_warning": {
+        "body": "Внимание: выбранная битность ({chosen} бит) ниже исходной у видео ({depth} бит). Это может создать отклонения на выходе. В большинстве случаев советуем использовать исходную битность. Если вы знаете, что делаете, можете отключить это предупреждение в настройках.",
+        "recommended": "Это рекомендованный параметр"
+      }
+    },
+    "logs": {
+      "tab_logs": "Журнал"
+    },
+    "home": {
+      "accessible_description": "Документ только для чтения. Home/End переходят к началу/концу; PageUp/PageDown прокручивают; Up/Down покидают панель; Tab переводит фокус дальше.",
+      "release_notes_fallback": "_Нет встроенных примечаний к выпуску._",
+      "label_support_me": "Поддержите меня!",
+      "status_tip_support_me": "«Поддержите меня!»",
+      "label_github_page": "Страница GitHub"
+    },
+    "startup": {
+      "system_heading": "Системная информация:",
+      "software_heading": "Программная информация:",
+      "line_os": "  ОС: {os_info}",
+      "line_cpu": "  ЦП: {cpu_info}",
+      "line_gpu_none": "  GPU: не обнаружен",
+      "line_gpu": "  GPU (видеокарта): {gpu}",
+      "line_gpu_indexed": "  Видеокарта {index}: {name}",
+      "line_ram": "  ОЗУ: {ram_info}",
+      "line_app_version": "  REAL Video Enhancer, версия: {app_version}",
+      "line_python": "  Версия Python: {python_version}",
+      "line_local_backend": "  Локальный бэкенд: {value}",
+      "line_working_directory": "  Рабочая папка: {working_directory}",
+      "line_rve_backend": "  Бэкенд RVE: {version}",
+      "line_tensorrt": "  Версия TensorRT: {tensorrt}",
+      "line_torch_tensorrt": "  Torch-TensorRT версия: {torch_tensorrt}",
+      "line_tensorrt_flavors": "  Варианты TensorRT: {flavors}",
+      "line_pytorch": "  PyTorch версия: {pytorch}",
+      "line_ncnn": "  NCNN версия: {ncnn}",
+      "line_fp16_support": "  Поддержка FP16: {value}",
+      "line_backends": "  Бэкенды: {backends}",
+      "yes": "Да",
+      "no": "Нет"
+    },
+    "dialogs": {
+      "buttons": {
+        "yes": "Да",
+        "no": "Нет",
+        "cancel": "Отмена",
+        "ok": "ОК"
+      },
+      "download_progress": {
+        "title": "Загрузка",
+        "progress": "{title} — {percent} %"
+      },
+      "setup_download": {
+        "title": "Настройка приложения",
+        "preparing": "Подготовка загрузок...",
+        "step": "Шаг {i}/{n} — {title}",
+        "finishing": "(завершение)",
+        "failed": "Ошибка загрузки: {message}",
+        "step_error": "{title} — {error}"
+      },
+      "backend_popup": {
+        "title": "Настройка бэкенда",
+        "return_code": "Процесс завершён с кодом возврата {code}"
+      },
+      "command_output": {
+        "title": "Выполнение команды",
+        "download_mb": "Загрузка {done} / {total} МБ ({percent}%)",
+        "download_percent": "Загрузка {percent}%",
+        "installing": "Установка пакетов..."
+      },
+      "text_output": {
+        "title": "Информация"
+      }
+    },
+    "background": {
+      "network": {
+        "no_connection": "Нет подключения к сети",
+        "required": "Для этого действия нужна сеть!\nПодключитесь к сети."
+      },
+      "backend": {
+        "error_detected": "ОБНАРУЖЕНА ОШИБКА НАСТРОЙКИ БЭКЕНДА!\n{output}",
+        "fatal_error": "КРИТИЧЕСКАЯ ОШИБКА"
+      },
+      "main_window": {
+        "simple_install_question": "Использовать простую установку?\n(Рекомендуется большинству пользователей)",
+        "backend_required_tooltip": "Установите хотя бы один бэкенд, чтобы включить обработку.",
+        "welcome_no_backend": "Добро пожаловать в REAL Video Enhancer!\nУстановите хотя бы один бэкенд, чтобы начать.",
+        "end_time_error": "Время окончания должно быть больше времени начала!",
+        "video_not_loaded": "Видео не загружено!",
+        "select_model": "Выберите хотя бы одну модель!",
+        "unable_download_model": "Не удалось загрузить модель. Проверьте сеть и попробуйте снова.",
+        "unable_download_scene_model": "Не удалось загрузить модель определения сцен. Проверьте сеть и попробуйте снова.",
+        "unable_add_queue": "Не удалось добавить в очередь рендера.\nМодель не может быть загружена.\nПроверьте сеть и попробуйте снова.",
+        "still_adding_folder": "Добавление папки ещё идёт...",
+        "still_reading_file": "Чтение файла ещё идёт...",
+        "still_reading_folder": "Чтение папки ещё идёт — все файлы будут добавлены по завершении.",
+        "no_videos_loaded": "Видео не загружены — выберите папку снова.",
+        "output_file_in_queue": "Выходной файл уже в очереди!",
+        "added_to_queue": "{name} добавлен в очередь!",
+        "adding_videos": "Добавление видео: {current} / {total}",
+        "render_queue_empty": "Очередь рендера пуста!",
+        "nothing_to_render": "Запускать нечего: все задачи в очереди завершены, отменены или провалены.",
+        "cannot_start": "Невозможно запустить: {why}",
+        "select_video_file": "Выберите видеофайл!",
+        "no_valid_videos": "В выбранной папке не найдено подходящих видео!",
+        "multi_file": "Несколько файлов",
+        "not_valid_input": "Недопустимый входной файл!",
+        "reading_videos": "Чтение видео: {current} / {total}",
+        "no_videos_read": "Не удалось прочитать ни одного видео — отклонено {count}: {names}",
+        "loaded_of_videos": "Загружено {loaded} из {total} видео — {count} не удалось прочитать: {names}",
+        "loaded_videos": "Загружено {loaded} видео",
+        "could_not_read_folder": "Не удалось прочитать папку: {message}",
+        "filter_video_files": "Видеофайлы (*.mp4 *.mov *.webm *.mkv);;Все файлы (*)",
+        "select_file": "Выбрать файл",
+        "select_input_directory": "Выбрать папку входа",
+        "filter_pytorch_model": "Модель PyTorch (*.pth *.safetensors)",
+        "select_pytorch_model": "Выбрать модель PyTorch",
+        "select_model_file": "Выберите файл модели!",
+        "model_imported": "Модель успешно импортирована!\nПерезапустите приложение, чтобы изменения вступили в силу.",
+        "model_import_failed": "Не удалось импортировать модель!\nПопробуйте снова.",
+        "filter_ncnn_bin": "Бинарный файл NCNN (*.bin)",
+        "select_ncnn_bin": "Выбрать bin-файл NCNN",
+        "select_bin_file": "Выберите файл .bin!",
+        "select_ncnn_param": "Выбрать param-файл NCNN",
+        "select_param_file": "Выберите файл .param!",
+        "select_output_directory": "Выбрать папку вывода",
+        "confirm_exit": "Вы уверены, что хотите выйти?",
+        "instance_running_text": "Другой экземпляр REAL Video Enhancer уже запущен.\n\nИспользуйте --allow-multiple (или --unlock), чтобы запустить ещё одну копию.",
+        "instance_running_heading": "Приложение уже запущено"
+      }
+    }
+  }
+}
