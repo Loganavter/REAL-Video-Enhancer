@@ -5,7 +5,7 @@ middle of the layout - the path field, the model combos and the queue button wer
 
 Two independent causes, both measured on this tree:
 
-* **the row cap fed on its own output** (`src/ui/widgets/combo_width.py`). A `Maximum` combo is clamped into its row's
+* **the row cap fed on its own output** (`src/ui/layout/combo_policy.py`). A `Maximum` combo is clamped into its row's
   minimum hint, and the cap was computed from that row's width: enabling upscale makes the vertical scrollbar appear,
   the viewport drops 478 -> 470, the row keeps its 438 px from the pre-scrollbar pass (content 478 against a 470
   viewport), and each return from Settings re-laid the row at a wider transient that the cap took as a new floor
@@ -143,7 +143,7 @@ def test_the_cap_follows_the_pane_not_the_row_it_sizes(shell, qapp):
     from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
     from sli_ui_toolkit.widgets import ComboBox, Text
-    from src.ui.widgets.combo_width import cap_combo_to_row
+    from src.ui.layout.combo_policy import cap_combo_to_row
 
     pane = QScrollArea()
     pane.setWidgetResizable(True)

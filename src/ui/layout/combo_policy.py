@@ -1,7 +1,6 @@
 """Combobox layout policy: one design height and a pane-aware width cap.
 
-Both rules are layout policy, not widget code; ``src.ui.widgets.combo_height`` and
-``src.ui.widgets.combo_width`` remain thin compatibility shims for older import sites.
+Both rules are layout policy, not widget code. Their tests and call sites import this module.
 
 Height (measured 2026-11-28): the built shell carried two combobox heights - fourteen at 33 px (their own hint,
 untouched) and six at 30 px capped by the General page's settings-row literal, which is BELOW the toolkit's
