@@ -34,7 +34,7 @@ from ...render.render_log import (
 from ...preview.transport import telemetry
 from ...ipc import shared_flag
 
-from ..animation.AnimationHandler import AnimationHandler
+# No page animation handler: page switches and tile visibility are instant (see onTilingSwitch).
 from ..dialogs.QTcustom import (
     RegularQTPopup,
     UpdateGUIThread,
@@ -1573,9 +1573,9 @@ class ProcessTab:
         #: the queue and the job; it reaches those facts only through the properties above.
         #: monotonic stamp of the current render, for the "elapsed" half of the progress line
         self._render_started_mono = None
-        self.animationHandler = AnimationHandler()
-        self.tileUpAnimationHandler = AnimationHandler()
-        self.tileDownAnimationHandler = AnimationHandler()
+        # No animation handlers: tile visibility changes are applied directly in onTilingSwitch.
+        #
+        #
         self.settings = settings
 
         self.qualityToCRF = {
@@ -2955,11 +2955,8 @@ class ProcessTab:
     def onTilingSwitch(self):
         if self.page_handles.advanced.tilingCheckBox.isChecked():
             self.page_handles.advanced.tileSizeContainer.setVisible(True)
-            self.tileDownAnimationHandler.dropDownAnimation(
-                self.page_handles.advanced.tileSizeContainer
-            )
+            # No drop-down animation: the container is shown and hidden directly.
         else:
-            self.tileUpAnimationHandler.moveUpAnimation(self.page_handles.advanced.tileSizeContainer)
             self.page_handles.advanced.tileSizeContainer.setVisible(False)
 
     def openOutputFolderInExplorer(self):
