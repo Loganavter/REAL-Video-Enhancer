@@ -414,7 +414,7 @@ def _button_label(button) -> str:
 def test_the_all_button_uses_the_shared_control_height(qapp, language, factor_state, factor):
     """The user's "normal size" is the app's control height, not a new 16 px literal."""
     from sli_ui_toolkit.managers import scaled_px
-    from src.ui.widgets.combo_height import COMBO_HEIGHT_PX
+    from src.ui.layout.combo_policy import COMBO_HEIGHT_PX
 
     page = _page(qapp, factor)
     pin = page.infoQueuePin
