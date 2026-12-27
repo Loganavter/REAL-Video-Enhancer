@@ -24,8 +24,8 @@ from pathlib import Path
 # `src.*` or `backend.src.*` does not build its own path any more.
 
 from src.models import VideoEncoderCatalog  # noqa: E402
-from src.ui.settings import settings_store
-from src.ui.settings.settings_store import Settings  # noqa: E402
+from src.core import settings_store
+from src.core.settings_store import Settings  # noqa: E402
 
 
 def make(tmp_path):

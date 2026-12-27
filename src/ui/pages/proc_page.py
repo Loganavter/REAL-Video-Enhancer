@@ -20,7 +20,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 from ..layout.layout_policy import (BODY_INSET_PX, COLUMN_DESIGN_PX, PANE_FLOOR_PX,
                                   PANE_GAP_PX,
     SIDE, STACK, column_floor_for_factor, layout_decision)
-from ..settings.settings_store import PREVIEW_SPLIT_SIDE_KEY, PREVIEW_SPLIT_STACK_KEY, preview_split
+from ...core.settings_store import PREVIEW_SPLIT_SIDE_KEY, PREVIEW_SPLIT_STACK_KEY, preview_split
 
 #: The SIDE split as a SHARE of the splitter's extent (0..1). A second key on purpose: `preview_split_side` is a length
 #: in design px and its own validator rejects a fraction, and a share is what keeps the column the same FRACTION of the

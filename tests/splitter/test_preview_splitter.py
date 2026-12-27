@@ -48,7 +48,7 @@ if "resources_rc" not in sys.modules:
 from src.ui.layout.layout_policy import BODY_INSET_PX, PANE_FLOOR_PX, PANE_GAP_PX, SIDE, STACK  # noqa: E402
 from sli_ui_toolkit.managers import scaled_px  # noqa: E402
 from src.ui.pages.proc_page import PROCESS_COLUMN_PX  # noqa: E402
-from src.ui.settings.settings_store import (  # noqa: E402
+from src.core.settings_store import (  # noqa: E402
     PREVIEW_SPLIT_SIDE_KEY,
     PREVIEW_SPLIT_STACK_KEY,
     Settings,

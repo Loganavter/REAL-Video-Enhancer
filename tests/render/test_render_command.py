@@ -29,10 +29,10 @@ import pytest
 from src import app_paths
 from src.sidecar_paths import report_path_for_output, srcpts_path_for_output
 from src.ui.render.RenderQueue import RenderOptions
+from src.runtime.runner import frozen_child_environment
 from src.ui.render.render_command import (
     RenderPaths,
     build_command,
-    frozen_child_environment,
     with_pending,
 )
 

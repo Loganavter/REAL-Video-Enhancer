@@ -167,7 +167,7 @@ class RveSettingsPage:
         # override so UiFont follows the application face. The bundled family is not repeated as a third spelling;
         # the remaining entries are the families this machine reports.
         from ..text import bundled_fonts
-        from ..settings.settings_store import SYSTEM_FONT_FAMILY
+        from ...core.settings_store import SYSTEM_FONT_FAMILY
 
         self.font_family.addItem(i18n.tr("ui.rve_settings.font_default"), "")
         self.font_family.addItem(i18n.tr("ui.rve_settings.font_system"), SYSTEM_FONT_FAMILY)

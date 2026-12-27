@@ -222,8 +222,8 @@ def settings_glue(language, qapp, tmp_path, monkeypatch):
     from src.ui.pages.encoder_options import EncoderOptionsPage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
-    from src.ui.settings.settings_store import Settings
-    import src.ui.system.GPUDetect as GPUDetect
+    from src.core.settings_store import Settings
+    import src.system.gpu_detect as GPUDetect
 
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (True, "the test card runs int8"))
 

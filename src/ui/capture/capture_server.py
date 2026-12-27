@@ -2264,7 +2264,7 @@ def install(window) -> None:
             report["error"] = "not a directory"
             _finish(report)
             return
-        from ..files.video_scan import video_files
+        from ...media.video_scan import video_files
 
         report["files"] = len(video_files(path))
         window.loadVideo(path, multi_file=True)
@@ -2333,7 +2333,7 @@ def install(window) -> None:
         # Through the user (`src/ui/files/output_path.py`), which is the only writer of the path field. The field carries a
         # PATH, so the folder's own row keeps its name: `addToRenderQueue` takes `dirname(field)` for a batch, and the
         # bare folder used to send the outputs one level up, to `/tmp/rve`.
-        from ..files import output_path as _output_path
+        from ...core import output_path as _output_path
 
         _output_path.store_user_path(window.settings, _os.path.join(out, "verb-queue.mkv"))
         _output_path.show_path(window.page_handles.general, _os.path.join(out, "verb-queue.mkv"))

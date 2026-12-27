@@ -60,7 +60,7 @@ def _combo(items: list[tuple[str, str]]) -> QComboBox:
 
 @pytest.fixture()
 def no_tensor_cores(monkeypatch):
-    from src.ui.system import GPUDetect
+    from src.system import gpu_detect as GPUDetect
 
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (False, "no int8 tensor cores"))
 

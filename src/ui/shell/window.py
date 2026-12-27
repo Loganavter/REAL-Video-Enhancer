@@ -37,7 +37,7 @@ from ..scrollbar_policy import RVE_SCROLLBAR_POLICY
 from ..theme import toolkit_theme
 from ..text import i18n
 from ..layout.scale_follower import ScaleFollower
-from ..settings.settings_store import window_rect, window_was_maximized
+from ...core.settings_store import window_rect, window_was_maximized
 from src.ui.pages.home_page import HomePagePage
 from src.ui.pages.more_page import MorePagePage
 from src.ui.pages.proc_page import ProcPagePage
@@ -935,7 +935,7 @@ class MainWindowShell:
 
     def _install_theme_row(self, window) -> None:
         """Point the Appearance row at the look in force; the choice itself is pending until Apply."""
-        from ..settings.settings_store import validate_theme
+        from ...core.settings_store import validate_theme
         from sli_ui_toolkit.theme import ThemeManager
 
         combo = self.settingsPage_page.rve_settings_page.theme
@@ -953,7 +953,7 @@ class MainWindowShell:
         from PySide6.QtWidgets import QApplication
         from sli_ui_toolkit.theme import ThemeManager
 
-        from ..settings.settings_store import validate_theme
+        from ...core.settings_store import validate_theme
 
         combo = self.settingsPage_page.rve_settings_page.theme
         chosen = validate_theme(combo.itemData(combo.currentIndex()))
@@ -968,7 +968,7 @@ class MainWindowShell:
         tests, the live harness) has none and opens at the design size. `validate_ui_scale` is the reader: a number from
         another build - or a hand edit - falls back to 1.0 instead of building a window nothing fits in.
         """
-        from ..settings.settings_store import DEFAULT_UI_SCALE, validate_ui_scale
+        from ...core.settings_store import DEFAULT_UI_SCALE, validate_ui_scale
         from sli_ui_toolkit.managers import UiScale
 
         settings = getattr(window, "settings", None)
@@ -1007,7 +1007,7 @@ class MainWindowShell:
         the dict the reset just wrote (with signals blocked, so it is not a user pick), and the factor is re-applied -
         without that the window stayed scaled until the next restart (measured 2026-12-04).
         """
-        from ..settings.settings_store import DEFAULT_UI_SCALE, validate_ui_scale
+        from ...core.settings_store import DEFAULT_UI_SCALE, validate_ui_scale
 
         settings = getattr(window, "settings", None)
         values = getattr(settings, "settings", None)
@@ -1028,7 +1028,7 @@ class MainWindowShell:
 
     def _ui_scale_changed(self, window) -> None:
         """Apply the factor the slider stands at - the Apply effect (and the Reset path); it writes nothing."""
-        from ..settings.settings_store import validate_ui_scale
+        from ...core.settings_store import validate_ui_scale
         from sli_ui_toolkit.managers import UiScale
 
         tab = self.settingsPage_page.rve_settings_page

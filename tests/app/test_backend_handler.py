@@ -669,7 +669,7 @@ def test_backends_cache_writes_to_service_root_and_reads_legacy_without_deleting
 
 def test_settings_stays_in_app_root_under_cache_isolation(monkeypatch, tmp_path):
     """W2 isolates service caches; `settings.txt` and `.bak` still belong to the app root."""
-    from src.ui.settings import settings_store
+    from src.core import settings_store
 
     app_root = tmp_path / "app"
     app_root.mkdir()

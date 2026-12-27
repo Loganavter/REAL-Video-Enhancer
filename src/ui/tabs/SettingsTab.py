@@ -9,7 +9,7 @@ from ...constants import PLATFORM
 from ...Util import currentDirectory, open_folder, log
 # `settings.txt` has its own owner since P3 of the seam plan (`src/ui/settings/settings_store.py`). Re-exported because the
 # window's entry point and `ProcessTab` import `Settings` from this module, and that edge is not this move's subject.
-from ..settings.settings_store import Settings, validate_theme, validate_ui_scale
+from ...core.settings_store import Settings, validate_theme, validate_ui_scale
 from ...media.VideoInfo import VideoLoader
 from ...media.encode_plan import (PIXEL_FORMAT_ITEMS, EncodeFacts, EncodePlan, SourceFacts, describe_encode,
                                   pixel_format_label, resolve_encode_plan)
@@ -17,13 +17,13 @@ from ...media.video_probe import is_probeable_input, source_bit_depth
 from ..widgets.combo_depth_warning import ComboDepthWarning, depth_warning_state
 from ..pages.handles import WindowHandles
 from ..pages.encoder_options import populate_video_encoder_speed, populate_video_tune
-from ..quality_preset import (
+from ...system.quality_preset import (
     QualityPresetAvailability,
     quality_preset_applicability,
     upscale_model_architecture,
 )
 from ..text import i18n
-from ..files import output_path
+from ...core import output_path
 
 # the combo box shows user words, the backend wants flag values.
 # this is the single place where the two are mapped.
@@ -202,7 +202,7 @@ def _quality_preset_card_availability(parent) -> tuple[bool, str]:
     """Card/Triton probe cached per window: it shells out to nvidia-smi/torch and never changes mid-run."""
     cached = getattr(parent, "_int8_card_availability", None)
     if cached is None:
-        from ..system.GPUDetect import int8_body_available
+        from ...system.gpu_detect import int8_body_available
 
         cached = int8_body_available()
         try:
@@ -674,7 +674,7 @@ class SettingsTab:
         """
         try:
             from ...models import VideoEncoderCatalog as catalog
-            from ..system.GPUDetect import compute_capability, host_gpu_vendors
+            from ...system.gpu_detect import compute_capability, host_gpu_vendors
 
             capability = compute_capability()
             vendors = host_gpu_vendors()

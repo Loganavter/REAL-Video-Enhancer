@@ -28,7 +28,7 @@ from PySide6.QtCore import QObject
 
 from ..preview.diagnostics import log
 from ..constants import PLATFORM
-from ..ui.files import output_path as output_path_io
+from ..core import output_path as output_path_io
 from ..ui.render.inference_limit import backend_environment, limit_process
 from ..ui.render.render_failure import describe_exit, describe_failure
 from ..ui.render.render_log import LiveStatus, RenderLogFilter

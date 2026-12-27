@@ -25,7 +25,7 @@ pytest.importorskip("PySide6")
 
 from sli_ui_toolkit.managers import MAX_FACTOR, MIN_FACTOR, UiScale
 
-from src.ui.settings.settings_store import DEFAULT_UI_SCALE, UI_SCALE_MAX, UI_SCALE_MIN, validate_ui_scale
+from src.core.settings_store import DEFAULT_UI_SCALE, UI_SCALE_MAX, UI_SCALE_MIN, validate_ui_scale
 
 
 class _Settings:

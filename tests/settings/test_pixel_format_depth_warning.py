@@ -166,8 +166,8 @@ def _glue(qapp, tmp_path, monkeypatch, stored):
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
     from src.ui.pages.encoder_options import EncoderOptionsPage
-    import src.ui.system.GPUDetect as GPUDetect
-    from src.ui.settings.settings_store import Settings
+    import src.system.gpu_detect as GPUDetect
+    from src.core.settings_store import Settings
 
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (True, "the test card"))
     UiScale.get_instance().set_factor(1.0)

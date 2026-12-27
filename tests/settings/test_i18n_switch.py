@@ -301,7 +301,7 @@ def test_the_toolkit_sees_the_same_packs(i18n_state, qapp):
 
 
 def test_an_unknown_stored_language_reads_as_english():
-    from src.ui.settings.settings_store import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, validate_language
+    from src.core.settings_store import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, validate_language
 
     assert DEFAULT_LANGUAGE == "en"
     assert SUPPORTED_LANGUAGES == ("en", "ru")
@@ -315,7 +315,7 @@ def test_an_unknown_stored_language_reads_as_english():
 
 
 def test_the_language_key_is_a_setting_with_a_validator(tmp_path):
-    from src.ui.settings.settings_store import Settings, validate_language
+    from src.core.settings_store import Settings, validate_language
 
     settings = Settings(
         settings_file=str(tmp_path / "settings.txt"),
@@ -363,7 +363,7 @@ def test_the_window_owner_configures_the_language_without_main(qapp, monkeypatch
         def __init__(self, *args, **kwargs) -> None:
             self.settings = {"language": "ru"}
 
-    monkeypatch.setattr("src.ui.settings.settings_store.Settings", _StoredRussian)
+    monkeypatch.setattr("src.core.settings_store.Settings", _StoredRussian)
     assert i18n.is_configured() is False, "the guard must start from 'nothing configured' for this test to mean anything"
 
     shell, window = _build_shell(qapp)

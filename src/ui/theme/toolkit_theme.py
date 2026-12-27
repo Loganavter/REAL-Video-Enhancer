@@ -225,7 +225,7 @@ def picture_surface_colour(theme: str | None = None) -> str:
 def stored_theme() -> str:
     """The theme the settings file asks for - the ONE value `main()` needs before a window exists."""
     try:
-        from ..settings.settings_store import Settings, validate_theme
+        from ...core.settings_store import Settings, validate_theme
 
         return validate_theme(Settings().settings.get("theme"))
     except Exception:

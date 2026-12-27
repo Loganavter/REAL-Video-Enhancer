@@ -15,7 +15,7 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("sli_ui_toolkit")
 
-from src.ui.settings.settings_store import Settings  # noqa: E402
+from src.core.settings_store import Settings  # noqa: E402
 from test_settings_harvest import _glue  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]

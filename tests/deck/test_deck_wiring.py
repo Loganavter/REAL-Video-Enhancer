@@ -511,7 +511,7 @@ def test_quality_preset_row_is_a_typed_handle_and_hides_in_the_real_page(qapp, m
                         lambda kind, name, backend: types.SimpleNamespace(
                             arch="SPAN" if name == "SPAN model" else "Compact",
                             architecture="SPAN" if name == "SPAN model" else ""))
-    monkeypatch.setattr("src.ui.system.GPUDetect.int8_body_available",
+    monkeypatch.setattr("src.system.gpu_detect.int8_body_available",
                         lambda: (True, "compute capability 8.9"))
     page.backendComboBox.clear()
     page.backendComboBox.addItem("pytorch (cuda)")
@@ -547,7 +547,7 @@ def test_quality_preset_visibility_change_settles_open_panel_before_paint(qapp, 
                         lambda kind, name, backend: types.SimpleNamespace(
                             arch="SPAN" if name == "SPAN model" else "Compact",
                             architecture="SPAN" if name == "SPAN model" else ""))
-    monkeypatch.setattr("src.ui.system.GPUDetect.int8_body_available",
+    monkeypatch.setattr("src.system.gpu_detect.int8_body_available",
                         lambda: (True, "compute capability 8.9"))
     page.backendComboBox.clear()
     page.backendComboBox.addItem("pytorch (cuda)")

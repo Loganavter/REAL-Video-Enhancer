@@ -9,7 +9,7 @@ from __future__ import annotations
 from PySide6.QtCore import QThread, Signal
 
 from ...constants import BACKEND_PATH, FFMPEG_PATH, PYTHON_EXECUTABLE_PATH
-from .video_scan import probe_many
+from ...media.video_scan import probe_many
 
 
 class BatchProbeThread(QThread):

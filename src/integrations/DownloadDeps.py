@@ -21,7 +21,7 @@ from ..Util import (
     removeFolder,
     subprocess_popen_without_terminal
 )
-from ..ui.render.render_command import frozen_child_environment
+from ..runtime.runner import frozen_child_environment
 from ..ui.text import i18n
 from ..ui.dialogs.QTcustom import (
     DownloadProgressPopup,

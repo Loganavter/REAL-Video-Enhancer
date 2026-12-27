@@ -42,7 +42,7 @@ DEFAULT_FACE = "Fira Mono Medium"
 
 def _settings(tmp_path):
     """The app's settings owner over a temp file, exactly as the window's owner constructs it."""
-    from src.ui.settings.settings_store import Settings
+    from src.core.settings_store import Settings
 
     return Settings(
         settings_file=str(tmp_path / "settings.txt"),
@@ -151,7 +151,7 @@ def _resolved_application_family() -> str:
 
 def test_the_default_links_to_the_bundled_medium_face(qapp, font_state):
     """An absent value is Default: it applies the bundled Fira Mono Medium face, not the system face."""
-    from src.ui.settings.settings_store import DEFAULT_FONT_FAMILY, validate_font_family
+    from src.core.settings_store import DEFAULT_FONT_FAMILY, validate_font_family
     from src.ui.text.typography import apply_font_family, available_families
 
     assert DEFAULT_FONT_FAMILY == ""
@@ -162,14 +162,14 @@ def test_the_default_links_to_the_bundled_medium_face(qapp, font_state):
 
 
 def test_an_installed_family_is_kept():
-    from src.ui.settings.settings_store import validate_font_family
+    from src.core.settings_store import validate_font_family
 
     assert validate_font_family("DejaVu Sans", ("DejaVu Sans", DEFAULT_FACE)) == "DejaVu Sans"
 
 
 def test_an_unknown_family_is_refused_and_named(monkeypatch):
     """The refusal is a log line naming the value: a settings file from another machine must not silently choose."""
-    from src.ui.settings import settings_store
+    from src.core import settings_store
 
     messages: list[str] = []
     monkeypatch.setattr(settings_store, "log", messages.append)
@@ -180,7 +180,7 @@ def test_an_unknown_family_is_refused_and_named(monkeypatch):
 
 
 def test_the_key_round_trips_through_the_settings_file(tmp_path):
-    from src.ui.settings.settings_store import DEFAULT_FONT_FAMILY, Settings
+    from src.core.settings_store import DEFAULT_FONT_FAMILY, Settings
 
     settings = _settings(tmp_path)
     assert settings.settings["font_family"] == DEFAULT_FONT_FAMILY
@@ -224,7 +224,7 @@ def test_a_window_without_settings_opens_in_the_default_face(qapp, font_state):
 
 def test_a_garbled_stored_family_falls_back_to_the_default(qapp, tmp_path, font_state, monkeypatch):
     """A settings file from another machine cannot ask Qt for a face nobody has - and the log names the refusal."""
-    from src.ui.settings import settings_store
+    from src.core import settings_store
 
     messages: list[str] = []
     monkeypatch.setattr(settings_store, "log", messages.append)
@@ -246,7 +246,7 @@ def test_a_garbled_stored_family_falls_back_to_the_default(qapp, tmp_path, font_
 
 def test_the_selector_lists_default_system_and_the_machines_families(qapp, tmp_path, font_state):
     """Default (bundled Medium), System, then the other installed families - the bundled face is not repeated."""
-    from src.ui.settings.settings_store import SYSTEM_FONT_FAMILY
+    from src.core.settings_store import SYSTEM_FONT_FAMILY
     from src.ui.text.typography import available_families
 
     builder, window = _build(qapp, _settings(tmp_path))
@@ -271,7 +271,7 @@ def test_a_row_choice_is_pending_and_the_apply_effect_repaints_the_built_tree(qa
     tree, not a rebuild. The effect writes nothing - the settings tab's harvest stores the value.
     """
     from sli_ui_toolkit.widgets import Text
-    from src.ui.settings.settings_store import DEFAULT_FONT_FAMILY
+    from src.core.settings_store import DEFAULT_FONT_FAMILY
 
     settings = _settings(tmp_path)
     builder, window = _build(qapp, settings)
@@ -336,7 +336,7 @@ def test_choosing_the_default_again_returns_to_the_bundled_face(qapp, tmp_path, 
 
 def test_choosing_system_follows_the_application_face(qapp, tmp_path, font_state):
     """The System entry clears the UiFont override and follows QApplication.font()."""
-    from src.ui.settings.settings_store import SYSTEM_FONT_FAMILY
+    from src.core.settings_store import SYSTEM_FONT_FAMILY
 
     builder, window = _build(qapp, _settings(tmp_path))
     try:

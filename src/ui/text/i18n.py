@@ -40,7 +40,7 @@ from sli_ui_toolkit.i18n import (
     install_translator,
 )
 
-from ..settings.settings_store import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, validate_language
+from ...core.settings_store import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, validate_language
 
 #: The interface languages the app ships. The tuple itself lives in `settings_store` (the settings owner, importable
 #: without PySide6); this is the public name the UI reads.
@@ -175,7 +175,7 @@ def is_configured() -> bool:
 
 def configure_from_settings(application=None) -> str:
     """Configure the language `settings.txt` stores - the window user's entry point."""
-    from ..settings.settings_store import Settings
+    from ...core.settings_store import Settings
 
     return configure_i18n(Settings().settings.get("language"), application=application)
 
