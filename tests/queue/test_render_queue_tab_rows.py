@@ -663,7 +663,7 @@ def test_each_region_states_its_own_fact_in_its_tooltip(qapp, monkeypatch):
     from PySide6.QtCore import QEvent, QPointF
     from PySide6.QtGui import QHelpEvent
 
-    from src.ui.queue import queue_rows
+    from src.ui.widgets.queue_table import adapter as queue_adapter
     from src.ui.queue.queue_rows import QUEUE_REGION_MENU, QUEUE_REGION_PATH_ICON, QUEUE_REGION_TITLE, _tooltip_path
 
     _table, _queue, row = _one_row(qapp)
@@ -694,7 +694,7 @@ def test_each_region_states_its_own_fact_in_its_tooltip(qapp, monkeypatch):
 
     # the event path: a ToolTip event at the glyph is shown through the one module-level hook
     shown: list[tuple] = []
-    monkeypatch.setattr(queue_rows, "_show_tooltip", lambda widget, pos, tip: shown.append((widget, tip)))
+    monkeypatch.setattr(queue_adapter, "_show_tooltip", lambda widget, pos, tip: shown.append((widget, tip)))
     icon_point = row.region_rect(QUEUE_REGION_PATH_ICON).center().toPoint()
     event = QHelpEvent(QEvent.Type.ToolTip, icon_point, row.mapToGlobal(icon_point))
     assert row.event(event) is True, "the row did not consume its own tooltip event"
@@ -809,6 +809,7 @@ def test_the_folder_glyph_reveals_the_videos_folder(qapp, tmp_path, monkeypatch)
     queue points at files on disks that get unmounted.
     """
     from src.ui.queue import queue_rows
+    from src.ui.widgets.queue_table import adapter as queue_adapter
 
     video = tmp_path / "clip1440_20s.mkv"
     video.write_bytes(b"")
@@ -818,7 +819,7 @@ def test_the_folder_glyph_reveals_the_videos_folder(qapp, tmp_path, monkeypatch)
     _settle(qapp)
 
     opened: list[str] = []
-    monkeypatch.setattr(queue_rows, "_reveal_folder", opened.append)
+    monkeypatch.setattr(queue_adapter, "_reveal_folder", opened.append)
 
     table.row_at(0)._on_region(queue_rows.QUEUE_REGION_PATH_ICON)
     assert opened == [str(tmp_path)], f"the folder glyph opened {opened} instead of the video's folder"
