@@ -683,7 +683,7 @@ def test_the_painted_path_takes_hover_and_per_region_tooltips_like_the_widget_pa
     (`watched.tooltip_at(point)`): on the widget path the row owns it, on the painted path the viewport answers for the
     row under the point. The direct event filter fallback is exercised as well, with the popup hook replaced.
     """
-    from src.ui.queue import queue_rows as qr_module
+    from src.ui.widgets.queue_table import adapter as qr_adapter
 
     def outcomes(painted: bool) -> dict:
         queue, table = _interactive_table(qapp, painted=painted)
@@ -720,7 +720,7 @@ def test_the_painted_path_takes_hover_and_per_region_tooltips_like_the_widget_pa
     from PySide6.QtGui import QHelpEvent
 
     shown: list[str] = []
-    monkeypatch.setattr(qr_module, "_show_tooltip", lambda widget, pos, text: shown.append(text))
+    monkeypatch.setattr(qr_adapter, "_show_tooltip", lambda widget, pos, text: shown.append(text))
     _queue, table = _interactive_table(qapp, painted=True)
     row = table.row_at(2)
     viewport, point = _pointer_target(table, 2, row.columns().menu.center())

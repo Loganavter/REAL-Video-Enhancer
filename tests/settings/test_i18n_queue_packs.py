@@ -26,6 +26,9 @@ ROOT = Path(__file__).resolve().parents[2]
 _OWNED = (
     ROOT / "src/ui/dialogs/queue_properties.py",
     ROOT / "src/ui/queue/queue_rows.py",
+    ROOT / "src/ui/widgets/queue_table/constants.py",
+    ROOT / "src/ui/widgets/queue_table/text.py",
+    ROOT / "src/ui/widgets/queue_table/row.py",
     ROOT / "src/ui/tabs/ProcessTab.py",
     ROOT / "src/ui/pages/general_settings.py",
     ROOT / "src/ui/render/RenderQueue.py",
