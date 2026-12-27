@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -36,13 +35,6 @@ pytest.importorskip("sli_ui_toolkit")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-#: The app checkout root: `ProcessTab` pulls the app's `src` package, and the suite's conftest puts the backend's
-#: `src` first (the same preamble as `test_run_card_lifecycle.py`).
-_ROOT = str(Path(__file__).resolve().parents[2])
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
                       ("pypresence", {"Presence": object})):
     try:  # pragma: no cover - the branch depends on the interpreter

@@ -26,24 +26,10 @@ import struct
 import sys
 import time
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# BOTH the app and the backend live in a `src` directory (they are namespace packages). The suite's conftest puts the
-# backend first, which makes `src.constants` the backend's module - the app's `QTcustom`/`ProcessTab` need THEIR
-# `src.constants` (it owns `has_network` and the pid-scoped names), so the app root goes first for this module. Backend
-# modules (`src.utils`, `src.pytorch`, ...) do not exist under the app root, so they still resolve.
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-# The backend owns a `src.constants` too (backend detection), and whichever module was imported first is cached under
-# that name for the rest of the session. Drop that cache entry so the app's `constants` (has_network, the pid-scoped
-# shared-memory names) is the one `QTcustom` and `ProcessTab` resolve. Nothing imports the backend's by that name.
-sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports: stub them ONLY when the interpreter does not have them, so this module never
 # shadows a real install for the rest of the suite.
@@ -87,9 +73,6 @@ from src.render.render_command import RenderPaths, build_command  # noqa: E402
 from src.preview.transport.frames import FrameRef  # noqa: E402
 from src.render.RenderQueue import RenderOptions  # noqa: E402
 
-# Leave the suite's path order as it was: these modules are imported (and bound) now; the app's `src.constants` stays
-# cached for their lazy imports, while backend `src.utils`/`src.pytorch` resolve from the backend root as before.
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 _SEGMENT_COUNTER = 0
 

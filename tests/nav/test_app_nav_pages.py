@@ -9,28 +9,14 @@ supervisor (`LIVE-PROOF WANTED:` in DONE.md).
 
 from __future__ import annotations
 
-import os
 import sys
 import types
 
 import pytest
 
-import sys as _sys
-from pathlib import Path as _Path
-
-# THE APP ROOT GOES FIRST for `src.*`. Two `src` packages exist (this tree and `backend/rve_backend`), and a namespace package
-# resolves a submodule by scanning the parent path in order: with the backend first, `src.version` is the backend's and
-# the app's `src.*` imports fall over. Every module that imports the app's `src.*` at module level states this.
-_ROOT = str(_Path(__file__).resolve().parents[2])
-if _ROOT in _sys.path:
-    _sys.path.remove(_ROOT)
-_sys.path.insert(0, _ROOT)
-_sys.modules.pop("src.constants", None)
 
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
-
-_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def _toolkit(qapp) -> None:

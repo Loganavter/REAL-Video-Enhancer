@@ -25,19 +25,10 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# The app and the backend both live in a `src` namespace package: the suite's conftest puts the backend first, so the
-# app root goes first for this module (the same preamble as `test_display_wiring.py` / `test_queue_pane_compare.py`).
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports: stub them ONLY when the interpreter does not have them.
 try:  # pragma: no cover - the branch taken depends on the interpreter
@@ -64,7 +55,6 @@ from src.preview.use_cases import transport  # noqa: E402
 from src.preview.transport.frames import FrameRef  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 _FRAME_S = 1.0 / 24.0
 

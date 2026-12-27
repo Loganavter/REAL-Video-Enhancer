@@ -20,14 +20,9 @@ opens the log and spawns the encoder.
 from __future__ import annotations
 
 import io
-import os
-import sys
 
 import pytest
 
-_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if _ROOT not in sys.path:
-    sys.path.insert(0, _ROOT)
 
 from backend.rve_backend.io import ffmpeg_write as FB  # noqa: E402
 from backend.rve_backend.utils.encoders import EncoderSettings

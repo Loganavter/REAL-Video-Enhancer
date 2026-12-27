@@ -24,13 +24,6 @@ from types import SimpleNamespace
 import pytest
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
-# BOTH the app and the backend own a `src` directory (namespace packages); the app's `ProcessTab` needs ITS
-# `src.constants`, so the app root goes first for this module - the same order `test_seek_ceiling.py` uses.
-_ORIGINAL_SYS_PATH = list(sys.path)
-if str(_ROOT) in sys.path:
-    sys.path.remove(str(_ROOT))
-sys.path.insert(0, str(_ROOT))
-sys.modules.pop("src.constants", None)
 
 try:  # pragma: no cover - the branch taken depends on the interpreter
     import cpuinfo  # noqa: F401
@@ -49,7 +42,6 @@ pytest.importorskip("PySide6")
 
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 _RENDER_VIDEO = _ROOT / "backend" / "rve_backend" / "render_video.py"
 

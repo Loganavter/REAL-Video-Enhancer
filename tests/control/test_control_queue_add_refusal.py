@@ -32,11 +32,6 @@ from pathlib import Path
 import pytest
 
 _ROOT = str(Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 try:  # pragma: no cover - the branch taken depends on the interpreter
     import cpuinfo  # noqa: F401
@@ -60,7 +55,6 @@ from PySide6.QtWidgets import QProgressBar, QPushButton, QStackedWidget, QWidget
 from src.ui.tabs.ProcessTab import OVERWRITE_QUESTION  # noqa: E402
 from src.ui.capture import capture_server  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 # --- the window's real add, on a stand-in (the shipped source, not a copy) -------------------------------

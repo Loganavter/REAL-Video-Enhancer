@@ -46,7 +46,6 @@ from types import SimpleNamespace
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
 
 from src.core import output_path
 from src.core.settings_store import Settings  # noqa: E402

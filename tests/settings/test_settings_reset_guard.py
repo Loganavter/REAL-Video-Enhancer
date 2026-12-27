@@ -20,7 +20,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-# The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
+# The repo root is on `sys.path` through `tests/conftest.py`; a test that needs
 # `src.*` or `backend.rve_backend.*` does not build its own path any more.
 
 from src.models import VideoEncoderCatalog  # noqa: E402

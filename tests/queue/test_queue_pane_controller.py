@@ -18,17 +18,10 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports: stub them ONLY when the interpreter does not have them.
 try:  # pragma: no cover - the branch taken depends on the interpreter
@@ -50,7 +43,6 @@ from src.preview.transport import decode as video_decode  # noqa: E402
 from src.preview.queue_pane import QueuePaneController  # noqa: E402
 from src.preview.sink import FILE, QUEUE as QUEUE_SOURCE, PreviewSink  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 #: The five fields the controller's `inputs()` reports; a host double must never be written through them.

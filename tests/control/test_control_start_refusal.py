@@ -25,19 +25,9 @@ import inspect
 import os
 import sys
 import types
-from pathlib import Path
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# The app and the backend both live in a `src` namespace package; the suite's conftest puts the backend first. The
-# app's `ProcessTab` needs the app's `src.constants`, so the app root goes first for this module (the pattern of
-# `test_queue_pane.py` / `test_display_wiring.py`).
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports: stub them ONLY when the interpreter does not have them.
 try:  # pragma: no cover - the branch taken depends on the interpreter
@@ -63,8 +53,6 @@ from src.ui.tabs.ProcessTab import (  # noqa: E402
 )
 from src.ui.capture.capture_server import start_render_job  # noqa: E402
 
-# Leave the suite's path order as it was (the app modules are imported and bound now).
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 class _Button:

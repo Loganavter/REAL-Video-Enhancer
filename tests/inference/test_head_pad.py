@@ -14,7 +14,7 @@ import pytest
 pytest.importorskip("torch")  # torch lives in the app's interpreter, not the system one
 import torch
 
-# The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
+# The repo root is on `sys.path` through `tests/conftest.py`; a test that needs
 # `src.*` or `backend.rve_backend.*` does not build its own path any more.
 
 from backend.rve_backend.pytorch.upscale_model_wrapper import PadInputConv, pad_head_channels  # noqa: E402

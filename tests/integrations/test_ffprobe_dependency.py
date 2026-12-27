@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import os
 import stat
-import sys
 import tarfile
 import zipfile
 from pathlib import Path
@@ -13,18 +12,10 @@ from pathlib import Path
 import pytest
 
 _ROOT = str(Path(__file__).resolve().parents[2])
-# App and backend are both `src` namespace packages; conftest puts backend first, so the app root goes
-# first for this module (the house pattern in tests/integrations/test_download_tab_trt.py).
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 from src import constants  # noqa: E402
 from src.integrations import DownloadDeps  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 def _write_zip(path: Path, members: dict[str, str]) -> Path:

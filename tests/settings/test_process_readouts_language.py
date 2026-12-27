@@ -25,20 +25,10 @@ from __future__ import annotations
 import sys
 import time
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# The app and the backend both own a `src` namespace package; the suite's conftest puts the backend first. `ProcessTab`
-# needs the APP's `src.constants`, so the app root goes first for this module (same pattern as `test_queue_pane.py` /
-# `test_display_wiring.py`).
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports: stub them ONLY when the interpreter does not have them.
 try:  # pragma: no cover - the branch taken depends on the interpreter
@@ -63,8 +53,6 @@ if "resources_rc" not in sys.modules:
 from src.ui.text import i18n
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 
-# Leave the suite's path order as it was (the app modules are imported and bound now).
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 #: The three labels the page used to carry, by the object names `proc_page.py` gave them.
 REMOVED = ("ETA", "FPS", "STATUS")

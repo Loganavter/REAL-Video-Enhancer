@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -28,14 +27,6 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("sli_ui_toolkit")
 
-#: The app and the backend both live in a `src` namespace package: the suite's conftest puts the backend first, so the
-#: app root goes first for this module (the same preamble as `test_run_card_lifecycle.py`).
-_ROOT = str(Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")

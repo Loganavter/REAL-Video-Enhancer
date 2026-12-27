@@ -9,15 +9,11 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 sys.modules.setdefault("resources_rc", types.ModuleType("resources_rc"))
 # `ProcessTab` imports the app's presence and CPU helpers at module level; the system interpreter has neither, and the
 # menu is pure data. Stubbed the way the rest of the suite stubs them.

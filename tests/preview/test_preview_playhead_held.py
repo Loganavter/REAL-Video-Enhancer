@@ -19,16 +19,11 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-ROOT = str(Path(__file__).resolve().parents[2])
-if ROOT in sys.path:
-    sys.path.remove(ROOT)
-sys.path.insert(0, ROOT)
 
 # The pages import the compiled resource module; the suite stubs it (it is generated per checkout).
 if "resources_rc" not in sys.modules:

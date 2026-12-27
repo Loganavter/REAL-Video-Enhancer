@@ -11,7 +11,6 @@ Offscreen: a hand-built sink and a hand-built queue controller, no window, no de
 from __future__ import annotations
 
 import ast
-import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -20,8 +19,6 @@ from types import SimpleNamespace
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 from src.preview.frame import FrameRef  # noqa: E402
 from src.preview.frame_key import FrameKey, next_instance_id  # noqa: E402

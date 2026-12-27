@@ -12,15 +12,10 @@ Offscreen: real `FrameRef` and real `PreviewSink`, no window, no decoder, no app
 
 from __future__ import annotations
 
-import sys
 import types
-from pathlib import Path
 
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 from src.preview import arbiter  # noqa: E402
 from src.preview.frame import FrameRef  # noqa: E402

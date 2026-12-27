@@ -14,13 +14,6 @@ from types import SimpleNamespace
 import pytest
 
 _ROOT = str(Path(__file__).resolve().parents[2])
-# App and backend are both `src` namespace packages; conftest puts backend first, so the app root goes
-# first for this module (the house pattern in tests/layout/test_transport_row_plate.py).
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 from src.runtime.manifest import load_manifest  # noqa: E402
 from src.runtime.manager import RuntimeAction  # noqa: E402
@@ -50,7 +43,6 @@ from src.ui.tabs.DownloadTab import (  # noqa: E402
     tensorrt_stack_status_text,
 )
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 def _manifest():

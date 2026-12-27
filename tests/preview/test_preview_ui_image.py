@@ -4,10 +4,8 @@ The clock used to carry a 640x360 thumbnail out of shared memory. That channel i
 resolution from the preview file), so what this file still pins is the part a render depends on: the panel's log box,
 FPS/ETA and status are repainted on a tick that carries nothing - with no picture to show, the panel used to freeze.
 
-It runs the import in a subprocess on purpose: this repository has two `src` packages (the window's `src/` and the
-backend's `backend/rve_backend/`), and `tests/conftest.py` puts the backend one first. Importing the window's module
-here would either pick the wrong `src` or depend on collection order, so the test gives the subprocess the root it
-needs and nothing else.
+It runs the import in a subprocess on purpose: the child gets a clean interpreter with the repository root on its
+path, so the import does not depend on collection order or on Qt already being loaded in the test process.
 """
 from __future__ import annotations
 

@@ -13,21 +13,12 @@ attribute: the old modules load, they just answer with the wrong copy.
 
 from __future__ import annotations
 
-import pathlib
 import sys
 import types
 from types import SimpleNamespace
 
 import pytest
 
-_ROOTS = pathlib.Path(__file__).resolve().parents[2]
-# BOTH the app and the backend own a `src` directory (namespace packages); the app's `ProcessTab` needs ITS
-# `src.constants`, so the app root goes first - the same order `test_pause_answers_requests.py` uses.
-_ORIGINAL_SYS_PATH = list(sys.path)
-if str(_ROOTS) in sys.path:
-    sys.path.remove(str(_ROOTS))
-sys.path.insert(0, str(_ROOTS))
-sys.modules.pop("src.constants", None)
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *args, **kwargs: {}}),
                       ("pypresence", {"Presence": object})):
     try:  # pragma: no cover - the branch depends on the interpreter
@@ -45,7 +36,6 @@ from src.preview.use_cases.transport import on_preview_pause_toggled      # noqa
 from src.ui.tabs.ProcessTab import ProcessTab                             # noqa: E402
 from tests.preview.page_presenter import install_presenter                # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 class _Pane:

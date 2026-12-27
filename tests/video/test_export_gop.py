@@ -11,14 +11,9 @@ from __future__ import annotations
 
 import io
 import os
-import pathlib
-import sys
 
 import pytest
 
-_ROOT = pathlib.Path(__file__).resolve().parents[2]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 from backend.rve_backend.io.ffmpeg_write import FFmpegWrite, declares_gop, resolve_movflags  # noqa: E402
 from backend.rve_backend.utils.encoders import EncoderSettings  # noqa: E402

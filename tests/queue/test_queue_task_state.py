@@ -28,7 +28,6 @@ from __future__ import annotations
 import sys
 import time
 import types
-from pathlib import Path
 
 import pytest
 
@@ -38,14 +37,6 @@ pytest.importorskip("sli_ui_toolkit")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-#: The app checkout root - `GeneralSettingsPage` imports the app's `src.constants`; the suite's conftest puts the
-#: backend's `src` first, so the app root goes first for this module (the same preamble as `test_run_card_lifecycle`).
-_ROOT = str(Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
                       ("pypresence", {"Presence": object})):
@@ -69,7 +60,6 @@ from src.ui.widgets.queue_table import (  # noqa: E402
 from src.ui.pages.general_settings import INFO_QUEUE_ROWS  # noqa: E402
 from src.render.render_log import status_text  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 #: The rate the fixture's core published. One number, four readers: they must all state THIS.
 PUBLISHED_RATE = 24.0
