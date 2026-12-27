@@ -125,15 +125,7 @@ def parse_borders_line(line: object) -> tuple[int, int, int, int] | None:
 
 #: The compare's two frame constants (`COMPARE_LEAD_FRAMES`, `COMPARE_POOL_FRAMES`) live with the object that reads
 #: them now (`preview/compare.py`, phase 5b-5), and are re-exported here because the harness and the page's own code
-#: import them from this module by name. `COMPARE_FILL_WINDOW_S` below is likewise the same number as
-#: `use_cases.supply.COMPARE_FILL_WINDOW_S` (one fact, one owner: the fill's).
-
-#: How long one source ask counts as "in flight". A span of `COMPARE_LEAD_FRAMES` costs ~40 ms of decode, so this is a
-#: retry deadline, not a throttle: an ask nothing answers is re-sent on the next tick after it, which keeps a paused
-#: pane's first frame arriving as quickly as the retry itself. It must stay BELOW the picture interval of a live tail
-#: (~60 ms at 16 fps): at 250 ms a pending blocked two to three fills per frame, the pool fell 1-3 frames behind the
-#: result and every pair timed out (measured 2026-11-26, split during inference).
-COMPARE_FILL_WINDOW_S = 0.08
+#: import them from this module by name.
 
 def queue_job_status(queue, row=None):
     """The status of the row the menu acts on (the explicit "..." row, else the first selected one), or None."""
