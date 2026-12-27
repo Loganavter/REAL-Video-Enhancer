@@ -16,6 +16,8 @@ import subprocess
 import sys
 import textwrap
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 #: Runs a create/release sequence in a child, prints the segment's presence, and exits - the tracker speaks at exit.
@@ -57,6 +59,10 @@ def _run(mode: str) -> subprocess.CompletedProcess:
     )
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="POSIX /dev/shm and resource_tracker semantics; Windows removes named mappings with the last handle",
+)
 def test_the_shipped_lifecycle_releases_the_flag_without_a_tracker_warning():
     result = _run("shipped")
     assert result.returncode == 0, result.stderr
@@ -69,20 +75,25 @@ def test_the_shipped_lifecycle_releases_the_flag_without_a_tracker_warning():
 def test_an_attach_to_an_existing_flag_reuses_it_and_releases_it():
     name = "/rve-flag-attach-" + str(os.getpid())
     path = "/dev/shm/" + name.lstrip("/")
-    from multiprocessing import shared_memory
-
     from src.ipc.shared_flag import create, release
 
     first = create(name)
-    assert os.path.exists(path)
+    if os.name != "nt":
+        assert os.path.exists(path)
     second = create(name)
     assert first.buf[0] == second.buf[0] == 0, "the second call attaches, it does not wipe the flag"
     release(second)
-    assert not os.path.exists(path), "releasing detaches and removes the name"
+    if os.name != "nt":
+        assert not os.path.exists(path), "releasing detaches and removes the name"
     release(first), "releasing again must not raise"
-    assert not os.path.exists(path)
+    if os.name != "nt":
+        assert not os.path.exists(path)
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="POSIX /dev/shm and resource_tracker semantics; Windows removes named mappings with the last handle",
+)
 def test_the_old_shape_is_what_printed_the_warning():
     # A discriminating control: the same sequence with the default `track=True` DOES warn. Without this, the test above
     # would pass even if the tracker had simply stopped complaining.
@@ -109,6 +120,10 @@ def test_allocation_size_rounds_on_windows_and_keeps_posix(monkeypatch):
     assert backend_shm._allocation_size(65537) == 131072
 
 
+@pytest.mark.skipif(
+    os.name == "nt" or sys.version_info < (3, 13),
+    reason="SharedMemory(track=False) and POSIX resource_tracker semantics require Python 3.13+ on POSIX",
+)
 def test_releasing_a_block_whose_segment_is_already_gone_does_not_talk_to_the_tracker(monkeypatch):
     """(2026-11-26) the terminal printed `KeyError: '//status_state<pid>'` from the resource tracker at exit.
 
@@ -126,7 +141,6 @@ def test_releasing_a_block_whose_segment_is_already_gone_does_not_talk_to_the_tr
     block = shared_flag.create("/test_release_untracked", 8)
     try:
         # Unlink behind the flag's back: this is the FileNotFoundError path, the one that used to call the tracker.
-        import os
         from multiprocessing import shared_memory
 
         name = block._name

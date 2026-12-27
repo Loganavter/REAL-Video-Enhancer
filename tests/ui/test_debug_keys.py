@@ -125,6 +125,11 @@ def test_fault_stack_default_uses_service_logs_and_app_root_calls_are_redirected
     expected = isolated_cache / fault_stack.DUMP_DIRNAME
     assert expected.parent == isolated_cache, "fault-stack dumps must live under logs/"
     assert fault_stack.dump_dir() == str(expected)
+    if not hasattr(signal, "SIGUSR1"):
+        monkeypatch.delattr(sys, fault_stack.INSTALLED_ATTR, raising=False)
+        assert fault_stack.install() is None, "without SIGUSR1 the fault stack must be a no-op"
+        assert not getattr(sys, fault_stack.INSTALLED_ATTR, False)
+        return
     monkeypatch.delattr(sys, fault_stack.INSTALLED_ATTR, raising=False)
     try:
         first = fault_stack.install()
@@ -149,5 +154,17 @@ def test_fault_stack_default_uses_service_logs_and_app_root_calls_are_redirected
         assert third is not None
         assert Path(third).parent == explicit / fault_stack.DUMP_DIRNAME, third
     finally:
-        signal.signal(signal.SIGUSR1, signal.SIG_DFL)
+        if hasattr(signal, "SIGUSR1"):
+            signal.signal(signal.SIGUSR1, signal.SIG_DFL)
         monkeypatch.delattr(sys, fault_stack.INSTALLED_ATTR, raising=False)
+
+
+def test_fault_stack_install_is_a_noop_when_sigusr1_is_unavailable(isolated_cache, monkeypatch):
+    from src.ui.devtools import fault_stack
+
+    expected = isolated_cache / fault_stack.DUMP_DIRNAME
+    monkeypatch.delattr(sys, fault_stack.INSTALLED_ATTR, raising=False)
+    monkeypatch.delattr(signal, "SIGUSR1", raising=False)
+    assert fault_stack.install() is None
+    assert not getattr(sys, fault_stack.INSTALLED_ATTR, False)
+    assert not expected.exists(), "a unavailable-signal no-op must not create the dump directory"
