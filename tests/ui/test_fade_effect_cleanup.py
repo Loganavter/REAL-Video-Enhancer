@@ -21,7 +21,18 @@ def test_the_window_and_its_page_stack_carry_no_graphics_effect():
 
     if "resources_rc" not in sys.modules:
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
+    # The shell build requires the toolkit theme, i18n and scale to be in force; set them up here so this test does
+    # not depend on another test file having installed them first.
+    from sli_ui_toolkit.managers import UiScale
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
+
+    UiScale.get_instance().set_factor(1.0)
+    i18n.configure_i18n("en")
+    toolkit_boot.ensure()
+    toolkit_theme.install(app)
 
     window = QMainWindow()
     MainWindowShell().build(window)
