@@ -51,7 +51,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
 from sli_ui_toolkit.managers import UiScale, scaled_px  # noqa: E402
 
-from src.preview.controls import (  # noqa: E402
+from src.preview.widgets.controls import (  # noqa: E402
     CAPSULE_PAD,
     GROUP_INSET,
     GROUP_RADIUS,
@@ -156,7 +156,7 @@ def test_only_the_checked_mode_is_MARKED_and_nothing_wears_a_ring(controls):
     a time, and it carries the app's checked wash layer - the previous mode loses both, and an empty pane still claims
     no mode (the check itself is what `set_state` drives).
     """
-    from src.preview.controls import MemberCheckedWash
+    from src.preview.widgets.controls import MemberCheckedWash
 
     for spec_id in MODE_IDS:
         assert not [layer for layer in controls.button(spec_id)._painter.layers

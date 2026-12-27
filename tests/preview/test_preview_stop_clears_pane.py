@@ -61,7 +61,7 @@ from src.jobs import render_job  # noqa: E402
 from src.jobs.render_job import RenderJobController, pane_keeps_its_frame  # noqa: E402
 from src.preview.engine import EngineState, JobFinished, Source, step  # noqa: E402
 from src.preview.state import PreviewBackendKind, PreviewPhase, PreviewState  # noqa: E402
-from src.preview.timeline import position_unprocessed  # noqa: E402
+from src.preview.widgets.timeline import position_unprocessed  # noqa: E402
 from src.ui.render.render_log import LEVEL_STATUS, LogLine  # noqa: E402
 
 CLIP = 20.0

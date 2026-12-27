@@ -18,7 +18,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 
-from src.preview.controls import PreviewControls
+from src.preview.widgets.controls import PreviewControls
 from src.preview.state import PreviewCommand, PreviewPhase, PreviewState
 
 PANE = (520, 320)
@@ -150,7 +150,7 @@ def test_a_held_russian_comma_keeps_its_direction_when_shift_is_released_mid_hol
     A held physical key may repeat its starting direction but never reverse; a release ends the gesture."""
     import types
 
-    from src.preview.timeline import FrameStepGuard
+    from src.preview.widgets.timeline import FrameStepGuard
 
     def native_event(vk, scan):
         return types.SimpleNamespace(nativeVirtualKey=lambda: vk, nativeScanCode=lambda: scan)

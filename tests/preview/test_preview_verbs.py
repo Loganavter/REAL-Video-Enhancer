@@ -85,14 +85,14 @@ from PySide6.QtTest import QTest                                 # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget              # noqa: E402
 
 from src.preview.actions import ACTIONS, actions_for, enabled_for  # noqa: E402
-from src.preview.controls import PreviewControls                 # noqa: E402
+from src.preview.widgets.controls import PreviewControls                 # noqa: E402
 from src.preview.state import (                                  # noqa: E402
     PreviewBackendKind,
     PreviewCommand,
     PreviewPhase,
     PreviewState,
 )
-from src.preview.timeline import PreviewTimeline                 # noqa: E402
+from src.preview.widgets.timeline import PreviewTimeline                 # noqa: E402
 from src.preview.verbs import (                                  # noqa: E402
     PICTURE_VERBS,
     TRANSPORT_VERBS,

@@ -57,14 +57,14 @@ from sli_ui_toolkit.widgets import Button  # noqa: E402
 from src.preview.actions import ACTIONS, actions_for, build_button, enabled_for  # noqa: E402
 from src.preview.backends import NoBackend, backend_for  # noqa: E402
 from src.preview.controller import PreviewController  # noqa: E402
-from src.preview.controls import PreviewControls  # noqa: E402
+from src.preview.widgets.controls import PreviewControls  # noqa: E402
 from src.preview.state import (  # noqa: E402
     PreviewBackendKind,
     PreviewCommand,
     PreviewPhase,
     PreviewState,
 )
-from src.preview.timeline import PreviewTimeline, format_content_time  # noqa: E402
+from src.preview.widgets.timeline import PreviewTimeline, format_content_time  # noqa: E402
 
 PANE_SIZE = (621, 721)
 
@@ -523,7 +523,7 @@ def test_a_theme_switch_re_inks_the_bar_glyphs(controls):
     """
     from sli_ui_toolkit.theme import ThemeManager
 
-    from src.preview.controls import glyph_ink
+    from src.preview.widgets.controls import glyph_ink
 
     manager = ThemeManager.get_instance()
     app = QApplication.instance() or QApplication([])
@@ -619,7 +619,7 @@ def test_a_widget_that_drifts_from_the_not_processed_state_is_named_and_put_back
     """
     from src.preview.state import PreviewPhase, PreviewState
 
-    import src.preview.controls as controls_module
+    import src.preview.widgets.controls as controls_module
 
     lines: list[str] = []
     monkeypatch.setattr(controls_module, "_log", lambda message, level="info": lines.append(message))
@@ -647,7 +647,7 @@ def test_a_failed_job_does_not_promise_an_output_that_is_not_coming(controls):
     """
     from src.preview.state import PreviewPhase, PreviewState
 
-    from src.preview.controls import FAILED_NOTE, UNPROCESSED_NOTE
+    from src.preview.widgets.controls import FAILED_NOTE, UNPROCESSED_NOTE
 
     unfinished = PreviewState(phase=PreviewPhase.READY, duration=406.7, produced=0.0, playhead=0.0)
     controls.set_state(unfinished)
@@ -772,7 +772,7 @@ def test_a_bar_member_is_a_standard_filled_button_and_wears_no_ring(controls):
     and the checked state is the toolkit's own - there is no `CheckedOutlineLayer` anywhere in the bars. The rule is
     stated for every member of both bars, so a future ghost cannot creep back in one spec at a time.
     """
-    from src.preview.controls import BAR_PLATE_TOKEN, CheckedOutlineLayer
+    from src.preview.widgets.controls import BAR_PLATE_TOKEN, CheckedOutlineLayer
 
     for spec in actions_for("top") + actions_for("bottom"):
         button = controls.button(spec.id)
@@ -840,7 +840,7 @@ def test_the_mode_capsule_rests_softer_than_it_answers(controls):
     for spec_id in ("mode_single", "mode_sbs", "mode_split"):
         assert controls.button(spec_id).property("variant") == SOFT_BAR_MEMBER_VARIANT
     panel = controls._group_panels["view_mode"]                 # noqa: SLF001
-    from src.preview.controls import glyph_ink
+    from src.preview.widgets.controls import glyph_ink
 
     soft_ink = glyph_ink("mode_single", panel, variant=SOFT_BAR_MEMBER_VARIANT)
     hard_ink = glyph_ink("mode_single", panel, variant=BAR_MEMBER_VARIANT)
@@ -869,7 +869,7 @@ def test_the_mode_capsule_glyphs_paint_at_full_ink_like_the_zoom_capsule(control
     from PySide6.QtGui import QImage
 
     from src.preview.actions import BAR_MEMBER_VARIANT, SOFT_BAR_MEMBER_VARIANT
-    from src.preview.controls import bar_glyph, glyph_ink
+    from src.preview.widgets.controls import bar_glyph, glyph_ink
     from src.ui.theme.icons import themed_icon
 
     controls.set_state(PreviewState(phase=PreviewPhase.READY, duration=20.0, produced=10.0, playhead=4.0,
@@ -931,7 +931,7 @@ def test_the_group_buttons_nest_their_corners_into_the_plate(controls):
     special-cased; the zoom row is the other recipe (outer corners only). The plate's pad is `CAPSULE_PAD` - one design
     point more than the gutter - while the buttons keep their distance and their size.
     """
-    from src.preview.controls import CAPSULE_PAD, GROUP_INSET, GROUP_RADIUS, NESTED_RADIUS
+    from src.preview.widgets.controls import CAPSULE_PAD, GROUP_INSET, GROUP_RADIUS, NESTED_RADIUS
 
     plate = controls._group_panels["view_mode"]
     pad = scaled_px(CAPSULE_PAD)
@@ -1131,7 +1131,7 @@ def test_the_transport_row_sits_on_a_plate_of_its_own(controls):
     """
     from sli_ui_toolkit.widgets import SurfacePanel
 
-    from src.preview.controls import (BOTTOM_HEIGHT, BOTTOM_PLATE_BORDER_TOKEN, BOTTOM_PLATE_TOKEN,
+    from src.preview.widgets.controls import (BOTTOM_HEIGHT, BOTTOM_PLATE_BORDER_TOKEN, BOTTOM_PLATE_TOKEN,
                                          CAPSULE_PAD, GROUP_RADIUS)
 
     plate = controls.bottom_bar
@@ -1168,7 +1168,7 @@ def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(contro
     pairing would fail this in the light look. The play control keeps its accent plate (its tick is the composite of
     the 18 % accent over this plate), and every transport glyph clears 3:1 against the plate it actually sits on.
     """
-    from src.preview.controls import CAPSULE_PAD, glyph_ink
+    from src.preview.widgets.controls import CAPSULE_PAD, glyph_ink
 
     theme = rve_look
     app = QApplication.instance() or QApplication([])
@@ -1197,7 +1197,7 @@ def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(contro
         # fill: the user's pair, restored 2026-12-07 ("верни цвет подложки у групп кнопок, и тогда смени цвет у самих
         # кнопок"). The play control keeps its accent plate over that same ground.
         from src.preview.actions import BAR_MEMBER_VARIANT
-        from src.preview.controls import _member_plate
+        from src.preview.widgets.controls import _member_plate
         # The colour the PAINTER resolves for the idle state - the same helper `glyph_ink` reads, so the test cannot
         # disagree with the paint by deriving the palette a second way.
         member = _member_plate(BAR_MEMBER_VARIANT)
@@ -1276,7 +1276,7 @@ def test_the_checked_wash_is_a_light_step_not_a_black_plate(controls, rve_look, 
     34/52 weight (so the constant is what the layer honours), and still darker than an idle neighbour (so the mark
     still says "this one is active"). The hover weight stays relative - still a deeper step under the pointer.
     """
-    from src.preview import controls as controls_module
+    from src.preview.widgets import controls as controls_module
 
     idle_alpha, hover_alpha = controls_module.CHECKED_WASH_ALPHA, controls_module.CHECKED_WASH_ALPHA_HOVER
     assert {idle_alpha, hover_alpha} != {34, 52}, "the old 34/52 pair survived in the constants"
@@ -1320,7 +1320,7 @@ def test_the_checked_wash_applies_to_a_checked_member_only_when_enabled():
     """The mark belongs to the CHECKED state, and a disabled member is not claiming anything - the truth table, all
     four combinations, so a future `or HOVERED` cannot slip in and paint the whole bar."""
     from sli_ui_toolkit.widgets import ButtonState
-    from src.preview.controls import MemberCheckedWash
+    from src.preview.widgets.controls import MemberCheckedWash
 
     layer = MemberCheckedWash()
 
@@ -1357,7 +1357,7 @@ def test_no_transport_control_is_a_ghost(controls):
     (`actions.ACTIONS`); each bar states its presentation, and the play control keeps the accent plate it paints.
     """
     from src.preview.actions import PLAY_PLATE_VARIANT
-    from src.preview.controls import TRANSPORT_VARIANT, transport_spec
+    from src.preview.widgets.controls import TRANSPORT_VARIANT, transport_spec
 
     for spec in actions_for("bottom"):
         presented = transport_spec(spec)
@@ -2028,7 +2028,7 @@ def test_the_widget_state_scrub_block_keeps_its_keys_and_types():
 
 def test_a_clock_only_pass_updates_time_and_scrubber_without_the_action_loop(controls, monkeypatch):
     """A tick that moves only playhead/produced/played must not walk ACTIONS or rebuild the play glyph."""
-    import src.preview.controls as controls_module
+    import src.preview.widgets.controls as controls_module
 
     structural_calls: list[str] = []
     original_enabled_for = controls_module.enabled_for
