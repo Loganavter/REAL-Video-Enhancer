@@ -2738,32 +2738,37 @@ class ProcessTab:
             interpolate, upscale, deblur, denoise, decompress = tables[:5]
         except Exception:
             return
-        for combo, models in (
-            (getattr(handles, "interpolateModelComboBox", None), interpolate),
-            (getattr(handles, "upscaleModelComboBox", None), upscale),
-            (getattr(handles, "deblurModelComboBox", None), deblur),
-            (getattr(handles, "denoiseModelComboBox", None), denoise),
-            (getattr(handles, "decompressModelComboBox", None), decompress),
-        ):
-            if combo is None:
-                continue
-            try:
-                index = combo.currentIndex()
-                block = getattr(combo, "blockSignals", None)
-                if callable(block):
-                    block(True)
+        previous_restoring = getattr(self, "_restoring_model_combos", False)
+        self._restoring_model_combos = True
+        try:
+            for combo, models in (
+                (getattr(handles, "interpolateModelComboBox", None), interpolate),
+                (getattr(handles, "upscaleModelComboBox", None), upscale),
+                (getattr(handles, "deblurModelComboBox", None), deblur),
+                (getattr(handles, "denoiseModelComboBox", None), denoise),
+                (getattr(handles, "decompressModelComboBox", None), decompress),
+            ):
+                if combo is None:
+                    continue
                 try:
-                    combo.clear()
-                    combo.addItems(list(models.keys()))
-                    if index < 0:
-                        combo.setCurrentIndex(-1)
-                    elif combo.count():
-                        combo.setCurrentIndex(min(index, combo.count() - 1))
-                finally:
+                    index = combo.currentIndex()
+                    block = getattr(combo, "blockSignals", None)
                     if callable(block):
-                        block(False)
-            except Exception:
-                continue
+                        block(True)
+                    try:
+                        combo.clear()
+                        combo.addItems(list(models.keys()))
+                        if index < 0:
+                            combo.setCurrentIndex(-1)
+                        elif combo.count():
+                            combo.setCurrentIndex(min(index, combo.count() - 1))
+                    finally:
+                        if callable(block):
+                            block(False)
+                except Exception:
+                    continue
+        finally:
+            self._restoring_model_combos = previous_restoring
 
     def _register_model_retranslate_hook(self) -> None:
         """Register `retranslateModels` on the General page (and its typed handles) for language switches."""
@@ -2781,48 +2786,81 @@ class ProcessTab:
         if page is not None:
             page._retranslate_models = hook
 
+    def _persist_stage_model(self, combo, key: str) -> None:
+        """Remember a user-made stage-card model change as its raw English label, immediately.
+
+        Programmatic fills, restores and language retranslations set `_restoring_model_combos` so none of them can
+        overwrite the user's stored choice. A stored value already equal to the raw selection is left alone (no extra
+        file write on a redundant signal).
+        """
+        if getattr(self, "_restoring_model_combos", False):
+            return
+        settings = getattr(self, "settings", None)
+        writer = getattr(settings, "writeSetting", None)
+        if not callable(writer):
+            return
+        try:
+            text = combo.currentText()
+        except Exception:
+            return
+        raw = _raw_stage_model_label(text)
+        if not raw or str(settings.settings.get(key, "")) == raw:
+            return
+        writer(key, raw)
+
     def populateModels(self, backend, preserve_selection: bool = False) -> dict:
         """
         returns
         the current models available given a method (interpolate, upscale) and a backend (ncnn, tensorrt, pytorch)
 
-        `preserve_selection` is the refresh path: an import rebuilds the lists, and the model the user was on must
-        stay chosen when the new catalogue still has it. A backend SWITCH keeps the old default behaviour (a fresh
-        list, then the scale-matched/remembered choice), because there the old text may name a different model.
+        Every stage-card combo restores its remembered model from settings when that model is in the current catalogue,
+        matching raw or translated display labels. `preserve_selection` is the refresh path: an import rebuilds the
+        lists, and the model the user was on stays chosen when the new catalogue still has it, falling back through the
+        remembered model to the default when it is gone. A backend SWITCH restores the remembered model (or the prior
+        default when none is available), because the old widget text may name a different model on the new backend.
         """
-        interpolateModels, upscaleModels, deblurModels, denoiseModels, decompressModels, _ = getModels(backend)
-        combos = (
-            self.page_handles.general.interpolateModelComboBox,
-            self.page_handles.general.upscaleModelComboBox,
-            self.page_handles.general.deblurModelComboBox,
-            self.page_handles.general.denoiseModelComboBox,
-            self.page_handles.general.decompressModelComboBox,
-        )
-        chosen = {combo: combo.currentText() for combo in combos} if preserve_selection else {}
-        self.page_handles.general.interpolateModelComboBox.clear()
-        self.page_handles.general.upscaleModelComboBox.clear()
-        self.page_handles.general.deblurModelComboBox.clear()
-        self.page_handles.general.denoiseModelComboBox.clear()
-        self.page_handles.general.decompressModelComboBox.clear()
-        self.page_handles.general.interpolateModelComboBox.addItems(
-            list(interpolateModels.keys())
-        )
-        self.page_handles.general.interpolateModelComboBox.setCurrentIndex(len(list(interpolateModels.keys()))-1)
-        self.page_handles.general.upscaleModelComboBox.addItems(list(upscaleModels.keys()))
-        # The first entry is not a default, it is an accident of the file listing: with a 4x model on top, a 2x request
-        # ran the 4x forward pass and downscaled its 5760x4320 output - 668.7 ms/frame against 75.2 ms/frame for the
-        # installed 2x model on the same clip (measured 2026-11-23). A model whose
-        # own scale is the requested one costs a fraction and produces the same picture at that scale.
-        self.prefer_scale_matched_model()
-        self.page_handles.general.deblurModelComboBox.addItems(list(deblurModels.keys()))
-        self.page_handles.general.denoiseModelComboBox.addItems(list(denoiseModels.keys()))
-        self.page_handles.general.decompressModelComboBox.addItems(list(decompressModels.keys()))
-        for combo, text in chosen.items():
-            if not text:
-                continue
-            index = combo.findText(text)
-            if index >= 0:
-                combo.setCurrentIndex(index)
+        tables = getModels(backend)
+        if not tables or len(tables) < 5:
+            return {}
+        interpolateModels, upscaleModels, deblurModels, denoiseModels, decompressModels = tables[:5]
+        general = self.page_handles.general
+        entries = _stage_model_combos(general)
+        if len(entries) != len(STAGE_MODEL_COMBO_KEYS):
+            return {}
+        chosen = {combo: combo.currentText() for combo, _ in entries} if preserve_selection else {}
+        previous_restoring = getattr(self, "_restoring_model_combos", False)
+        self._restoring_model_combos = True
+        try:
+            for combo, _key in entries:
+                combo.clear()
+            interpolate = list(interpolateModels.keys())
+            general.interpolateModelComboBox.addItems(interpolate)
+            if interpolate:
+                general.interpolateModelComboBox.setCurrentIndex(len(interpolate) - 1)
+            general.upscaleModelComboBox.addItems(list(upscaleModels.keys()))
+            # The first entry is not a default, it is an accident of the file listing: with a 4x model on top, a 2x request
+            # ran the 4x forward pass and downscaled its 5760x4320 output - 668.7 ms/frame against 75.2 ms/frame for the
+            # installed 2x model on the same clip (measured 2026-11-23). A model whose
+            # own scale is the requested one costs a fraction and produces the same picture at that scale.
+            self.prefer_scale_matched_model()
+            general.deblurModelComboBox.addItems(list(deblurModels.keys()))
+            general.denoiseModelComboBox.addItems(list(denoiseModels.keys()))
+            general.decompressModelComboBox.addItems(list(decompressModels.keys()))
+            stored = getattr(getattr(self, "settings", None), "settings", {}) or {}
+            for combo, key in entries:
+                candidates = []
+                if preserve_selection and chosen.get(combo):
+                    candidates.append(chosen[combo])
+                remembered = str(stored.get(key, "") or "")
+                if remembered:
+                    candidates.append(remembered)
+                for label in candidates:
+                    index = _find_stage_model_index(combo, label)
+                    if index >= 0:
+                        combo.setCurrentIndex(index)
+                        break
+        finally:
+            self._restoring_model_combos = previous_restoring
 
     def refreshModels(self) -> bool:
         """Start a BACKGROUND re-read of the models tree; True once a job is running.
@@ -2882,8 +2920,8 @@ class ProcessTab:
     def prefer_scale_matched_model(self) -> None:
         """Select the first upscale model whose own scale IS the requested one (a default, not a policy).
 
-        Only the default: once the user picks a model, nothing here runs again until the backend changes - switching
-        backends rebuilds the list and the old choice is gone anyway.
+        Only the default: the remembered `last_upscale_model` wins when it is in the current catalogue, then the
+        scale-matched entry; either way the choice is a saved setting, not a transient widget selection.
         """
         import re
 
@@ -3377,6 +3415,14 @@ class ProcessTab:
         self.page_handles.general.decompressModelComboBox.currentIndexChanged.connect(
             self.parent.updateVideoGUIDetails
         )
+        # A user's stage-card model choice is saved immediately as its raw English label: a restart or a repopulated
+        # catalogue then restores it even when Apply is never pressed and no render is started.
+        for attr, key in STAGE_MODEL_COMBO_KEYS:
+            combo = getattr(self.page_handles.general, attr, None)
+            if combo is not None:
+                combo.currentIndexChanged.connect(
+                    lambda *_args, _combo=combo, _key=key: self._persist_stage_model(_combo, _key)
+                )
         self.page_handles.general.interpolateCheckBox.clicked.connect(self.parent.updateVideoGUIDetails)
         self.page_handles.general.upscaleCheckBox.clicked.connect(self.parent.updateVideoGUIDetails)
         self.page_handles.general.deblurCheckBox.clicked.connect(self.parent.updateVideoGUIDetails)
@@ -6891,3 +6937,71 @@ class ProcessTab:
             display_box_id=DISPLAY_BOX_SHARED_MEMORY_ID,
             status_state_id=STATUS_STATE_SHARED_MEMORY_ID,
         )
+
+
+#: The five stage-card model combos and the settings key each remembers its raw English label in. The order is the
+#: stage order the cards are built in; `populateModels`, `retranslateModels` and `QConnect` all walk this one table.
+#: Declared at the end of the file: the preview ownership allowlist pins line numbers of the earlier fields/descriptors.
+STAGE_MODEL_COMBO_KEYS: tuple[tuple[str, str], ...] = (
+    ("interpolateModelComboBox", "last_interpolate_model"),
+    ("decompressModelComboBox", "last_decompress_model"),
+    ("denoiseModelComboBox", "last_denoise_model"),
+    ("deblurModelComboBox", "last_deblur_model"),
+    ("upscaleModelComboBox", "last_upscale_model"),
+)
+
+
+def _stage_model_combos(general):
+    """`[(combo, settings_key)]` for the combos this page actually has (a harness stand-in may omit some)."""
+    return [(combo, key) for attr, key in STAGE_MODEL_COMBO_KEYS
+            for combo in (getattr(general, attr, None),) if combo is not None]
+
+
+def _find_stage_model_index(combo, label: str) -> int:
+    """Find `label` in `combo` whether the catalogue is raw English or translated.
+
+    Stored values are raw English catalogue labels; `getModels` hands out translated display labels under RU. Trying the
+    label itself, its raw form and the displayed form of each resolves both directions without writing anything.
+    """
+    if not label:
+        return -1
+    from ...models import ModelHandler
+
+    candidates = [label]
+    raw = getattr(ModelHandler, "raw_model_label", None)
+    if callable(raw):
+        try:
+            raw_label = raw(label)
+        except Exception:
+            raw_label = label
+        if raw_label and raw_label not in candidates:
+            candidates.append(raw_label)
+    display = getattr(ModelHandler, "display_model_label", None)
+    if callable(display):
+        for source in list(candidates):
+            try:
+                shown = display(source)
+            except Exception:
+                continue
+            if shown and shown not in candidates:
+                candidates.append(shown)
+    for candidate in candidates:
+        index = combo.findText(candidate)
+        if index >= 0:
+            return index
+    return -1
+
+
+def _raw_stage_model_label(text: str) -> str:
+    """Reverse a displayed model label to its raw English catalogue label, identity fallback."""
+    if not text:
+        return ""
+    from ...models import ModelHandler
+
+    raw = getattr(ModelHandler, "raw_model_label", None)
+    if not callable(raw):
+        return text
+    try:
+        return str(raw(text)) or text
+    except Exception:
+        return text

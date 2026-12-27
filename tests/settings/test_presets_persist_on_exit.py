@@ -58,3 +58,34 @@ def test_the_window_exit_paths_call_persist_pending_settings():
     close = source.split("def closeEvent(self, event)", 1)[1].split("\n\n\n", 1)[0]
     assert "persist_pending_settings" in shutdown, "shutdown (aboutToQuit) does not save pending settings"
     assert "persist_pending_settings" in close, "closeEvent does not save pending settings"
+
+
+def test_exit_harvest_keeps_stage_model_keys_and_reuse_selector(qapp, tmp_path, monkeypatch):
+    """Stage-card model saves and the SettingsTab exit harvest coexist in the same settings.txt."""
+    tab, store, page, window = _glue(qapp, tmp_path, monkeypatch)
+    h = tab.page_handles
+    h.general.qualityPresetComboBox.setCurrentIndex(h.general.qualityPresetComboBox.findData("fast"))
+    h.general.reuseMode.setCurrentIndex(h.general.reuseMode.findData("coarse"))
+    # The stage-card combos save on change, before Apply or exit:
+    for attr, key, model in (
+        ("interpolateModelComboBox", "last_interpolate_model", "RIFE 4.26"),
+        ("upscaleModelComboBox", "last_upscale_model", "4x_NVIDIA_SR"),
+        ("deblurModelComboBox", "last_deblur_model", "Deblur 2"),
+        ("denoiseModelComboBox", "last_denoise_model", "Denoise 3"),
+        ("decompressModelComboBox", "last_decompress_model", "Decompress 1"),
+    ):
+        store.writeSetting(key, model)
+
+    assert tab.persist_pending_settings() == {"quality_preset": "fast", "temporal_reuse_statistic": "coarse"}
+
+    reread = Settings(settings_file=str(tmp_path / "settings.txt"), default_output_folder="/fixed/Videos")
+    assert reread.settings["quality_preset"] == "fast"
+    assert reread.settings["temporal_reuse_statistic"] == "coarse"
+    for key, model in (
+        ("last_interpolate_model", "RIFE 4.26"),
+        ("last_upscale_model", "4x_NVIDIA_SR"),
+        ("last_deblur_model", "Deblur 2"),
+        ("last_denoise_model", "Denoise 3"),
+        ("last_decompress_model", "Decompress 1"),
+    ):
+        assert reread.settings[key] == model

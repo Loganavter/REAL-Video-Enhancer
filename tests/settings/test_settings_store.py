@@ -48,6 +48,10 @@ from src.ui.settings.settings_store import Settings
 #: as ignored keys, pinned by `test_retired_pytorch_selector_keys_are_gone_and_old_files_load_and_ignore_them`.
 #: One more, appended the same way (2026-12-25): `show_reuse_selector,True` - the RVE Settings checkbox
 #: that shows/hides the temporal reuse mode selector; hidden only hides the control, the stored mode still runs.
+#:
+#: Four more, appended the same way (2026-12-27): the raw English model label remembered by each stage card's model
+#: combo beside the existing `last_upscale_model`. Empty means "nothing chosen yet", so a fresh file keeps the
+#: card's prior default selection.
 SETTINGS_BYTES = ('precision,auto\n'
  'tensorrt_optimization_level,auto\n'
  'dynamic_tensorrt_engine,False\n'
@@ -95,7 +99,11 @@ SETTINGS_BYTES = ('precision,auto\n'
  'pixel_format_depth_warning,True\n'
  'video_tune,\n'
  'preflight,auto\n'
- 'show_reuse_selector,True\n')
+ 'show_reuse_selector,True\n'
+ 'last_interpolate_model,\n'
+ 'last_decompress_model,\n'
+ 'last_denoise_model,\n'
+ 'last_deblur_model,\n')
 
 
 def make(tmp_path):
@@ -314,3 +322,24 @@ def test_show_reuse_selector_defaults_visible_and_old_files_inherit_it(tmp_path)
     loaded = Settings(settings_file=str(legacy), default_output_folder="/fixed/Videos")
     assert loaded.settings["show_reuse_selector"] == "True"
     assert loaded.invalidValues == set()
+
+
+# --- stage-card model keys ----------------------------------------------------------------------------------------
+
+
+def test_stage_model_keys_default_empty_and_accept_any_model_label(tmp_path):
+    """The four new keys sit at the end of the defaults beside `last_upscale_model` and mirror its `ANY` domain."""
+    settings = make(tmp_path)
+    for key in ("last_upscale_model", "last_interpolate_model", "last_decompress_model",
+                "last_denoise_model", "last_deblur_model"):
+        assert settings.defaultSettings[key] == ""
+        assert settings.allowedSettings[key] == "ANY"
+    assert list(settings.defaultSettings)[-4:] == [
+        "last_interpolate_model", "last_decompress_model", "last_denoise_model", "last_deblur_model",
+    ]
+
+    for key in ("last_interpolate_model", "last_decompress_model", "last_denoise_model", "last_deblur_model"):
+        settings.writeSetting(key, "Custom 4x (RU: модель)")
+    reread = make(tmp_path)
+    for key in ("last_interpolate_model", "last_decompress_model", "last_denoise_model", "last_deblur_model"):
+        assert reread.settings[key] == "Custom 4x (RU: модель)"

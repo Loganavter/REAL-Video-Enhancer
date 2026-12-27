@@ -362,6 +362,13 @@ class Settings:
             # Appended like the rows above so an existing settings.txt gains it at the end and keeps the
             # selector visible by default; hiding it only hides the control, the stored mode still applies.
             "show_reuse_selector": "True",
+            # The model remembered in each stage card's model combo, stored as the raw English catalogue label so
+            # a language switch or a repopulated catalogue restores the same model. Appended like the rows above so
+            # an existing settings.txt gains them at the end and no line the user hand-edited moves.
+            "last_interpolate_model": "",
+            "last_decompress_model": "",
+            "last_denoise_model": "",
+            "last_deblur_model": "",
         }
         self.allowedSettings = {
             "encoder_command": "ANY",
@@ -455,6 +462,10 @@ class Settings:
             "video_tune": "ANY",
             "preflight": ("auto", "fast", "best"),
             "show_reuse_selector": ("True", "False"),
+            "last_interpolate_model": "ANY",
+            "last_decompress_model": "ANY",
+            "last_denoise_model": "ANY",
+            "last_deblur_model": "ANY",
         }
         self.settings = self.defaultSettings.copy()
         #: Keys the file carries that this build does not know (a newer build's line, a hand edit). A diagnostic, never

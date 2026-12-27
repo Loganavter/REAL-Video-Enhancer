@@ -38,6 +38,8 @@ if "resources_rc" not in sys.modules:
 from src.ui.settings import settings_store
 from src.ui.settings.settings_store import Settings  # noqa: E402
 
+ROOT = Path(__file__).resolve().parents[2]
+
 #: A loaded clip in the pane's own shape (`test_general_settings_info.VALUES`); the Encoder row's output is what the
 #: pane is supposed to report until the user owns the command line.
 VALUES: dict[str, tuple[str, str]] = {
@@ -414,3 +416,221 @@ def test_the_default_selector_state_is_auto_and_discard_restores_it(qapp, tmp_pa
     tab.connectSettingText()
     assert combo.currentData() == "auto"
     assert not tab.is_dirty()
+
+
+# --- stage-card model combo persistence --------------------------------------------------------------------------
+
+#: Four deterministic backend tables: one non-default model per stage, plus a 2x upscale model so the scale-matched
+#: default is distinct from the first entry and from the remembered choice.
+STAGE_CATALOGUE = (
+    {"interp-a": (), "interp-b": (), "interp-c": ()},
+    {"4x first": (), "2x matched": (), "Other up": ()},
+    {"deblur-a": (), "deblur-b": ()},
+    {"denoise-a": (), "denoise-b": ()},
+    {"decompress-a": (), "decompress-b": ()},
+    {},
+)
+STAGE_BACKEND = "pytorch (cuda)"
+#: The settings file's four appended keys and `last_upscale_model`, in stage order.
+STAGE_KEYS = (
+    ("interpolateModelComboBox", "last_interpolate_model"),
+    ("decompressModelComboBox", "last_decompress_model"),
+    ("denoiseModelComboBox", "last_denoise_model"),
+    ("deblurModelComboBox", "last_deblur_model"),
+    ("upscaleModelComboBox", "last_upscale_model"),
+)
+
+
+def _model_glue(qapp, tmp_path, monkeypatch, store=None, catalogue=None):
+    """Real General page combos + real Settings store + the shipped ProcessTab model methods, offscreen.
+
+    `QConnect` lives on the full tab; the five `currentIndexChanged` connections it makes are wired here to the SAME
+    shipped `_persist_stage_model` method so the signal path is exercised without building the entire window.
+    """
+    from src.ui.pages.general_settings import GeneralSettingsPage
+    from src.ui.tabs import ProcessTab as process_tab_module
+    from src.ui.tabs.ProcessTab import ProcessTab
+
+    page = GeneralSettingsPage()
+    root = page.build()
+    _ROOTS.append(root)
+    page.backendComboBox.clear()
+    page.backendComboBox.addItem(STAGE_BACKEND)
+    page.backendComboBox.setCurrentIndex(0)
+    if store is None:
+        store = Settings(settings_file=str(tmp_path / "settings.txt"), default_output_folder="/fixed/Videos")
+    monkeypatch.setattr(process_tab_module, "getModels", lambda backend: catalogue or STAGE_CATALOGUE)
+
+    class _Glue:
+        populateModels = ProcessTab.populateModels
+        prefer_scale_matched_model = ProcessTab.prefer_scale_matched_model
+        retranslateModels = ProcessTab.retranslateModels
+        _persist_stage_model = ProcessTab._persist_stage_model
+
+    glue = _Glue()
+    glue.page_handles = types.SimpleNamespace(general=page._handles)
+    glue.settings = store
+    for attr, key in STAGE_KEYS:
+        combo = getattr(page._handles, attr)
+        combo.currentIndexChanged.connect(
+            lambda *_args, _combo=combo, _key=key: glue._persist_stage_model(_combo, _key)
+        )
+    return glue, store, page
+
+
+def _choose(combo, text):
+    combo.setCurrentIndex(combo.findText(text))
+
+
+def test_qconnect_wires_every_stage_combo_to_the_persistence_slot():
+    """The shipped QConnect walks `STAGE_MODEL_COMBO_KEYS` and connects each combo to `_persist_stage_model`."""
+    from src.ui.tabs.ProcessTab import STAGE_MODEL_COMBO_KEYS
+
+    source = (ROOT / "src/ui/tabs/ProcessTab.py").read_text(encoding="utf-8")
+    body = source.split("    def QConnect(self):", 1)[1].split("\n    #: Which render button", 1)[0]
+    assert dict(STAGE_MODEL_COMBO_KEYS) == dict(STAGE_KEYS)
+    assert "STAGE_MODEL_COMBO_KEYS" in body and "_persist_stage_model" in body
+    assert "currentIndexChanged.connect" in body
+
+
+def test_fresh_defaults_are_unchanged_when_settings_file_is_empty(qapp, tmp_path, monkeypatch):
+    """A first launch keeps the prior default selection in every stage card and writes no model key."""
+    glue, store, page = _model_glue(qapp, tmp_path, monkeypatch)
+    glue.populateModels(STAGE_BACKEND)
+    h = page._handles
+
+    assert h.interpolateModelComboBox.currentText() == "interp-c"  # last item default
+    assert h.upscaleModelComboBox.currentText() == "2x matched"    # prefer_scale_matched_model default
+    assert h.deblurModelComboBox.currentText() == "deblur-a"
+    assert h.denoiseModelComboBox.currentText() == "denoise-a"
+    assert h.decompressModelComboBox.currentText() == "decompress-a"
+    for _attr, key in STAGE_KEYS:
+        assert store.settings[key] == ""
+
+
+def test_all_five_stage_combos_restore_remembered_models_after_repopulation(qapp, tmp_path, monkeypatch):
+    """A user's selection in each of the five combos survives repopulating and rebuilt combo widgets."""
+    glue, store, page = _model_glue(qapp, tmp_path, monkeypatch)
+    glue.populateModels(STAGE_BACKEND)
+    h = page._handles
+    choices = {
+        "interpolateModelComboBox": "interp-a",
+        "decompressModelComboBox": "decompress-b",
+        "denoiseModelComboBox": "denoise-b",
+        "deblurModelComboBox": "deblur-b",
+        "upscaleModelComboBox": "Other up",
+    }
+    for attr, text in choices.items():
+        _choose(getattr(h, attr), text)
+
+    for attr, key in STAGE_KEYS:
+        assert store.settings[key] == choices[attr], f"{key} did not record the user's choice"
+
+    # Same combos refilled (backend switch / model rescan).
+    glue.populateModels(STAGE_BACKEND)
+    for attr, text in choices.items():
+        assert getattr(h, attr).currentText() == text
+
+    # Fresh combos over the same settings file (app restart).
+    reread = Settings(settings_file=str(tmp_path / "settings.txt"), default_output_folder="/fixed/Videos")
+    fresh_dir = tmp_path / "fresh"
+    fresh_dir.mkdir()
+    fresh, _store, fresh_page = _model_glue(qapp, fresh_dir, monkeypatch, store=reread)
+    fresh.populateModels(STAGE_BACKEND)
+    for attr, text in choices.items():
+        assert getattr(fresh_page._handles, attr).currentText() == text
+
+
+def test_a_translated_selection_persists_as_raw_english_label_and_restores(qapp, tmp_path, monkeypatch):
+    """A translated display label is stored in raw English and resolves back under a translated catalogue."""
+    from src.models import ModelHandler
+
+    shown = {"RIFE 4.6": "RU:RIFE 4.6", "2x matched": "RU:2x matched", "deblur-b": "RU:deblur-b"}
+    raw = {value: key for key, value in shown.items()}
+    monkeypatch.setattr(ModelHandler, "display_model_label", lambda label: shown.get(label, label), raising=False)
+    monkeypatch.setattr(ModelHandler, "raw_model_label", lambda label: raw.get(label, label), raising=False)
+    catalogue = (
+        {"interp-a": (), "RU:RIFE 4.6": (), "interp-last": ()},
+        {"4x first": (), "RU:2x matched": (), "Other up": ()},
+        {"deblur-a": (), "RU:deblur-b": (), "deblur-last": ()},
+        {"denoise-a": (), "denoise-b": ()},
+        {"decompress-a": (), "decompress-b": ()},
+        {},
+    )
+    glue, store, page = _model_glue(qapp, tmp_path, monkeypatch, catalogue=catalogue)
+    glue.populateModels(STAGE_BACKEND)
+    h = page._handles
+    _choose(h.interpolateModelComboBox, "RU:RIFE 4.6")
+    _choose(h.upscaleModelComboBox, "RU:2x matched")
+    _choose(h.deblurModelComboBox, "RU:deblur-b")
+
+    assert store.settings["last_interpolate_model"] == "RIFE 4.6"
+    assert store.settings["last_upscale_model"] == "2x matched"
+    assert store.settings["last_deblur_model"] == "deblur-b"
+    assert "RU:" not in (tmp_path / "settings.txt").read_text(encoding="utf-8")
+
+    reread = Settings(settings_file=str(tmp_path / "settings.txt"), default_output_folder="/fixed/Videos")
+    fresh_dir = tmp_path / "restart"
+    fresh_dir.mkdir()
+    fresh, _store, fresh_page = _model_glue(qapp, fresh_dir, monkeypatch, store=reread, catalogue=catalogue)
+    fresh.populateModels(STAGE_BACKEND)
+    assert fresh_page._handles.interpolateModelComboBox.currentText() == "RU:RIFE 4.6"
+    assert fresh_page._handles.upscaleModelComboBox.currentText() == "RU:2x matched"
+    assert fresh_page._handles.deblurModelComboBox.currentText() == "RU:deblur-b"
+
+
+def test_unavailable_remembered_models_fall_back_to_the_base_defaults(qapp, tmp_path, monkeypatch):
+    """A removed model in settings cannot break the fill: the prior default selection stands."""
+    path = tmp_path / "settings.txt"
+    path.write_text(
+        "last_interpolate_model,Gone interp\n"
+        "last_decompress_model,Gone decompress\n"
+        "last_denoise_model,Gone denoise\n"
+        "last_deblur_model,Gone deblur\n"
+        "last_upscale_model,Gone upscale\n",
+        encoding="utf-8",
+    )
+    store = Settings(settings_file=str(path), default_output_folder="/fixed/Videos")
+    fresh_dir = tmp_path / "run"
+    fresh_dir.mkdir()
+    glue, _store, page = _model_glue(qapp, fresh_dir, monkeypatch, store=store)
+    glue.populateModels(STAGE_BACKEND)
+    h = page._handles
+    assert h.interpolateModelComboBox.currentText() == "interp-c"
+    assert h.upscaleModelComboBox.currentText() == "2x matched"
+    assert h.deblurModelComboBox.currentText() == "deblur-a"
+    assert h.denoiseModelComboBox.currentText() == "denoise-a"
+    assert h.decompressModelComboBox.currentText() == "decompress-a"
+
+    # A refresh whose current widget selection is gone falls back through the remembered model.
+    from src.ui.tabs import ProcessTab as process_tab_module
+
+    store.writeSetting("last_deblur_model", "deblur-b")
+    refreshed = list(STAGE_CATALOGUE)
+    refreshed[2] = {"deblur-b": (), "deblur-c": ()}  # the current "deblur-a" is gone
+    monkeypatch.setattr(process_tab_module, "getModels", lambda backend: refreshed)
+    glue.populateModels(STAGE_BACKEND, preserve_selection=True)
+    assert h.deblurModelComboBox.currentText() == "deblur-b"
+
+
+def test_programmatic_populate_and_retranslate_never_overwrite_stored_choices(qapp, tmp_path, monkeypatch):
+    """Refilling combos or switching language only paints the stored choices; it never writes the settings file."""
+    glue, store, page = _model_glue(qapp, tmp_path, monkeypatch)
+    glue.populateModels(STAGE_BACKEND)
+    h = page._handles
+    for attr, text in (("interpolateModelComboBox", "interp-b"), ("upscaleModelComboBox", "Other up"),
+                       ("deblurModelComboBox", "deblur-b"), ("denoiseModelComboBox", "denoise-b"),
+                       ("decompressModelComboBox", "decompress-b")):
+        _choose(getattr(h, attr), text)
+    stored = {key: store.settings[key] for _attr, key in STAGE_KEYS}
+    written: list[tuple[str, str]] = []
+    original = store.writeSetting
+    monkeypatch.setattr(store, "writeSetting", lambda key, value: (written.append((key, value)), original(key, value))[1])
+
+    glue.populateModels(STAGE_BACKEND)
+    glue.retranslateModels()
+
+    assert written == [], f"programmatic fill/retranslate wrote settings: {written}"
+    assert {key: store.settings[key] for _attr, key in STAGE_KEYS} == stored
+    assert h.interpolateModelComboBox.currentText() == "interp-b"
+    assert h.upscaleModelComboBox.currentText() == "Other up"
