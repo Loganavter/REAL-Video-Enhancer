@@ -99,6 +99,7 @@ def test_ci_workflow_declares_windows_test_job():
         "QT_QPA_PLATFORM: offscreen",
         "pull_request:",
         "workflow_dispatch:",
+        'python -m pip install --force-reinstall --no-deps "sli-ui-toolkit @ git+https://github.com/Loganavter/sli-ui-toolkit@5ccfaa0f"',
     ):
         assert needle in text, needle
     assert "continue-on-error" not in text

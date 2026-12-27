@@ -34,5 +34,13 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install pytest pyflakes
 
+      # The published sli-ui-toolkit==2026.12.21 wheel on PyPI lags toolkit main: it lacks
+      # FADE_DEFAULT, the ScrollbarPolicy composable API and wrapped_line_count, which RVE's
+      # UI and tests import. Pin the toolkit main commit that carries those APIs so CI is
+      # reproducible; remove this step once a newer toolkit release is published and the
+      # requirements.txt pin is bumped to it.
+      - name: Install toolkit main for tests
+        run: python -m pip install --force-reinstall --no-deps "sli-ui-toolkit @ git+https://github.com/Loganavter/sli-ui-toolkit@5ccfaa0f"
+
       - name: Run tests
         run: python -m pytest tests -q -o addopts="" -p no:cacheprovider -rf
