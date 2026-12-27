@@ -13,9 +13,10 @@ queue and read it back:
 * ``rows()`` is an immutable snapshot (index, input, output, status, progress, error, fps, eta) -
   the shape ``queue:rows`` reads in Q3.
 
-The module imports no Qt type and opens no dialog. The predicate that decides "would the page ask?"
-is the page's own (``ProcessTab.would_ask_for_overwrite`` / ``OVERWRITE_QUESTION``); both are
-injected or imported lazily, so importing this module never drags Qt in.
+The module imports no Qt type, no ``src.ui`` module and opens no dialog. The predicate that decides
+"would the page ask?" and the dialog's question are the page's own policy
+(``ProcessTab.would_ask_for_overwrite`` / ``OVERWRITE_QUESTION``); callers inject them as ``exists``
+and ``message``, so the service never imports the page and stays Qt-free at import time.
 
 Why the constructor takes a store: the service is not a second queue. It owns the decision and the
 batch write; the rows, the lock and the statuses stay in ``RenderQueue``.
@@ -23,6 +24,7 @@ batch write; the rows, the lock and the statuses stay in ``RenderQueue``.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 
@@ -74,20 +76,6 @@ class _SimpleRow:
         self.state = None
 
 
-def _default_message() -> str:
-    """The dialog's own sentence, from the one module that owns it (lazy: this file stays Qt-free)."""
-    from ..tabs.ProcessTab import OVERWRITE_QUESTION
-
-    return OVERWRITE_QUESTION
-
-
-def _default_exists(path: str) -> bool:
-    """The page's own predicate, not a second copy of `os.path.isfile` (lazy for the same reason)."""
-    from ..tabs.ProcessTab import would_ask_for_overwrite
-
-    return would_ask_for_overwrite(path)
-
-
 def _item_paths(item) -> tuple[str, str]:
     """Read `(input, output)` off a row object or a two-tuple; anything else is a caller bug, named."""
     output = getattr(item, "outputPath", None)
@@ -103,14 +91,17 @@ class QueueService:
 
     ``store`` is a `RenderQueue`. ``make_options(input, output)`` builds the app's `RenderOptions`
     when a caller passes paths only; the page also passes the row it already built (the widgets that
-    decide the render settings live there, not here). ``exists(path)`` and ``message`` are injectable
-    so a test can run the service with no Qt and no tab.
+    decide the render settings live there, not here). ``exists(path)`` and ``message`` (a string or
+    a zero-argument callable) are REQUIRED keyword-only injections: the caller supplies the page
+    policy, so the service owns no page import and a test can run it with no Qt and no tab.
     """
 
-    def __init__(self, store, *, make_options=None, exists=None, message=None) -> None:
+    def __init__(self, store, *, make_options=None,
+                 exists: Callable[[str], bool],
+                 message: str | Callable[[], str]) -> None:
         self._store = store
         self._make_options = make_options
-        self._exists = exists or _default_exists
+        self._exists = exists
         self._message = message
 
     # -- add -------------------------------------------------------------------------------------
@@ -218,8 +209,6 @@ class QueueService:
         message = self._message
         if callable(message):
             message = message()
-        if message is None:
-            return _default_message()
         return str(message)
 
 

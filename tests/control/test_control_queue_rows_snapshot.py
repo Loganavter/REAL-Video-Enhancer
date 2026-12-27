@@ -83,7 +83,7 @@ def _store_with_two_rows() -> tuple[RenderQueue, _View]:
     """Two rows taken off the disk question: the service's predicate is injected, so no file is touched."""
     view = _View()
     store = RenderQueue(view)
-    service = QueueService(store, exists=lambda path: False)
+    service = QueueService(store, exists=lambda path: False, message="the dialog's sentence")
     service.add("/in/first.mp4", "/out/first.mkv")
     service.add("/in/second.mp4", "/out/second.mkv")
     return store, view

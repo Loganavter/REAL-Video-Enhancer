@@ -40,7 +40,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
 from sli_ui_toolkit.ui.widgets.buttons.layers.focus import FocusLayer  # noqa: E402
 
-from src.preview.actions import ACTIONS  # noqa: E402
+from src.preview.widgets.actions import ACTIONS  # noqa: E402
 from src.preview.widgets.controls import PreviewControls  # noqa: E402
 from src.preview.state import PreviewCommand, PreviewPhase, PreviewState  # noqa: E402
 from src.preview.widgets.timeline import TRACK_STEPS  # noqa: E402
