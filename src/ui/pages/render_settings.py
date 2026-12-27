@@ -243,7 +243,7 @@ class RenderSettingsPage:
     def apply_gpu_counts(self, *, ncnn_gpu_count: int, pytorch_gpu_count: int) -> None:
         """State each GPU-id row's honest control from the backend's device COUNT.
 
-        The report carries counts (see `src/ui/use_cases/startup.py`), and this page owns what a count means for its
+        The report carries counts (see `src/app/startup.py`), and this page owns what a count means for its
         own rows - the glue passes numbers, never widgets:
 
         * ``0`` devices -> the whole row (label and stepper) is disabled, and the tooltip names the backend. An

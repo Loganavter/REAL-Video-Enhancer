@@ -82,7 +82,7 @@ HELPER_FUNCTIONS: dict[str, tuple[str, ...]] = {
     "src/render_jobs.py": ("failure_reason", "state_text"),
     "src/ui/queue/render_jobs.py": ("missing_input", "queue_tooltip"),
     "src/render/render_failure.py": ("describe_exit", "describe_failure"),
-    "src/ui/use_cases/startup.py": ("_format_yes_no", "format_system_report"),
+    "src/app/startup.py": ("_format_yes_no", "format_system_report"),
 }
 #: Prefix-matched helper families in a file (queue_properties' format_* helpers return UI row values; the numeric/unit
 #: ones are filtered by the same prose shape classifier, e.g. format_boolean's Yes/No is prose while "bit"/"Hz" is not).
@@ -865,6 +865,7 @@ def discover_files(root: Path) -> list[Path]:
     single = [root / "REAL-Video-Enhancer.py", root / "src" / "Backendhandler.py", root / "src" / "render_jobs.py"]
     files.extend(p for p in single if p.is_file())
     for pattern in (
+        "src/app/**/*.py",
         "src/ui/**/*.py",
         "src/render/*.py",
         "src/preview/**/*.py",

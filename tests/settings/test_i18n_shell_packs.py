@@ -162,7 +162,7 @@ MIGRATED_SOURCES = (
     "src/ui/tabs/HomeTab.py",
     "src/ui/dialogs/QTcustom.py",
     "src/ui/dialogs/toolkit_dialogs.py",
-    "src/ui/use_cases/startup.py",
+    "src/app/startup.py",
     "src/ui/widgets/combo_depth_warning.py",
     "src/Backendhandler.py",
 )
@@ -279,7 +279,7 @@ def test_every_migrated_call_site_uses_a_key_present_in_both_packs():
     no_literal_sources = {
         "src/ui/pages/logs_page.py",
         "src/ui/pages/render_queue_tab.py",
-        "src/ui/use_cases/startup.py",  # its REPORT_PACK_KEYS table is checked directly below
+        "src/app/startup.py",  # its REPORT_PACK_KEYS table is checked directly below
     }
     for rel in MIGRATED_SOURCES:
         keys = _call_site_keys(rel)
@@ -289,7 +289,7 @@ def test_every_migrated_call_site_uses_a_key_present_in_both_packs():
             assert key in en and key in ru, f"{rel}: missing pack key {key!r}"
             used.add(key)
     # Report keys are reached through startup.REPORT_PACK_KEYS, not literals at the call site.
-    from src.ui.use_cases.startup import REPORT_PACK_KEYS
+    from src.app.startup import REPORT_PACK_KEYS
 
     for key in REPORT_PACK_KEYS.values():
         assert key in en and key in ru, f"startup report missing pack key {key!r}"

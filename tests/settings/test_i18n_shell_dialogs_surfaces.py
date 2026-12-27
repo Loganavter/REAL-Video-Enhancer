@@ -212,7 +212,7 @@ def _report_kwargs():
 
 
 def test_startup_report_default_is_byte_identical_english_and_uses_injected_seam(i18n_env):
-    from src.ui.use_cases import startup
+    from src.app import startup
 
     i18n = i18n_env
     kwargs = _report_kwargs()
@@ -239,7 +239,7 @@ def test_startup_report_default_is_byte_identical_english_and_uses_injected_seam
 
 
 def test_startup_report_round_trips_en_ru_en(i18n_env):
-    from src.ui.use_cases import startup
+    from src.app import startup
 
     i18n = i18n_env
     kwargs = _report_kwargs()
@@ -277,7 +277,7 @@ def _window_home_report_method():
         None,
     )
     assert found is not None, "MainWindow._home_report_text is missing"
-    from src.ui.use_cases import startup as startup_io
+    from src.app import startup as startup_io
 
     scope: dict = {"startup_io": startup_io}
     exec(compile(ast.Module(body=[found], type_ignores=[]), "REAL-Video-Enhancer.py", "exec"), scope)
