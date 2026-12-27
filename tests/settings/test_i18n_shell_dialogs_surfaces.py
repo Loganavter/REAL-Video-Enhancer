@@ -548,19 +548,19 @@ def _fake_start_window(chosen: str):
 
 
 def test_start_render_stores_raw_model_label_with_identity_fallback(i18n_env, monkeypatch):
-    from src.models import ModelHandler
+    from src.ui import model_catalogue
 
     start_render = _start_render_method()
 
     # Fallback path: no raw_model_label helper yet -> the chosen label is stored unchanged.
-    monkeypatch.delattr(ModelHandler, "raw_model_label", raising=False)
+    monkeypatch.delattr(model_catalogue, "raw_model_label", raising=False)
     fallback_window, fallback_writes = _fake_start_window("Показанная модель 4x")
     start_render(fallback_window)
     assert fallback_writes == [("last_upscale_model", "Показанная модель 4x")]
 
     # With the wave-D seam present, the displayed (possibly translated) label is mapped back to its raw English form.
     monkeypatch.setattr(
-        ModelHandler,
+        model_catalogue,
         "raw_model_label",
         lambda label: "RIFE 4.26 (Latest General Model, Recommended)",
         raising=False,

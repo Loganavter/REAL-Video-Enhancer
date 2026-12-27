@@ -525,7 +525,7 @@ def test_real_shell_language_switch_scans_channels_with_known_debt_only(i18n_env
         # ProcessTab glue), populate the backend/models, and register Q's retranslation hook on the live General page.
         from types import SimpleNamespace
 
-        from src.models import ModelHandler
+        from src.ui import model_catalogue
         from src.ui.tabs.ProcessTab import ProcessTab
 
         class _ModelGlue:
@@ -604,7 +604,7 @@ def test_real_shell_language_switch_scans_channels_with_known_debt_only(i18n_env
         # the real combos carry Russian display labels, keep their selected indices and widget identity.
         for name, combo in model_combos.items():
             english_items = english_model_items[name]
-            expected_ru = [ModelHandler.display_model_label(label) for label in english_items]
+            expected_ru = [model_catalogue.display_model_label(label) for label in english_items]
             ru_items = [combo.itemText(index) for index in range(combo.count())]
             assert ru_items == expected_ru, (
                 f"{name} did not refresh its translated display labels after en->ru: "

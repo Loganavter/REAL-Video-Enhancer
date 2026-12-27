@@ -23,7 +23,7 @@ from PySide6.QtGui import QIcon
 
 from PySide6 import QtSvg  # Import the QtSvg module so svg icons can be used on windows
 from src.version import version
-from src.models.ModelHandler import getModels, getModelDisplayName
+from src.ui.model_catalogue import getModels, getModelDisplayName
 from src.media.video_probe import hdr_mode_wanted, source_bit_depth
 
 # other imports
@@ -40,7 +40,7 @@ createDirectory(os.path.join(CWD, "python"))
 createDirectory(os.path.join(CWD, "bin"))
 
 
-from src.integrations.DownloadModels import DownloadModel
+from src.ui.downloads import UiDownloadModel as DownloadModel
 from src.integrations.DownloadDeps import Python
 from src.ui.tabs.ProcessTab import ProcessTab
 from src.ui.tabs.DownloadTab import DownloadTab
@@ -766,7 +766,7 @@ class MainWindow(QMainWindow):
             # The CEILING a model offers is the model's own scale, from the one reader that knows it (catalogue, or the
             # loader's measurement for a custom file). 0 = unknown, and then the field keeps its historical 4 - a limit
             # on a spin box, not a claim about what the model does.
-            from src.models.ModelHandler import model_facts
+            from src.ui.model_catalogue import model_facts
 
             chosen = self.page_handles.general.upscaleModelComboBox.currentText()
             backend_for_facts = self.page_handles.general.backendComboBox.currentText()
@@ -815,7 +815,7 @@ class MainWindow(QMainWindow):
         # number used to be a per-consumer guess: the catalogue wrote `4` for every custom entry and every reader
         # believed it. `model_facts` answers the catalogue's value or the loader's measurement (cached), and `0` when
         # nothing could measure it - every consumer below handles that zero instead of inventing a number.
-        from src.models.ModelHandler import model_facts
+        from src.ui.model_catalogue import model_facts
 
         if interpolate:
             interpolate_facts = model_facts("interpolate", interpolate, backend)
@@ -1288,9 +1288,9 @@ class MainWindow(QMainWindow):
             general = self.page_handles.general
             if general.upscaleCheckBox.isChecked():
                 chosen = general.upscaleModelComboBox.currentText()
-                from src.models import ModelHandler
+                from src.ui import model_catalogue
 
-                raw_chosen = getattr(ModelHandler, "raw_model_label", lambda label: label)(chosen)
+                raw_chosen = getattr(model_catalogue, "raw_model_label", lambda label: label)(chosen)
                 if raw_chosen and str(self.settings.settings.get("last_upscale_model", "")) != str(raw_chosen):
                     self.settings.writeSetting("last_upscale_model", str(raw_chosen))
         except Exception:
