@@ -14,7 +14,7 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
-from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QPoint, QSize, Qt,
+from PySide6.QtCore import (QEvent, QObject, QPoint, QSize, Qt,
     QTimer, Signal)
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout,
     QWidget)
@@ -1796,9 +1796,9 @@ class ProcPagePage:
         The glyph and its tooltip name the ACTION the press performs, so both are (state, language) - one writer for
         the two callers that can change either (`set_preview_collapsed`, `retranslate`).
         """
-        self.previewBandToggle.setToolTip(QCoreApplication.translate(
-            "MainWindow",
-            u"Expand the preview band" if self._preview_collapsed else u"Collapse the preview band", None))
+        self.previewBandToggle.setToolTip(i18n.tr(
+            "ui.shell.process_page.tooltip_band_expand"
+            if self._preview_collapsed else "ui.shell.process_page.tooltip_band_collapse"))
 
     def set_preview_collapsed(self, collapsed: bool) -> None:
         """Collapse or expand the preview band; a no-op when the state already matches."""
@@ -1812,19 +1812,19 @@ class ProcPagePage:
         self._apply_layout_policy()
 
     def retranslate(self, language: str | None = None) -> None:
-        self.label_9.setText(QCoreApplication.translate("MainWindow", u"Start Time (seconds)", None))
-        self.label_52.setText(QCoreApplication.translate("MainWindow", u"End Time (seconds)", None))
-        self.renderPreviewBtn.setText(QCoreApplication.translate("MainWindow", u"Render Preview", None))
-        self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.generalSettings), QCoreApplication.translate("MainWindow", u"General", None))
-        self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.encoderOptions), QCoreApplication.translate("MainWindow", u"Encoder Options", None))
-        self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.renderQueueTab), QCoreApplication.translate("MainWindow", u"Render Queue", None))
-        self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.logs), QCoreApplication.translate("MainWindow", u"Logs", None))
+        self.label_9.setText(i18n.tr("ui.shell.process_page.label_start_time"))
+        self.label_52.setText(i18n.tr("ui.shell.process_page.label_end_time"))
+        self.renderPreviewBtn.setText(i18n.tr("ui.shell.process_page.button_render_preview"))
+        self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.generalSettings), i18n.tr("ui.shell.process_page.tab_general"))
+        self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.encoderOptions), i18n.tr("ui.shell.process_page.tab_encoder_options"))
+        self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.renderQueueTab), i18n.tr("ui.shell.process_page.tab_render_queue"))
+        self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.logs), i18n.tr("ui.logs.tab_logs"))
         # The preview chrome's tooltips are catalogue documents too, and `setToolTip` at build time only covers the
         # language in force then: a switch left them English (measured 2026-11-27: 27 of 30 tooltips stayed English
         # while their labels followed). They are rebuilt from their parts here, like every label above.
         self.renderPreviewBtn.setToolTip(i18n.tooltip(
-            'Render Preview:',
-            '- Renders a small portion of the video to show the results (most useful for upscaling)'
+            'ui.shell.process_page.tooltip_preview_title',
+            'ui.shell.process_page.tooltip_preview_line_1'
         ))
         # The chevron states the ACTION the press performs, so its text is the band's state, not a fixed string. The
         # page has no pause button of its own since phase 5b-6: the bar over the picture is the one transport, and its

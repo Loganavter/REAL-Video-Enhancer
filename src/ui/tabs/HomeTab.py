@@ -114,13 +114,13 @@ class HomeTab:
             panel.setMarkdown(notes)
         else:
             self._notes_are_fallback = True
-            panel.setMarkdown(i18n.translate("_No release notes bundled._"))
+            panel.setMarkdown(i18n.tr("ui.home.release_notes_fallback"))
 
     def retranslate(self, language: str | None = None) -> None:
         """Refresh only the empty-notes placeholder; real changelog content is runtime text and stays untouched."""
         if getattr(self, "_notes_are_fallback", False):
             self.page_handles.home.changeLogText.setMarkdown(
-                i18n.translate("_No release notes bundled._", language)
+                i18n.tr("ui.home.release_notes_fallback")
             )
 
     def QConnect(self):

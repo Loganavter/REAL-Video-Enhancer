@@ -25,7 +25,7 @@ import html
 import re
 from dataclasses import dataclass
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QRect, QTimer, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QTimer, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -34,6 +34,7 @@ from sli_ui_toolkit.managers import scaled_px
 
 from ...media.encode_plan import PIXEL_FORMAT_ITEMS
 from ...media.video_probe import source_bit_depth
+from ..text import i18n
 
 #: How often the open dropdown's recommended row is re-derived. The pulse overlay in the sibling app
 #: recomputes its rect on a timer for the same reason (a scrolling list moves the row under it).
@@ -50,12 +51,8 @@ RECOMMENDED_BLUE = "#4a9eda"
 #: the toolkit's own semantic error colour: pastel red on dark, a strong red on light).
 WARNING_FALLBACK = "#e57373"
 
-_WARNING_KEY = (
-    "Warning: the selected bit depth ({chosen} bit) is below the source video's ({depth} bit). "
-    "This can shift colours in the output. In most cases we recommend using the source bit depth. "
-    "If you know what you are doing, you can turn this warning off in the Settings."
-)
-_RECOMMENDED_KEY = "This is the recommended setting"
+_WARNING_KEY = "ui.shell.depth_warning.body"
+_RECOMMENDED_KEY = "ui.shell.depth_warning.recommended"
 
 
 @dataclass(frozen=True)
@@ -289,12 +286,10 @@ class ComboDepthWarning(QObject):
         self._frame.raise_()
 
     def _warning_text(self) -> str:
-        return QCoreApplication.translate("MainWindow", _WARNING_KEY, None).format(
-            chosen=self._state.chosen_depth, depth=self._state.source_depth
-        )
+        return i18n.trf(_WARNING_KEY, chosen=self._state.chosen_depth, depth=self._state.source_depth)
 
     def _recommended_text(self) -> str:
-        return QCoreApplication.translate("MainWindow", _RECOMMENDED_KEY, None)
+        return i18n.tr(_RECOMMENDED_KEY)
 
     def _apply_field_tooltip(self) -> None:
         if not _alive(self._combo):

@@ -63,12 +63,14 @@ svg = (
     QtSvg.QSvgRenderer()
 )  # utilize the imported QtSvg module to render svg icons on windows
 
-#: Single-instance refusal copy (translated at the popup via `i18n.translate`, English fallback if i18n cannot load).
-_INSTANCE_RUNNING_TEXT = (
+#: Single-instance refusal pack keys (resolved via `i18n.tr`, plain English fallback if i18n cannot load).
+_INSTANCE_RUNNING_TEXT = "ui.background.main_window.instance_running_text"
+_INSTANCE_RUNNING_HEADING = "ui.background.main_window.instance_running_heading"
+_INSTANCE_RUNNING_TEXT_FALLBACK = (
     "Another instance of REAL Video Enhancer is already running.\n\n"
     "Use --allow-multiple (or --unlock) to start another copy."
 )
-_INSTANCE_RUNNING_HEADING = "Instance Running"
+_INSTANCE_RUNNING_HEADING_FALLBACK = "Instance Running"
 
 
 class MainWindow(QMainWindow):
@@ -278,7 +280,7 @@ class MainWindow(QMainWindow):
 
             automaticInstall = confirm(
                 self,
-                i18n.translate("Do you want to use simple installation?\n(Recommended for most users)"),
+                i18n.translate("ui.background.main_window.simple_install_question"),
             )
             if automaticInstall:
                 self.downloadTab = DownloadTab(parent=self, backends=self.backends, skip_info_popup=True)
@@ -291,7 +293,7 @@ class MainWindow(QMainWindow):
                 self.page_handles.menu.homeBtn.setChecked(False)
                 self.page_handles.menu.downloadBtn.setChecked(True)
                 self.page_handles.menu.processBtn.setToolTip(
-                    i18n.translate("Please install at least one backend to enable processing.")
+                    i18n.translate("ui.background.main_window.backend_required_tooltip")
                 )
                 self.page_handles.menu.processBtn.setToolTipDuration(0)
 
@@ -379,7 +381,7 @@ class MainWindow(QMainWindow):
         if not self.anyBackendsInstalled:
             RegularQTPopup(
                 i18n.translate(
-                    "Welcome to REAL Video Enhancer!\nPlease install at least one backend to get started."
+                    "ui.background.main_window.welcome_no_backend"
                 )
             )
 
@@ -428,13 +430,15 @@ class MainWindow(QMainWindow):
     def _home_report_text(self, language: str | None = None) -> str:
         """Rebuild the Home System Information document from the stored backend facts in `language`."""
         from src.ui.text import i18n
+        from src.ui.use_cases import startup as startup_io
+
+        pack_keys = startup_io.REPORT_PACK_KEYS
 
         def tr(text: str) -> str:
-            return i18n.translate(text, language) if language is not None else i18n.translate(text)
+            key = pack_keys.get(text, text)
+            return i18n.translator(key, language) if language is not None else i18n.tr(key)
 
         def trf(template: str, **fields) -> str:
-            if language is None:
-                return i18n.trf(template, **fields)
             return tr(template).format(**fields)
 
         inputs = getattr(self, "_home_report_inputs", None) or {}
@@ -502,7 +506,7 @@ class MainWindow(QMainWindow):
         if self.backends:
             process_btn.setToolTip("")
         else:
-            process_btn.setToolTip(i18n.translate("Please install at least one backend to enable processing."))
+            process_btn.setToolTip(i18n.translate("ui.background.main_window.backend_required_tooltip"))
 
         process_tab = getattr(self, "processTab", None)
         if process_tab is not None and self.backends:
@@ -544,7 +548,7 @@ class MainWindow(QMainWindow):
             from src.ui.text import i18n
 
             NotificationOverlay(
-                i18n.translate("End time must be greater than start time!"), self, timeout=1500
+                i18n.translate("ui.background.main_window.end_time_error"), self, timeout=1500
             )
             return
 
@@ -798,11 +802,11 @@ class MainWindow(QMainWindow):
         if not self.page_handles.general.decompressCheckBox.isChecked():
             decompress = None
         if not self.isVideoLoaded:
-            NotificationOverlay(i18n.translate("Video is not loaded!"), self, timeout=1500)
+            NotificationOverlay(i18n.translate("ui.background.main_window.video_not_loaded"), self, timeout=1500)
             return 1
 
         if not interpolate and not upscale and not deblur and not denoise and not decompress:
-            NotificationOverlay(i18n.translate("Please select at least one model!"), self, timeout=1500)
+            NotificationOverlay(i18n.translate("ui.background.main_window.select_model"), self, timeout=1500)
             return 1
 
         backend = self.page_handles.general.backendComboBox.currentText()
@@ -827,7 +831,7 @@ class MainWindow(QMainWindow):
                 ):
                     NotificationOverlay(
                         i18n.translate(
-                            "Unable to download scene detection model, please check your network and try again."
+                            "ui.background.main_window.unable_download_scene_model"
                         ),
                         self,
                         timeout=1500,
@@ -838,7 +842,7 @@ class MainWindow(QMainWindow):
             ):
                 NotificationOverlay(
                     i18n.translate(
-                        "Unable to download model, please check your network and try again."
+                        "ui.background.main_window.unable_download_model"
                     ),
                     self,
                     timeout=1500,
@@ -861,8 +865,7 @@ class MainWindow(QMainWindow):
                 ):
                     NotificationOverlay(
                         i18n.translate(
-                            "Unable to add to render queue.\nModel can't be downloaded.\n"
-                            "Please check your network and try again."
+                            "ui.background.main_window.unable_add_queue"
                         ),
                         self,
                         timeout=2500,
@@ -877,8 +880,7 @@ class MainWindow(QMainWindow):
             ):
                 NotificationOverlay(
                     i18n.translate(
-                        "Unable to add to render queue.\nModel can't be downloaded.\n"
-                        "Please check your network and try again."
+                        "ui.background.main_window.unable_add_queue"
                     ),
                     self,
                     timeout=2500,
@@ -894,8 +896,7 @@ class MainWindow(QMainWindow):
             ):
                 NotificationOverlay(
                     i18n.translate(
-                        "Unable to add to render queue.\nModel can't be downloaded.\n"
-                        "Please check your network and try again."
+                        "ui.background.main_window.unable_add_queue"
                     ),
                     self,
                     timeout=2500,
@@ -910,8 +911,7 @@ class MainWindow(QMainWindow):
             ):
                 NotificationOverlay(
                     i18n.translate(
-                        "Unable to add to render queue.\nModel can't be downloaded.\n"
-                        "Please check your network and try again."
+                        "ui.background.main_window.unable_add_queue"
                     ),
                     self,
                     timeout=2500,
@@ -992,12 +992,12 @@ class MainWindow(QMainWindow):
         if getattr(self, "_batchQueueSteps", None) is not None:
             # The second press cannot join a pass that is already running: rows are queued once, and a second walk over
             # the same folder would only find them as duplicates.
-            NotificationOverlay(i18n.translate("Still adding the folder..."), self, timeout=1500)
+            NotificationOverlay(i18n.translate("ui.background.main_window.still_adding_folder"), self, timeout=1500)
             return
         if getattr(self, "videoProbePending", None):
             # The window keeps painting while the file is read, so the click is possible before the probe lands. The
             # numbers it would queue (width/height/fps) are still the previous file's - or empty.
-            NotificationOverlay(i18n.translate("Still reading the file..."), self, timeout=1500)
+            NotificationOverlay(i18n.translate("ui.background.main_window.still_reading_file"), self, timeout=1500)
             return
         self.settings.readSettings()
         input_file = self.page_handles.general.inputFileText.text()
@@ -1012,13 +1012,13 @@ class MainWindow(QMainWindow):
                 # runs this same add over every file; the notification says so, so the press is not a no-op.
                 self._batchAddPending = True
                 NotificationOverlay(
-                    i18n.translate("Still reading the folder - adding every file when it finishes."),
+                    i18n.translate("ui.background.main_window.still_reading_folder"),
                     self,
                     timeout=2000,
                 )
                 return
             if not self.batchVideos:
-                NotificationOverlay(i18n.translate("No videos loaded - pick the folder again."), self, timeout=2000)
+                NotificationOverlay(i18n.translate("ui.background.main_window.no_videos_loaded"), self, timeout=2000)
                 return
             # The pass is a GENERATOR (`_batch_queue_steps`): one file per `next()`. A folder of a hundred files
             # costs about 21 ms a file in row widgets alone (measured 2026-12-10: 300 files, 6.37 s, once the batch
@@ -1071,7 +1071,7 @@ class MainWindow(QMainWindow):
 
         for renderOptions in self.renderQueue.getQueue():
             if output_path == renderOptions.outputPath:
-                NotificationOverlay(i18n.translate("Output file already in queue!"), self, timeout=1500)
+                NotificationOverlay(i18n.translate("ui.background.main_window.output_file_in_queue"), self, timeout=1500)
                 return
 
         renderOptions = self.getCurrentRenderOptions()
@@ -1101,7 +1101,7 @@ class MainWindow(QMainWindow):
             return
         # alert user that item has been added to queue
         NotificationOverlay(
-            i18n.trf("{name} Added to queue!", name=self.page_handles.general.inputFileText.text()),
+            i18n.trf("ui.background.main_window.added_to_queue", name=self.page_handles.general.inputFileText.text()),
             self,
             timeout=1500,
         )
@@ -1269,7 +1269,7 @@ class MainWindow(QMainWindow):
 
             NotificationOverlay(
                 i18n.trf(
-                    "Adding videos: {current} / {total}",
+                    "ui.background.main_window.adding_videos",
                     current=self._batchQueueCount,
                     total=self._batchQueueTotal,
                 ),
@@ -1298,7 +1298,7 @@ class MainWindow(QMainWindow):
         if not renderQueue:
             renderQueue = self.renderQueue
         if not renderQueue.getQueue():
-            NotificationOverlay(i18n.translate("Render queue is empty!"), self, timeout=1500)
+            NotificationOverlay(i18n.translate("ui.background.main_window.render_queue_empty"), self, timeout=1500)
             return
         # An input that cannot be read is refused HERE: the backend's probe of an empty/unreadable path used to raise
         # (ZeroDivisionError on a zero fps) and the pane reported a traceback for what is really "no file chosen".
@@ -1309,13 +1309,13 @@ class MainWindow(QMainWindow):
         # same tick with no job at all - the "it tries to start and then rolls back" of 2026-12-11 (the queue then held
         # one row left `failed` by the cancel). Refused BEFORE anything moves, with the reason on screen.
         if no_pending_job(renderQueue.getQueue()):
-            NotificationOverlay(i18n.translate("Nothing to render: every job is finished, cancelled or failed."),
+            NotificationOverlay(i18n.translate("ui.background.main_window.nothing_to_render"),
                                 self, timeout=2500)
             return
         why = missing_input(renderQueue.getQueue())
         if why:
             log(f"render refused: {why}")
-            NotificationOverlay(i18n.trf("Cannot start: {why}", why=why), self, timeout=2500)
+            NotificationOverlay(i18n.trf("ui.background.main_window.cannot_start", why=why), self, timeout=2500)
             return
         # ASK BEFORE MUTATING ANYTHING ((measured 2026-11-28)
         # подвисает"). The confirmation used to arrive AFTER this method had already disabled the page, hidden the
@@ -1360,7 +1360,7 @@ class MainWindow(QMainWindow):
         if "{MULTIPLE_FILES}" in inputFile.strip().replace(" ", ""):
             return
         if inputFile == "":
-            NotificationOverlay(i18n.translate("Please select a video file!"), self, timeout=1500)
+            NotificationOverlay(i18n.translate("ui.background.main_window.select_video_file"), self, timeout=1500)
             return
         if multi_file:
             from src.ui.files.batch_probe import BatchProbeThread
@@ -1376,7 +1376,7 @@ class MainWindow(QMainWindow):
             files = video_files(inputFile)
             if not files:
                 NotificationOverlay(
-                    i18n.translate("No valid videos found in the selected folder!"), self, timeout=1500
+                    i18n.translate("ui.background.main_window.no_valid_videos"), self, timeout=1500
                 )
                 return
             self.page_handles.general.inputFileText.setText(" { MULTIPLE_FILES } ")
@@ -1386,13 +1386,13 @@ class MainWindow(QMainWindow):
             self.videoFps = 0
             self.videoLength = 0
             self.videoFrameCount = 0
-            self.videoEncoder = i18n.translate("Multi File")
-            self.videoBitrate = i18n.translate("Multi File")
-            self.videoContainer = i18n.translate("Multi File")
-            self.colorSpace = i18n.translate("Multi File")
-            self.pixelFMT = i18n.translate("Multi File")
-            self.videoHDR = i18n.translate("Multi File")
-            self.videoBitDepth = i18n.translate("Multi File")
+            self.videoEncoder = i18n.translate("ui.background.main_window.multi_file")
+            self.videoBitrate = i18n.translate("ui.background.main_window.multi_file")
+            self.videoContainer = i18n.translate("ui.background.main_window.multi_file")
+            self.colorSpace = i18n.translate("ui.background.main_window.multi_file")
+            self.pixelFMT = i18n.translate("ui.background.main_window.multi_file")
+            self.videoHDR = i18n.translate("ui.background.main_window.multi_file")
+            self.videoBitDepth = i18n.translate("ui.background.main_window.multi_file")
             self._startBatchProbe(files, total=len(files))
             self.page_handles.general.outputFileSelectButton.setEnabled(True)
             self.page_handles.general.openOutputFolderButton.setEnabled(True)
@@ -1450,7 +1450,7 @@ class MainWindow(QMainWindow):
             # as the synchronous path did.
             from src.ui.text import i18n
 
-            NotificationOverlay(i18n.translate("Not a valid input!"), self, timeout=1500)
+            NotificationOverlay(i18n.translate("ui.background.main_window.not_valid_input"), self, timeout=1500)
             self.page_handles.general.inputFileText.setText("")
             return
         self.videoProbe = loader
@@ -1526,7 +1526,7 @@ class MainWindow(QMainWindow):
                 self.batchVideos.append(path)
             if seen["count"] % 10 == 0:
                 NotificationOverlay(
-                    i18n.trf("Reading videos: {current} / {total}",
+                    i18n.trf("ui.background.main_window.reading_videos",
                              current=seen["count"], total=total),
                     self, timeout=600,
                 )
@@ -1540,13 +1540,13 @@ class MainWindow(QMainWindow):
                     # refused (the queue add never says anything about refused files; see `batch_add_message`).
                     refused = ", ".join(os.path.basename(path) for path in self.batchSkipped)
                     NotificationOverlay(
-                        i18n.trf("No videos could be read - {count} refused: {names}",
+                        i18n.trf("ui.background.main_window.no_videos_read",
                                  count=len(self.batchSkipped), names=refused),
                         self, timeout=2500,
                     )
                 else:
                     NotificationOverlay(
-                        i18n.translate("No valid videos found in the selected folder!"), self, timeout=2000
+                        i18n.translate("ui.background.main_window.no_valid_videos"), self, timeout=2000
                     )
                 self._batchAddPending = False
                 self.page_handles.general.inputFileText.setText("")
@@ -1561,18 +1561,18 @@ class MainWindow(QMainWindow):
             if unreadable:
                 refused = ", ".join(os.path.basename(path) for path in self.batchSkipped)
                 NotificationOverlay(
-                    i18n.trf("Loaded {loaded} of {total} videos - {count} could not be read: {names}",
+                    i18n.trf("ui.background.main_window.loaded_of_videos",
                              loaded=loaded, total=loaded + unreadable, count=unreadable, names=refused),
                     self, timeout=2500,
                 )
             else:
-                NotificationOverlay(i18n.trf("Loaded {loaded} videos", loaded=loaded), self, timeout=1500)
+                NotificationOverlay(i18n.trf("ui.background.main_window.loaded_videos", loaded=loaded), self, timeout=1500)
             self._run_deferred_batch_add()
 
         def on_failed(message: str) -> None:
             self._batchProbe = None
             self._batchAddPending = False
-            NotificationOverlay(i18n.trf("Could not read the folder: {message}", message=message),
+            NotificationOverlay(i18n.trf("ui.background.main_window.could_not_read_folder", message=message),
                                 self, timeout=2500)
 
         probe.record.connect(on_record)
@@ -1596,10 +1596,10 @@ class MainWindow(QMainWindow):
         """
         from src.ui.text import i18n
 
-        fileFilter = i18n.translate("Video files (*.mp4 *.mov *.webm *.mkv);;All Files (*)")
+        fileFilter = i18n.translate("ui.background.main_window.filter_video_files")
         inputFile, _ = QFileDialog.getOpenFileName(
             parent=self,
-            caption=i18n.translate("Select File"),
+            caption=i18n.translate("ui.background.main_window.select_file"),
             dir=self.settings.settings["last_input_folder_location"] if os.path.exists(self.settings.settings["last_input_folder_location"]) else self.homeDir,
             filter=fileFilter,
         )
@@ -1611,7 +1611,7 @@ class MainWindow(QMainWindow):
 
         inputFolder = QFileDialog.getExistingDirectory(
             self,
-            caption=i18n.translate("Select Input Directory"),
+            caption=i18n.translate("ui.background.main_window.select_input_directory"),
             dir=self.homeDir,
         )
         self.loadVideo(inputFolder, multi_file=True)
@@ -1625,17 +1625,17 @@ class MainWindow(QMainWindow):
         from src.ui.text import i18n
 
         if format == "pytorch":
-            fileFilter = i18n.translate("PyTorch Model (*.pth *.safetensors)")
+            fileFilter = i18n.translate("ui.background.main_window.filter_pytorch_model")
 
             modelFile, _ = QFileDialog.getOpenFileName(
                 parent=self,
-                caption=i18n.translate("Select PyTorch Model"),
+                caption=i18n.translate("ui.background.main_window.select_pytorch_model"),
                 dir=self.homeDir,
                 filter=fileFilter,
             )
                
             if modelFile == "":
-                RegularQTPopup(i18n.translate("Please select a model file!"))
+                RegularQTPopup(i18n.translate("ui.background.main_window.select_model_file"))
                 return
             
             outputModelPath = os.path.join(
@@ -1646,35 +1646,35 @@ class MainWindow(QMainWindow):
             if os.path.isfile(outputModelPath):
                 NotificationOverlay(
                     i18n.translate(
-                        "Model imported successfully!\nPlease restart the app for the changes to take effect."
+                        "ui.background.main_window.model_imported"
                     ),
                     self,
                     timeout=1500,
                 )
             else:
                 NotificationOverlay(
-                    i18n.translate("Failed to import model!\nPlease try again."), self, timeout=1500
+                    i18n.translate("ui.background.main_window.model_import_failed"), self, timeout=1500
                 )
 
         elif format == "ncnn":
-            binFileFilter = i18n.translate("NCNN Bin (*.bin)")
+            binFileFilter = i18n.translate("ui.background.main_window.filter_ncnn_bin")
             modelBinFile, _ = QFileDialog.getOpenFileName(
                 parent=self,
-                caption=i18n.translate("Select NCNN Bin"),
+                caption=i18n.translate("ui.background.main_window.select_ncnn_bin"),
                 dir=self.homeDir,
                 filter=binFileFilter,
             )
             if modelBinFile == "":
-                RegularQTPopup(i18n.translate("Please select a bin file!"))
+                RegularQTPopup(i18n.translate("ui.background.main_window.select_bin_file"))
                 return
             modelParamFile, _ = QFileDialog.getOpenFileName(
                 parent=self,
-                caption=i18n.translate("Select NCNN Param"),
+                caption=i18n.translate("ui.background.main_window.select_ncnn_param"),
                 dir=os.path.dirname(modelBinFile),
                 filter=os.path.basename(modelBinFile).replace(".bin", ".param"),
             )
             if modelParamFile == "":
-                RegularQTPopup(i18n.translate("Please select a param file!"))
+                RegularQTPopup(i18n.translate("ui.background.main_window.select_param_file"))
                 return
             outputModelFolder = os.path.join(
                 CUSTOM_MODELS_PATH,
@@ -1693,7 +1693,7 @@ class MainWindow(QMainWindow):
             if os.path.isfile(outputBinPath) and os.path.isfile(outputParamPath):
                 NotificationOverlay(
                     i18n.translate(
-                        "Model imported successfully!\nPlease restart the app for the changes to take effect."
+                        "ui.background.main_window.model_imported"
                     ),
                     self,
                     timeout=1500,
@@ -1701,7 +1701,7 @@ class MainWindow(QMainWindow):
 
             else:
                 NotificationOverlay(
-                    i18n.translate("Failed to import model!\nPlease try again."), self, timeout=1500
+                    i18n.translate("ui.background.main_window.model_import_failed"), self, timeout=1500
                 )
 
        
@@ -1724,7 +1724,7 @@ class MainWindow(QMainWindow):
             general.outputFileText.text(), output_path_io.stored_directory(self.settings, self.homeDir))
         outputFolder = QFileDialog.getExistingDirectory(
             self,
-            caption=i18n.translate("Select Output Directory"),
+            caption=i18n.translate("ui.background.main_window.select_output_directory"),
             dir=current,
         )
         if not outputFolder:
@@ -1803,7 +1803,7 @@ class MainWindow(QMainWindow):
         from src.ui.text import i18n
 
         if getattr(self, "_skip_close_confirmation", False) or confirm(
-            self, i18n.translate("Are you sure you want to exit?")
+            self, i18n.translate("ui.background.main_window.confirm_exit")
         ):
             # Remember the size/position/state at the moment the window actually closes, read from the live window
             # (`src/ui/shell/window.py` owns the clamp on the way back in). Saved before `shutdown()` because that is
@@ -1873,11 +1873,11 @@ def main(file_to_open=None):
                 from src.ui.text import i18n
 
                 i18n.ensure_configured(app)
-                message = i18n.translate(_INSTANCE_RUNNING_TEXT)
-                instance_title = i18n.translate(_INSTANCE_RUNNING_HEADING)
+                message = i18n.tr(_INSTANCE_RUNNING_TEXT)
+                instance_title = i18n.tr(_INSTANCE_RUNNING_HEADING)
             except Exception:
-                message = _INSTANCE_RUNNING_TEXT
-                instance_title = _INSTANCE_RUNNING_HEADING
+                message = _INSTANCE_RUNNING_TEXT_FALLBACK
+                instance_title = _INSTANCE_RUNNING_HEADING_FALLBACK
             print("Another instance is already running. Use --allow-multiple (or --unlock) to start another copy.",
                   flush=True)
             # Use the app's own message window (`RegularQTPopup`), not a stock QMessageBox. This process exits right
