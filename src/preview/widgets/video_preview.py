@@ -66,7 +66,7 @@ from ..transport import telemetry
 from .. import decision
 from ..pair import CommittedPair, Half, PairWriter
 from ..source_register import ResultPicture, SourcePicture
-from ...ui.widgets.playback_strip import rgba, strip_colours
+from .compare_palette import rgba, strip_colours
 from .preview_renderer import (
     OverlayLayer,
     PreviewDrawn,

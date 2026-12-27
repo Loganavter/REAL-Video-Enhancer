@@ -872,7 +872,7 @@ line numbers moved with W4a-W5b, so the function name is the key). Rows 31-37 ar
 its table).
 
 <!-- wave-w5c-pins -->
-**Verdicts: 28 rewrite, 7 delete, 2 replace.**
+**Verdicts: 27 rewrite, 8 delete, 2 replace.**
 
 | # | test (current line) | the implementation-shaped assertion | what it really pins | verdict |
 |---|---|---|---|---|
@@ -899,7 +899,7 @@ its table).
 | 21 | `test_pair_writer.py:481` `test_the_renderers_ingestion_has_one_writer_at_runtime` | a source scan finds no `set_frame`/`set_original` call outside `pair.py` | one code path feeds the renderer | rewrite |
 | 22 | `test_pair_writer.py:581` `test_no_call_site_forces_a_paint` | a source scan finds no `.paint(force=True)` | a hand-over is the identity's invariant, not a per-call promise | delete |
 | 23 | `test_pair_commit_counter.py:85` `test_the_pair_commit_is_recorded_by_its_one_write_site` | a source scan finds one `_pair.offer_result(`/`offer_source(` caller | the pane is the pair writer's one caller | replace |
-| 24 | `test_playback_strip.py:77` `test_the_toolkit_playhead_constant_is_read_not_copied` | `getsource` names `HANDLE_SIZE` | the handle size is the toolkit's, not a copy | rewrite |
+| 24 | `test_playback_strip.py` `test_the_toolkit_playhead_constant_is_read_not_copied` | `getsource` names `HANDLE_SIZE` | the handle size is the toolkit's, not a copy | delete |
 | 25 | `test_playback_strip.py:106` `test_the_strip_path_has_no_literal_four_float_colour` | a source scan finds no four-float colour tuple in the strip path | the strip's colours come from theme tokens | delete |
 | 26 | `test_preview_inputs.py:104` `test_inputs_of_reads_each_page_field_exactly_once` | a call COUNT on a test double: each page field is read once | a field cannot change between two reads in one frame | rewrite |
 | 27 | `test_preview_inputs.py:114` `test_only_panning_has_a_default` | the dataclass' declared defaults are exactly `{panning: False}` | a page that never heard of the gesture answers "not panning" explicitly | rewrite |
@@ -915,7 +915,10 @@ its table).
 | 37 | `test_seek_ceiling.py:156` `test_the_deleted_push_has_no_receiver_left` | `_apply_seek_ceiling` and `set_seek_ceiling` are absent | one reach authority, and it is the pure function's | delete |
 
 Rows 3, 5, 12 and 37 are the recon's own delete list (§F.3): each is a source-text pin whose subject is a NAME, so
-it goes GREEN when the thing it guards is deleted. Rows 22, 25 and 34 are the review-note deletions: their subject is
+it goes GREEN when the thing it guards is deleted. Row 24 was deleted in the W5 cleanup with its dead subject: the
+playback strip metrics helper `timeline_handle_size` went with the dead strip/readout surface, and the surviving
+palette vocabulary is pinned by `test_every_strip_token_resolves_through_the_theme_manager` and
+`test_the_compare_boundary_paints_the_divider_token`. Rows 22, 25 and 34 are the review-note deletions: their subject is
 a SOURCE SHAPE (a `force=True` call site, a literal colour tuple, the loop's line order) that no behaviour test can
 express without re-implementing the source, and the behaviour each stood for is pinned elsewhere (`a_half_flip`
 re-hands the texture, the strip-token test resolves every colour through the theme, and the paused answer is a
@@ -924,7 +927,7 @@ functional path of the render loop with no seam in the fast suite). Each deletio
 (the transport hold's source regex and the pair writer's one-caller scan): both become one runtime write-registry over
 the decision objects' one write site, with the AST gates kept only as that registry's red-proof.
 
-Of the 28 rewrites, **13 changed the body** (rows 2, 4, 6, 13, 14, 15, 16, 19, 20, 21, 24, 27, 30) and each was
+Of the 27 rewrites, **12 changed the body** (rows 2, 4, 6, 13, 14, 15, 16, 19, 20, 21, 27, 30) and each was
 shown red on a mutation of the behaviour it now asserts. **15 were re-read and kept** (rows 7-11, 17, 18, 26, 28, 29,
 31-33, 35, 36): their assertion already states the outcome or the seam - a signal contract, a frozen state, a call
 count that is the only way to prove one read, a measurement gate - and rewriting them would only move the same words.
