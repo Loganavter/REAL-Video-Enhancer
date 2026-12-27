@@ -345,7 +345,7 @@ class RenderJobController(QObject):
                 "errors": "replace",
                 # The backend may infer on every thread the math libraries can open, which starves the UI. The
                 # environment caps the pools (torch reads OMP_NUM_THREADS at import) and `limit_process` puts the
-                # child below normal on all but one CPU; ffmpeg inherits both. See `ui/inference_limit`.
+                # child below normal on all but one CPU; ffmpeg inherits both. See `src/render/inference_limit.py`.
                 "env": backend_environment(),
             }
 
