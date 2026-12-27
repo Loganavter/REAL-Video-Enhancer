@@ -210,6 +210,79 @@ def test_a_resize_updates_all_pages_without_resettling_the_qt_laid_out_current_p
     window.close()
 
 
+def test_a_hidden_scale_cycle_settles_page_children_on_reshow(monkeypatch):
+    """Hide -> factor cycle -> show must leave no page child one event-loop turn stale.
+
+    While the window is hidden, scale_changed still reaches page-local geometry hooks (e.g. the encoder log row's
+    fixed height). The stack's Show can be delivered before the window is visible, so its deep settle runs against
+    children whose scroll-area viewport is still sized for a hidden factor and only corrects on the next turn. The
+    window's own Show re-settles after Qt's show pass (measured 2026-12-27: encoder_options.scrollArea_6 viewport
+    66x73 -> 66x48, 3 stale children on the settings encoder page).
+    """
+    from sli_ui_toolkit.managers import UiScale
+
+    app, window = _shell()
+    counts, stack = _spy_fit(monkeypatch, window)
+    scale = UiScale.get_instance()
+    try:
+        # Settle every page once before hiding, so the snapshots below are canonical; leave the process page current,
+        # because its encoder sub-tab's scroll area is the child whose viewport goes stale on a hidden scale cycle.
+        proc_index = 2
+        for index in range(stack.count()):
+            stack.setCurrentIndex(index)
+            for _ in range(4):
+                app.processEvents()
+        stack.setCurrentIndex(proc_index)
+        for _ in range(4):
+            app.processEvents()
+        encoder_area = [c for c in stack.widget(proc_index).findChildren(QWidget)
+                        if c.objectName() == "scrollArea_6"][0]
+        canonical_viewport = encoder_area.viewport().geometry().getRect()
+
+        counts["fit"] = 0
+        counts["settle"] = 0
+        window.hide()
+        for _ in range(3):
+            app.processEvents()
+        for factor in (1.5, 2.0, 0.75, 1.0):
+            scale.set_factor(factor)
+            for _ in range(2):
+                app.processEvents()
+        assert counts["settle"] == 0, "a hidden scale cycle must not deep-settle the hidden pages"
+
+        counts["fit"] = 0
+        counts["settle"] = 0
+        window.show()
+        for _ in range(4):
+            app.processEvents()
+        assert counts["settle"] >= 1, "re-show did not re-settle the current page after Qt's show pass"
+        assert encoder_area.viewport().geometry().getRect() == canonical_viewport, (
+            f"the encoder scroll viewport stayed at {encoder_area.viewport().geometry().getRect()} after re-show, "
+            f"instead of {canonical_viewport} - one event-loop turn stale")
+
+        # Switching away and back must not uncover a sub-layout that was still stale after re-show.
+        other = 0 if proc_index != 0 else 1
+        stack.setCurrentIndex(other)
+        for _ in range(3):
+            app.processEvents()
+        stack.setCurrentIndex(proc_index)
+        switched_snapshot = _page_snapshot(stack.widget(proc_index))
+        for _ in range(4):
+            app.processEvents()
+        assert switched_snapshot == _page_snapshot(stack.widget(proc_index)), (
+            "a page still changed its children on the turn after the re-show + switch")
+
+        # The visible resize gain from PR #120 is unchanged: no deep settle on resize.
+        counts["fit"] = 0
+        counts["settle"] = 0
+        for size in ((1010, 830), (980, 760), (1163, 900)):
+            window.resize(*size)
+        assert counts["settle"] == 0, "re-show reintroduced the deep settle on visible resize"
+    finally:
+        scale.set_factor(1.0)
+        window.close()
+
+
 def test_a_page_switch_settles_exactly_once_and_leaves_geometry_stable(monkeypatch):
     app, window = _shell()
     counts, stack = _spy_fit(monkeypatch, window)

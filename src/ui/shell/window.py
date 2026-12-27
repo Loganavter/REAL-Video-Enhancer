@@ -715,7 +715,18 @@ class MainWindowShell:
                 self._shell = shell
 
             def eventFilter(self, watched, event):
-                if event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+                # The filter watches the stack for Resize/Show AND the window for Show. Qt can deliver Show to the
+                # stack while the parent window is still hidden (or skip it entirely on re-show), so a settle driven
+                # only by the stack's Show can run against hidden children whose scroll-area viewport is still sized
+                # for a hidden scale change; the viewport then corrects one event-loop turn later (measured 2026-12-27:
+                # encoder_options.scrollArea_6 viewport 66x73 -> 66x48 only after a page switch). The window's own Show
+                # arrives after Qt's show/layout pass, so re-settling there lands the hidden sub-layouts by next turn.
+                # Resize is still handled only for the stack, with no deep settle (the PR #120 gain).
+                if watched is window:
+                    if event.type() == QEvent.Type.Show and window.isVisible():
+                        self.fit(force_settle=True)
+                        self._shell._place_page_plate()
+                elif event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
                     self.fit(force_settle=event.type() == QEvent.Type.Show)
                     self._shell._place_page_plate()
                 return False
@@ -737,7 +748,9 @@ class MainWindowShell:
                 skipped). This pass therefore settles the current page only when it had to give that page its
                 geometry itself, on Show (Qt's first presentation still needs the page's hidden sub-layouts activated
                 for its layout floors) or when `force_settle=True` is passed by a layout-metric change, and it always
-                settles the page a switch shows. All pages always end at the stack contents rect.
+                settles the page a switch shows, and the window's own Show re-settles the current page once Qt's
+                show/layout pass has run (for pages changed while hidden). All pages always end at the stack contents
+                rect.
                 """
                 if _FIT_DISABLED:
                     return
@@ -783,6 +796,7 @@ class MainWindowShell:
         _page_fit.fit(force_settle=True)
         self._place_page_plate()
         _stack.installEventFilter(_page_fit)
+        window.installEventFilter(_page_fit)
         # A page switch is not a Resize/Show of the stack, so the filter above never sees it: the newly current page
         # would keep its children laid out for the box it had while hidden until the queued layout request ran. Settle
         # the page that was just shown, in the same turn the switch happens.

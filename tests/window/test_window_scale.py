@@ -442,6 +442,70 @@ def test_scale_while_a_page_is_hidden_keeps_it_fitted_and_settles_on_switch(qapp
 
 
 
+def test_hiding_across_a_scale_cycle_and_resettling_leaves_no_stale_page_children(
+        qapp, factor_state, monkeypatch):
+    """Hide -> factor cycle -> show must settle the visible page's sub-layouts by next turn, without re-settling on
+    visible resizes (measured 2026-12-27: the encoder scroll viewport stayed 66x73 instead of 66x48, correcting only
+    after a page switch; the stack's Show alone can run before the window is visible)."""
+    from PySide6.QtWidgets import QWidget
+    from sli_ui_toolkit.managers import settle_layout as real_settle
+
+    builder, window = _shell(qapp, 1.0)
+    settled = []
+    root = builder.stackedWidget
+
+    def spy(*args, **kwargs):
+        if len(args) == 1 and kwargs.get("deep") is True:
+            settled.append(args[0])
+        return real_settle(*args, **kwargs)
+
+    monkeypatch.setattr("sli_ui_toolkit.managers.settle_layout", spy)
+    try:
+        proc = builder.procPage
+        start = root.currentIndex()
+        root.setCurrentIndex(root.indexOf(proc))
+        _settle(qapp)
+        assert _page_children_geometry(proc), "the process page has no children to measure"
+        encoder_area = [c for c in proc.findChildren(QWidget) if c.objectName() == "scrollArea_6"][0]
+        canonical_viewport = encoder_area.viewport().geometry().getRect()
+
+        settled.clear()
+        window.hide()
+        for _ in range(3):
+            qapp.processEvents()
+        for factor in (1.5, 2.0, 0.75, 1.0):
+            factor_state.set_factor(factor)
+            _settle(qapp, 2)
+        assert not settled, "a hidden scale cycle settled a page while it was hidden"
+
+        settled.clear()
+        window.show()
+        for _ in range(4):
+            qapp.processEvents()
+        assert settled, "re-show did not re-settle the visible page"
+        assert encoder_area.viewport().geometry().getRect() == canonical_viewport, (
+            f"the encoder scroll viewport stayed at {encoder_area.viewport().geometry().getRect()} after re-show, "
+            f"instead of {canonical_viewport} - one turn stale")
+        assert root.currentWidget().geometry() == root.contentsRect()
+
+        # Switching away and back must not correct anything the re-show left stale.
+        root.setCurrentIndex(start if start != root.currentIndex() else (start + 1) % root.count())
+        _settle(qapp, 3)
+        root.setCurrentIndex(root.indexOf(proc))
+        before = _page_children_geometry(proc)
+        for _ in range(4):
+            qapp.processEvents()
+        assert before == _page_children_geometry(proc), "a page child moved after the re-show + switch"
+
+        # The visible resize gain is retained: no deep settle on resize.
+        settled.clear()
+        for size in ((1010, 830), (980, 760), (1163, 900)):
+            window.resize(*size)
+        assert not settled, "re-show reintroduced the deep settle on visible resize"
+    finally:
+        window.close()
+
+
 def test_a_scale_change_settles_the_visible_page_from_the_window_follower(qapp, factor_state, monkeypatch):
     """The scale follower must actually reach the page-stack fit pass: before 2026-12-27 it read
     `_page_stack_fit` off the builder object (never set), so the explicit refit after the stack inset changed was a
