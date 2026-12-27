@@ -612,7 +612,7 @@ class PauseToggled:
 class JobFinished:
     """The render ended: `readable` says a file is there, `completed` says the pass finished its clip.
 
-    `completed` is the PAGE's verdict (`render_job.pane_keeps_its_frame` over the pass's exit codes, carried here so
+    `completed` is the PAGE's verdict (`render_jobs.pane_keeps_its_frame` over the pass's exit codes, carried here so
     the engine's hand-over and the page's pane rule are one answer). A pass killed from outside, cancelled or crashed
     still leaves a PARTIAL file at the output path - "a file is there" is not "there is a result to hand over to".
     """

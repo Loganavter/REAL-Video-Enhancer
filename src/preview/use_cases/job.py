@@ -77,9 +77,10 @@ def on_job_finished(tab) -> None:
     "did this job finish successfully" from the state the tab already owns.
     """
     tab._restoreQueueAfterPreview()
-    # `pane_keeps_its_frame` is imported here, not at module level: `render_job` imports THIS module, and the predicate
-    # is that module's, so the call is made after both are loaded. One rule, not a second copy of "what is complete".
-    from ...jobs.render_job import pane_keeps_its_frame
+    # `pane_keeps_its_frame` is the shared pure pass verdict (`src/render_jobs.py`), owned by neither preview nor jobs:
+    # one rule, not a second copy of "what is complete". The lazy import keeps this package's closure light and the
+    # pinned mint line above (52) untouched.
+    from ...render_jobs import pane_keeps_its_frame
 
     port = PreviewHostPort(tab)
     completed = pane_keeps_its_frame(port.return_codes(), failures=port.pass_failures())

@@ -33,7 +33,7 @@ import time
 from PySide6.QtCore import QMetaObject, QObject, QThread, Qt, QTimer, Signal, Slot
 
 from .clock import PlaybackClock
-from .frames import FORMATS, FrameRef, frame_pts, pack_frame, stream_color_tags
+from .frames import FORMATS, MEDIA_ORIGIN, FrameRef, frame_pts, frame_stream, pack_frame, stream_color_tags
 
 #: Microsecond seek unit: `av.time_base` is 1/1000000 and `container.seek()` without `stream=` reads
 #: its offset in that unit.
@@ -438,10 +438,8 @@ class VideoDecoder(QObject):
     def fps(self) -> float:
         return self._fps
 
-    @property
-    def media_origin(self) -> float | None:
-        """The container's own first timestamp (file time); non-zero means its PTS are shifted from its content."""
-        return self._media_origin
+    #: The container's own first timestamp (file time); shared with `TailReader` via `frames.MEDIA_ORIGIN`.
+    media_origin = MEDIA_ORIGIN
 
     # -- the pump ----------------------------------------------------------------------------------
 
@@ -900,21 +898,7 @@ class VideoDecoder(QObject):
         """Point the demuxer at the current container position and flush the decoder state."""
         self._stream.codec_context.flush_buffers()
         self._demux = self._container.demux(self._stream)
-        self._frame_iter = self._frame_stream()
-
-    def _frame_stream(self):
-        """Decoded frames from the current demux position, one packet at a time.
-
-        Kept as one generator across ticks on purpose: abandoning the inner `packet.decode()` loop
-        between ticks would throw away the frames of a packet that is already in the decoder.
-        """
-        while True:
-            try:
-                packet = next(self._demux)
-            except StopIteration:
-                return
-            for frame in packet.decode():
-                yield frame
+        self._frame_iter = frame_stream(self._demux)
 
     # -- scheduling --------------------------------------------------------------------------------
 

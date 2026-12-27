@@ -11,7 +11,7 @@ Two facts measured 2026-12-08 in one window:
 
 What this file pins:
 
-1. the stop decision (`preview.render_job.pane_keeps_its_frame`) - only a COMPLETED clip keeps its last picture;
+1. the stop decision (`render_jobs.pane_keeps_its_frame`) - only a COMPLETED clip keeps its last picture;
 2. `finish` performs it: a pass that did not complete calls the page's clear, a completed one does not;
 3. `ProcessTab._clear_incomplete_job_pane` stops every painter of the finished job and empties the pane, and the plate
    that stands after the stop stands over that empty pane;
@@ -58,7 +58,8 @@ if "resources_rc" not in sys.modules:
 from src.ui.tabs import ProcessTab as process_tab_module
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.jobs import render_job  # noqa: E402
-from src.jobs.render_job import RenderJobController, pane_keeps_its_frame  # noqa: E402
+from src.jobs.render_job import RenderJobController  # noqa: E402
+from src.render_jobs import job_ok, pane_keeps_its_frame, pass_verdict  # noqa: E402
 from src.preview.engine import EngineState, JobFinished, Source, step  # noqa: E402
 from src.preview.state import PreviewBackendKind, PreviewPhase, PreviewState  # noqa: E402
 from src.preview.widgets.timeline import position_unprocessed  # noqa: E402
@@ -205,31 +206,31 @@ def test_the_pass_verdict_is_one_answer_for_the_log_the_card_and_the_pane():
     `All render processes completed successfully` (because `all([])` is True and `finish` never read the failure),
     while the pane kept a frame of a clip that was never produced.
     """
-    killed = render_job.pass_verdict([-15], failures=["killed by SIGTERM (outside the app)"])
+    killed = pass_verdict([-15], failures=["killed by SIGTERM (outside the app)"])
     assert (killed.completed, killed.failed, killed.stopped, killed.keep_frame) == (False, True, False, False)
 
-    empty = render_job.pass_verdict([])
+    empty = pass_verdict([])
     assert empty.completed is False, "no job ran is not 'completed successfully'"
     assert empty.failed is False, "and it is not a failure to report either"
     assert empty.keep_frame is True, "there is no picture of this pass to clear"
 
-    stopped = render_job.pass_verdict([-15], user_killed=True)
+    stopped = pass_verdict([-15], user_killed=True)
     assert stopped.stopped is True and stopped.failed is False and stopped.completed is False
     assert stopped.keep_frame is False, "a stopped clip is still incomplete"
 
-    clean = render_job.pass_verdict([0])
+    clean = pass_verdict([0])
     assert (clean.completed, clean.failed, clean.keep_frame) == (True, False, True)
 
-    errored = render_job.pass_verdict([0], failures=["Error closing file: Broken pipe"])
+    errored = pass_verdict([0], failures=["Error closing file: Broken pipe"])
     assert errored.completed is False and errored.failed is True, "a failure line is a failure even on code 0"
     assert errored.keep_frame is False
 
 
 def test_one_job_is_clean_only_with_an_accepted_code_and_no_failure_line():
-    assert render_job.job_ok(0) is True
-    assert render_job.job_ok(3221225477) is True, "the Windows ncnn code is the backend's own success"
-    assert render_job.job_ok(-15) is False, "a signal death did not process the clip"
-    assert render_job.job_ok(0, "Error closing file: Broken pipe") is False
+    assert job_ok(0) is True
+    assert job_ok(3221225477) is True, "the Windows ncnn code is the backend's own success"
+    assert job_ok(-15) is False, "a signal death did not process the clip"
+    assert job_ok(0, "Error closing file: Broken pipe") is False
 
 
 # --- 2. `finish` performs the decision ------------------------------------------------------------
