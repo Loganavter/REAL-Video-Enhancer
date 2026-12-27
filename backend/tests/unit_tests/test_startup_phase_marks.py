@@ -17,7 +17,7 @@ from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_ROOT = BACKEND_DIR.parent
-SOURCE = BACKEND_DIR / "src" / "pytorch" / "upscale_torch.py"
+SOURCE = BACKEND_DIR / "rve_backend" / "pytorch" / "upscale_torch.py"
 
 W0_MARKS = ("model wrapper", "trt runtime import", "trt preflight", "engine load")
 _PHASE_LINE = re.compile(r"^BACKEND: phase: ([a-z][a-z0-9 /_-]*?) (\d+) ms$")
@@ -65,12 +65,12 @@ sys.modules.update({
     "torch": _torch, "torch.nn": _nn, "torch.nn.functional": _nn.functional,
 })
 
-_util = _Mod("src.utils.util")
+_util = _Mod("rve_backend.utils.util")
 _util.log = fake_log
 _util.CudaChecker = lambda: types.SimpleNamespace(HAS_PYTORCH_CUDA=True)
-sys.modules["src.utils.util"] = _util
-_frame = _Mod("src.utils.frame")
-sys.modules["src.utils.frame"] = _frame
+sys.modules["rve_backend.utils.util"] = _util
+_frame = _Mod("rve_backend.utils.frame")
+sys.modules["rve_backend.utils.frame"] = _frame
 
 class _TorchUtils:
     def __init__(self, **kw): pass
@@ -81,9 +81,9 @@ class _TorchUtils:
     def init_stream(self, gpu_id=0): return object()
     def clear_cache(self): pass
     def sync_all_streams(self): pass
-_tu = _Mod("src.pytorch.torch_utils")
+_tu = _Mod("rve_backend.pytorch.torch_utils")
 _tu.TorchUtils = _TorchUtils
-sys.modules["src.pytorch.torch_utils"] = _tu
+sys.modules["rve_backend.pytorch.torch_utils"] = _tu
 
 class _Wrapper:
     def __init__(self, **kw):
@@ -96,34 +96,34 @@ class _Wrapper:
     def get_head_pad(self): return 0
     def get_model(self): return "fake-model"
     def load_model(self, model): self.loaded = model
-_umw = _Mod("src.pytorch.upscale_model_wrapper")
+_umw = _Mod("rve_backend.pytorch.upscale_model_wrapper")
 _umw.UpscaleModelWrapper = _Wrapper
-sys.modules["src.pytorch.upscale_model_wrapper"] = _umw
+sys.modules["rve_backend.pytorch.upscale_model_wrapper"] = _umw
 
 class _Decision:
     flavor = "rtx"
     resolved = "fast"
-_preflight = _Mod("src.pytorch.preflight")
+_preflight = _Mod("rve_backend.pytorch.preflight")
 _preflight.requires_strict_fp32 = lambda arch: False
 _preflight.candidate_flavors = lambda **kw: ["rtx"]
 _preflight.generation_for_capability = lambda cap: 8
 _preflight.format_decision = lambda d: "preflight decision: fast"
 _preflight.resolve_preflight = lambda *a, **k: _Decision()
-sys.modules["src.pytorch.preflight"] = _preflight
+sys.modules["rve_backend.pytorch.preflight"] = _preflight
 
-_adapter = _Mod("src.pytorch.trt_level_adapter")
+_adapter = _Mod("rve_backend.pytorch.trt_level_adapter")
 _adapter.predict_build5_s = lambda *a, **k: None
 _adapter.resolve_level = lambda *a, **k: 3
-sys.modules["src.pytorch.trt_level_adapter"] = _adapter
+sys.modules["rve_backend.pytorch.trt_level_adapter"] = _adapter
 
-_runtime_select = _Mod("src.pytorch.trt_runtime_select")
+_runtime_select = _Mod("rve_backend.pytorch.trt_runtime_select")
 _runtime_select.current_selection_flavor = lambda p: None
 _runtime_select.median_measured_build_s = lambda *a, **k: None
 _runtime_select.ensure_runtime_flavor = lambda *a, **k: None
 _runtime_select.profile_measured_overrides = lambda *a, **k: (None, None)
-sys.modules["src.pytorch.trt_runtime_select"] = _runtime_select
+sys.modules["rve_backend.pytorch.trt_runtime_select"] = _runtime_select
 
-_cache = _Mod("src.pytorch.trt_engine_cache")
+_cache = _Mod("rve_backend.pytorch.trt_engine_cache")
 _cache.KIND_RAW = "raw"
 _cache.KIND_TORCHSCRIPT = "torchscript"
 class _Identity:
@@ -133,18 +133,18 @@ _cache.EngineIdentity = _Identity
 _cache.cached_engine_flavors = lambda *a, **k: {"rtx"}
 _cache.prelu_rewrite_tag = lambda flavor: "none"
 _cache.update_manifest = lambda *a, **k: None
-sys.modules["src.pytorch.trt_engine_cache"] = _cache
+sys.modules["rve_backend.pytorch.trt_engine_cache"] = _cache
 
-_flavor = _Mod("src.pytorch.trt_flavor")
+_flavor = _Mod("rve_backend.pytorch.trt_flavor")
 _flavor.FLAVOR_AUTO = "auto"
 _flavor.FLAVORS = ("auto", "rtx", "standard")
 _flavor.available_flavors = lambda: ["rtx"]
 _flavor.normalize_flavor = lambda x: x
-sys.modules["src.pytorch.trt_flavor"] = _flavor
+sys.modules["rve_backend.pytorch.trt_flavor"] = _flavor
 
-_version = types.ModuleType("src.version")
+_version = types.ModuleType("rve_backend.version")
 _version.__version__ = "0.0-fake"
-sys.modules["src.version"] = _version
+sys.modules["rve_backend.version"] = _version
 
 class _Handler:
     flavor = "rtx"
@@ -153,7 +153,7 @@ class _Handler:
     last_build_s = None
     def __init__(self, **kw): pass
     def check_engine_exists(self, name, kind=None): return True
-_handler = _Mod("src.pytorch.tensor_rt_handler")
+_handler = _Mod("rve_backend.pytorch.tensor_rt_handler")
 _handler.trt = types.SimpleNamespace(__version__="10.0.0-fake")
 _handler.torch_tensorrt = types.SimpleNamespace(__version__="4.0.0-fake")
 _handler._runtime_package_name = lambda: "tensorrt_rtx"
@@ -163,10 +163,10 @@ def _load_or_rebuild(handler, name, rebuild, *, kind=None):
     time.sleep(0.002)
     return "fake-engine-object"
 _handler.load_or_rebuild = _load_or_rebuild
-sys.modules["src.pytorch.tensor_rt_handler"] = _handler
+sys.modules["rve_backend.pytorch.tensor_rt_handler"] = _handler
 
 import importlib
-up = importlib.import_module("src.pytorch.upscale_torch")
+up = importlib.import_module("rve_backend.pytorch.upscale_torch")
 opt = up.UpscalePytorch(modelPath="fake.pth", backend="tensorrt", preflight="fast",
                         width=1920, height=1080)
 phases = [line for line in logs if line.startswith("phase: ")]

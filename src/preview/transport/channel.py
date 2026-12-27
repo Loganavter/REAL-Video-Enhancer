@@ -1,6 +1,6 @@
 """The pane's end of the composited-frame display channel, the newest-wins seek request, and the render status.
 
-**This layout is a contract with ``backend/src/utils/DisplayChannel.py``.** Both sides copy it verbatim,
+**This layout is a contract with ``backend/rve_backend/utils/DisplayChannel.py``.** Both sides copy it verbatim,
 field for field and offset for offset, because a field at the wrong offset does not raise: it draws a
 torn or colour-shifted picture, and the seek block hands the renderer the wrong second. A change here
 without the writer is a torn picture, and there is no test that can see it from one side alone - which
@@ -31,7 +31,7 @@ import struct
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QImage
 
-#: The pane's block, as the reader sees it. The writer's copy is `backend/src/utils/DisplayChannel.py`; both sides
+#: The pane's block, as the reader sees it. The writer's copy is `backend/rve_backend/utils/DisplayChannel.py`; both sides
 #: derive every offset from the struct, never from a literal, because a field at the wrong offset does not raise -
 #: it draws a torn or colour-shifted picture. 27 bytes: the seven fields above, the picture's media time, and the
 #: pair's source index. `<IHHBBBI d I`: seq, width, height, fmt, wanted, flags, reserved, the picture's media time
@@ -233,7 +233,7 @@ class DisplayBoxWriter:
 def format_eta(seconds: float | None) -> str:
     """An ETA in seconds as the string the backend prints (`h:mm:ss`, minutes and seconds zero-padded).
 
-    The same arithmetic as `backend/src/FFmpeg.py: convertTime`, so the pane's `ETA:` reads the value
+    The same arithmetic as `backend/rve_backend/FFmpeg.py: convertTime`, so the pane's `ETA:` reads the value
     the log line reads, not a rounded-off twin of it.
     """
     total = int(max(0.0, float(seconds if seconds is not None else 0.0)))
@@ -249,7 +249,7 @@ STATUS_STATE_SHARED_MEMORY_ID = status_state_id()
 
 
 class DisplayReader(QObject):
-    """The pane's end of the display channel (`backend/src/utils/DisplayChannel.py` is the writer's).
+    """The pane's end of the display channel (`backend/rve_backend/utils/DisplayChannel.py` is the writer's).
 
     The GUI allocates the block before the backend starts (`ProcessTab._prepare_display_state`), because the pane is
     what knows its own box and the renderer must only ever attach. On the page's 100 ms tick `poll` reads the header,

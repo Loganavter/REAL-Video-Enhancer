@@ -182,7 +182,7 @@ def log_policy():
     """The shared policy module, loaded from the backend this app launches.
 
     The app and the backend run as separate processes from one tree, so the policy is one
-    file (``backend/src/utils/LogPolicy.py``) loaded by path rather than a second copy that
+    file (``backend/rve_backend/utils/LogPolicy.py``) loaded by path rather than a second copy that
     can drift. A tree without that file falls back to the same ``RVE_LOG_DEBUG`` rule.
     """
     global _LOG_POLICY
@@ -190,7 +190,7 @@ def log_policy():
         return _LOG_POLICY
     import importlib.util
 
-    path = os.path.join(CWD, "backend", "src", "utils", "LogPolicy.py")
+    path = os.path.join(CWD, "backend", "rve_backend", "utils", "LogPolicy.py")
     try:
         spec = importlib.util.spec_from_file_location("rve_log_policy", path)
         module = importlib.util.module_from_spec(spec)

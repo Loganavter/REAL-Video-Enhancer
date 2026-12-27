@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-BODY = Path(__file__).resolve().parents[2] / "backend" / "src" / "pytorch" / "compact" / "int8_body.py"
+BODY = Path(__file__).resolve().parents[2] / "backend" / "rve_backend" / "pytorch" / "compact" / "int8_body.py"
 SOURCE = BODY.read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE)
 
@@ -72,7 +72,7 @@ def torch_mod():
 @pytest.fixture(scope="module")
 def impl(torch_mod):
     pytest.importorskip("triton")
-    from src.pytorch.compact import int8_body
+    from backend.rve_backend.pytorch.compact import int8_body
     return int8_body
 
 

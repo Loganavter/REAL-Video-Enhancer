@@ -10,7 +10,7 @@ import importlib.util
 from pathlib import Path
 
 _spec = importlib.util.spec_from_file_location(
-    "trt_level_adapter", Path(__file__).resolve().parents[1] / "src/pytorch/trt_level_adapter.py")
+    "trt_level_adapter", Path(__file__).resolve().parents[1] / "rve_backend/pytorch/trt_level_adapter.py")
 _adapter = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_adapter)
 FALLBACK_LEVEL = _adapter.FALLBACK_LEVEL

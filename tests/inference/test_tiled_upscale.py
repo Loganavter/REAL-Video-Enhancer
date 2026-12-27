@@ -1,4 +1,4 @@
-"""Tests for ``backend/src/pytorch/TiledUpscale.py`` (tile-level temporal reuse).
+"""Tests for ``backend/rve_backend/pytorch/TiledUpscale.py`` (tile-level temporal reuse).
 
 Three layers, because the cell that has to verify this ships without torch (the bundled
 interpreter lives outside the worker jail):
@@ -28,7 +28,7 @@ BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
-from src.pytorch import TiledUpscale as TU  # noqa: E402
+from backend.rve_backend.pytorch import TiledUpscale as TU  # noqa: E402
 
 SEAM_TOL = 1.0 / 255.0          # the acceptance tolerance from the task spec
 DUMMY_RADIUS = 6                # receptive radius of the stand-in network (LR px)

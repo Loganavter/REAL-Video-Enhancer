@@ -19,9 +19,9 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
-ROOTS_SOURCE = BACKEND / "src" / "utils" / "runtime_roots.py"
+ROOTS_SOURCE = BACKEND / "rve_backend" / "utils" / "runtime_roots.py"
 
-rr = importlib.import_module("backend.src.utils.runtime_roots")
+rr = importlib.import_module("backend.rve_backend.utils.runtime_roots")
 
 
 @pytest.fixture(autouse=True)

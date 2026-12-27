@@ -1,7 +1,7 @@
 """The render-job startup path stays free of eager optional-runtime imports.
 
 Measured on the RTX 4060 Ti render worker: process start -> first frame was ~4.7-6.3 s, and
-~1.1-1.25 s of it was importing `src.pytorch.upscale_torch` -> `torch_utils`, whose module-level
+~1.1-1.25 s of it was importing `backend.rve_backend.pytorch.upscale_torch` -> `torch_utils`, whose module-level
 `BackendDetect` and `CudaChecker` probed torchvision/cupy/ncnn at import time. A single-upscale
 render then also unloaded and reloaded its already-loaded upscale option for no other model.
 
@@ -195,7 +195,7 @@ def _run_probe(body: str) -> subprocess.CompletedProcess:
 # --- CudaChecker: eager pytorch flag, lazy cached system-CUDA flag --------------------------------
 
 def test_cuda_checker_constructor_does_not_call_check_for_cuda(monkeypatch):
-    util = pytest.importorskip("src.utils.util")
+    util = pytest.importorskip("backend.rve_backend.utils.util")
     calls = {"system": 0, "pytorch": 0}
 
     def fake_system():
@@ -219,7 +219,7 @@ def test_cuda_checker_constructor_does_not_call_check_for_cuda(monkeypatch):
 
 
 def test_cuda_checker_caches_a_false_system_cuda_result(monkeypatch):
-    util = pytest.importorskip("src.utils.util")
+    util = pytest.importorskip("backend.rve_backend.utils.util")
     calls = []
 
     def fake_system():
@@ -236,7 +236,7 @@ def test_cuda_checker_caches_a_false_system_cuda_result(monkeypatch):
 
 
 def test_cuda_checker_real_static_checks_keep_their_verdicts(monkeypatch):
-    util = pytest.importorskip("src.utils.util")
+    util = pytest.importorskip("backend.rve_backend.utils.util")
     torch = types.ModuleType("torch")
     torch.cuda = types.SimpleNamespace(is_available=lambda: True)
     torchvision = types.ModuleType("torchvision")
@@ -262,14 +262,14 @@ def test_torch_utils_import_does_not_construct_backend_detect():
     proc = _run_probe(
         """
         import importlib, sys, types
-        tu = importlib.import_module("src.pytorch.torch_utils")
-        assert "src.utils.backend_detect" not in sys.modules, (
+        tu = importlib.import_module("rve_backend.pytorch.torch_utils")
+        assert "rve_backend.utils.backend_detect" not in sys.modules, (
             "importing torch_utils imported backend_detect eagerly"
         )
         assert "backendDetect" not in vars(tu), (
             "torch_utils constructed a module-level BackendDetect"
         )
-        assert "src.utils.backend_detect" not in sys.modules
+        assert "rve_backend.utils.backend_detect" not in sys.modules
 
         constructed = []
         class _FakeBackendDetect:
@@ -280,9 +280,9 @@ def test_torch_utils_import_does_not_construct_backend_detect():
             def get_half_precision(self):
                 return True
 
-        fake_mod = types.ModuleType("src.utils.backend_detect")
+        fake_mod = types.ModuleType("rve_backend.utils.backend_detect")
         fake_mod.BackendDetect = _FakeBackendDetect
-        sys.modules["src.utils.backend_detect"] = fake_mod
+        sys.modules["rve_backend.utils.backend_detect"] = fake_mod
 
         first = tu._backend_detect()
         second = tu._backend_detect()
@@ -305,13 +305,13 @@ def test_handle_device_and_precision_auto_are_torch_only():
     proc = _run_probe(
         """
         import importlib, sys, types
-        tu = importlib.import_module("src.pytorch.torch_utils")
+        tu = importlib.import_module("rve_backend.pytorch.torch_utils")
         blocked = install_forbidden_blocker()
 
         class _BackendDetectBlocker:
             def find_spec(self, fullname, path=None, target=None):
                 if fullname in (
-                    "src.utils.backend_detect", "backend.src.utils.backend_detect",
+                    "rve_backend.utils.backend_detect", "backend.rve_backend.utils.backend_detect",
                 ):
                     blocked.append(fullname)
                     raise AssertionError(f"backend_detect imported: {fullname}")
@@ -325,7 +325,7 @@ def test_handle_device_and_precision_auto_are_torch_only():
             assert tu._backend_detect_instance is None, (
                 "handle_device/handle_precision constructed BackendDetect"
             )
-            assert "src.utils.backend_detect" not in sys.modules
+            assert "rve_backend.utils.backend_detect" not in sys.modules
             assert "backendDetect" not in vars(tu)
             assert not blocked, f"blocked imports requested: {blocked}"
         finally:
@@ -336,9 +336,9 @@ def test_handle_device_and_precision_auto_are_torch_only():
             def __init__(self, *args, **kwargs):
                 constructed.append((args, kwargs))
 
-        fake_mod = types.ModuleType("src.utils.backend_detect")
+        fake_mod = types.ModuleType("rve_backend.utils.backend_detect")
         fake_mod.BackendDetect = _FakeBackendDetect
-        sys.modules["src.utils.backend_detect"] = fake_mod
+        sys.modules["rve_backend.utils.backend_detect"] = fake_mod
 
         first = tu._backend_detect()
         second = tu._backend_detect()
@@ -388,7 +388,7 @@ def test_handle_device_and_precision_auto_mirror_torch_semantics():
         state = {"fail": False}
         _torch.tensor = lambda data, dtype=None: _FakeTensor(state["fail"])
 
-        tu = importlib.import_module("src.pytorch.torch_utils")
+        tu = importlib.import_module("rve_backend.pytorch.torch_utils")
 
         assert tu.TorchUtils.handle_device("cuda", 0) == ("torch.device", "cuda", 0)
         assert tu.TorchUtils.handle_device("cuda", 1) == ("torch.device", "cuda", 1)
@@ -433,17 +433,17 @@ def test_startup_modules_import_without_optional_gpu_packages():
         import importlib, sys
         blocked = install_forbidden_blocker()
         modules = (
-            "src.utils.util",
-            "src.pytorch.torch_utils",
-            "src.pytorch.spandrel",
-            "src.pytorch.upscale_torch",
+            "rve_backend.utils.util",
+            "rve_backend.pytorch.torch_utils",
+            "rve_backend.pytorch.spandrel",
+            "rve_backend.pytorch.upscale_torch",
         )
         for name in modules:
             importlib.import_module(name)
         assert not blocked, f"startup imports requested forbidden packages: {blocked}"
         leaked = [m for m in sys.modules if m.split(".")[0] in _FORBIDDEN]
         assert not leaked, f"forbidden modules present after import: {leaked}"
-        tu = sys.modules["src.pytorch.torch_utils"]
+        tu = sys.modules["rve_backend.pytorch.torch_utils"]
         assert "torch" in vars(tu), "torch import changed"
         assert "backendDetect" not in vars(tu), "BackendDetect constructed on import"
         print("IMPORT_PROBE_OK")
@@ -457,12 +457,12 @@ def test_spandrel_architectures_do_not_import_torchvision_until_helpers_run():
         """
         import importlib, sys, types
         blocked = install_forbidden_blocker()
-        importlib.import_module("src.pytorch.spandrel")
+        importlib.import_module("rve_backend.pytorch.spandrel")
         rf = importlib.import_module(
-            "src.pytorch.spandrel.architectures.RestoreFormer"
+            "rve_backend.pytorch.spandrel.architectures.RestoreFormer"
         )
         lama = importlib.import_module(
-            "src.pytorch.spandrel.architectures.LaMa.__arch.la_ma"
+            "rve_backend.pytorch.spandrel.architectures.LaMa.__arch.la_ma"
         )
         assert not blocked, f"spandrel import requested forbidden packages: {blocked}"
         assert "torchvision" not in sys.modules, "torchvision imported eagerly"
@@ -531,14 +531,14 @@ def test_spandrel_import_does_not_import_einops_layers_or_torch_dynamo():
         sys.meta_path.insert(0, _LazyImportBlocker())
 
         for name in (
-            "src.pytorch.spandrel",
-            "src.pytorch.spandrel.__helpers.main_registry",
-            "src.pytorch.spandrel.__helpers.loader",
-            "src.pytorch.spandrel.architectures",
-            "src.pytorch.spandrel.architectures.DAT",
-            "src.pytorch.spandrel.architectures.RGT",
-            "src.pytorch.spandrel.architectures.OmniSR",
-            "src.pytorch.spandrel.architectures.SeemoRe",
+            "rve_backend.pytorch.spandrel",
+            "rve_backend.pytorch.spandrel.__helpers.main_registry",
+            "rve_backend.pytorch.spandrel.__helpers.loader",
+            "rve_backend.pytorch.spandrel.architectures",
+            "rve_backend.pytorch.spandrel.architectures.DAT",
+            "rve_backend.pytorch.spandrel.architectures.RGT",
+            "rve_backend.pytorch.spandrel.architectures.OmniSR",
+            "rve_backend.pytorch.spandrel.architectures.SeemoRe",
         ):
             importlib.import_module(name)
         assert not requested, f"startup requested lazy einops/torch imports: {requested}"
@@ -561,16 +561,16 @@ def test_lazy_einops_layers_resolve_at_construction_for_all_four_architectures()
         _einops.__dict__.pop("layers", None)
 
         dat = importlib.import_module(
-            "src.pytorch.spandrel.architectures.DAT.__arch.dat"
+            "rve_backend.pytorch.spandrel.architectures.DAT.__arch.dat"
         )
         rgt = importlib.import_module(
-            "src.pytorch.spandrel.architectures.RGT.__arch.rgt"
+            "rve_backend.pytorch.spandrel.architectures.RGT.__arch.rgt"
         )
         osa = importlib.import_module(
-            "src.pytorch.spandrel.architectures.OmniSR.__arch.osa"
+            "rve_backend.pytorch.spandrel.architectures.OmniSR.__arch.osa"
         )
         seemore = importlib.import_module(
-            "src.pytorch.spandrel.architectures.SeemoRe.__arch.seemore_arch"
+            "rve_backend.pytorch.spandrel.architectures.SeemoRe.__arch.seemore_arch"
         )
         assert "einops.layers" not in sys.modules, (
             "importing architecture modules requested einops.layers"
@@ -672,7 +672,7 @@ def test_backend_detect_constructor_still_probes_its_runtime_packages():
                 return None
 
         sys.meta_path.insert(0, _Provider())
-        backend_detect = importlib.import_module("src.utils.backend_detect")
+        backend_detect = importlib.import_module("rve_backend.utils.backend_detect")
         detect = backend_detect.BackendDetect(probe_tensorrt=False)
         roots = {name.split(".")[0] for name in loaded}
         assert {"torchvision", "ncnn", "rife_ncnn_vulkan_python"} <= roots, roots
@@ -686,11 +686,6 @@ def test_backend_detect_constructor_still_probes_its_runtime_packages():
 
 # --- RenderVideo: unload/reload only when another model builds -------------------------------------
 
-import logging as _logging
-
-_RVE_LOGGER = _logging.getLogger("RVE")
-_SAVED_HANDLERS = list(_RVE_LOGGER.handlers)
-_SAVED_PROPAGATE = _RVE_LOGGER.propagate
 _STUBBED = []
 for _name in ("torch", "cv2"):
     try:
@@ -699,14 +694,14 @@ for _name in ("torch", "cv2"):
         sys.modules[_name] = types.ModuleType(_name)
         _STUBBED.append(_name)
 
-_RV = pytest.importorskip("backend.src.render_video")
+_RV = pytest.importorskip("backend.rve_backend.render_video")
 
 if _STUBBED:
     for _name in _STUBBED:
         sys.modules.pop(_name, None)
-    sys.modules.pop("backend.src.render_video", None)
-_RVE_LOGGER.handlers[:] = _SAVED_HANDLERS
-_RVE_LOGGER.propagate = _SAVED_PROPAGATE
+    sys.modules.pop("backend.rve_backend.render_video", None)
+# The backend utils handler installed by this import is the one canonical module identity now
+# (`backend.rve_backend.utils.util`), so it stays installed for `test_progress_line` to pin.
 
 
 class _RecordingOption:

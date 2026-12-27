@@ -1,4 +1,4 @@
-"""Tests for ``backend/src/pytorch/FusedTail.py`` (fuse an x4 compact tail down to x2).
+"""Tests for ``backend/rve_backend/pytorch/FusedTail.py`` (fuse an x4 compact tail down to x2).
 
 Three layers, because the cell that has to verify this ships without torch (the
 bundled interpreter with torch lives outside the worker jail):
@@ -44,7 +44,7 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 pytest.importorskip("torch")  # torch lives in the app's interpreter, not the system one
-from src.pytorch import FusedTail as FT  # noqa: E402
+from backend.rve_backend.pytorch import FusedTail as FT  # noqa: E402
 
 TOL = 1.0 / 255.0          # acceptance tolerance from the task spec
 SEED = 1234
@@ -623,7 +623,7 @@ def test_apply_tail_identity_runs_through_the_torch_path(monkeypatch):
 def _compact_class():
     torch = pytest.importorskip("torch")
     try:
-        from src.pytorch.spandrel.architectures.Compact.__arch.srvgg import SRVGGNetCompact
+        from backend.rve_backend.pytorch.spandrel.architectures.Compact.__arch.srvgg import SRVGGNetCompact
     except Exception as e:  # pragma: no cover - only when spandrel's import breaks
         pytest.skip(f"spandrel Compact unavailable: {e}")
     return torch, SRVGGNetCompact

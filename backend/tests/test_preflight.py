@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 _spec = importlib.util.spec_from_file_location(
-    "preflight", Path(__file__).resolve().parents[1] / "src/pytorch/preflight.py")
+    "preflight", Path(__file__).resolve().parents[1] / "rve_backend/pytorch/preflight.py")
 _preflight = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = _preflight
 _spec.loader.exec_module(_preflight)

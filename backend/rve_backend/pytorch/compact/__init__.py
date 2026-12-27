@@ -9,7 +9,7 @@ LICENSE and it moves with spandrel - and is re-exported here so callers have one
     from .compact import Int8Body, first_frame_sanity, CompactArch
 
 The old paths (`pytorch.Int8Body`, `pytorch.Int8Kernels`, `pytorch.FusedTail`) are kept as
-one-line re-export shims: `src.pytorch.Int8Body`, `scripts`, the probe and the tests import them by
+one-line re-export shims: `rve_backend.pytorch.Int8Body`, `scripts`, the probe and the tests import them by
 name and there is no reason to break a working import to prove a directory moved.
 """
 from __future__ import annotations

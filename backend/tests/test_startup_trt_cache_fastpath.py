@@ -141,11 +141,11 @@ sys.modules.update({
     "torch": _torch, "torch.nn": _nn, "torch.nn.functional": _nn.functional,
 })
 
-_util = _Mod("src.utils.util")
+_util = _Mod("rve_backend.utils.util")
 _util.log = fake_log
 _util.CudaChecker = lambda: types.SimpleNamespace(HAS_PYTORCH_CUDA=True)
-sys.modules["src.utils.util"] = _util
-sys.modules["src.utils.frame"] = _Mod("src.utils.frame")
+sys.modules["rve_backend.utils.util"] = _util
+sys.modules["rve_backend.utils.frame"] = _Mod("rve_backend.utils.frame")
 
 class _TorchUtils:
     def __init__(self, **kw): pass
@@ -157,18 +157,18 @@ class _TorchUtils:
     @staticmethod
     def clear_cache(): pass
     def sync_all_streams(self): pass
-_tu = _Mod("src.pytorch.torch_utils")
+_tu = _Mod("rve_backend.pytorch.torch_utils")
 _tu.TorchUtils = _TorchUtils
-sys.modules["src.pytorch.torch_utils"] = _tu
+sys.modules["rve_backend.pytorch.torch_utils"] = _tu
 
-_version = types.ModuleType("src.version")
+_version = types.ModuleType("rve_backend.version")
 _version.__version__ = "2.4.1-dev16"
-sys.modules["src.version"] = _version
+sys.modules["rve_backend.version"] = _version
 
 # Real cache module (pure stdlib) and real wrapper module over the fake torch.
 import importlib
-cache = importlib.import_module("src.pytorch.trt_engine_cache")
-wrapper_mod = importlib.import_module("src.pytorch.upscale_model_wrapper")
+cache = importlib.import_module("rve_backend.pytorch.trt_engine_cache")
+wrapper_mod = importlib.import_module("rve_backend.pytorch.upscale_model_wrapper")
 HEADPAD = int(SPEC.get("headpad", 8))
 SCALE = int(SPEC.get("model_scale", 2))
 wrapper_mod.pad_head_channels = lambda model, multiple=8: (count("pad_head_channels"), (model, HEADPAD))[1]
@@ -191,39 +191,39 @@ class _ModelLoader:
         desc.supports_half = True
         desc.model = _FakeModule(SCALE)
         return desc
-_spandrel = _Mod("src.pytorch.spandrel")
+_spandrel = _Mod("rve_backend.pytorch.spandrel")
 _spandrel.ModelLoader = _ModelLoader
 _spandrel.UnsupportedModelError = type("UnsupportedModelError", (Exception,), {})
 _spandrel.ImageModelDescriptor = _Descriptor
-sys.modules["src.pytorch.spandrel"] = _spandrel
+sys.modules["rve_backend.pytorch.spandrel"] = _spandrel
 
-_preflight = _Mod("src.pytorch.preflight")
+_preflight = _Mod("rve_backend.pytorch.preflight")
 _preflight.requires_strict_fp32 = lambda arch: False
 _preflight.candidate_flavors = lambda **kw: ["standard"]
 _preflight.generation_for_capability = lambda cap: 8
 _preflight.format_decision = lambda d: "preflight decision: fast"
 _decision = types.SimpleNamespace(flavor="standard", resolved="fast")
 _preflight.resolve_preflight = lambda *a, **k: _decision
-sys.modules["src.pytorch.preflight"] = _preflight
+sys.modules["rve_backend.pytorch.preflight"] = _preflight
 
-_adapter = _Mod("src.pytorch.trt_level_adapter")
+_adapter = _Mod("rve_backend.pytorch.trt_level_adapter")
 _adapter.predict_build5_s = lambda *a, **k: None
 _adapter.resolve_level = lambda *a, **k: 3
-sys.modules["src.pytorch.trt_level_adapter"] = _adapter
+sys.modules["rve_backend.pytorch.trt_level_adapter"] = _adapter
 
-_select = _Mod("src.pytorch.trt_runtime_select")
+_select = _Mod("rve_backend.pytorch.trt_runtime_select")
 _select.current_selection_flavor = lambda p: None
 _select.median_measured_build_s = lambda *a, **k: None
 _select.ensure_runtime_flavor = lambda *a, **k: None
 _select.profile_measured_overrides = lambda *a, **k: (None, None)
-sys.modules["src.pytorch.trt_runtime_select"] = _select
+sys.modules["rve_backend.pytorch.trt_runtime_select"] = _select
 
-_flavor = _Mod("src.pytorch.trt_flavor")
+_flavor = _Mod("rve_backend.pytorch.trt_flavor")
 _flavor.FLAVOR_AUTO = "auto"
 _flavor.FLAVORS = ("auto", "standard", "rtx")
 _flavor.available_flavors = lambda: ["standard"]
 _flavor.normalize_flavor = lambda x: x
-sys.modules["src.pytorch.trt_flavor"] = _flavor
+sys.modules["rve_backend.pytorch.trt_flavor"] = _flavor
 
 class _Handler:
     def __init__(self, model_parent_path, **kw):
@@ -252,7 +252,7 @@ class _Handler:
             raise RuntimeError("corrupt engine")
         return _Engine("cached")
 
-_handler = _Mod("src.pytorch.tensor_rt_handler")
+_handler = _Mod("rve_backend.pytorch.tensor_rt_handler")
 _handler.trt = types.SimpleNamespace(__version__="10.15.0")
 _handler.torch_tensorrt = types.SimpleNamespace(__version__="2.15.0")
 _handler._runtime_package_name = lambda: "tensorrt"
@@ -274,7 +274,7 @@ def _load_or_rebuild(handler, name, rebuild, *, kind=None):
         rebuild()
         return handler.load_engine_path(path)
 _handler.load_or_rebuild = _load_or_rebuild
-sys.modules["src.pytorch.tensor_rt_handler"] = _handler
+sys.modules["rve_backend.pytorch.tensor_rt_handler"] = _handler
 
 # --- fixture setup --------------------------------------------------------------------------------
 model = WORK / SPEC.get("model_name", "2x_Custom_Anime.pth")
@@ -357,8 +357,8 @@ if SPEC.get("changed_model"):
     model.write_bytes(b"different-model-weights")
 
 # --- execute _load ---------------------------------------------------------------------------------
-up = importlib.import_module("src.pytorch.upscale_torch")
-_sp_check = sys.modules.get("src.pytorch.spandrel")
+up = importlib.import_module("rve_backend.pytorch.upscale_torch")
+_sp_check = sys.modules.get("rve_backend.pytorch.spandrel")
 STATE["spandrel_is_fake"] = _sp_check is _spandrel
 STATE["descriptor_is_type"] = isinstance(getattr(_sp_check, "ImageModelDescriptor", None), type)
 kwargs = dict(
@@ -593,7 +593,7 @@ def test_int8_and_fast_disabled_shell_and_raw_plan_refusal(tmp_path):
 
 def test_render_video_quality_preset_and_int8_fit_gate_shell_allowance():
     import ast
-    source = (BACKEND_DIR / "src" / "render_video.py").read_text(encoding="utf-8")
+    source = (BACKEND_DIR / "rve_backend" / "render_video.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
                and node.name == "Render")

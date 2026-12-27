@@ -136,9 +136,8 @@ def test_the_facts_card_shows_the_declared_format_and_depth(qapp) -> None:
 ])
 def test_the_two_depth_rules_agree_on_one_name(name, expected) -> None:
     """`get_bit_depth` (`p10le?10:8`) and `source_bit_depth` disagreed; one of them decided the pipe."""
-    sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "backend"))
-    from src.utils.ffprobe import parse_probe_document
-    from src.utils.video_info import FFMpegInfoWrapper
+    from backend.rve_backend.utils.ffprobe import parse_probe_document
+    from backend.rve_backend.utils.video_info import FFMpegInfoWrapper
 
     class _SnapshotProbe:
         def __init__(self, snapshot):

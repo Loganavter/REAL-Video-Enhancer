@@ -16,8 +16,8 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-KERNELS = ROOT / "backend" / "src" / "pytorch" / "compact" / "int8_kernels.py"
-BODY = ROOT / "backend" / "src" / "pytorch" / "compact" / "int8_body.py"
+KERNELS = ROOT / "backend" / "rve_backend" / "pytorch" / "compact" / "int8_kernels.py"
+BODY = ROOT / "backend" / "rve_backend" / "pytorch" / "compact" / "int8_body.py"
 
 KERNEL_TREE = ast.parse(KERNELS.read_text(encoding="utf-8"))
 BODY_TREE = ast.parse(BODY.read_text(encoding="utf-8"))

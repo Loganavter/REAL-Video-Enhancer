@@ -17,12 +17,12 @@ from pathlib import Path
 import pytest
 
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
-# `src.*` or `backend.src.*` does not build its own path any more.
+# `src.*` or `backend.rve_backend.*` does not build its own path any more.
 
 torch = pytest.importorskip("torch")
 nn = torch.nn
 
-from src.pytorch.Int8Body import Int8Body  # noqa: E402
+from backend.rve_backend.pytorch.Int8Body import Int8Body  # noqa: E402
 
 
 class _Body(nn.Module):
@@ -105,14 +105,14 @@ def _state(feat: int, inner: int, scale: int) -> dict:
 
 @pytest.mark.parametrize("feat,inner,scale", [(64, 16, 2), (64, 8, 2), (48, 16, 1), (32, 16, 1)])
 def test_the_probe_reads_width_depth_and_scale_from_the_weights(feat, inner, scale):
-    from src.utils.Int8Probe import compact_shape
+    from backend.rve_backend.utils.Int8Probe import compact_shape
 
     assert compact_shape(_state(feat, inner, scale)) == (feat, inner, scale)
 
 
 def test_a_non_compact_state_is_refused_as_not_compact_not_as_a_bad_index():
     """SPAN's 4D tensors are not Compact body weights; the old int(part) raised on 'sk' first."""
-    from src.utils.Int8Probe import compact_shape
+    from backend.rve_backend.utils.Int8Probe import compact_shape
 
     span_state = {
         "conv_1.sk.weight": torch.zeros(64, 3, 1, 1),

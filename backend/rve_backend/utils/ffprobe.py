@@ -20,7 +20,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import NamedTuple
 
-try:  # Normal package import (backend.src.utils.ffprobe or src.utils.ffprobe).
+try:  # Normal package import (backend.rve_backend.utils.ffprobe or rve_backend.utils.ffprobe).
     from .pixel_depth import source_bit_depth
     from .color_signal import is_hdr_signal
 except ImportError:  # Loaded standalone by a test via spec_from_file_location.

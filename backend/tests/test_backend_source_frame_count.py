@@ -21,7 +21,7 @@ import subprocess
 
 import pytest
 
-from backend.src.utils.MediaCount import (
+from backend.rve_backend.utils.MediaCount import (
     MEASURED_DURATION_X_FPS,
     MEASURED_NB_FRAMES,
     MEASURED_PACKETS,

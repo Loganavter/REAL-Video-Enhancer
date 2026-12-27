@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
-tf = importlib.import_module("backend.src.pytorch.trt_flavor")
-select = importlib.import_module("backend.src.pytorch.trt_runtime_select")
-cache = importlib.import_module("backend.src.pytorch.trt_engine_cache")
+tf = importlib.import_module("backend.rve_backend.pytorch.trt_flavor")
+select = importlib.import_module("backend.rve_backend.pytorch.trt_runtime_select")
+cache = importlib.import_module("backend.rve_backend.pytorch.trt_engine_cache")
 
 
 @pytest.fixture(autouse=True)
@@ -193,7 +193,7 @@ def _runtime_roots():
     module = tf._runtime_roots_module()
     if module is not None:
         return module
-    return importlib.import_module("backend.src.utils.runtime_roots")
+    return importlib.import_module("backend.rve_backend.utils.runtime_roots")
 
 
 def _channel_app(tmp_path: Path, *, flavors=("standard", "rtx"), channel_id="chan"):

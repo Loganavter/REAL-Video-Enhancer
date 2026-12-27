@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-BACKEND = ROOT / "backend" / "src" / "render_video.py"
+BACKEND = ROOT / "backend" / "rve_backend" / "render_video.py"
 GLUE = ROOT / "src" / "ui" / "tabs" / "ProcessTab.py"
 #: The crop rule moved out of the tab with the boundary wave (2026-12-11) - the preview use case that crops the
 #: decoded source is not allowed to import the page, so the rectangle lives with it.

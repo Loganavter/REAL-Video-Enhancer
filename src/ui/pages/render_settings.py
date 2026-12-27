@@ -89,7 +89,7 @@ def _gpu_tooltip(backend: str, count: int) -> str:
 def _detect_tensorrt_flavors():
     """Installed TensorRT stacks and the RVE_TRT_FLAVOR pin, best-effort (pure backend module)."""
     try:
-        from backend.src.pytorch.trt_flavor import (
+        from backend.rve_backend.pytorch.trt_flavor import (
             ENV_VAR, FLAVOR_AUTO, FLAVORS, available_flavors, normalize_flavor,
         )
         pin = normalize_flavor(os.environ.get(ENV_VAR, FLAVOR_AUTO))

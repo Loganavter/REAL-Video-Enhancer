@@ -19,9 +19,9 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
-HANDLER_NAME = "backend.src.pytorch.tensor_rt_handler"
-RUNTIME_NAME = "backend.src.pytorch.trt_runtime"
-FLAVOR_NAME = "backend.src.pytorch.trt_flavor"
+HANDLER_NAME = "backend.rve_backend.pytorch.tensor_rt_handler"
+RUNTIME_NAME = "backend.rve_backend.pytorch.trt_runtime"
+FLAVOR_NAME = "backend.rve_backend.pytorch.trt_flavor"
 
 EXACT_VERSIONS = {
     "rtx": ("1.7.1.116", "2.15.0"),
@@ -435,7 +435,7 @@ def _make_stub(fullname):
         mod._export.converter.TS2EPConverter = type("TS2EPConverter", (), {})
         mod.export.exported_program = _Mod("torch.export.exported_program")
         mod.export.exported_program.ExportedProgram = type("ExportedProgram", (), {})
-    if fullname == "src.version":
+    if fullname == "rve_backend.version":
         mod.__version__ = "0.0-fake"
     if fullname == "torch_tensorrt":
         mod.__version__ = "2.15.0+cu132" if FLAVOR == "standard" else "2.15.0"
@@ -464,7 +464,7 @@ class _RecordingFinder:
         # direct loader fails before any binding package is requested.
         if fullname in ("torch_tensorrt", "torch_tensorrt.dynamo") and ACTION != "cached":
             return importlib.util.spec_from_loader(fullname, _StubLoader(fullname), is_package=True)
-        if fullname == "src.version":
+        if fullname == "rve_backend.version":
             return importlib.util.spec_from_loader(fullname, _StubLoader(fullname), is_package=True)
         return None
 
@@ -501,23 +501,23 @@ def _run_trace(*, flavor: str, direct: bool, action: str, app_root: Path) -> dic
             info.mkdir(parents=True, exist_ok=True)
             (info / "METADATA").write_text("Name: " + name + chr(10) + "Version: " + version + chr(10))
         os.environ["RVE_TRT_FLAVOR"] = FLAVOR
-        from src.pytorch import trt_flavor
+        from rve_backend.pytorch import trt_flavor
         decision = trt_flavor.TrtFlavorDecision(FLAVOR, FLAVOR,
             "tensorrt_rtx" if FLAVOR == "rtx" else "tensorrt", False, "trace")
         trt_flavor.set_active_decision(decision)
-        handler = importlib.import_module("src.pytorch.tensor_rt_handler")
+        handler = importlib.import_module("rve_backend.pytorch.tensor_rt_handler")
         if ACTION == "cached":
             assert handler.trt.__version__
         elif ACTION == "build":
             from torch._export.converter import TS2EPConverter
             from torch.export.exported_program import ExportedProgram
-            from src.pytorch import trt_runtime
+            from rve_backend.pytorch import trt_runtime
             # A build replaces the cached-load compatibility view with the full frontend.
             sys.modules.pop("torch_tensorrt", None)
             import torch_tensorrt.dynamo
             assert trt_runtime.require_compile_frontend() is sys.modules["torch_tensorrt"]
         elif ACTION == "save":
-            from src.pytorch import trt_runtime
+            from rve_backend.pytorch import trt_runtime
             sys.modules.pop("torch_tensorrt", None)
             import torch_tensorrt.dynamo
             assert trt_runtime.require_compile_frontend() is sys.modules["torch_tensorrt"]
@@ -649,9 +649,9 @@ def test_handler_cached_load_both_flavors_and_kinds(fake_handler_module, tmp_pat
 
     loaded = object()
     if kind == "raw":
-        raw_mod = types.ModuleType("backend.src.pytorch.RawTRTEngine")
+        raw_mod = types.ModuleType("backend.rve_backend.pytorch.RawTRTEngine")
         raw_mod.RawTRTEngine = lambda plan_path: SimpleNamespace(_ensure=lambda: loaded)
-        monkeypatch.setitem(sys.modules, "backend.src.pytorch.RawTRTEngine", raw_mod)
+        monkeypatch.setitem(sys.modules, "backend.rve_backend.pytorch.RawTRTEngine", raw_mod)
         path.with_name(path.name + ".plan").write_bytes(b"plan")
         assert obj.check_engine_exists(name, kind)
         assert obj.load_engine(name, kind) is not None
@@ -735,7 +735,7 @@ def test_handler_uses_full_import_when_direct_loader_fails(fake_handler_module, 
 
 
 def test_upscale_torch_phase_marks_source_unchanged():
-    source = (BACKEND / "src/pytorch/upscale_torch.py").read_text(encoding="utf-8")
+    source = (BACKEND / "rve_backend/pytorch/upscale_torch.py").read_text(encoding="utf-8")
     for mark in ("phase: model wrapper", "phase: trt runtime import",
                  "phase: trt preflight", "phase: engine load"):
         assert mark in source

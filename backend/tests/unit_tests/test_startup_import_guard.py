@@ -25,29 +25,29 @@ ENVIRONMENT_ID = "stub-prelude-recording-finder-v1"
 # optional runtime packages; every heavy dependency is resolved inside a function or method.
 SHARED_STARTUP_FILES = frozenset({
     "rve-backend.py",
-    "src/render_video.py",
-    "src/io/ffmpeg_read.py",
-    "src/io/ffmpeg_write.py",
-    "src/io/mpv_output.py",
-    "src/io/read_buffer.py",
-    "src/io/write_buffer.py",
-    "src/utils/util.py",
-    "src/utils/frame.py",
-    "src/utils/video_info.py",
-    "src/utils/LogPolicy.py",
-    "src/utils/DisplayChannel.py",
-    "src/utils/encoders.py",
-    "src/utils/border_detect.py",
-    "src/utils/FpsSeries.py",
-    "src/utils/Segment.py",
-    "src/utils/color_signal.py",
-    "src/utils/scene_detect.py",
-    "src/utils/py_scene_detect_utils.py",
-    "src/pytorch/preflight.py",
-    "src/pytorch/trt_engine_cache.py",
-    "src/pytorch/trt_flavor.py",
-    "src/pytorch/trt_runtime_select.py",
-    "src/pytorch/gpu_profile.py",
+    "rve_backend/render_video.py",
+    "rve_backend/io/ffmpeg_read.py",
+    "rve_backend/io/ffmpeg_write.py",
+    "rve_backend/io/mpv_output.py",
+    "rve_backend/io/read_buffer.py",
+    "rve_backend/io/write_buffer.py",
+    "rve_backend/utils/util.py",
+    "rve_backend/utils/frame.py",
+    "rve_backend/utils/video_info.py",
+    "rve_backend/utils/LogPolicy.py",
+    "rve_backend/utils/DisplayChannel.py",
+    "rve_backend/utils/encoders.py",
+    "rve_backend/utils/border_detect.py",
+    "rve_backend/utils/FpsSeries.py",
+    "rve_backend/utils/Segment.py",
+    "rve_backend/utils/color_signal.py",
+    "rve_backend/utils/scene_detect.py",
+    "rve_backend/utils/py_scene_detect_utils.py",
+    "rve_backend/pytorch/preflight.py",
+    "rve_backend/pytorch/trt_engine_cache.py",
+    "rve_backend/pytorch/trt_flavor.py",
+    "rve_backend/pytorch/trt_runtime_select.py",
+    "rve_backend/pytorch/gpu_profile.py",
 })
 
 HARD_FORBIDDEN_ROOTS = frozenset({
@@ -57,18 +57,18 @@ HARD_FORBIDDEN_ROOTS = frozenset({
 })
 
 BACKEND_LOCAL_HEAVY_ROOTS = frozenset({
-    "src.pytorch.upscale_torch",
-    "src.pytorch.upscale_model_wrapper",
-    "src.pytorch.tensor_rt_handler",
-    "src.pytorch.torch_utils",
-    "src.pytorch.spandrel",
-    "src.utils.backend_detect",
+    "rve_backend.pytorch.upscale_torch",
+    "rve_backend.pytorch.upscale_model_wrapper",
+    "rve_backend.pytorch.tensor_rt_handler",
+    "rve_backend.pytorch.torch_utils",
+    "rve_backend.pytorch.spandrel",
+    "rve_backend.utils.backend_detect",
 })
 
 # Narrow-rule files: torch is already allowed at top level here, other optional packages are not.
 TORCH_ALLOWED_NARROW_FILES = frozenset({
-    "src/pytorch/torch_utils.py",
-    "src/utils/backend_detect.py",
+    "rve_backend/pytorch/torch_utils.py",
+    "rve_backend/utils/backend_detect.py",
 })
 NARROW_FORBIDDEN_ROOTS = frozenset({
     "torchvision", "cupy", "ncnn", "rife_ncnn_vulkan_python",
@@ -235,7 +235,7 @@ def find_startup_import_violations(source: str, rel_path: str) -> list[str]:
             else:
                 first = absolute.split(".")[0]
                 if (not level and first not in SHARED_MODULE_SCOPE_ALLOWED_ROOTS
-                        and first not in sys.stdlib_module_names and first != "src"):
+                        and first not in sys.stdlib_module_names and first != "rve_backend"):
                     violations.append(f"{label}: module-level third-party import {absolute!r}")
             continue
 
@@ -248,7 +248,7 @@ def find_startup_import_violations(source: str, rel_path: str) -> list[str]:
             continue
 
         # Spandrel architecture modules: einops.layers / einops._torch_specific at module top.
-        if norm.startswith("src/pytorch/spandrel/architectures/") and norm.endswith(".py"):
+        if norm.startswith("rve_backend/pytorch/spandrel/architectures/") and norm.endswith(".py"):
             for root in ("einops.layers", "einops._torch_specific"):
                 if _matches_root(absolute, root):
                     violations.append(f"{norm}:{lineno}: module-level import of forbidden root {root!r}")
@@ -256,8 +256,8 @@ def find_startup_import_violations(source: str, rel_path: str) -> list[str]:
             continue
 
         # Compile-frontend roots must only be imported inside build/export functions.
-        if norm in ("src/pytorch/tensor_rt_handler.py", "src/pytorch/trt_runtime.py",
-                    "src/pytorch/trt_engine_cache.py"):
+        if norm in ("rve_backend/pytorch/tensor_rt_handler.py", "rve_backend/pytorch/trt_runtime.py",
+                    "rve_backend/pytorch/trt_engine_cache.py"):
             for root in ("torch._export", "torch.export"):
                 if _matches_root(absolute, root):
                     violations.append(f"{norm}:{lineno}: module-level compile-frontend import {absolute!r}")
@@ -265,8 +265,8 @@ def find_startup_import_violations(source: str, rel_path: str) -> list[str]:
             continue
 
         # VSRArchs concrete models/helpers must load only with the PyTorch model path.
-        if norm == "src/pytorch/upscale_model_wrapper.py":
-            for root in ("src.pytorch.VSRArchs", "VSRArchs"):
+        if norm == "rve_backend/pytorch/upscale_model_wrapper.py":
+            for root in ("rve_backend.pytorch.VSRArchs", "VSRArchs"):
                 if _matches_root(absolute, root):
                     violations.append(f"{norm}:{lineno}: module-level import of forbidden root {root!r}")
                     break
@@ -299,20 +299,20 @@ def _is_deferred(violation: str) -> bool:
 
 def _real_tree_files() -> list[Path]:
     roots = {
-        "src/pytorch/spandrel/architectures": list(
-            (BACKEND_DIR / "src/pytorch/spandrel/architectures").rglob("*.py")
+        "rve_backend/pytorch/spandrel/architectures": list(
+            (BACKEND_DIR / "rve_backend/pytorch/spandrel/architectures").rglob("*.py")
         ),
     }
     files = [BACKEND_DIR / p for p in SHARED_STARTUP_FILES]
     files += [BACKEND_DIR / p for p in (
-        "src/pytorch/torch_utils.py",
-        "src/utils/backend_detect.py",
-        "src/pytorch/tensor_rt_handler.py",
-        "src/pytorch/trt_runtime.py",
-        "src/pytorch/trt_engine_cache.py",
-        "src/pytorch/upscale_model_wrapper.py",
+        "rve_backend/pytorch/torch_utils.py",
+        "rve_backend/utils/backend_detect.py",
+        "rve_backend/pytorch/tensor_rt_handler.py",
+        "rve_backend/pytorch/trt_runtime.py",
+        "rve_backend/pytorch/trt_engine_cache.py",
+        "rve_backend/pytorch/upscale_model_wrapper.py",
     ) if (BACKEND_DIR / p).exists()]
-    files += roots["src/pytorch/spandrel/architectures"]
+    files += roots["rve_backend/pytorch/spandrel/architectures"]
     return sorted({p for p in files if p.exists()})
 
 
@@ -320,32 +320,32 @@ def _real_tree_files() -> list[Path]:
 
 def test_base_render_video_torch_line_style_is_caught():
     source = "\n".join(["# header"] * 14 + ["import torch"])
-    violations = find_startup_import_violations(source, "backend/src/render_video.py")
-    assert any("src/render_video.py:15" in v and "'torch'" in v for v in violations), violations
+    violations = find_startup_import_violations(source, "backend/rve_backend/render_video.py")
+    assert any("rve_backend/render_video.py:15" in v and "'torch'" in v for v in violations), violations
 
 
 def test_synthetic_bad_module_scope_imports():
     cases = (
-        ("import torchvision\n", "src/pytorch/torch_utils.py", "torchvision"),
+        ("import torchvision\n", "rve_backend/pytorch/torch_utils.py", "torchvision"),
         ("from einops.layers.torch import Rearrange\n",
-         "src/pytorch/spandrel/architectures/DAT/__arch/dat.py", "einops.layers"),
-        ("import torch_tensorrt\n", "src/render_video.py", "torch_tensorrt"),
+         "rve_backend/pytorch/spandrel/architectures/DAT/__arch/dat.py", "einops.layers"),
+        ("import torch_tensorrt\n", "rve_backend/render_video.py", "torch_tensorrt"),
         ("try:\n    import torch\nexcept ImportError:\n    pass\n",
-         "src/io/ffmpeg_read.py", "'torch'"),
+         "rve_backend/io/ffmpeg_read.py", "'torch'"),
         ("from .VSRArchs.AnimeSR.animesr_arch import AnimeSR\n",
-         "src/pytorch/upscale_model_wrapper.py", "src.pytorch.VSRArchs"),
+         "rve_backend/pytorch/upscale_model_wrapper.py", "rve_backend.pytorch.VSRArchs"),
         ("from torch._export.converter import TS2EPConverter\n",
-         "src/pytorch/tensor_rt_handler.py", "compile-frontend"),
-        ("import importlib\nimportlib.import_module('src.pytorch.upscale_torch')\n",
-         "rve-backend.py", "src.pytorch.upscale_torch"),
-        ("__import__('ncnn')\n", "src/render_video.py", "ncnn"),
-        ("class C:\n    import torch\n", "src/render_video.py", "'torch'"),
+         "rve_backend/pytorch/tensor_rt_handler.py", "compile-frontend"),
+        ("import importlib\nimportlib.import_module('rve_backend.pytorch.upscale_torch')\n",
+         "rve-backend.py", "rve_backend.pytorch.upscale_torch"),
+        ("__import__('ncnn')\n", "rve_backend/render_video.py", "ncnn"),
+        ("class C:\n    import torch\n", "rve_backend/render_video.py", "'torch'"),
         ("if True:\n    from ..pytorch.spandrel import ModelLoader\n",
-         "src/io/ffmpeg_read.py", "src.pytorch.spandrel"),
+         "rve_backend/io/ffmpeg_read.py", "rve_backend.pytorch.spandrel"),
         ("backendDetect = BackendDetect(probe_tensorrt=False)\n",
-         "src/pytorch/torch_utils.py", "BackendDetect(...)"),
+         "rve_backend/pytorch/torch_utils.py", "BackendDetect(...)"),
         ("HAS_SYSTEM_CUDA = CudaChecker().HAS_SYSTEM_CUDA\n",
-         "src/utils/backend_detect.py", "HAS_SYSTEM_CUDA"),
+         "rve_backend/utils/backend_detect.py", "HAS_SYSTEM_CUDA"),
     )
     for source, rel_path, expected in cases:
         violations = find_startup_import_violations(source, rel_path)
@@ -354,17 +354,17 @@ def test_synthetic_bad_module_scope_imports():
 
 def test_synthetic_good_imports_are_allowed():
     cases = (
-        ("def build():\n    import torch\n    return torch\n", "src/render_video.py"),
-        ("class C:\n    def run(self):\n        from .io.ffmpeg_read import FFmpegRead\n", "src/render_video.py"),
-        ("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import torch\n", "src/render_video.py"),
-        ("from __future__ import annotations\n", "src/render_video.py"),
-        ("try:\n    import cv2\nexcept ImportError:\n    cv2 = None\n", "src/io/ffmpeg_read.py"),
-        ("from .util import log\n", "src/io/ffmpeg_read.py"),
-        ("import torch\n", "src/pytorch/torch_utils.py"),
-        ("from torch.nn import Module\n", "src/pytorch/upscale_model_wrapper.py"),
-        ("import numpy as np\n", "src/utils/scene_detect.py"),
+        ("def build():\n    import torch\n    return torch\n", "rve_backend/render_video.py"),
+        ("class C:\n    def run(self):\n        from .io.ffmpeg_read import FFmpegRead\n", "rve_backend/render_video.py"),
+        ("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import torch\n", "rve_backend/render_video.py"),
+        ("from __future__ import annotations\n", "rve_backend/render_video.py"),
+        ("try:\n    import cv2\nexcept ImportError:\n    cv2 = None\n", "rve_backend/io/ffmpeg_read.py"),
+        ("from .util import log\n", "rve_backend/io/ffmpeg_read.py"),
+        ("import torch\n", "rve_backend/pytorch/torch_utils.py"),
+        ("from torch.nn import Module\n", "rve_backend/pytorch/upscale_model_wrapper.py"),
+        ("import numpy as np\n", "rve_backend/utils/scene_detect.py"),
         ("def export():\n    from torch._export.converter import TS2EPConverter\n",
-         "src/pytorch/tensor_rt_handler.py"),
+         "rve_backend/pytorch/tensor_rt_handler.py"),
     )
     for source, rel_path in cases:
         assert find_startup_import_violations(source, rel_path) == [], (rel_path, source)
@@ -487,7 +487,7 @@ def _run_trace(paths: tuple[str, ...]) -> dict:
             importlib.import_module(_name)
         print("__TRACE_JSON__" + json.dumps({
             "requested": requested,
-            "src_modules": sorted(n for n in sys.modules if n.startswith("src.")),
+            "src_modules": sorted(n for n in sys.modules if n.startswith("rve_backend.")),
         }))
     """)
     script = _STUB_PRELUDE + "\nTARGETS = " + repr(list(paths)) + "\n" + body
@@ -537,7 +537,7 @@ def _assert_trace(path_key: str, paths: tuple[str, ...], baseline: dict,
     allowed_third_party = set(spec["allowed_third_party_roots"])
     observed_third_party = {
         r for r in roots
-        if r.isidentifier() and r != "src" and not r.startswith("_")
+        if r.isidentifier() and r != "rve_backend" and not r.startswith("_")
     }
     assert observed_third_party <= allowed_third_party, (
         f"{path_key}: new third-party roots outside baseline: "
@@ -561,14 +561,14 @@ def _assert_trace(path_key: str, paths: tuple[str, ...], baseline: dict,
 def test_ncnn_import_trace(baseline):
     _assert_trace(
         "ncnn_import",
-        ("src.render_video", "src.io.ffmpeg_read", "src.io.ffmpeg_write", "src.utils.scene_detect"),
+        ("rve_backend.render_video", "rve_backend.io.ffmpeg_read", "rve_backend.io.ffmpeg_write", "rve_backend.utils.scene_detect"),
         baseline,
-        required=("src", "numpy", "cv2"),
+        required=("rve_backend", "numpy", "cv2"),
         forbidden=(
             "torch", "torchvision", "cupy", "ncnn", "rife_ncnn_vulkan_python",
             "upscale_ncnn_py", "torch_tensorrt", "tensorrt", "tensorrt_rtx",
-            "einops", "safetensors", "src.pytorch.spandrel", "src.pytorch.upscale_torch",
-            "src.pytorch.upscale_model_wrapper",
+            "einops", "safetensors", "rve_backend.pytorch.spandrel", "rve_backend.pytorch.upscale_torch",
+            "rve_backend.pytorch.upscale_model_wrapper",
         ),
     )
 
@@ -576,12 +576,12 @@ def test_ncnn_import_trace(baseline):
 def test_pytorch_model_import_trace(baseline):
     trace = _assert_trace(
         "pytorch_model_import",
-        ("src.pytorch.upscale_torch",),
+        ("rve_backend.pytorch.upscale_torch",),
         baseline,
-        required=("src", "torch"),
+        required=("rve_backend", "torch"),
         forbidden=(
             "torch_tensorrt", "tensorrt", "tensorrt_rtx", "torchvision", "cupy",
-            "ncnn", "rife_ncnn_vulkan_python", "upscale_ncnn_py", "src.pytorch.spandrel",
+            "ncnn", "rife_ncnn_vulkan_python", "upscale_ncnn_py", "rve_backend.pytorch.spandrel",
             "torch._dynamo", "torch._inductor",
         ),
     )
@@ -592,9 +592,9 @@ def test_pytorch_model_import_trace(baseline):
 def test_spandrel_import_trace(baseline):
     trace = _assert_trace(
         "spandrel_import",
-        ("src.pytorch.spandrel",),
+        ("rve_backend.pytorch.spandrel",),
         baseline,
-        required=("src", "torch", "src.pytorch.spandrel"),
+        required=("rve_backend", "torch", "rve_backend.pytorch.spandrel"),
         forbidden=(
             "torchvision", "cupy", "ncnn", "torch_tensorrt", "tensorrt", "tensorrt_rtx",
             "einops.layers", "einops._torch_specific", "torch._dynamo", "torch._inductor",
@@ -603,7 +603,7 @@ def test_spandrel_import_trace(baseline):
     # The spandrel registry imports architecture packages on startup; ratchet those against the
     # checked-in baseline so no new architecture module is added to the eager import graph.
     arch_modules = {n for n in trace["src_modules"]
-                    if n.startswith("src.pytorch.spandrel.architectures.")}
+                    if n.startswith("rve_backend.pytorch.spandrel.architectures.")}
     assert arch_modules <= set(baseline["spandrel_import"]["baseline_src_modules"]), (
         sorted(arch_modules - set(baseline["spandrel_import"]["baseline_src_modules"]))
     )
@@ -612,9 +612,9 @@ def test_spandrel_import_trace(baseline):
 def test_pytorch_wrapper_import_trace(baseline):
     trace = _assert_trace(
         "pytorch_wrapper_import",
-        ("src.pytorch.upscale_model_wrapper",),
+        ("rve_backend.pytorch.upscale_model_wrapper",),
         baseline,
-        required=("src", "torch"),
-        forbidden=("src.pytorch.VSRArchs", "torch_tensorrt", "tensorrt", "torchvision", "cupy", "ncnn"),
+        required=("rve_backend", "torch"),
+        forbidden=("rve_backend.pytorch.VSRArchs", "torch_tensorrt", "tensorrt", "torchvision", "cupy", "ncnn"),
     )
-    assert not any(n.startswith("src.pytorch.VSRArchs") for n in trace["requested"])
+    assert not any(n.startswith("rve_backend.pytorch.VSRArchs") for n in trace["requested"])

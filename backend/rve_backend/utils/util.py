@@ -304,7 +304,7 @@ def resize_image_bytes(image_bytes: bytes, width: int, height: int, target_width
 
 #: Packed planar 4:2:0 formats the override resize can re-scale, with their sample width in bytes.
 #:
-#: Verified in `backend/src/pytorch/TorchUtils.py` (not assumed):
+#: Verified in `backend/rve_backend/pytorch/TorchUtils.py` (not assumed):
 #:   * `tensor_to_yuv420p`   -> `cat(Y, U, V)`, all `uint8`;
 #:   * `tensor_to_yuv420p10` -> `cat(Y, U, V)` in `uint16` for `yuv420p10le`, and
 #:                              `cat(Y << 6, interleave(U << 6, V << 6))` for `p010le`.

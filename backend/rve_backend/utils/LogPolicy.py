@@ -3,7 +3,7 @@
 Pure Python (stdlib only, no Qt, no torch), imported by both processes:
 
 * the app - ``src/Util.py`` loads it next to the backend it launches;
-* the backend - ``backend/src/utils/Util.py``, the render loop, the int8 body and the
+* the backend - ``backend/rve_backend/utils/Util.py``, the render loop, the int8 body and the
   TensorRT handler.
 
 Levels

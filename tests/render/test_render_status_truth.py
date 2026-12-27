@@ -27,13 +27,13 @@ for _name in ("torch", "cv2"):
         sys.modules[_name] = types.ModuleType(_name)
         _stubbed.append(_name)
 
-RV = pytest.importorskip("src.render_video")
-from src.utils import DisplayChannel as DC  # noqa: E402
+RV = pytest.importorskip("backend.rve_backend.render_video")
+from backend.rve_backend.utils import DisplayChannel as DC  # noqa: E402
 
 for _name in _stubbed:
     sys.modules.pop(_name, None)
-# A later `pytest.importorskip("src.render_video")` must re-check the real dependency, not inherit ours.
-sys.modules.pop("src.render_video", None)
+# A later `pytest.importorskip("backend.rve_backend.render_video")` must re-check the real dependency, not inherit ours.
+sys.modules.pop("backend.rve_backend.render_video", None)
 
 
 class _Recorder:

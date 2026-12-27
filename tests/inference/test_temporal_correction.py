@@ -9,7 +9,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from backend.src.utils.TemporalCorrection import ReferenceFrameCorrector
+from backend.rve_backend.utils.TemporalCorrection import ReferenceFrameCorrector
 
 
 def pair(h=16, w=16, value=0.5, dtype=torch.float32):
@@ -158,7 +158,7 @@ def test_a_mismatched_aspect_refuses():
 # -- packed pipe payloads (int8 tail yuv420p / yuv420p10le) -----------------------------
 
 def _pack_payload(torch, rgb, bits):
-    from src.pytorch.torch_utils import TorchUtils
+    from backend.rve_backend.pytorch.torch_utils import TorchUtils
     utils = TorchUtils.__new__(TorchUtils)
     utils.sync_all_streams = lambda: None
     arr = utils.tensor_to_yuv420p10(rgb) if bits == 10 else utils.tensor_to_yuv420p(rgb)

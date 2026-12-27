@@ -214,7 +214,7 @@ def _streamable_output(path: str) -> bool:
     """Whether a render's output can be READ while it is still being written.
 
     MKV (and a fragmented MP4) can; a plain MP4 export cannot - `+faststart` writes the index at close, so until then
-    the file has none. This is the writer's own split (`backend/src/io/ffmpeg_write.resolve_movflags`), asked about the
+    the file has none. This is the writer's own split (`backend/rve_backend/io/ffmpeg_write.resolve_movflags`), asked about the
     PATH here because the press runs before the file has an identity to probe.
     """
     suffix = os.path.splitext(str(path))[1].lower()

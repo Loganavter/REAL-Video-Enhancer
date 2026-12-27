@@ -15,7 +15,7 @@ import pytest
 
 # The same module object RenderVideo's local import binds (conftest puts `backend/`
 # on sys.path as `src`). Patching it must patch the functions the render calls.
-from src.utils import VramBudget as vb
+from backend.rve_backend.utils import VramBudget as vb
 
 GIB = 1024 ** 3
 
@@ -71,11 +71,11 @@ for _name in ("torch", "cv2"):
         sys.modules[_name] = types.ModuleType(_name)
         _stubbed.append(_name)
 
-RV = pytest.importorskip("src.render_video")
+RV = pytest.importorskip("backend.rve_backend.render_video")
 
 for _name in _stubbed:
     sys.modules.pop(_name, None)
-sys.modules.pop("src.render_video", None)
+sys.modules.pop("backend.rve_backend.render_video", None)
 
 
 @pytest.fixture
@@ -88,7 +88,7 @@ def no_reserve_env(monkeypatch):
 def test_module_imports_with_no_torch(monkeypatch):
     monkeypatch.delitem(sys.modules, "torch", raising=False)
     spec = importlib.util.spec_from_file_location(
-        "backend.src.utils._vram_budget_no_torch", vb.__file__)
+        "backend.rve_backend.utils._vram_budget_no_torch", vb.__file__)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert callable(module.reserve_bytes) and callable(module.log_budget)
@@ -298,7 +298,7 @@ def test_ncnn_engine_is_not_capped(monkeypatch, wired):
     events, _lines = wired
     cuda = FakeCuda()
     _install_fake_torch(monkeypatch, cuda)
-    monkeypatch.setitem(sys.modules, "src.ncnn.upscale_ncnn",
+    monkeypatch.setitem(sys.modules, "backend.rve_backend.ncnn.upscale_ncnn",
                         types.SimpleNamespace(getNCNNScale=lambda modelPath: 2))
     monkeypatch.setattr(RV.Render, "upscaleNCNNObject",
                         lambda self, scale=None, modelPath=None: types.SimpleNamespace())

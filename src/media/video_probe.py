@@ -17,10 +17,10 @@ from __future__ import annotations
 import os
 
 #: The bit-depth rule itself lives in the backend tree, where the renderer's pipe decision reads it
-#: (`backend/src/utils/video_info.py:get_bit_depth`); this module re-exports it so the app and the
-#: backend answer the same depth for the same name. See `backend/src/utils/pixel_depth.py` for why
+#: (`backend/rve_backend/utils/video_info.py:get_bit_depth`); this module re-exports it so the app and the
+#: backend answer the same depth for the same name. See `backend/rve_backend/utils/pixel_depth.py` for why
 #: the direction is app -> backend and not the reverse.
-from backend.src.utils.pixel_depth import source_bit_depth as _source_bit_depth
+from backend.rve_backend.utils.pixel_depth import source_bit_depth as _source_bit_depth
 
 
 def is_probeable_input(path: str) -> bool:
@@ -86,13 +86,13 @@ def hdr_mode_wanted(auto_hdr: str, is_hdr, bit_depth) -> bool:
 
 #: The two transfer functions a consumer display cannot show without tone mapping. Everything else (`bt709`,
 #: `bt2020-10`, `smpte170m`, `iec61966-2-1`) is SDR, however many bits the samples take.
-from backend.src.utils.color_signal import HDR_TRANSFERS, is_hdr_signal  # noqa: E402,F401  (one definition)
+from backend.rve_backend.utils.color_signal import HDR_TRANSFERS, is_hdr_signal  # noqa: E402,F401  (one definition)
 
 
 
-#: The delivery depth, re-exported rather than re-implemented: `backend/src/utils/pixel_depth.py`
+#: The delivery depth, re-exported rather than re-implemented: `backend/rve_backend/utils/pixel_depth.py`
 #: holds the ONE rule and the renderer's pipe decision answers through the same function
-#: (`backend/src/utils/video_info.py:get_bit_depth`). The direction is app -> backend because the
+#: (`backend/rve_backend/utils/video_info.py:get_bit_depth`). The direction is app -> backend because the
 #: backend runs with `backend/` as `src` and cannot import this tree (see the module docstring
 #: there). One file must not be 8-bit in the pipe and 10-bit on the card (measured 2026-12-09:
 #: `p010le`, `yuv420p12le` and `rgb48le` all read 8 through the old `"p10le" in text` test).

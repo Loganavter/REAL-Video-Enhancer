@@ -57,11 +57,11 @@ ALLOWED_CODE_LITERALS: dict[tuple[str, str], str] = {
         "sidecar suffix constant; the path itself is built by app_paths",
     ("src/ui/devtools/nav_debug.py", "log.txt"):
         "display-only fallback string when Util.log_file is unavailable; never opens a file",
-    ("backend/src/io/ffmpeg_write.py", "ffmpeg_log.txt"):
+    ("backend/rve_backend/io/ffmpeg_write.py", "ffmpeg_log.txt"):
         "direct library caller default; Render/rve-backend always pass the resolved contract path",
-    ("backend/src/pytorch/gpu_profile.py", "gpu-profile.json"):
+    ("backend/rve_backend/pytorch/gpu_profile.py", "gpu-profile.json"):
         "DEFAULT_FILENAME data-container constant; callers supply the path",
-    ("backend/src/render_video.py", ".srcpts"):
+    ("backend/rve_backend/render_video.py", ".srcpts"):
         "legacy inline suffix beside an output video, used only when srcpts_path is absent",
 }
 
@@ -127,14 +127,14 @@ def test_static_no_drift_scan_on_real_tree():
 def test_static_scanner_turns_red_on_synthetic_violations(tmp_path):
     """A new root `log.txt` write or `~/.cache/foo` / XDG_CACHE_HOME root construction must fail."""
     (tmp_path / "src").mkdir()
-    (tmp_path / "backend" / "src").mkdir(parents=True)
+    (tmp_path / "backend" / "rve_backend").mkdir(parents=True)
     (tmp_path / "src" / "app_paths.py").write_text('"log.txt"\n', encoding="utf-8")  # exempt owner
     (tmp_path / "src" / "new_helper.py").write_text(
         '"""Mentions log.txt and ~/.cache in a docstring on purpose."""\n'
         'def write():\n'
         '    with open("log.txt", "w") as handle:\n'
         '        handle.write("x")\n', encoding="utf-8")
-    (tmp_path / "backend" / "src" / "new_backend.py").write_text(
+    (tmp_path / "backend" / "rve_backend" / "new_backend.py").write_text(
         'import os\n'
         'root = os.environ.get("XDG_CACHE_HOME", "~/.cache")\n'
         'with open("mpv_log.txt", "w") as handle:\n'
@@ -142,9 +142,9 @@ def test_static_scanner_turns_red_on_synthetic_violations(tmp_path):
     hits = _scan_tree(tmp_path)
     pairs = {(rel, kind) for rel, _line, kind, _text in hits}
     assert ("src/new_helper.py", "log.txt") in pairs
-    assert ("backend/src/new_backend.py", "mpv_log.txt") in pairs
-    assert ("backend/src/new_backend.py", ".cache") in pairs
-    assert ("backend/src/new_backend.py", "XDG_CACHE_HOME") in pairs
+    assert ("backend/rve_backend/new_backend.py", "mpv_log.txt") in pairs
+    assert ("backend/rve_backend/new_backend.py", ".cache") in pairs
+    assert ("backend/rve_backend/new_backend.py", "XDG_CACHE_HOME") in pairs
     assert ("src/app_paths.py", "log.txt") not in pairs, "the owner is exempt"
 
 
@@ -352,7 +352,7 @@ def _extract_method(source_path: Path, class_name: str | None, method_name: str,
 def test_int8_cache_path_honours_explicit_dir_and_disable_tokens(monkeypatch, tmp_path):
     """Run the real `Int8Body._cache_path` source without importing torch/triton."""
     cache_path = _extract_method(
-        ROOT / "backend" / "src" / "pytorch" / "compact" / "int8_body.py",
+        ROOT / "backend" / "rve_backend" / "pytorch" / "compact" / "int8_body.py",
         "Int8Body", "_cache_path", {"os": os},
     )
 
@@ -378,7 +378,7 @@ def test_int8_cache_path_honours_explicit_dir_and_disable_tokens(monkeypatch, tm
 
 
 def test_mpv_output_uses_the_contract_log_file(tmp_path):
-    from src.io.mpv_output import MPVOutput
+    from backend.rve_backend.io.mpv_output import MPVOutput
 
     class _Writer:
         inputFile = "/in/clip.mkv"
@@ -395,7 +395,7 @@ def test_mpv_output_uses_the_contract_log_file(tmp_path):
 def test_render_legacy_gpu_profile_read_fallback_is_read_only(tmp_path):
     """Run the real `Render._gpu_profile_read_path` source without importing torch/cv2."""
     read_path = _extract_method(
-        ROOT / "backend" / "src" / "render_video.py", "Render", "_gpu_profile_read_path",
+        ROOT / "backend" / "rve_backend" / "render_video.py", "Render", "_gpu_profile_read_path",
         {"os": os, "GPU_PROFILE_FILENAME": "gpu-profile.json"},
     )
 

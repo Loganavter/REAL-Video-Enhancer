@@ -41,12 +41,12 @@ for _name in ("torch", "cv2"):
         sys.modules[_name] = types.ModuleType(_name)
         _stubbed.append(_name)
 
-RV = pytest.importorskip("src.render_video")
+RV = pytest.importorskip("backend.rve_backend.render_video")
 _REAL_PERF_COUNTER = RV._perf_counter
 
 for _name in _stubbed:
     sys.modules.pop(_name, None)
-sys.modules.pop("src.render_video", None)
+sys.modules.pop("backend.rve_backend.render_video", None)
 
 
 class _Recorder:
@@ -178,7 +178,7 @@ def test_a_run_with_no_gate_publishes_zeroes_rather_than_stale_counters():
 
 # --- W1: dual-candidate "auto" statistic selection ---------------------------------------------------------------
 
-from src.utils.TemporalReuse import AutoGateTuner  # noqa: E402
+from backend.rve_backend.utils.TemporalReuse import AutoGateTuner  # noqa: E402
 
 
 class _GateDouble:
@@ -218,7 +218,7 @@ class _ModelDouble:
 
 def _dual_video(*, quality_preset: str = "best", settle_at: int = 4):
     """A Render object with real tuners and recording gates, no torch and no render."""
-    from src.utils.TemporalReuse import AutoGateTuner as Tuner
+    from backend.rve_backend.utils.TemporalReuse import AutoGateTuner as Tuner
 
     video = object.__new__(RV.Render)
     video.qualityPreset = quality_preset
@@ -485,7 +485,7 @@ def test_rgb_acceptance_unavailable_disables_auto_selection_and_falls_back_to_me
 def test_calibrate_gate_shares_artefacts_between_both_candidates():
     """Real gates + real tuners on small tensors: one _calibrate_gate feeds both candidates."""
     torch = pytest.importorskip("torch")
-    from src.utils.TemporalReuse import ReferenceFrameGate
+    from backend.rve_backend.utils.TemporalReuse import ReferenceFrameGate
 
     video = _dual_video(settle_at=4)
     # _dual_video prefills placeholder buffers for the offscreen gate doubles; real
@@ -582,7 +582,7 @@ def test_default_mean_abs_run_reports_no_selected_statistic_or_candidates():
 import math  # noqa: E402
 
 np = pytest.importorskip("numpy")
-from src.utils import CalibrationSampling as CS  # noqa: E402
+from backend.rve_backend.utils import CalibrationSampling as CS  # noqa: E402
 
 
 class _FTensor(np.ndarray):
@@ -1364,7 +1364,7 @@ def test_v3_persistent_unusable_luma_reaches_bounded_fallback(fake_torch, capsys
 
 def test_w3_black_intro_patience_survives_500_dark_frames_before_content():
     """A dark/credits opening must not exhaust calibration before content (64-frame cap did)."""
-    from src.utils.CalibrationSampling import CalibrationCoverage, FrameQuality
+    from backend.rve_backend.utils.CalibrationSampling import CalibrationCoverage, FrameQuality
 
     cfg = RV._calibration_stream_config()
     assert cfg.max_observed == RV._CALIB_STREAM_MAX_OBSERVED >= 600
@@ -2109,7 +2109,7 @@ def test_w3_restoration_prescan_fallback_when_restored_probes_ineligible(
 class _TenBitSdrProbeFrame(_RestorationProbeFrame):
     """Packed yuv420p10le 10-bit SDR probe frame whose clone() mirrors Frame.clone().
 
-    Like ``backend/src/utils/frame.py:644-665``, clone carries ``_bytes``/pts but resets
+    Like ``backend/rve_backend/utils/frame.py:644-665``, clone carries ``_bytes``/pts but resets
     ``yuv10_input`` to False; the pre-scan helper must restore it explicitly.
     """
 
@@ -2239,7 +2239,7 @@ def test_quiet_ffmpeg_reader_suppresses_command_and_termination_stderr_logs(monk
     """Probe readers open and SIGTERM one ffmpeg each; quiet=True must keep that out of the log."""
     import io
     import queue
-    from src.io import ffmpeg_read as fr
+    from backend.rve_backend.io import ffmpeg_read as fr
 
     emitted = []
     monkeypatch.setattr(fr, "log", emitted.append)
@@ -2273,7 +2273,7 @@ def test_quiet_ffmpeg_reader_suppresses_command_and_termination_stderr_logs(monk
 
 def test_decode_probe_frames_requests_a_quiet_reader(monkeypatch):
     """Calibration probe decodes are short-lived readers: no command or termination stderr in the log."""
-    import src.io.ffmpeg_read as ffmpeg_read
+    import backend.rve_backend.io.ffmpeg_read as ffmpeg_read
 
     captured = {}
 
@@ -2545,7 +2545,7 @@ def test_prescan_honors_resolved_worker_count_and_injected_decoder_stays_sequent
                 for _ in range(count)]
 
     monkeypatch.setattr(RV.Render, "_decode_probe_frames", fake_decode)
-    from src.utils import CalibrationSampling
+    from backend.rve_backend.utils import CalibrationSampling
     monkeypatch.setattr(CalibrationSampling, "assess_calibration_frame",
                         lambda y, prev, config: SimpleNamespace(eligible=True))
     plan, _ = parallel._plan_calibration_pre_scan()

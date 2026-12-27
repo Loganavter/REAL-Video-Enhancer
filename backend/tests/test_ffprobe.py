@@ -14,9 +14,9 @@ import shutil
 
 import pytest
 
-from backend.src.utils import MediaCount as mc
-from backend.src.utils import ffprobe as fp
-from backend.src.utils.video_info import FFMpegInfoWrapper, OpenCVInfo, print_video_info
+from backend.rve_backend.utils import MediaCount as mc
+from backend.rve_backend.utils import ffprobe as fp
+from backend.rve_backend.utils.video_info import FFMpegInfoWrapper, OpenCVInfo, print_video_info
 
 FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")

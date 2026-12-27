@@ -12,11 +12,11 @@ from pathlib import Path
 import pytest
 
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
-# `src.*` or `backend.src.*` does not build its own path any more.
+# `src.*` or `backend.rve_backend.*` does not build its own path any more.
 
 np = pytest.importorskip("numpy")
 
-from src.utils import TileProbe as TP  # noqa: E402
+from backend.rve_backend.utils import TileProbe as TP  # noqa: E402
 
 BLOCK = 8
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.utils.InterpFactor import whole_factor
+from backend.rve_backend.utils.InterpFactor import whole_factor
 
 
 @pytest.mark.parametrize("value,expected", [(2, 2), (2.0, 2), (4, 4), (1.0, 1), (8.0, 8)])

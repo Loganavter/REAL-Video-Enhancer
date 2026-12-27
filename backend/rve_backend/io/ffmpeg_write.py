@@ -240,7 +240,7 @@ OUTPUT_COLOUR_OPTIONS = (
 #: Transfers that mean HDR, mirroring `src/video_probe.py` (the backend cannot import the GUI module).
 from ..utils.color_signal import HDR_TRANSFERS as _HDR_TRANSFERS
 
-#: The rule itself lives in `backend/src/utils/color_signal.py`; this module only used to restate it.
+#: The rule itself lives in `backend/rve_backend/utils/color_signal.py`; this module only used to restate it.
 
 
 #: The output description a renderer falls back to when the source declares nothing. HDR appears here only when the

@@ -65,14 +65,14 @@ def _packed_yuv10(y: np.ndarray, u: np.ndarray, v: np.ndarray) -> bytes:
 
 @pytest.fixture()
 def frame_module():
-    """Load Frame with the canonical `src.utils.util` RVE logging handler installed first.
+    """Load Frame with the canonical backend logging handler installed first.
 
-    Importing `backend.src.utils.util` before `src.utils.util` installs a second
+    Importing the backend utils under a second module identity installs a duplicate
     `_EndInplaceLineFilter` class on the single "RVE" logger, which breaks
     `backend/tests/unit_tests/test_progress_line.py` when this file runs first.
     """
-    import src.utils.util  # noqa: F401
-    from backend.src.utils import frame
+    import backend.rve_backend.utils.util  # noqa: F401
+    from backend.rve_backend.utils import frame
     return frame
 
 
@@ -130,14 +130,14 @@ def scene_detect_module(frame_module, monkeypatch):
     stub = None if cv2 is not None and hasattr(cv2, "resize") else _cv2_stub()
     if stub is not None:
         monkeypatch.setitem(sys.modules, "cv2", stub)
-        # Patch every alias of the three cv2-consuming modules already imported under
-        # either `backend.src.*` or `src.*` (importlib mode can hold both).
+        # Patch every alias of the three cv2-consuming modules already imported (importlib mode can
+        # hold more than one module object from the same file).
         for name, target in list(sys.modules.items()):
             if name.endswith(("utils.scene_detect", "utils.py_scene_detect_utils", "utils.util")):
                 if not hasattr(getattr(target, "cv2", None), "resize"):
                     monkeypatch.setitem(vars(target), "cv2", stub)
 
-    from backend.src.utils import scene_detect as module
+    from backend.rve_backend.utils import scene_detect as module
     return module
 
 
@@ -226,7 +226,7 @@ def test_rgb_byte_paths_unchanged(frame_module, high_bitdepth, dtype, bpp):
 
 def test_yuv10_input_resize_frame_keeps_packed_payload(scene_detect_module, frame_module):
     """resize_frame on packed 10-bit bytes stays packed (never RGB bytes with yuv10_input set)."""
-    from backend.src.utils.util import resize_image_np
+    from backend.rve_backend.utils.util import resize_image_np
 
     width, height = 8, 6
     y = np.arange(height * width, dtype=np.uint16).reshape(height, width)

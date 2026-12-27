@@ -14,10 +14,10 @@ from pathlib import Path
 import pytest
 
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
-# `src.*` or `backend.src.*` does not build its own path any more.
+# `src.*` or `backend.rve_backend.*` does not build its own path any more.
 
 pytest.importorskip("torch")  # torch lives in the app's interpreter, not the system one
-from src.io import ffmpeg_write as FB  # noqa: E402
+from backend.rve_backend.io import ffmpeg_write as FB  # noqa: E402
 
 
 class _Encoder:

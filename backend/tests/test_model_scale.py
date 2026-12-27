@@ -18,7 +18,7 @@ What this file pins:
 
 This interpreter has no torch (the backend's venv has it), so the wrapper module - whose *classes* are
 torch modules - is loaded with a minimal torch stand-in. Nothing is registered under the module's real
-name, so a later `import src.pytorch.upscale_model_wrapper` in the app's interpreter still constructs the
+name, so a later `import backend.rve_backend.pytorch.upscale_model_wrapper` in the app's interpreter still constructs the
 real thing; the functions under test touch none of it.
 """
 
@@ -36,7 +36,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-WRAPPER_PATH = BACKEND_DIR / "src" / "pytorch" / "upscale_model_wrapper.py"
+WRAPPER_PATH = BACKEND_DIR / "rve_backend" / "pytorch" / "upscale_model_wrapper.py"
 MODEL = "models/4xNomos8k_span_otf_weak_no_update_params.pth"
 
 
@@ -98,14 +98,14 @@ def _fake_modules():
         "torch.nn": nn,
         "torch.nn.functional": functional,
         # every one of these imports torch itself; none of their symbols is under test
-        "src.utils.util": types.SimpleNamespace(log=lambda *a, **k: None),
-        "src.pytorch.torch_utils": SimpleNamespace(TorchUtils=object),
-        "src.pytorch.VSRArchs.AnimeSR.vsr_inference_helper":
+        "backend.rve_backend.utils.util": types.SimpleNamespace(log=lambda *a, **k: None),
+        "backend.rve_backend.pytorch.torch_utils": SimpleNamespace(TorchUtils=object),
+        "backend.rve_backend.pytorch.VSRArchs.AnimeSR.vsr_inference_helper":
             SimpleNamespace(AnimeSRInferenceHelper=object),
-        "src.pytorch.VSRArchs.AnimeSR.animesr_arch": SimpleNamespace(AnimeSR=object),
-        "src.pytorch.VSRArchs.TSPAN.vsr_inference_helper":
+        "backend.rve_backend.pytorch.VSRArchs.AnimeSR.animesr_arch": SimpleNamespace(AnimeSR=object),
+        "backend.rve_backend.pytorch.VSRArchs.TSPAN.vsr_inference_helper":
             SimpleNamespace(TemporalSPANInferenceHelper=object),
-        "src.pytorch.VSRArchs.TSPAN.tspan": SimpleNamespace(TemporalSPAN=object),
+        "backend.rve_backend.pytorch.VSRArchs.TSPAN.tspan": SimpleNamespace(TemporalSPAN=object),
     }
     return stubs
 
@@ -118,7 +118,7 @@ def scale():
     stubs = _fake_modules()
     with unittest.mock.patch.dict(sys.modules, stubs):
         spec = importlib.util.spec_from_file_location(
-            "src.pytorch._model_scale_under_test", WRAPPER_PATH)
+            "backend.rve_backend.pytorch._model_scale_under_test", WRAPPER_PATH)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     assert Path(module.__file__).resolve() == WRAPPER_PATH.resolve()
@@ -322,7 +322,7 @@ def test_the_render_path_refuses_a_tensor_that_disagrees_with_the_scale():
     """`UpscaleTorch` cannot be imported here (it imports torch at module scope), so this pins the
     guard in its source: the frame is built at `videoWidth * scale`, and a model that returns another
     geometry must raise before that Frame exists rather than become a crop or a reshape error."""
-    source = (BACKEND_DIR / "src" / "pytorch" / "upscale_torch.py").read_text()
+    source = (BACKEND_DIR / "rve_backend" / "pytorch" / "upscale_torch.py").read_text()
 
     assert "def _assert_model_geometry" in source
     assert source.count("self._assert_model_geometry(") == 2, (

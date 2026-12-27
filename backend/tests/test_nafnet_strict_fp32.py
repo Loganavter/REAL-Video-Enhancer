@@ -17,10 +17,10 @@ from types import SimpleNamespace
 
 import pytest
 
-preflight = importlib.import_module("backend.src.pytorch.preflight")
-tf = importlib.import_module("backend.src.pytorch.trt_flavor")
-select = importlib.import_module("backend.src.pytorch.trt_runtime_select")
-cache = importlib.import_module("backend.src.pytorch.trt_engine_cache")
+preflight = importlib.import_module("backend.rve_backend.pytorch.preflight")
+tf = importlib.import_module("backend.rve_backend.pytorch.trt_flavor")
+select = importlib.import_module("backend.rve_backend.pytorch.trt_runtime_select")
+cache = importlib.import_module("backend.rve_backend.pytorch.trt_engine_cache")
 
 NAFNET_PARAMS = 17113347
 W, H = 854, 480
@@ -345,9 +345,9 @@ def runtime():
     mp = pytest.MonkeyPatch()
 
     for name in (
-        "backend.src.pytorch.tensor_rt_handler",
-        "backend.src.pytorch.RawTRTEngine",
-        "backend.src.pytorch.torch_utils",
+        "backend.rve_backend.pytorch.tensor_rt_handler",
+        "backend.rve_backend.pytorch.RawTRTEngine",
+        "backend.rve_backend.pytorch.torch_utils",
     ):
         sys.modules.pop(name, None)
 
@@ -437,16 +437,16 @@ def runtime():
     for name, module in modules.items():
         mp.setitem(sys.modules, name, module)
 
-    handler = importlib.import_module("backend.src.pytorch.tensor_rt_handler")
+    handler = importlib.import_module("backend.rve_backend.pytorch.tensor_rt_handler")
     yield SimpleNamespace(
         handler=handler, torch=torch, torch_tensorrt=torch_tensorrt, tensorrt=tensorrt,
     )
     for name in (
-        "backend.src.pytorch.RawTRTEngine",
-        "backend.src.pytorch.tensor_rt_handler",
-        "backend.src.pytorch.torch_utils",
-        "backend.src.utils.backend_detect",
-        "backend.src.utils.Provenance",
+        "backend.rve_backend.pytorch.RawTRTEngine",
+        "backend.rve_backend.pytorch.tensor_rt_handler",
+        "backend.rve_backend.pytorch.torch_utils",
+        "backend.rve_backend.utils.backend_detect",
+        "backend.rve_backend.utils.Provenance",
     ):
         sys.modules.pop(name, None)
     mp.undo()
@@ -551,7 +551,7 @@ def _fake_handler(runtime, tmp_path, flavor="standard", *, strict=True):
 def test_handler_strict_standard_build_engine_passes_disable_tf32_true(
         runtime, tmp_path, monkeypatch):
     monkeypatch.setitem(
-        sys.modules, "backend.src.pytorch.prelu_rewrite",
+        sys.modules, "backend.rve_backend.pytorch.prelu_rewrite",
         SimpleNamespace(prelu_rewrite_context=_fake_prelu_context),
     )
     monkeypatch.setattr(runtime.handler, "nnmodule_to_dynamo", lambda *a, **k: SimpleNamespace())
@@ -580,7 +580,7 @@ def test_handler_strict_standard_build_engine_passes_disable_tf32_true(
 def test_handler_strict_rtx_build_refuses_without_override_and_allows_with_it(
         runtime, tmp_path, monkeypatch):
     monkeypatch.setitem(
-        sys.modules, "backend.src.pytorch.prelu_rewrite",
+        sys.modules, "backend.rve_backend.pytorch.prelu_rewrite",
         SimpleNamespace(prelu_rewrite_context=_fake_prelu_context),
     )
     monkeypatch.setattr(runtime.handler, "nnmodule_to_dynamo", lambda *a, **k: SimpleNamespace())
@@ -618,7 +618,7 @@ def test_handler_strict_rtx_build_refuses_without_override_and_allows_with_it(
 
 
 def test_raw_build_plan_clears_tf32_and_refuses_when_api_cannot(runtime, tmp_path, monkeypatch):
-    raw_mod = importlib.import_module("backend.src.pytorch.RawTRTEngine")
+    raw_mod = importlib.import_module("backend.rve_backend.pytorch.RawTRTEngine")
     onnx = tmp_path / "tiny.onnx"
     onnx.write_bytes(b"fake onnx")
     plan = tmp_path / "tiny.plan"
@@ -689,7 +689,7 @@ def test_raw_build_plan_clears_tf32_and_refuses_when_api_cannot(runtime, tmp_pat
 
 
 def test_upscale_torch_wires_strict_policy_into_identity_environment_and_handler():
-    source = (Path(__file__).resolve().parents[2] / "backend/src/pytorch/upscale_torch.py").read_text(
+    source = (Path(__file__).resolve().parents[2] / "backend/rve_backend/pytorch/upscale_torch.py").read_text(
         encoding="utf-8",
     )
     assert "strict_fp32 = requires_strict_fp32(arch_name)" in source

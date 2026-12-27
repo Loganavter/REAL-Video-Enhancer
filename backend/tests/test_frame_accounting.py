@@ -13,7 +13,7 @@ import subprocess
 
 import pytest
 
-from backend.src.utils.MediaCount import count_video_packets
+from backend.rve_backend.utils.MediaCount import count_video_packets
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FFMPEG = os.path.join(ROOT, "bin", "ffmpeg")

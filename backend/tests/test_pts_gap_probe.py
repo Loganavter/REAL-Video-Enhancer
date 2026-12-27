@@ -15,7 +15,7 @@ import subprocess
 
 import pytest
 
-from backend.src.utils import MediaCount as mc
+from backend.rve_backend.utils import MediaCount as mc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FFMPEG = shutil.which("ffmpeg") or os.path.join(ROOT, "bin", "ffmpeg")

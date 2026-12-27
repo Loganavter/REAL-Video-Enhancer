@@ -1,4 +1,4 @@
-"""Tests for ``backend/src/utils/TemporalReuse.py`` - the reference-frame gate.
+"""Tests for ``backend/rve_backend/utils/TemporalReuse.py`` - the reference-frame gate.
 
 Three layers, because the cell that has to verify this ships without torch (the bundled
 interpreter lives outside the worker jail):
@@ -32,7 +32,7 @@ BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
-from src.utils import TemporalReuse as TR  # noqa: E402
+from backend.rve_backend.utils import TemporalReuse as TR  # noqa: E402
 
 BLOCK = 32                      # the block side the statistic is defined at 1080p
 LEVEL = 1.0 / 255.0             # one 8-bit luma level, in [0, 1] frame units
@@ -766,7 +766,7 @@ def test_coarse_warp_moves_content_in_the_direction_it_is_given():
 
 def test_coarse_corrector_align_moves_the_base_by_the_shift():
     torch = _torch()
-    from src.utils.TemporalCorrection import ReferenceFrameCorrector
+    from backend.rve_backend.utils.TemporalCorrection import ReferenceFrameCorrector
     lr = torch.zeros(1, 1, 32, 48)
     lr[0, 0, 10, 20] = 1.0
     corrector = ReferenceFrameCorrector()
@@ -1096,11 +1096,11 @@ def test_coarse_prev_rgb_borrows_the_frame_tensor_without_changing_results():
 
 
 # --------------------------------------------------------------------------------------
-# W2: pure calibration probe planner (backend/src/utils/CalibrationProbes.py)
+# W2: pure calibration probe planner (backend/rve_backend/utils/CalibrationProbes.py)
 # --------------------------------------------------------------------------------------
 import dataclasses  # noqa: E402
 
-from src.utils import CalibrationProbes as CP  # noqa: E402
+from backend.rve_backend.utils import CalibrationProbes as CP  # noqa: E402
 
 
 def test_probe_plan_is_frozen_with_the_frozen_seam_fields():

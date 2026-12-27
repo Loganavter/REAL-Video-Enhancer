@@ -12,9 +12,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from src.pytorch.torch_utils import TorchUtils  # noqa: E402
-from src.utils.DisplayStager import DisplayStager  # noqa: E402
-from src.utils import DisplayStager as DS  # noqa: E402
+from backend.rve_backend.pytorch.torch_utils import TorchUtils  # noqa: E402
+from backend.rve_backend.utils.DisplayStager import DisplayStager  # noqa: E402
+from backend.rve_backend.utils import DisplayStager as DS  # noqa: E402
 
 
 class _RawFrame:

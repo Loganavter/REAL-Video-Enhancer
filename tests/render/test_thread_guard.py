@@ -13,7 +13,7 @@ import pytest
 
 @pytest.fixture()
 def logged(monkeypatch):
-    from src.utils import util as Util
+    from backend.rve_backend.utils import util as Util
 
     lines: list[str] = []
     monkeypatch.setattr(Util, "log", lambda message, *a, **k: lines.append(str(message)))
@@ -21,7 +21,7 @@ def logged(monkeypatch):
 
 
 def test_a_failing_body_exits_non_zero_and_names_the_thread(logged):
-    from src.utils.util import guard_render_thread
+    from backend.rve_backend.utils.util import guard_render_thread
 
     exits: list[int] = []
 
@@ -37,7 +37,7 @@ def test_a_failing_body_exits_non_zero_and_names_the_thread(logged):
 
 
 def test_a_healthy_body_exits_nothing(logged):
-    from src.utils.util import guard_render_thread
+    from backend.rve_backend.utils.util import guard_render_thread
 
     exits: list[int] = []
     assert guard_render_thread(lambda: None, path="writer", exit_process=exits.append) == 0

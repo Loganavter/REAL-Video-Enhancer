@@ -34,7 +34,7 @@ from pathlib import Path
 
 import pytest
 
-# `harness/tests/conftest.py` puts `backend/` on `sys.path`, and `backend/src/constants.py` then shadows the app's
+# `harness/tests/conftest.py` puts `backend/` on `sys.path`, and `backend/rve_backend/constants.py` then shadows the app's
 # own - the same preamble `test_file_bridge.py` needs, for the same import (`src.Util`).
 _ROOT = str(Path(__file__).resolve().parents[2])
 _ORIGINAL_SYS_PATH = list(sys.path)

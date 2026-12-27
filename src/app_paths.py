@@ -148,7 +148,7 @@ def int8_calib_dir() -> str:
 
     An explicit path wins, `"0"`/`"off"` turns the cache off, and an unset/empty value resolves to
     the service root's `<cache>/int8-calib`. The frontend passes the resolved value on
-    `--int8_calib_cache` (`""` becomes `0`), so `backend/src/pytorch/compact/int8_body.py` only
+    `--int8_calib_cache` (`""` becomes `0`), so `backend/rve_backend/pytorch/compact/int8_body.py` only
     sees an explicit path or a disable token and never builds a cache root of its own.
     """
     override = _env(INT8_CALIB_ENV)

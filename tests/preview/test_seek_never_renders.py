@@ -172,7 +172,7 @@ def test_a_press_past_the_produced_edge_takes_the_unprocessed_route():
 # --- the model-call seam is gone ------------------------------------------------------------------
 
 def test_the_backend_has_no_on_demand_decode_or_model_pass_for_a_seek():
-    source = (_ROOT / "backend" / "src" / "render_video.py").read_text(encoding="utf-8")
+    source = (_ROOT / "backend" / "rve_backend" / "render_video.py").read_text(encoding="utf-8")
     assert "_seek_preview" not in source, "the backend must not render a requested timestamp"
     assert "_take_seek_request" not in source, "the render loop must not consume a pane request"
     assert "self.seekState" not in source, "the seek request block must be gone"

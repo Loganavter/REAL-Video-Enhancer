@@ -26,7 +26,6 @@ later tests still skip rather than importing a fake.
 
 from __future__ import annotations
 
-import logging as _logging
 import sys
 import types
 
@@ -40,22 +39,16 @@ for _name in ("torch", "cv2"):
         sys.modules[_name] = types.ModuleType(_name)
         _STUBBED.append(_name)
 
-_RVE_LOGGER = _logging.getLogger("RVE")
-_SAVED_HANDLERS = list(_RVE_LOGGER.handlers)
-_SAVED_PROPAGATE = _RVE_LOGGER.propagate
-
-_RENDER_VIDEO = pytest.importorskip("backend.src.render_video")
+_RENDER_VIDEO = pytest.importorskip("backend.rve_backend.render_video")
 
 if _STUBBED:
     for _name in _STUBBED:
         sys.modules.pop(_name, None)
-    sys.modules.pop("backend.src.render_video", None)
+    sys.modules.pop("backend.rve_backend.render_video", None)
 
-_RVE_LOGGER.handlers[:] = _SAVED_HANDLERS
-_RVE_LOGGER.propagate = _SAVED_PROPAGATE
 
-from backend.src.utils import DisplayChannel as DC  # noqa: E402
-from backend.src.utils.shm import create as shm_create  # noqa: E402
+from backend.rve_backend.utils import DisplayChannel as DC  # noqa: E402
+from backend.rve_backend.utils.shm import create as shm_create  # noqa: E402
 
 Render = _RENDER_VIDEO.Render
 

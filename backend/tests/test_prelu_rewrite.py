@@ -9,7 +9,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from backend.src.pytorch.prelu_rewrite import (  # noqa: E402
+from backend.rve_backend.pytorch.prelu_rewrite import (  # noqa: E402
     PReLUAsReluMin,
     prelu_rewrite_context,
 )

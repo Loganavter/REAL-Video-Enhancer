@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-BACKEND_SRC = Path(__file__).resolve().parents[2] / "backend" / "src"
+BACKEND_SRC = Path(__file__).resolve().parents[2] / "backend" / "rve_backend"
 
 #: A construction that derives one frame from another. Assignment-shaped on purpose: the reader's own `Frame(...)` is
 #: included, and it names the picture six lines later (`frame.pts = self._take_pts()`), which the scan accepts.
@@ -32,7 +32,7 @@ WINDOW = 12
 
 
 def _frame(pts: float | None = None):
-    from src.utils import frame as FrameModule
+    from backend.rve_backend.utils import frame as FrameModule
 
     frame = FrameModule.Frame(
         backend="ncnn", width=4, height=4, device=None, gpu_id=0,

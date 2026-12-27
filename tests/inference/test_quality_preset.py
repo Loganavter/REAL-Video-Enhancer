@@ -14,11 +14,11 @@ from pathlib import Path
 import pytest
 
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
-# `src.*` or `backend.src.*` does not build its own path any more.
+# `src.*` or `backend.rve_backend.*` does not build its own path any more.
 
 # RenderVideo pulls torch/tensorrt; the resolver itself is plain python, so import it lazily and skip when
 # the interpreter cannot load the module at all (a bare CPU python without torch).
-RV = pytest.importorskip("src.render_video")
+RV = pytest.importorskip("backend.rve_backend.render_video")
 
 
 def test_best_runs_the_fp16_engine():

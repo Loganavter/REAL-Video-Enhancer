@@ -268,7 +268,7 @@ def test_the_reader_turns_a_hand_written_block_into_a_qimage_of_the_announced_si
 
 def test_the_reader_and_the_real_writer_and_seek_reader_agree_byte_for_byte():
     """The cross-lane pin: the reader's slots and the seek request are read by the SHIPPED backend classes."""
-    from src.utils.DisplayChannel import DisplayChannel, SeekState
+    from backend.rve_backend.utils.DisplayChannel import DisplayChannel, SeekState
 
     name = _segment_name("writer")
     reader = DisplayReader(name, box=(3, 2), seek_name=name + "_seek")
@@ -349,7 +349,7 @@ def test_a_publication_carries_both_halves_across_the_wire_to_the_pane():
     `_on_display_frame` (the fill is asked and the left half comes from a second decode).
     """
     from src.preview.transport.feed import PreviewFeed               # the page's chain over the block
-    from src.utils.DisplayChannel import DisplayChannel      # the backend's writer: the real publisher
+    from backend.rve_backend.utils.DisplayChannel import DisplayChannel      # the backend's writer: the real publisher
 
     name = _segment_name("pair")
     width, height = 2, 2
@@ -1532,7 +1532,7 @@ def test_the_pane_announces_a_resize_once_and_only_when_it_changed():
     wants, and the renderer answers with what it fits. A per-tick announcement without the change check would make the
     renderer re-fit every 100 ms for nothing.
     """
-    from src.utils.DisplayChannel import DisplayBoxState
+    from backend.rve_backend.utils.DisplayChannel import DisplayBoxState
     from src.preview.transport.channel import DisplayBoxWriter
 
     class _SizedPane:

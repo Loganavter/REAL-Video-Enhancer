@@ -19,18 +19,17 @@ import sys
 import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for _path in (_ROOT, os.path.join(_ROOT, "backend")):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
 
-from src.io import ffmpeg_write as FB  # noqa: E402
+from backend.rve_backend.io import ffmpeg_write as FB  # noqa: E402
 from src.ui.render import inference_limit as IL  # noqa: E402
 from src.ui.render.inference_limit import (  # noqa: E402
     ENCODER_THREADS_ENV,
     backend_environment,
     encoder_thread_cap,
 )
-from src.utils.encoders import EncoderSettings  # noqa: E402
+from backend.rve_backend.utils.encoders import EncoderSettings  # noqa: E402
 
 
 def _writer(*, custom_encoder="-c:v libx264 -crf 18", video_encoder=None) -> FB.FFmpegWrite:

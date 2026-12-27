@@ -20,12 +20,11 @@ import sys
 import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for _path in (_ROOT, os.path.join(_ROOT, "backend")):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
 
-from src.io.ffmpeg_write import FFmpegWrite, resolve_movflags
-from src.utils.encoders import EncoderSettings
+from backend.rve_backend.io.ffmpeg_write import FFmpegWrite, resolve_movflags
+from backend.rve_backend.utils.encoders import EncoderSettings
 
 FRAGMENTED = "+frag_keyframe+empty_moov"
 FASTSTART = "+faststart"
