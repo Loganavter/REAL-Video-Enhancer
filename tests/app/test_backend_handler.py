@@ -157,7 +157,7 @@ class AppEnv:
             text, packages = _lock_text(entry["pins"])
             full = self.app / lock_path
             full.parent.mkdir(parents=True, exist_ok=True)
-            full.write_text(text, encoding="utf-8")
+            full.write_bytes(text.encode("utf-8"))
             self.lock_packages[entry["id"]] = (lock_path, text, packages)
         self.manifest_path = self.app / "runtime" / "manifest.json"
         self.manifest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -501,7 +501,9 @@ def test_stamp_invalidates_on_manifest_marker_and_root_changes(env, monkeypatch)
     installed = Backendhandler.BackendHandler._backend_stamp()
     assert installed != changed_manifest
     data = json.loads(marker_path.read_text(encoding="utf-8"))
-    data["installed_at"] = "2026-12-22T01:00:00+00:00"
+    # A different length, not only a different value: the stamp records mtime:size, and on Windows two
+    # same-size rewrites can share a filesystem timestamp tick.
+    data["installed_at"] = "2026-12-22T01:00:00.123456+00:00"
     marker_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     marker_changed = Backendhandler.BackendHandler._backend_stamp()
     assert marker_changed != installed
