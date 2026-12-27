@@ -22,12 +22,7 @@ from ..Util import (
     subprocess_popen_without_terminal
 )
 from ..runtime.runner import frozen_child_environment
-from ..ui.text import i18n
-from ..ui.dialogs.QTcustom import (
-    DownloadProgressPopup,
-    RegularQTPopup,
-    needs_network_else_exit,
-)
+from .download_jobs import DownloadJob, DownloadText, DownloadUI
 import os
 import shutil
 import subprocess
@@ -48,18 +43,18 @@ class Dependency(ABC):
     def get_download_link(self) -> str: ...
         
     @abstractmethod
-    def download(self) -> None: ...
+    def download(self, ui: DownloadUI) -> None: ...
 
-    def download_job(self):
-        """``(title, link, download_path, finish)`` for the batched first-run window, or ``None``."""
+    def download_job(self) -> DownloadJob | None:
+        """Pure ``DownloadJob`` for the batched first-run window, or ``None`` when not batched."""
         return None
 
     def is_installed(self) -> bool:
         """Whether this dependency's installed artifact is already present on disk."""
         return bool(self.installed_path) and os.path.exists(str(self.installed_path))
 
-    def get_if_update_available(self) -> bool: ...
-    def update_if_updates_available(self) -> None: ...
+    def get_if_update_available(self, ui: DownloadUI) -> bool: ...
+    def update_if_updates_available(self, ui: DownloadUI) -> None: ...
 
 class Backend(Dependency):
     updatable: bool = True
@@ -74,22 +69,30 @@ class Backend(Dependency):
         backend_url = f"https://github.com/TNTwise/REAL-Video-Enhancer/releases/download/RVE-{version}/backend-v{version}.tar.gz"
         return backend_url
     
-    def download(self):
+    def download(self, ui: DownloadUI):
         if USE_LOCAL_BACKEND:
             return
-        needs_network_else_exit()
+        ui.require_network()
         download_link = self.get_download_link()
-        DownloadProgressPopup(link=download_link, downloadLocation=self.download_path, title=i18n.tr("ui.downloads.deps_downloading_backend"))
+        ui.progress(
+            link=download_link,
+            download_location=self.download_path,
+            title=DownloadText("ui.downloads.deps_downloading_backend"),
+        )
         extractTarGZ(self.download_path)
 
     def download_job(self):
         if USE_LOCAL_BACKEND:
             return None
-        needs_network_else_exit()
         path = self.download_path
-        return (i18n.tr("ui.downloads.deps_downloading_backend"), self.get_download_link(), path, lambda: extractTarGZ(path))
+        return DownloadJob(
+            title=DownloadText("ui.downloads.deps_downloading_backend"),
+            link=self.get_download_link(),
+            download_path=path,
+            finish=lambda: extractTarGZ(path),
+        )
     
-    def get_if_update_available(self) -> bool:
+    def get_if_update_available(self, ui: DownloadUI) -> bool:
         try:
             process = subprocess_popen_without_terminal(
                 [PYTHON_EXECUTABLE_PATH, os.path.join(BACKEND_PATH, "rve-backend.py"), "--version"],
@@ -108,15 +111,15 @@ class Backend(Dependency):
             return update_available
         except subprocess.CalledProcessError as e: # if the backend is not found
             log("Backend not found, downloading..." + str(e))
-            self.download()
+            self.download(ui)
             self.is_update_available = False
             return False
     
-    def update_if_updates_available(self) -> None:
+    def update_if_updates_available(self, ui: DownloadUI) -> None:
         if self.is_update_available:
-            needs_network_else_exit()
+            ui.require_network()
             FileHandler.removeFolder(BACKEND_PATH) # remove the old backend directory
-            self.download()
+            self.download(ui)
 
 
 class Python(Dependency):
@@ -140,21 +143,30 @@ class Python(Dependency):
 
         return link
 
-    def download(self):
-        needs_network_else_exit()
+    def download(self, ui: DownloadUI):
+        ui.require_network()
         download_link = self.get_download_link()
         FileHandler.createDirectory(os.path.dirname(self.download_path))
-        DownloadProgressPopup(link = download_link, downloadLocation=self.download_path, title = i18n.trf("ui.downloads.deps_downloading_python", version=PYTHON_VERSION))
+        ui.progress(
+            link=download_link,
+            download_location=self.download_path,
+            title=DownloadText(
+                "ui.downloads.deps_downloading_python",
+                (("version", PYTHON_VERSION),),
+            ),
+        )
         extractTarGZ(self.download_path)
 
     def download_job(self):
-        needs_network_else_exit()
         path = self.download_path
-        return (
-            i18n.trf("ui.downloads.deps_downloading_python", version=PYTHON_VERSION),
-            self.get_download_link(),
-            path,
-            lambda: extractTarGZ(path),
+        return DownloadJob(
+            title=DownloadText(
+                "ui.downloads.deps_downloading_python",
+                (("version", PYTHON_VERSION),),
+            ),
+            link=self.get_download_link(),
+            download_path=path,
+            finish=lambda: extractTarGZ(path),
         )
     
     def get_version(self):
@@ -166,22 +178,19 @@ class Python(Dependency):
             env=frozen_child_environment(),
         ).stdout.strip().split(" ")[1] # this extracts the version number from the output
     
-    def get_if_update_available(self) -> bool:
+    def get_if_update_available(self, ui: DownloadUI) -> bool:
         try:
             output = self.get_version()
         except subprocess.CalledProcessError: # if python is not found
-            self.download()
+            self.download(ui)
             return False
         
         is_update = not output == PYTHON_VERSION
 
         if is_update:
-            from ..ui.dialogs.toolkit_dialogs import confirm
-
-            if confirm(
-                None,
-                i18n.tr("ui.downloads.deps_python_update_question"),
-                title=i18n.tr("ui.downloads.deps_python_update_title"),
+            if ui.confirm(
+                DownloadText("ui.downloads.deps_python_update_question"),
+                title=DownloadText("ui.downloads.deps_python_update_title"),
             ):
                 self.is_update_available = True
                 print("Updating Python")
@@ -190,11 +199,11 @@ class Python(Dependency):
         self.is_update_available = is_update
         return self.is_update_available
 
-    def update_if_updates_available(self) -> None:
+    def update_if_updates_available(self, ui: DownloadUI) -> None:
 
         if self.is_update_available:
             removeFolder(PYTHON_DIRECTORY)
-            self.download()
+            self.download(ui)
 
 class FFMpeg(Dependency):
     download_path = os.path.join(CWD, "ffmpeg")
@@ -211,18 +220,21 @@ class FFMpeg(Dependency):
                 link += "ffmpeg-macos-bin" if CPU_ARCH == "x86_64" else "ffmpeg-macos-arm"
         return link
 
-    def download(self):
+    def download(self, ui: DownloadUI):
         
-        needs_network_else_exit()
+        ui.require_network()
 
         download_link = self.get_download_link()
-        DownloadProgressPopup(link=download_link, downloadLocation=self.download_path, title=i18n.tr("ui.downloads.deps_downloading_ffmpeg"))
+        ui.progress(
+            link=download_link,
+            download_location=self.download_path,
+            title=DownloadText("ui.downloads.deps_downloading_ffmpeg"),
+        )
         FileHandler.createDirectory(os.path.dirname(self.installed_path))
         FileHandler.moveFile(self.download_path, self.installed_path)
         FileHandler.makeExecutable(self.installed_path)
 
     def download_job(self):
-        needs_network_else_exit()
         path = self.download_path
 
         def finish():
@@ -230,7 +242,12 @@ class FFMpeg(Dependency):
             FileHandler.moveFile(self.download_path, self.installed_path)
             FileHandler.makeExecutable(self.installed_path)
 
-        return (i18n.tr("ui.downloads.deps_downloading_ffmpeg"), self.get_download_link(), path, finish)
+        return DownloadJob(
+            title=DownloadText("ui.downloads.deps_downloading_ffmpeg"),
+            link=self.get_download_link(),
+            download_path=path,
+            finish=finish,
+        )
 
 
 #: The ffprobe archives per (platform, normalised architecture). Every supported RVE target is pinned here;
@@ -323,14 +340,14 @@ class FFProbe(Dependency):
     def get_download_link(self) -> str:
         return ffprobe_download_url(PLATFORM, CPU_ARCH)
 
-    def download(self):
+    def download(self, ui: DownloadUI):
         download_link = self.get_download_link()
-        needs_network_else_exit()
+        ui.require_network()
         FileHandler.createDirectory(os.path.dirname(self.installed_path))
-        DownloadProgressPopup(
+        ui.progress(
             link=download_link,
-            downloadLocation=self.download_path,
-            title=i18n.tr("ui.downloads.deps_downloading_ffprobe"),
+            download_location=self.download_path,
+            title=DownloadText("ui.downloads.deps_downloading_ffprobe"),
         )
         extract_ffprobe_from_archive(self.download_path, self.installed_path)
         if PLATFORM != "win32":
@@ -338,7 +355,6 @@ class FFProbe(Dependency):
 
     def download_job(self):
         download_link = self.get_download_link()
-        needs_network_else_exit()
         path = self.download_path
 
         def finish():
@@ -347,7 +363,12 @@ class FFProbe(Dependency):
             if PLATFORM != "win32":
                 FileHandler.makeExecutable(self.installed_path)
 
-        return (i18n.tr("ui.downloads.deps_downloading_ffprobe"), download_link, path, finish)
+        return DownloadJob(
+            title=DownloadText("ui.downloads.deps_downloading_ffprobe"),
+            link=download_link,
+            download_path=path,
+            finish=finish,
+        )
 
 
 class VCRedList(Dependency):
@@ -361,7 +382,6 @@ class VCRedList(Dependency):
     def download_job(self):
         if PLATFORM != "win32":
             return None
-        needs_network_else_exit()
 
         def finish():
             # Use ShellExecute to properly handle admin elevation
@@ -380,14 +400,23 @@ class VCRedList(Dependency):
             except Exception as e:
                 log(f"Error launching VCRedist installer: {str(e)}")
 
-        return (i18n.tr("ui.downloads.deps_downloading_vcredist"), self.get_download_link(), self.download_path, finish)
+        return DownloadJob(
+            title=DownloadText("ui.downloads.deps_downloading_vcredist"),
+            link=self.get_download_link(),
+            download_path=self.download_path,
+            finish=finish,
+        )
     
-    def download(self):
+    def download(self, ui: DownloadUI):
         if PLATFORM == 'win32':
-            needs_network_else_exit()
+            ui.require_network()
 
             download_link = self.get_download_link()
-            DownloadProgressPopup(link=download_link, downloadLocation=self.download_path, title=i18n.tr("ui.downloads.deps_downloading_vcredist"))
+            ui.progress(
+                link=download_link,
+                download_location=self.download_path,
+                title=DownloadText("ui.downloads.deps_downloading_vcredist"),
+            )
             
             # Use ShellExecute to properly handle admin elevation
             import ctypes
@@ -401,14 +430,12 @@ class VCRedList(Dependency):
                     1                              # show command (1 = normal window)
                 )
                 if result <= 32:  # Error codes are <= 32
-                    RegularQTPopup(
-                        i18n.tr("ui.downloads.deps_vcredist_launch_failed")
-                    )
+                    ui.notify(DownloadText("ui.downloads.deps_vcredist_launch_failed"))
             except Exception as e:
-                RegularQTPopup(
-                    i18n.trf(
+                ui.notify(
+                    DownloadText(
                         "ui.downloads.deps_vcredist_error",
-                        error=str(e),
+                        (("error", str(e)),),
                     )
                 )
 

@@ -98,6 +98,30 @@ def test_en_and_ru_downloads_packs_mirror_keys_and_placeholder_parity():
     assert sum(1 for key in en if key.startswith("ui.models.")) == 51
 
 
+def test_download_dependency_text_keys_are_registered_and_in_packs():
+    import ast
+
+    from src.ui.downloads import DOWNLOAD_TEXT_KEYS
+
+    en, ru = _packs()
+    registered = set(DOWNLOAD_TEXT_KEYS.values())
+    for rel in ("src/integrations/DownloadDeps.py", "src/integrations/DownloadModels.py"):
+        tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
+        keys = {
+            node.args[0].value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "DownloadText"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        }
+        assert keys, f"{rel} must build its download titles from semantic keys"
+        assert keys <= registered, f"{rel} keys missing from DOWNLOAD_TEXT_KEYS: {sorted(keys - registered)}"
+        assert keys <= set(en) and keys <= set(ru), f"{rel} keys missing from packs"
+
+
 def test_facade_lookups_return_exact_en_ru_strings_including_trf(language):
     language.configure_i18n("en")
     assert language.tr("ui.downloads.runtime_detecting") == "Detecting runtime..."

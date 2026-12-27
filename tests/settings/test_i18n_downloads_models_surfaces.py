@@ -155,45 +155,58 @@ def test_model_label_translations_preserve_leading_scale_and_proper_names():
 # --- DownloadDeps / DownloadModels ---------------------------------------------------------------------------
 
 
-def _fake_popup(monkeypatch, DownloadDeps):
+def _fake_download_surface(monkeypatch):
+    from src.ui import downloads
+
     calls: list[tuple] = []
+    networks: list[bool] = []
 
     class FakePopup:
         def __init__(self, *, link, downloadLocation, title):
             calls.append(("popup", title, link))
 
-    monkeypatch.setattr(DownloadDeps, "DownloadProgressPopup", FakePopup)
-    monkeypatch.setattr(DownloadDeps, "needs_network_else_exit", lambda: None)
-    return calls
+    monkeypatch.setattr(downloads.QTcustom, "DownloadProgressPopup", FakePopup)
+    monkeypatch.setattr(downloads.QTcustom, "needs_network_else_exit", lambda: networks.append(True))
+    return calls, networks, downloads.QtDownloadUI()
 
 
 def test_download_deps_job_titles_are_translated(language, monkeypatch, tmp_path):
     from src.integrations import DownloadDeps
+    from src.ui.downloads import QtDownloadUI
 
     language.configure_i18n("ru")
     monkeypatch.setattr(DownloadDeps, "USE_LOCAL_BACKEND", False)
     monkeypatch.setattr(DownloadDeps, "PLATFORM", "win32")
     monkeypatch.setattr(DownloadDeps, "CPU_ARCH", "x86_64")
     monkeypatch.setattr(DownloadDeps, "PYTHON_VERSION", "3.12.9")
-    monkeypatch.setattr(DownloadDeps, "needs_network_else_exit", lambda: None)
     monkeypatch.setattr(DownloadDeps.Backend, "download_path", str(tmp_path / "backend.tar.gz"))
     monkeypatch.setattr(DownloadDeps.Python, "download_path", str(tmp_path / "python" / "python.tar.gz"))
     monkeypatch.setattr(DownloadDeps.FFMpeg, "download_path", str(tmp_path / "ffmpeg"))
     monkeypatch.setattr(DownloadDeps.FFProbe, "download_path", str(tmp_path / "ffprobe_archive"))
     monkeypatch.setattr(DownloadDeps.VCRedList, "download_path", str(tmp_path / "VC_redist.x64.exe"))
 
-    assert DownloadDeps.Backend().download_job()[0] == "Загрузка Backend"
-    assert DownloadDeps.Python().download_job()[0] == "Загрузка Python 3.12.9"
-    assert DownloadDeps.FFMpeg().download_job()[0] == "Загрузка FFMpeg"
-    assert DownloadDeps.FFProbe().download_job()[0] == "Загрузка FFProbe"
-    assert DownloadDeps.VCRedList().download_job()[0] == "Загрузка VCRedist"
+    ui = QtDownloadUI()
+    cases = [
+        (DownloadDeps.Backend(), "Загрузка Backend"),
+        (DownloadDeps.Python(), "Загрузка Python 3.12.9"),
+        (DownloadDeps.FFMpeg(), "Загрузка FFMpeg"),
+        (DownloadDeps.FFProbe(), "Загрузка FFProbe"),
+        (DownloadDeps.VCRedList(), "Загрузка VCRedist"),
+    ]
+    for dependency, expected_title in cases:
+        job = dependency.download_job()
+        assert job.requires_network is True
+        assert ui.to_popup_job(job)[0] == expected_title
+    python_job = DownloadDeps.Python().download_job()
+    assert python_job.title.fields == (("version", "3.12.9"),)
 
 
 def test_download_deps_download_popup_titles_are_translated(language, monkeypatch, tmp_path):
     from src.integrations import DownloadDeps
+    from src.ui import downloads
 
     language.configure_i18n("ru")
-    calls = _fake_popup(monkeypatch, DownloadDeps)
+    calls, networks, ui = _fake_download_surface(monkeypatch)
     monkeypatch.setattr(DownloadDeps, "USE_LOCAL_BACKEND", False)
     monkeypatch.setattr(DownloadDeps, "PLATFORM", "linux")
     monkeypatch.setattr(DownloadDeps, "CPU_ARCH", "x86_64")
@@ -211,10 +224,10 @@ def test_download_deps_download_popup_titles_are_translated(language, monkeypatc
     monkeypatch.setattr(DownloadDeps.FFProbe, "installed_path", str(tmp_path / "bin" / "ffprobe"))
     monkeypatch.setattr(DownloadDeps.VCRedList, "download_path", str(tmp_path / "VC_redist.x64.exe"))
 
-    DownloadDeps.Backend().download()
-    DownloadDeps.Python().download()
-    DownloadDeps.FFMpeg().download()
-    DownloadDeps.FFProbe().download()
+    DownloadDeps.Backend().download(ui)
+    DownloadDeps.Python().download(ui)
+    DownloadDeps.FFMpeg().download(ui)
+    DownloadDeps.FFProbe().download(ui)
 
     # VCRedist.download runs only on Windows.
     monkeypatch.setattr(DownloadDeps, "PLATFORM", "win32")
@@ -226,9 +239,10 @@ def test_download_deps_download_popup_titles_are_translated(language, monkeypatc
         SimpleNamespace(shell32=SimpleNamespace(ShellExecuteW=lambda *a: 42)),
         raising=False,
     )
-    monkeypatch.setattr(DownloadDeps, "RegularQTPopup", lambda message: None)
-    DownloadDeps.VCRedList().download()
+    monkeypatch.setattr(downloads.QTcustom, "RegularQTPopup", lambda message: None)
+    DownloadDeps.VCRedList().download(ui)
 
+    assert len(networks) == 5, "every download asks the UI network gate first"
     assert [title for _kind, title, _link in calls] == [
         "Загрузка Backend",
         "Загрузка Python 3.12.9",
@@ -240,6 +254,7 @@ def test_download_deps_download_popup_titles_are_translated(language, monkeypatc
 
 def test_python_update_confirm_and_vcredist_failure_messages_are_translated(language, monkeypatch, tmp_path):
     from src.integrations import DownloadDeps
+    from src.ui import downloads
     from src.ui.dialogs import toolkit_dialogs
 
     language.configure_i18n("ru")
@@ -254,7 +269,8 @@ def test_python_update_confirm_and_vcredist_failure_messages_are_translated(lang
         return False
 
     monkeypatch.setattr(toolkit_dialogs, "confirm", fake_confirm)
-    assert dep.get_if_update_available() is False
+    ui = downloads.QtDownloadUI()
+    assert dep.get_if_update_available(ui) is False
     assert confirm_calls == [
         (
             "Установленная версия Python старше текущей версии RVE. Обновить?",
@@ -263,10 +279,10 @@ def test_python_update_confirm_and_vcredist_failure_messages_are_translated(lang
     ]
 
     monkeypatch.setattr(DownloadDeps, "PLATFORM", "win32")
-    _fake_popup(monkeypatch, DownloadDeps)
+    _calls, _networks, ui = _fake_download_surface(monkeypatch)
     monkeypatch.setattr(DownloadDeps.VCRedList, "download_path", str(tmp_path / "VC_redist.x64.exe"))
     popups: list[str] = []
-    monkeypatch.setattr(DownloadDeps, "RegularQTPopup", popups.append)
+    monkeypatch.setattr(downloads.QTcustom, "RegularQTPopup", popups.append)
     import ctypes
 
     def failing_shell(*args):
@@ -278,7 +294,7 @@ def test_python_update_confirm_and_vcredist_failure_messages_are_translated(lang
         SimpleNamespace(shell32=SimpleNamespace(ShellExecuteW=failing_shell)),
         raising=False,
     )
-    DownloadDeps.VCRedList().download()
+    DownloadDeps.VCRedList().download(ui)
     assert popups[-1] == (
         "Ошибка запуска установщика VCRedist: boom\nУстановщик сейчас закроется."
     )
@@ -289,7 +305,7 @@ def test_python_update_confirm_and_vcredist_failure_messages_are_translated(lang
         SimpleNamespace(shell32=SimpleNamespace(ShellExecuteW=lambda *a: 5)),
         raising=False,
     )
-    DownloadDeps.VCRedList().download()
+    DownloadDeps.VCRedList().download(ui)
     assert popups[-1] == "Не удалось запустить установщик VCRedist. Запустите его вручную."
 
 
