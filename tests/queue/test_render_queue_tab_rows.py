@@ -68,26 +68,10 @@ from src.ui.widgets.queue_table import (  # noqa: E402
 )
 
 
-def _settle(qapp, rounds: int = 8) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_8 as _settle
 
 
-def _job(name: str = "D:/videos/Clip.mkv"):
-    """One queued job with every field a row states: name, resolution, rate, pipeline, container."""
-    return types.SimpleNamespace(
-        inputFile=name,
-        outputPath="D:/out/Clip.mkv",
-        videoWidth=1920,
-        videoHeight=1080,
-        videoFps=30,
-        videoFrameCount=900,
-        modelScale=2,
-        interpolateTimes=2,
-        upscaleModelFile="upscale.pth",
-        interpolateModelFile="interp.pth",
-        state=None,
-    )
+from qt_test_helpers import job_entry as _job
 
 
 def _toolkit(qapp):
@@ -541,23 +525,7 @@ def _plate_of(row):
     return next(region for region in row.regions() if region.id == QUEUE_REGION_PLATE)
 
 
-def _edge_run(row):
-    """The row's bottom edge as painted, from inside the rounded corners - ONE colour when the cell is one plate.
-
-    Read off `grab()`, which renders the toolkit's pipeline on the offscreen platform (the QRhi preview is the thing
-    that goes black, not this). `y = height - 2` is below the thumbnail (36 px tall, centred), the badge (18 px) and
-    every text baseline, so the only thing that can paint there is a row-wide background. Per-region plates leave the
-    column GAPS at their natural colour, which splits this run.
-    """
-    from src.ui.widgets.queue_table import QUEUE_ROW_RADIUS_PX
-
-    image = row.grab().toImage()
-    y = row.height() - 2
-    run = []
-    for x in range(QUEUE_ROW_RADIUS_PX + 2, row.width() - QUEUE_ROW_RADIUS_PX - 2):
-        colour = image.pixelColor(x, y)
-        run.append((colour.red(), colour.green(), colour.blue(), colour.alpha()))
-    return run
+from qt_test_helpers import row_edge_run as _edge_run
 
 
 def test_a_press_on_the_row_starts_no_wash(qapp):

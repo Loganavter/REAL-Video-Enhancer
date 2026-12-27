@@ -85,26 +85,10 @@ def _shell(qapp, factor: float):
     return builder, window
 
 
-def _settle(qapp, turns: int = 8) -> None:
-    for _ in range(turns):
-        qapp.processEvents()
+from qt_test_helpers import settle_turns_8 as _settle
 
 
-def _find_in_shell(window, cls, name: str):
-    """Find a widget in the window tree OR in a stage card's parentless panel (DeckTile attaches on first open)."""
-    from PySide6.QtWidgets import QWidget
-
-    widget = window.findChild(cls, name)
-    if widget is not None:
-        return widget
-    deck = window.findChild(QWidget, "pipelineDeck")
-    for tile in (deck.tiles() if deck is not None else ()):
-        panel = tile.panel()
-        if panel is not None:
-            widget = panel.findChild(cls, name)
-            if widget is not None:
-                return widget
-    return None
+from qt_test_helpers import find_in_shell as _find_in_shell
 
 
 def _text(window, name: str):

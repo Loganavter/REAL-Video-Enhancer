@@ -105,9 +105,7 @@ def language(qapp):
     i18n.configure_i18n(before)
 
 
-def _settle(qapp, rounds: int = 8) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_8 as _settle
 
 
 def _page(qapp, factor: float = 1.0) -> GeneralSettingsPage:
@@ -150,10 +148,7 @@ def _host(qapp):
     return host, queue_page
 
 
-def _process_tab():
-    """`src.ui.tabs.ProcessTab`, imported on demand for the tests that build it."""
-    from src.ui.tabs.ProcessTab import ProcessTab
-    return ProcessTab
+from qt_test_helpers import process_tab_class as _process_tab
 
 
 def _wired(qapp):
@@ -524,21 +519,7 @@ def test_a_menu_press_does_not_move_the_current_row(qapp, language):
 
 # --- 8. the card's row plate: ONE rect, and the card clears the MODEL's selection ----------------
 
-def _edge_run(row):
-    """The card row's bottom edge as painted, inside the rounded corners - one colour when it is one plate.
-
-    `y = height - 2` is below the thumbnail, the badge and the text baselines, so only a row-wide background can paint
-    there; per-region plates leave the column gaps at the surface colour and split the run.
-    """
-    from src.ui.widgets.queue_table import QUEUE_ROW_RADIUS_PX
-
-    image = row.grab().toImage()
-    y = row.height() - 2
-    run = []
-    for x in range(QUEUE_ROW_RADIUS_PX + 2, row.width() - QUEUE_ROW_RADIUS_PX - 2):
-        colour = image.pixelColor(x, y)
-        run.append((colour.red(), colour.green(), colour.blue(), colour.alpha()))
-    return run
+from qt_test_helpers import row_edge_run as _edge_run
 
 
 def test_the_card_row_paints_one_full_row_plate(qapp, language):

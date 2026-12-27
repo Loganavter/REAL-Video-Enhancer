@@ -507,8 +507,7 @@ def test_threshold_calibration_keeps_more_of_a_noisy_cel_at_5_than_at_0_35():
 # --------------------------------------------------------------------------------------
 # torch layer: the real class (skipped where torch is not installed)
 # --------------------------------------------------------------------------------------
-def _torch():
-    return pytest.importorskip("torch")
+from qt_test_helpers import require_torch as _torch
 
 
 @pytest.mark.parametrize("height,width", [(64, 96), (75, 101), (32, 32), (1080, 1440)])

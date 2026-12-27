@@ -54,9 +54,7 @@ def process_state():
     i18n.configure_i18n(language_before)
 
 
-def _settle(qapp, turns: int = 10) -> None:
-    for _ in range(turns):
-        qapp.processEvents()
+from qt_test_helpers import settle_turns_10 as _settle
 
 
 def _shell(qapp, factor: float = 1.0, *, size=WINDOW_SIZE):

@@ -145,17 +145,7 @@ def test_apply_backend_report_refreshes_precision_and_gpu_rows(qapp, tmp_path, m
     assert settings_page.render_settings_page._gpu_counts == (1, 2)
 
 
-def _answers(monkeypatch, values):
-    from src.ui.tabs import SettingsTab as settings_tab_module
-
-    calls: list[dict] = []
-
-    def fake(*_args, **kwargs):
-        calls.append(kwargs)
-        return values.pop(0)
-
-    monkeypatch.setattr(settings_tab_module, "ask_unsaved_settings", fake)
-    return calls
+from qt_test_helpers import fake_unsaved_answers as _answers
 
 
 def _values(path: Path) -> dict[str, str]:
@@ -167,9 +157,7 @@ def _values(path: Path) -> dict[str, str]:
     return values
 
 
-def _toggle_preview(page) -> None:
-    box = page.rve_settings_page._handles.preview_enabled
-    box.setChecked(not box.isChecked())
+from qt_test_helpers import toggle_preview_enabled as _toggle_preview
 
 
 # -- the button follows the harvest -------------------------------------------------------------------------------

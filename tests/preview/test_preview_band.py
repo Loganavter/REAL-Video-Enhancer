@@ -77,17 +77,14 @@ def _shell(qapp, factor: float, size=WINDOW_SIZE):
     return shell, window
 
 
-def _settle(qapp, turns: int = 10) -> None:
-    for _ in range(turns):
-        qapp.processEvents()
+from qt_test_helpers import settle_turns_10 as _settle
 
 
 def _page(shell):
     return shell.procPage_page
 
 
-def _viewport(page):
-    return page.pageScroll.viewport()
+from qt_test_helpers import page_viewport as _viewport
 
 
 def _row_bottom_in_page(page) -> int:

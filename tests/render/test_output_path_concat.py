@@ -256,6 +256,8 @@ def test_the_add_re_derives_a_glued_field_instead_of_queueing_it(tmp_path, monke
     """
     process_tab = types.ModuleType("src.ui.tabs.ProcessTab")
     process_tab.would_ask_for_overwrite = lambda path: False
+    # Mirrors ProcessTab.OVERWRITE_QUESTION (the page constant Wave 3's entry function now imports).
+    process_tab.OVERWRITE_QUESTION = "Output files in render queue already exist, do you want to overwrite?"
     monkeypatch.setitem(sys.modules, "src.ui.tabs.ProcessTab", process_tab)
 
     folder = tmp_path / "exports"

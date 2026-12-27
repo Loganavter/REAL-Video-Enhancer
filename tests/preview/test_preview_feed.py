@@ -63,18 +63,7 @@ def _segment_name(slug: str) -> str:
     return f"/rve-preview-feed-{slug}-{os.getpid()}-{_SEGMENT_COUNTER}"
 
 
-def _drop_block(block) -> None:
-    """Close a test block the reader may already have unlinked, without upsetting the resource tracker."""
-    if block is None:
-        return
-    try:
-        block.close()
-    except Exception:
-        pass
-    try:
-        block.unlink()
-    except FileNotFoundError:
-        pass
+from qt_test_helpers import drop_block as _drop_block
 
 
 def _picture(width: int = 2, height: int = 2) -> QImage:

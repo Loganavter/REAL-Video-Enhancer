@@ -86,9 +86,7 @@ CUSTOM_CAPTIONS = {
 }
 
 
-def _settle(qapp, rounds: int = 12) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_12 as _settle
 
 
 @pytest.fixture()

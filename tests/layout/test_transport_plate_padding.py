@@ -61,9 +61,7 @@ def process_state():
     i18n.configure_i18n(language_before)
 
 
-def _settle(qapp, rounds: int = 8) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_8 as _settle
 
 
 #: A root wide enough for the SIDE layout at each factor (the policy needs the column's desired width + the preview's

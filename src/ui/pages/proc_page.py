@@ -1545,7 +1545,7 @@ class ProcPagePage:
         ))
         # The chevron states the ACTION the press performs, so its text is the band's state, not a fixed string. The
         # page has no pause button of its own since phase 5b-6: the bar over the picture is the one transport, and its
-        # tooltips come from `preview/actions.py`.
+        # tooltips come from `src/preview/widgets/actions.py`.
         self._apply_preview_band_tooltip()
         # The labels are what the strip measures: re-run the answer once they are the real ones.
         self._tab_strip.refresh()

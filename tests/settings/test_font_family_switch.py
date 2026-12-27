@@ -48,14 +48,7 @@ def _is_default_face(name: str) -> bool:
     return name == DEFAULT_FACE or name in BUNDLED_FACE_ALIASES
 
 
-def _settings(tmp_path):
-    """The app's settings owner over a temp file, exactly as the window's owner constructs it."""
-    from src.core.settings_store import Settings
-
-    return Settings(
-        settings_file=str(tmp_path / "settings.txt"),
-        default_output_folder=str(tmp_path / "Videos"),
-    )
+from qt_test_helpers import temp_settings as _settings
 
 
 def _build(qapp, settings=None):
@@ -79,9 +72,7 @@ def _build(qapp, settings=None):
     return builder, window
 
 
-def _settle(qapp, turns: int = 8) -> None:
-    for _ in range(turns):
-        qapp.processEvents()
+from qt_test_helpers import settle_turns_8 as _settle
 
 
 @pytest.fixture()
@@ -115,21 +106,7 @@ def _combo(builder):
     return builder.settingsPage_page.rve_settings_page.font_family
 
 
-def _find_in_shell(window, cls, name: str):
-    """Find a widget in the window tree OR in a stage card's parentless panel (DeckTile attaches on first open)."""
-    from PySide6.QtWidgets import QWidget
-
-    widget = window.findChild(cls, name)
-    if widget is not None:
-        return widget
-    deck = window.findChild(QWidget, "pipelineDeck")
-    for tile in (deck.tiles() if deck is not None else ()):
-        panel = tile.panel()
-        if panel is not None:
-            widget = panel.findChild(cls, name)
-            if widget is not None:
-                return widget
-    return None
+from qt_test_helpers import find_in_shell as _find_in_shell
 
 
 def _body_label(window):

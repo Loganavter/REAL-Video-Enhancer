@@ -113,9 +113,7 @@ PLAN_MOVED = PipelineFacts(
 )
 
 
-def _settle(qapp, rounds: int = 12) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_12 as _settle
 
 
 @pytest.fixture()
@@ -206,10 +204,7 @@ def _click(page, key: str, qapp) -> None:
     _settle(qapp)
 
 
-def _token(name: str):
-    from sli_ui_toolkit.theme import ThemeManager
-
-    return ThemeManager.get_instance().try_get_color(name)
+from qt_test_helpers import theme_token as _token
 
 
 # --- 1. the hover the user asked back ---------------------------------------------------------------

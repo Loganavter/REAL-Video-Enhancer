@@ -46,9 +46,7 @@ from src.ui.widgets.queue_table import (  # noqa: E402
 from src.preview.transport import fast_seek  # noqa: E402
 
 
-def _settle(qapp, rounds: int = 8) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_8 as _settle
 
 
 def _paths(count: int) -> list[str]:
@@ -203,10 +201,7 @@ def _fake_tab(qapp, tab_list, card, jobs):
     return tab, queue
 
 
-def _process_tab():
-    """`src.ui.tabs.ProcessTab`, imported on demand for the glue test."""
-    from src.ui.tabs.ProcessTab import ProcessTab
-    return ProcessTab
+from qt_test_helpers import process_tab_class as _process_tab
 
 
 def test_install_queue_rows_hands_one_middle_frame_provider_to_both_views(qapp, monkeypatch):

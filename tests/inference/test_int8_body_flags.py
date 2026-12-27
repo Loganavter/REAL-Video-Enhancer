@@ -58,11 +58,7 @@ def _constexpr_args(fn: ast.FunctionDef) -> set[str]:
     return {a.arg for a in _all_args(fn) if _is_constexpr(a)}
 
 
-def _env_gets(tree: ast.Module) -> list[ast.Call]:
-    """Every `<something>.environ.get(...)` call (the body also uses the local alias `_os`)."""
-    return [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-            and n.func.attr == "get" and isinstance(n.func.value, ast.Attribute)
-            and n.func.value.attr == "environ"]
+from qt_test_helpers import environ_get_calls as _env_gets
 
 
 def _env_name(call: ast.Call) -> str | None:

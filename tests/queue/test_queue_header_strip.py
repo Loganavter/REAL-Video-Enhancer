@@ -63,26 +63,10 @@ from src.ui.widgets.queue_table import (  # noqa: E402
 CAPTIONS = (QUEUE_CAPTION_EXPORTS, QUEUE_CAPTION_PROPERTIES, QUEUE_CAPTION_STATUS)
 
 
-def _settle(qapp, rounds: int = 8) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_8 as _settle
 
 
-def _job(name: str = "D:/videos/Clip.mkv"):
-    """One queued job with every field a row and its caption band read."""
-    return types.SimpleNamespace(
-        inputFile=name,
-        outputPath="D:/out/Clip.mkv",
-        videoWidth=1920,
-        videoHeight=1080,
-        videoFps=30,
-        videoFrameCount=900,
-        modelScale=2,
-        interpolateTimes=2,
-        upscaleModelFile="upscale.pth",
-        interpolateModelFile="interp.pth",
-        state=None,
-    )
+from qt_test_helpers import job_entry as _job
 
 
 def _toolkit(qapp):
