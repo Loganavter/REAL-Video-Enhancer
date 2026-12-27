@@ -251,19 +251,6 @@ except Exception:
     pass                                    # a read-only tree keeps the old behaviour rather than failing to start
 
 
-def getAvailableDiskSpace() -> float:
-    """
-    Returns the available disk space in GB.
-    """
-    try:
-        total, used, free = shutil.disk_usage(CWD)
-        available_space = free / (1024**3)
-        return available_space
-    except Exception as e:
-        log(f"An error occurred while getting available disk space: {e}")
-        return "Unknown"
-
-
 def networkCheck(hostname="https://raw.githubusercontent.com", timeout: float = 3.0) -> bool:
     """Is there a usable network right now? A TCP connect, not an HTTP HEAD.
 
@@ -366,47 +353,6 @@ def getCPUInfo() -> str:
     except Exception as e:
         log(f"An error occurred while getting CPU information: {e}")
         return "Unknown"
-
-
-def copy(prev: str, new: str):
-    """
-    moves a folder from prev to new
-    """
-    if not os.path.exists(new):
-        if not os.path.isfile(new):
-            shutil.copytree(prev, new)
-        else:
-            print("WARN tried to rename a file to a file that already exists")
-    else:
-        print("WARN tried to rename a folder to a folder that already exists")
-
-
-def copyFile(prev: str, new: str):
-    """
-    moves a file from prev to a new directory (new)
-    """
-    if not os.path.isfile(new):
-        shutil.copy(prev, new)
-    else:
-        print("WARN tried to rename a file to a file that already exists")
-
-
-def move(prev: str, new: str):
-    """
-    moves a file from prev to new
-    """
-    if not os.path.exists(new):
-        if not os.path.isfile(new):
-            os.rename(prev, new)
-        else:
-            print("WARN tried to rename a file to a file that already exists")
-    else:
-        print("WARN tried to rename a folder to a folder that already exists")
-
-
-def makeExecutable(file_path):
-    st = os.stat(file_path)
-    os.chmod(file_path, st.st_mode | stat.S_IEXEC)
 
 
 def createDirectory(dir: str):

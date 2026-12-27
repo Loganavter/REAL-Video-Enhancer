@@ -42,7 +42,4 @@ class RoundedClip(QObject):
         return False
 
 
-#: Backwards-compatible private spelling for existing call sites/tests.
-_RoundedClip = RoundedClip
-
-__all__ = ["RoundedClip", "_RoundedClip"]
+__all__ = ["RoundedClip"]

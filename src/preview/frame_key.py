@@ -3,10 +3,6 @@
 Stdlib only, no Qt, no page, no clock beyond a counter. This module is the shared language the three gates
 (``sink``, ``queue_pane``, ``file_bridge``) and the W1 arbiter's ``frame.*`` rules use. It owns three facts:
 
-* :data:`FrameOrigin` - a picture's declared provenance. ``INPUT`` is a file a person put on the pane (a queue
-  item's own file, a user-opened file, the source-preview read of an item); ``RESULT`` is something the render
-  produced (the live tail, a finished render's output, the display feed's staged frame). An origin that is not
-  one of these two is UNKNOWN and is refused, never painted.
 * :func:`next_instance_id` - a monotonic, thread-safe id, issued when a producer is CONSTRUCTED and never
   changed afterwards. It answers "which decoder/tail is on the pane" and is deliberately unrelated to the
   result generation, which answers "is this RESULT still the answer to the render's last ask".
@@ -20,12 +16,8 @@ from __future__ import annotations
 import itertools
 import threading
 from dataclasses import dataclass
-from typing import Literal
 
-__all__ = ["FrameKey", "FrameOrigin", "next_instance_id"]
-
-#: The two declared origins. Anything else is unknown and fails closed at every gate.
-FrameOrigin = Literal["INPUT", "RESULT"]
+__all__ = ["FrameKey", "next_instance_id"]
 
 #: Issued ids start at 1 and are never reused. The lock makes the counter safe when a decoder is built on a
 #: worker thread while the GUI thread builds another: two live instances must never share an identity.

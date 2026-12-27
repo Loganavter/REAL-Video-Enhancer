@@ -3,18 +3,6 @@ import time
 
 
 from PySide6.QtCore import QThread, Signal, QMutex, QMutexLocker
-from PySide6.QtCore import (
-    Qt
-)
-from PySide6.QtGui import (
-    QBrush,
-    QColor
-)
-from PySide6.QtWidgets import (
-    QLabel,
-    QPushButton,
-    QComboBox,
-)
 from ...Util import networkCheck
 
 # W5: the seven popups are toolkit-backed. Their bodies live in `src/ui/dialogs/toolkit_dialogs.py`; this is the
@@ -48,72 +36,9 @@ __all__ = [
     "SubprocessThread",
     "TextOutputPopup",
     "UpdateGUIThread",
-    "addNotificationToButton",
     "ansi_to_html",
-    "disable_combobox_item",
-    "disable_combobox_item_by_text",
-    "hide_layout_widgets",
     "needs_network_else_exit",
-    "remove_combobox_item_by_text",
-    "show_layout_widgets",
 ]
-
-def disable_combobox_item(combobox: QComboBox, index):
-    """
-    Disable a specific item in a QComboBox (making it visible but unselectable)
-    
-    Parameters:
-        combobox: QComboBox widget
-        index: Index of the item to disable
-    """
-    if 0 <= index < combobox.count():
-        model = combobox.model()
-        item = model.item(index)
-        if item:
-            # Remove the enabled flag to disable the item
-            flags = item.flags() & ~Qt.ItemIsEnabled
-            item.setFlags(flags)
-            item.setForeground(QBrush(QColor(128, 128, 128)))  # Gray color
-
-def disable_combobox_item_by_text(combobox: QComboBox, text):
-    """
-    Disable a specific item in a QComboBox by its text
-    
-    Parameters:
-        combobox: QComboBox widget
-        text: Text of the item to disable
-    """
-    index = combobox.findText(text)
-    if index >= 0:
-        disable_combobox_item(combobox, index)
-
-def remove_combobox_item_by_text(combobox: QComboBox, text:str,):
-    
-    """
-    removes a specific item in a QComboBox by its text (not case sensitive)
-    """
-    for idx in range(combobox.count()):
-        if text.lower() in combobox.itemText(idx).lower():
-            combobox.removeItem(idx)
-
-def hide_layout_widgets(layout):
-    # Iterate through all items in the layout and hide the widgets
-    for i in range(layout.count()):
-        item = layout.itemAt(i)
-        if item is not None:
-            widget = item.widget()
-            if widget is not None:
-                widget.setVisible(False)  # Hide the widget
-
-
-def show_layout_widgets(layout):
-    # Iterate through all items in the layout and show the widgets
-    for i in range(layout.count()):
-        item = layout.itemAt(i)
-        if item is not None:
-            widget = item.widget()
-            if widget is not None:
-                widget.setVisible(True)  # Show the widget
 
 
 class UpdateGUIThread(QThread):
@@ -166,14 +91,6 @@ def needs_network_else_exit():
     if not networkCheck():
         RegularQTPopup(i18n.tr("ui.background.network.required"))
         os._exit(1)
-
-
-def addNotificationToButton(button: QPushButton):
-    notification = QLabel(button)
-    notification.setFixedSize(10, 10)
-    notification.setStyleSheet("background-color: red; border-radius: 5px;")
-    notification.move(button.width() - 15, 5)
-    notification.show()
 
 
 if __name__ == "__main__":

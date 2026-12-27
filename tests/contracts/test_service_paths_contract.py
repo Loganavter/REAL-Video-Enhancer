@@ -57,10 +57,6 @@ ALLOWED_CODE_LITERALS: dict[tuple[str, str], str] = {
         "sidecar suffix constant; the path itself is built by app_paths",
     ("src/ui/devtools/nav_debug.py", "log.txt"):
         "display-only fallback string when Util.log_file is unavailable; never opens a file",
-    ("src/ui/render/render_log.py", "engine-build-times.json"):
-        "unused BUILD_HISTORY_FILE constant; the live path comes from app_paths",
-    ("src/ui/render/terminal_log.py", "logs-terminal.txt"):
-        "filename constant joined under app_paths.logs_dir(), never a root-relative path",
     ("backend/src/io/ffmpeg_write.py", "ffmpeg_log.txt"):
         "direct library caller default; Render/rve-backend always pass the resolved contract path",
     ("backend/src/pytorch/gpu_profile.py", "gpu-profile.json"):

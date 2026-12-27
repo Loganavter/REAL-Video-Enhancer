@@ -661,7 +661,6 @@ TYPE_MARKERS: dict[str, str] = {
     "test_video_scan.py": "video",
     "test_video_tail.py": "video",
     "test_vram_budget.py": "inference",
-    "test_widget_tree_children.py": "ui",
     "test_window_geometry_persist.py": "window",
     "test_window_policies.py": "window",
     "test_window_scale.py": "window",  # also slow

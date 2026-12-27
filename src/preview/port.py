@@ -58,7 +58,6 @@ READS: tuple[str, ...] = (
     "open_position",
     "playback_origin",
     "playhead",
-    "preview_label",
     "pass_failures",
     "render_options",
     "return_codes",
@@ -70,9 +69,9 @@ READS: tuple[str, ...] = (
 #: The shrink-only allowlist: preview module path -> the page fields it may still read with `getattr`.
 #:
 #: This is the measured inventory at the boundary wave (2026-12-11), minus the modules that moved onto the port in the
-#: same wave (`compare`, `host`, `use_cases.job`, `use_cases.modes`) and minus the render job, which left the package
-#: for `src/jobs/`. Delete an entry in the same commit that removes its last read; the contract test fails both on a
-#: read from an unlisted module and on a listed name the module no longer reads.
+#: same wave (`compare`, `host`, `use_cases.job`) and minus `use_cases.modes`, which was deleted as test-only, and the
+#: render job, which left the package for `src/jobs/`. Delete an entry in the same commit that removes its last read;
+#: the contract test fails both on a read from an unlisted module and on a listed name the module no longer reads.
 #:
 #: `inputs.py` is the one entry that is permanent by design: `inputs_of(page)` IS the adapter that freezes the page's
 #: facts into `PreviewInputs`, so it is where reading many page fields is the module's purpose.
@@ -241,14 +240,6 @@ class PreviewHostPort:
     def render_options(self):
         """The options the running pass was started with (`None` before a job)."""
         return getattr(self._host, "currentRenderOptions", None)
-
-    # -- the pane widget and the presenter ------------------------------------------------------------
-
-    def preview_label(self):
-        """The pane widget the page put in `ProcPageHandles.previewLabel`, or `None`."""
-        handles = getattr(self._host, "page_handles", None)
-        proc = getattr(handles, "proc", None)
-        return getattr(proc, "previewLabel", None)
 
     # -- presenter wiring ----------------------------------------------------------------------------
 

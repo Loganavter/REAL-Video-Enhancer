@@ -28,20 +28,6 @@ from typing import Any
 RUNNER_VERSION = "1"
 SCHEMA_VERSION = 1
 
-#: Ordered phase names this runner knows about (existing marks plus the W0 additive marks).
-KNOWN_PHASES = (
-    "video probe",
-    "model wrapper",
-    "trt runtime import",
-    "trt preflight",
-    "engine load",
-    "model load upscale",
-    "model load restoration",
-    "model load interpolation",
-    "reader open",
-    "writer/encoder init",
-    "backend init",
-)
 W0_PHASES = ("model wrapper", "trt runtime import", "trt preflight", "engine load")
 
 _PHASE_RE = re.compile(

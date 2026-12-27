@@ -229,7 +229,6 @@ def load_theme_data(path: str | Path | None = None) -> dict:
 
 #: Loaded once at import; the facade reads these maps instead of its own tables.
 _THEME_DATA = load_theme_data()
-SCHEMA = _THEME_DATA["schema"]
 TOKEN_MAPS: dict[str, dict[str, str]] = {
     theme: dict(_THEME_DATA["themes"][theme]["tokens"]) for theme in THEME_NAMES
 }

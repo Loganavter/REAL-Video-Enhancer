@@ -5,8 +5,7 @@ render starts, and the renderer publishes into it only while the pane says it wa
 (``wanted != 0``) - a run with no viewer attached pays one byte read per frame and nothing else.
 
 Layout (little-endian; described once as field tables in ``display_layout.py`` beside this file, and derived
-from there by both this writer and the pane's reader, whose byte-identical copy of the description lives in
-``src/preview/transport/display_layout.py`` - the table below is this module's map of it, not a second
+from there by both this writer and the pane's reader - the table below is this module's map of it, not a second
 authority)::
 
     offset  size  field

@@ -531,8 +531,6 @@ _started = False
 #: sequence. A pair on purpose - the two numbers mean different things and must not be printed as if they were one.
 _shown: tuple[str, int] | None = None
 _seek_ms: list[float] = []
-#: the last written snapshot, for a control verb or a test to read without waiting for the next second
-_last_snapshot: dict[str, object] = {}
 #: The state aggregate's own window (`note_snapshot`): its first call starts it, so a monotonic clock is never printed.
 _snapshot_started = False
 _last_snapshot_at = 0.0
@@ -751,7 +749,7 @@ def _reset(*, session: bool = False) -> None:
     session (a test, a restarted recorder) forgets both - otherwise the next flush after a reset would treat itself as
     the session's first and skip a window.
     """
-    global _frames, _paints, _uploads, _bytes, _last_snapshot, _started, _last_stats, _shown
+    global _frames, _paints, _uploads, _bytes, _started, _last_stats, _shown
     global _pair_total, _pair_off, _pair_strict, _pair_ahead, _pair_behind, _pair_lone, _pair_commits
     global _snapshot_started, _last_snapshot_at, _drops
     _frames = _paints = _uploads = _bytes = 0
@@ -775,7 +773,6 @@ def _reset(*, session: bool = False) -> None:
     _intervals.clear()
     _pass.clear()
     _seek_ms.clear()
-    _last_snapshot = {}
 
 
 def session_start(**fields) -> None:
@@ -846,7 +843,6 @@ def maybe_stats(now: float | None = None, *, force: bool = False) -> bool:
         f"seek_ms={_summary(_seek_ms)} pan_ms={_summary(_pan_latency)} loop_ms={_summary(_loop_lag)} "
         f"mb={_bytes / 1e6:.1f} window_s={minutes:.1f}"
     )
-    _last_snapshot = snapshot()
     _write(line, "info")
     _reset()
     return True

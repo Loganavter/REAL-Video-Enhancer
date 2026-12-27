@@ -36,11 +36,6 @@ _FAMILIES: tuple[str, ...] | None = None
 _LOCK = threading.Lock()
 
 
-def families() -> tuple[str, ...] | None:
-    """The families the bundled files resolved to, or ``None`` when ``ensure()`` has not registered them yet."""
-    return _FAMILIES
-
-
 def ensure() -> tuple[str, ...]:
     """Register the bundled fonts with Qt and return the family names Qt reports.
 

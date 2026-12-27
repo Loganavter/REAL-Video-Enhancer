@@ -26,10 +26,6 @@ from PySide6.QtWidgets import QWidget
 ENV_FLAG = "RVE_UI_BISECT"
 
 
-def enabled() -> bool:
-    return bool(os.environ.get(ENV_FLAG))
-
-
 def _visible_root(window) -> QWidget | None:
     # The shell's own container, by the object name it sets (`centralWidget`, inside `centralwidget`). The window used
     # to carry that QWidget as an attribute of the same name; it is looked up now that nothing is copied onto it.

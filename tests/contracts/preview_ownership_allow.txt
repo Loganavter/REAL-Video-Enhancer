@@ -5,7 +5,7 @@
 _result_generation | src.jobs.render_job:128 | canonical storage; the __init__ write constructs the field, not a decision-time writer
 _result_generation | src.ui.tabs.ProcessTab:1711 | the page's _job_field descriptor, a read/write surface delegating to the job controller, not a write of the fact
 _preview_playhead | src.ui.tabs.ProcessTab:1529 | canonical field's __init__ construction write, not a decision-time writer
-_preview_playback_token | src.preview.port:152 | the port consumes the one-shot RESULT token after reading it; it never mints one, and the stable stamp lives in _preview_file_origin
+_preview_playback_token | src.preview.port:151 | the port consumes the one-shot RESULT token after reading it; it never mints one, and the stable stamp lives in _preview_file_origin
 _seek_pressed_at | src.preview.compare:113 | CompareController's __init__ constructs the field the page descriptor delegates to, not a decision-time write
 _seek_pressed_at | src.ui.tabs.ProcessTab:1746 | the page's _compare_field descriptor, a read/write surface delegating to the controller, not a press decision
 _opened_at | src.preview.session:128 | PreviewSession's __init__ constructs the press clock; _begin is its one decision-time writer

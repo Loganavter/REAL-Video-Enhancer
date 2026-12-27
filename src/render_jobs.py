@@ -67,10 +67,8 @@ def tr(text: str, **fields) -> str:
     return translated.format(**fields) if fields else translated
 
 
-def _identity(text: str, **fields) -> str:
-    """Default translator: semantic key in, English pack text out (templates are filled with their fields)."""
-    translated = _english_text(text)
-    return translated.format(**fields) if fields else translated
+#: Alias for the same Qt-free translator seam (semantic key in, English pack text out).
+_identity = tr
 
 
 #: What a killed render means in the few words a hover has room for - the long form lives in `render_failure._SIGNAL_WHY`
@@ -85,7 +83,6 @@ _SIGNAL_HOVER = {
 #: last line, never part of a reason a person needs in a tooltip.
 _KILLED_HEAD = tr(_KEY_KILLED_HEAD)
 _CODE_HEAD = tr(_KEY_CODE_HEAD)
-_COMPOSED_HEADS = (_KILLED_HEAD, _CODE_HEAD)
 
 #: An ffmpeg-style tag: `[out#0/rawvideo @ 0x55d678352c40]` - a pointer is not a reason.
 _POINTER_TAG = re.compile(r"\[[^\]]*@\s*0x[0-9a-fA-F]+\]\s*")
