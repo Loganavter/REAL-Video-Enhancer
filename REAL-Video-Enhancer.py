@@ -48,7 +48,7 @@ from src.ui.tabs.SettingsTab import SettingsTab, Settings
 from src.app import single_instance
 from src.app import startup as startup_io
 # The output path's one owner: the string the field shows, the string a render writes to, and the directory fallback
-# (`src/ui/output_path.py` holds the rules; this module only wires them to widgets and to the settings file).
+# (`src/core/output_path.py` holds the rules; this module only wires them to widgets and to the settings file).
 from src.core import output_path as output_path_io
 from src.ui.pages.stage_cards import keep_stage_cards_operable
 from src.app import models as model_io
@@ -316,7 +316,7 @@ class MainWindow(QMainWindow):
             self.setPalette(QApplication.style().standardPalette())
         # NO `setMinimumSize` HERE. The shell's own `window_minimum_size()` (design px, `src/ui/shell/window.py:100`) is
         # the ONE writer of the floor and it runs at the end of `build()`; this call used to run AFTER it and silently
-        # overrode the shell's 1050x700 with a 950x600 that nothing else knew about - the second writer the the sibling app
+        # overrode the shell's 1050x700 with a 950x600 that nothing else knew about - the second writer the sibling app
         # recon (2026-12-07) names as the gap. The window's floor is design-space on purpose (a scaled floor can exceed
         # a laptop screen and lock the window), so the shell must be the only one stating it.
 
@@ -598,7 +598,7 @@ class MainWindow(QMainWindow):
             interpolateModelName = self.page_handles.general.interpolateModelComboBox.currentText()
             interpolateTimes = self.getInterpolationMultiplier(interpolateModelName)
             scale = self.getUpscaleModelScale(upscaleModelName)
-            # The card reads the SAME plan the encoder line is built from (`src/encode_plan.py`), so the
+            # The card reads the SAME plan the encoder line is built from (`src/media/encode_plan.py`), so the
             # two cannot disagree: it used to recompute the depth from the HDR flag and say `8 bit` next to
             # a command carrying `-pix_fmt yuv420p10le` (measured 2026-12-09).
             facts = getattr(self.settingsTab, "encode_facts", None)
@@ -685,7 +685,7 @@ class MainWindow(QMainWindow):
         """The values a default output path is derived from, read off the widgets.
 
         This is the WIRING (which combo, which spin box); the path arithmetic and the rule that decides whether the
-        field may be touched at all live in `src/ui/output_path.py`.
+        field may be touched at all live in `src/core/output_path.py`.
         """
         general = self.page_handles.general
         interpolateModelName = general.interpolateModelComboBox.currentText()
@@ -719,7 +719,7 @@ class MainWindow(QMainWindow):
         """Derive the output path for `inputFile` in `outputDirectory` and show it unless it is this input's choice.
 
         Called from every option change (`updateVideoGUIDetails`). It is the one place an option change may reach the
-        path field, and it never replaces a path the user chose FOR THIS INPUT (`src/ui/output_path.py::apply_default`)
+        path field, and it never replaces a path the user chose FOR THIS INPUT (`src/core/output_path.py::apply_default`)
         - which was the user's report: the derived path used to overwrite the choice made in the previous session, and
         a path derived in a session with different stages outlived those stages.
 
@@ -1709,7 +1709,7 @@ class MainWindow(QMainWindow):
     def openOutputFolder(self):
         """The Select Output Folder button: the ONE explicit "use this directory" action.
 
-        It may replace even a path the user typed (`src/ui/output_path.py::apply_chosen`) - the user just asked - and
+        It may replace even a path the user typed (`src/core/output_path.py::apply_chosen`) - the user just asked - and
         it persists the directory under the old key so a restart with no stored path still knows the folder. The file
         NAME is then derived from the input and the options, in that folder.
 
@@ -1910,7 +1910,7 @@ def main(file_to_open=None):
         log(f"RHI backend resolution failed: {_rhi_exc}")
     # The interface language goes in BEFORE any window exists: the pages call `QCoreApplication.translate(...)` while
     # they build, so installing the translator here means the first paint is already in the chosen language, not
-    # English repainted into it after the window is up. `src/ui/i18n.py` owns the table and the toolkit binding; the
+    # English repainted into it after the window is up. `src/ui/text/i18n.py` owns the table and the toolkit binding; the
     # value comes from `settings.txt` (`language`), and an unknown one reads as English.
     try:
         from src.ui.text import i18n
@@ -1932,7 +1932,7 @@ def main(file_to_open=None):
     except Exception as _boot_exc:
         log(f"toolkit bootstrap failed: {_boot_exc}")
     # The look has exactly one owner at a time. With a toolkit migration on, `ThemeManager` writes the palette
-    # (`src/ui/toolkit_theme.py` maps RVE's colours onto its tokens); otherwise RVE's own palette is applied as
+    # (`src/ui/theme/toolkit_theme.py` maps RVE's colours onto its tokens); otherwise RVE's own palette is applied as
     # before. Installing the theme here, before the window exists, is deliberate: every widget is then built against
     # the palette it will keep - the previous placement (after `setupUi`) lost the race against
     # `MainWindow.setPalette(standardPalette())` and left half the tree on Fusion defaults.

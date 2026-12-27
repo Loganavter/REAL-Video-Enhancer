@@ -34,7 +34,7 @@ Scale (2026-11-24): every number below is a **design** value. ``font``/``apply``
 ``UiFont``, which multiplies it by the live ``UiScale`` factor exactly once, and ``apply`` keeps the widget subscribed
 to ``font_changed``/``scale_changed`` so a later family or scale change right here reaches it. Before this, the module
 built a plain ``QFont`` once: ``UiScale.set_factor(2.0)`` reached the toolkit's own widgets and nothing in RVE
-(``tests/test_typography_scale.py`` is the pin).
+(``tests/ui/test_typography_scale.py`` is the pin).
 
 The one place the two scales meet is ``label_px``/``CONTROL_RATIO``: Qt resolves point sizes at 96 dpi, so a 12 pt
 label is 16 px, while a control is pinned to 12 px - the label is 16/12 = 1.33x the control. That 33 % gap is

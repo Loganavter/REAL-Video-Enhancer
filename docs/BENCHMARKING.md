@@ -50,21 +50,21 @@ RVE ships a baked map that chooses TensorRT-RTX ("fast") versus standard
 TensorRT ("best") per architecture, parameter bucket, shape and clip length.
 The sources of truth are:
 
-- `backend/src/pytorch/preflight.py::_PROFILES` — per-architecture anchors
+- `backend/rve_backend/pytorch/preflight.py::_PROFILES` — per-architecture anchors
   `(params, standard_build_s, standard_ms, rtx_build_s, rtx_ms)` at 854×480;
   `resolve_preflight` compares `build + frames × ms/frame`, prefers a cached
   engine first, honours `RVE_TRT_FLAVOR`, and falls back to RTX/fast for any
   unmeasured architecture or missing standard anchor.
-- `backend/src/pytorch/preflight.py::_GENERATION_PROFILES` — optional
+- `backend/rve_backend/pytorch/preflight.py::_GENERATION_PROFILES` — optional
   generation-keyed overrides (`turing`, `ampere`, `ada`, `blackwell`, …). The
   caller passes the GPU generation derived from compute capability; if that
   generation has an entry for the architecture it is used, otherwise the base
   `_PROFILES` table is the fallback. A missing generation or a missing model in
   that generation never fails — it simply takes the best available table.
-- `backend/src/pytorch/trt_level_adapter.py` — level-5 builder anchors
+- `backend/rve_backend/pytorch/trt_level_adapter.py` — level-5 builder anchors
   (`_BUILD5_ANCHORS`, `LEVEL5_ARCHITECTURES`) and the 300 s default build
   budget used by `--trt_optimization_level auto`.
-- `backend/src/pytorch/trt_runtime_select.py` + `gpu_profile.py` — local
+- `backend/rve_backend/pytorch/trt_runtime_select.py` + `gpu_profile.py` — local
   `gpu-profile.json` measurements that override the baked anchors for a
   matching hardware fingerprint/model/configuration; cache hits and explicit
   pins take precedence over both.
@@ -278,7 +278,7 @@ The workaround output was bit-for-bit identical to the `nn.PReLU` engine on
 both RTX versions. On standard TensorRT the rewrite is **not** a win: it
 produced 61 layers instead of 23 and was not bit-identical, so the rewrite is
 RTX-only. RVE wires the rewrite in the RTX build path only
-(`backend/src/pytorch/prelu_rewrite.py`), tags the engine identity with
+(`backend/rve_backend/pytorch/prelu_rewrite.py`), tags the engine identity with
 `prelu-min-relu` so old unfused caches are not reused, and exposes
 `RVE_NO_PRELU_REWRITE=1` as the A/B control. The 10.32 ms row above is from
 that earlier single-cell PReLU comparison; the full same-session 2026-12-21

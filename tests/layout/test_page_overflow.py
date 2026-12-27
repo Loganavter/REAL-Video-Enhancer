@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QWidget,
 )
 
-#: The size the other layout gates (`tests/test_page_fit_box.py`) measure the shell at.
+#: The size the other layout gates (`tests/layout/test_page_fit_box.py`) measure the shell at.
 DEFAULT_SIZE = (1163, 900)
 
 #: The control the user's report is about. It is pinned separately, below, because the generic gate names a row and

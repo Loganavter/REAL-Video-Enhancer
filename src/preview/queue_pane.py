@@ -666,7 +666,7 @@ class QueuePaneController(QObject):
                    origin: str | None = None, instance_id: int | None = None) -> None:
         """Paint ONE picture through the queue pane's OWN bookkeeping - the decoder's frames and a one-shot still.
 
-        A paused press is answered by `ffmpeg -ss` when the GOP is long (`video/fast_seek.py`), and that picture must
+        A paused press is answered by `ffmpeg -ss` when the GOP is long (`src/preview/transport/fast_seek.py`), and that picture must
         land exactly where a decoded frame lands: the same frame gate, the same playhead, the same `FrameArrived` for
         the shadow, the same state push. The decoder is the caller for a walk; the page is the caller for the still.
 

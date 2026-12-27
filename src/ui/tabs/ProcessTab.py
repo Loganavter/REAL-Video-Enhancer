@@ -105,7 +105,7 @@ from ..dialogs.queue_properties import QueuePropertiesDialog
 if TYPE_CHECKING:  # pragma: no cover - annotations only; the toolkit stays a runtime import
     from ..dialogs.toolkit_dialogs import ConsoleLine
 
-#: The read side of the backend's one crop record (`backend/rve_backend/RenderVideo.py: format_borders_line`).
+#: The read side of the backend's one crop record (`backend/rve_backend/render_video.py: format_borders_line`).
 #: The pattern lives inside the parser so the shipped function is exactly what the harness executes: no
 #: module-level regex to re-create in a test, and no second copy of the format to drift.
 def parse_borders_line(line: object) -> tuple[int, int, int, int] | None:
@@ -227,7 +227,7 @@ def would_ask_for_overwrite(output_path) -> bool:
 
     Module level and widget-free so a control verb can ask it without building the tab (`capture_server.
     start_render_job`). `askForOverwrite` asks THIS, so the two answers cannot disagree; that agreement is pinned by
-    `tests/test_control_start_refusal.py`.
+    `tests/control/test_control_start_refusal.py`.
 
     The rule it exists for: a control verb runs on the GUI thread, so it may never open a modal - it asks this instead,
     refuses, and lets the caller decide.
@@ -1437,7 +1437,7 @@ class ProcessTab:
         #: The curated lines (`LogLine`: text + level) behind `renderTextOutputList`; the console paints these.
         self.renderLogLines: list[LogLine] | None = None
         self._log_filter = RenderLogFilter()
-        #: The once-a-second status row is the JOB's clock (`LiveStatus`, moved to `preview/render_job.py` in phase
+        #: The once-a-second status row is the JOB's clock (`LiveStatus`, moved to `src/jobs/render_job.py` in phase
         #: 5b-4); the entry the tick appends is remembered here, so the next second REPLACES it instead of stacking
         #: another one (a 30-minute render leaves one row, not 1800).
         self._log_status_entry: LogLine | None = None
@@ -1478,7 +1478,7 @@ class ProcessTab:
         #: properties below.
         self.status = ""
         #: The run card's repaint gate (`_run_card_state`) and the FINISHED job's frozen snapshot (`_run_card_final`)
-        #: are the job controller's fields now; their comments moved with them, into `preview/render_job.py`. The page
+        #: are the job controller's fields now; their comments moved with them, into `src/jobs/render_job.py`. The page
         #: reaches them through the properties below, and `_update_run_card` stays the card's one painter.
         #: The pipeline facts last handed to the video-info ribbon, and whether a coalesced repaint is already queued
         #: (see `_install_pipeline_feed`). Same gate as the run card: one repaint per actual change.
@@ -1773,7 +1773,7 @@ class ProcessTab:
         """Start the render pass on its own plain thread - the ONE place `Thread` is constructed.
 
         `Thread` resolves in THIS module, so a harness that fakes `ProcessTab.Thread` still controls the pass
-        (`tests/test_process_tab_queue_start.py`); the job controller only supplies the target.
+        (`tests/queue/test_process_tab_queue_start.py`); the job controller only supplies the target.
         """
         Thread(target=target).start()
 
@@ -1789,7 +1789,7 @@ class ProcessTab:
         """
         RegularQTPopup(str(text))
 
-    # -- the render job's thin delegators: the old method names, the bodies in `preview/render_job.py` -------------
+    # -- the render job's thin delegators: the old method names, the bodies in `src/jobs/render_job.py` -------------
 
     def _start_run_card(self) -> None:
         """A new render starts: the job replaces the finished card with this pass's own numbers. Logic: `job`."""
@@ -3579,7 +3579,7 @@ class ProcessTab:
         tick starves the GUI event loop rather than the tick thread (that is the 2026-11-22 freeze `syncRenderConsole`
         was written for).
 
-        The contract is pinned by `tests/test_preview_state_tick.py::test_the_tick_body_runs_on_the_gui_thread`
+        The contract is pinned by `tests/preview/test_preview_state_tick.py::test_the_tick_body_runs_on_the_gui_thread`
         (real thread, real `updateProcessTab`, both hooks recording `threading.get_ident()`). It is why the page may touch
         widgets from `updateProcessTab` at all; re-measure it before moving the tick, since P6 lands last behind it.
         """
@@ -3666,7 +3666,7 @@ class ProcessTab:
         """Run the queue. `confirm_overwrite=False` means the caller already asked the person.
 
         The body - and the ORDER of its calls, the question first, then the tab, then the card, the block, the hold
-        and the worker - moved to `preview/render_job.py::RenderJobController.start` (phase 5b-4). The page keeps the
+        and the worker - moved to `src/jobs/render_job.py::RenderJobController.start` (phase 5b-4). The page keeps the
         name because `renderPreview`, the window and the tests call it here.
 
         The preview stops the start performs (`_stop_preview_playback`, `_stop_live_tail`) run in their non-blocking
@@ -4186,7 +4186,7 @@ class ProcessTab:
         # already paid, which reads as `engine=refuse page=admit why=paused` for a frame that just painted.
 
     def _seek_fast_frame(self, path: str, seconds: float, source: str) -> bool:
-        """Answer a PAUSED press from ffmpeg's own seek, off the GUI thread (see `video/fast_seek.py`).
+        """Answer a PAUSED press from ffmpeg's own seek, off the GUI thread (see `src/preview/transport/fast_seek.py`).
 
         A decoder's seek walks from the nearest keyframe; on the user's own 4K output that is 2.4-3.2 s per press,
         against 0.3-0.75 s for ffmpeg's `-ss` on the same moments. The picture is painted through the page's ONE
@@ -4448,7 +4448,7 @@ class ProcessTab:
         self,
         renderQueue: RenderQueue,
     ):
-        """The render pass's thread body. Logic: `preview/render_job.py::RenderJobController.worker`.
+        """The render pass's thread body. Logic: `src/jobs/render_job.py::RenderJobController.worker`.
 
         The body - the queue loop, the `Popen`, the stream read to EOF, the failure sentences and the hand-over - moved
         to the job controller (phase 5b-4), with every call in the page's order. The name stays: the worker target
@@ -4469,7 +4469,7 @@ class ProcessTab:
             queue.add(job)
 
     def guiChangesOnRenderCompletion(self):
-        """The pass is over: the last numbers, the hand-over and the popups. Logic: `preview/render_job.py`.
+        """The pass is over: the last numbers, the hand-over and the popups. Logic: `src/jobs/render_job.py`.
 
         Wired to `UpdateGUIThread.finished` (see `startGUIUpdate`), so this lands on the GUI thread right after the
         worker stopped - the last tick a job gets. The whole body moved to the job controller (phase 5b-4): the frozen
@@ -4492,7 +4492,7 @@ class ProcessTab:
     def _end_job_painters(self) -> None:
         """Stop whoever followed the finished job's file, then release the block the renderer published into.
 
-        Logic: `preview/render_job.py::RenderJobController.end_painters` (phase 5b-4). The order is the point of the
+        Logic: `src/jobs/render_job.py::RenderJobController.end_painters` (phase 5b-4). The order is the point of the
         moved body and is kept there: the tail goes first, the display block next, the one-frame loan last.
         """
         self._ensure_job().end_painters()
@@ -4500,7 +4500,7 @@ class ProcessTab:
     def _request_start_hold(self, *, display_fed: bool) -> None:
         """Apply the job's start hold ON THE GUI THREAD (called from the render's worker).
 
-        Logic: `preview/render_job.py::RenderJobController.request_start_hold` (phase 5b-4): the pane widget is the
+        Logic: `src/jobs/render_job.py::RenderJobController.request_start_hold` (phase 5b-4): the pane widget is the
         `QTimer.singleShot` context, so the retry lands on the widget's own thread - never written from the worker.
         """
         self._ensure_job().request_start_hold(display_fed=display_fed)
@@ -4508,7 +4508,7 @@ class ProcessTab:
     def _hold_pane_at_the_start(self, *, display_fed: bool = False) -> None:
         """A render START leaves the pane a STILL picture at 0 s: no autoplay (measured 2026-12-02).
 
-        Logic: `preview/render_job.py::RenderJobController.hold_at_start` (phase 5b-4), body and comments unchanged:
+        Logic: `src/jobs/render_job.py::RenderJobController.hold_at_start` (phase 5b-4), body and comments unchanged:
         the transport paused, the playhead at 0, this job's one-frame loan recorded before it is asked, a fresh shadow
         engine, and - for a display-fed export - the ask for frame 0.
         """
@@ -6802,7 +6802,7 @@ class ProcessTab:
 
         It runs ON THE GUI THREAD: the tick is a plain-callable connection (the page is not a `QObject`), and PySide
         queues such a delivery to the thread that owns the `QApplication` - measured, and pinned by
-        `tests/test_preview_state_tick.py::test_the_tick_body_runs_on_the_gui_thread`. That is the licence for
+        `tests/preview/test_preview_state_tick.py::test_the_tick_body_runs_on_the_gui_thread`. That is the licence for
         the widget writes below, and `_tick_press_deadline` (plan P4) rides the same clock.
 
         It used to be called with a 640x360 thumbnail from shared memory. The picture now has two routes, both starting

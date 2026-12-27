@@ -2,7 +2,7 @@
 
 Hand-maintained since 2026-11-23: the tree is the Designer's, the controls are the toolkit's. The Designer is no longer
 a reference in this tree - the fixture, the splitter that emitted these pages and every "matches the Designer" gate
-were removed - so this page answers to `tests/test_toolkit_native.py`: the toolkit's controls and type scale,
+were removed - so this page answers to `tests/contracts/test_toolkit_native.py`: the toolkit's controls and type scale,
 `layout.addStretch()` instead of a `QSpacerItem`, and no new `name_<N>` object name or wrapper `QWidget` beyond the
 counts that gate records.
 """
@@ -37,7 +37,7 @@ ENCODER_HEADER_MAX_HEIGHT_PX = 100
 ENCODER_ROW_HEIGHT_PX = 50
 
 #: The encoder-command field's floor: about 30 characters, so the field stays usable in a narrow column and the page
-#: never has to honour a floor it cannot fit (`tests/test_page_overflow.py`). It used to be 900 px - wider than
+#: never has to honour a floor it cannot fit (`tests/layout/test_page_overflow.py`). It used to be 900 px - wider than
 #: the column itself - and the field was drawn over the preview pane (measured 2026-11-24). A design value: the floor
 #: grows with the row it guards, so a raised factor does not leave it narrower than the text it must show.
 ENCODER_COMMAND_MIN_WIDTH = 200
@@ -519,7 +519,7 @@ class EncoderOptionsPage:
         # codecs are filtered out by the predicate SettingsTab states after its probe.
         self._populate_encoders()
         self.encoderLabel_2.setText(i18n.tr("ui.settings.encoder.label_video_encoder_speed"))
-        # The ladder is per codec (`src/VideoEncoderCatalog.py`), fastest first; the language pass rebuilds
+        # The ladder is per codec (`src/models/VideoEncoderCatalog.py`), fastest first; the language pass rebuilds
         # it so the labels are translated while the user's own rung stays selected. The tooltip is rebuilt
         # with it, because it names the option this codec actually has (VP9's is `-cpu-used`).
         self.populate_video_encoder_speed(self.video_encoder_speed.currentData())

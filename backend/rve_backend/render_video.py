@@ -123,7 +123,7 @@ def format_borders_line(width, height, x, y):
     The values are the ones passed to :class:`FFmpegRead` (the detected crop, or the full frame), never the
     source's own size: a reader that crops and a compare that does not show two different pictures. The line
     carries nothing else, so the parser on the other side can require the whole line
-    (``src/ui/ProcessTab.py: parse_borders_line``) and treat anything else as unknown instead of half-reading it.
+    (``src/ui/tabs/ProcessTab.py: parse_borders_line``) and treat anything else as unknown instead of half-reading it.
     """
     return f"BORDERS w={int(width)} h={int(height)} x={int(x)} y={int(y)}"
 
@@ -638,7 +638,7 @@ class Render:
         temporal_reuse: bool = True,
         # The SHIPPED runtime has reuse ON, and the decision does not live in this default: `backend/rve-backend.py`
         # declares `--temporal_reuse` with `default=True` (plus `--no_temporal_reuse` as the opt-out), and the app's
-        # `build_command` passes `--no_temporal_reuse` when its box is unchecked (`src/ui/render_command.py`). This
+        # `build_command` passes `--no_temporal_reuse` when its box is unchecked (`src/render/render_command.py`). This
         # argument is what a DIRECT library caller gets when it omits it, so it mirrors the CLI. (The comment here
         # used to say "OFF since 2026-11-18": that decision was reversed on 2026-11-20 - 0/130 frames over the 0.1%
         # bar on the calibration cut, 1.87x on the render loop - and this default had stayed behind.)

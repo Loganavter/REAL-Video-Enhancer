@@ -189,7 +189,7 @@ class VideoLoader:
         self.total_frames = int(self.ffmpeg_info.get_total_frames())
         self.frame_count_measured = self.ffmpeg_info.get_frame_count_measured()
         # `duration_seconds` owns the zero-fps rule: a probe that reports no frame rate is a 0-duration video, not a
-        # crash (src/video_probe.py explains the traceback this replaces).
+        # crash (src/media/video_probe.py explains the traceback this replaces).
         declared_duration = self.ffmpeg_info.get_duration_seconds()
         self.duration = declared_duration or duration_seconds(
             self.total_frames, self.fps, self.fps_rational

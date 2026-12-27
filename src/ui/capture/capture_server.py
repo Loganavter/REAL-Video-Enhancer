@@ -1128,8 +1128,8 @@ class PreviewWatch:
     rule until 2026-11-27. `what` only names the job in the sentences a failed verdict carries.
 
     Pure on purpose: `tick()` reads a window-like object and the real file, so a fake window/process/button proves
-    the rule offscreen (``tests/test_control_preview_verb.py``,
-    ``tests/test_control_verbs_invariants.py``) and the verbs apply exactly that rule.
+    the rule offscreen (``tests/control/test_control_preview_verb.py``,
+    ``tests/control/test_control_verbs_invariants.py``) and the verbs apply exactly that rule.
     """
 
     output_path: str
@@ -2330,7 +2330,7 @@ def install(window) -> None:
             window.loadVideo(path)
         out = "/tmp/rve/live-queue-out"
         _os.makedirs(out, exist_ok=True)
-        # Through the user (`src/ui/files/output_path.py`), which is the only writer of the path field. The field carries a
+        # Through the user (`src/core/output_path.py`), which is the only writer of the path field. The field carries a
         # PATH, so the folder's own row keeps its name: `addToRenderQueue` takes `dirname(field)` for a batch, and the
         # bare folder used to send the outputs one level up, to `/tmp/rve`.
         from ...core import output_path as _output_path

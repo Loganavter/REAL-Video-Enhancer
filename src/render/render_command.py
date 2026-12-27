@@ -10,9 +10,9 @@ Three things are deliberately injected instead of imported:
 * **the paths** - the app's interpreters, backend script, model directories, shared-memory names and preview size come
   from `src.constants`, which imports PySide6. `RenderPaths` lets a test state them, and `app_paths()` reads the real
   ones, lazily, for the app. Without that indirection this module could not be exercised on the portable interpreter
-  (`tests/test_render_command.py` pins the list against a capture of the pre-move method).
+  (`tests/render/test_render_command.py` pins the list against a capture of the pre-move method).
 * **the settings** - anything with a `settings` mapping and an `allowedSettings` mapping (the real `Settings` from
-  `src/ui/settings/settings_store.py` is one). The command reads fifteen values from it and writes none.
+  `src/core/settings_store.py` is one). The command reads fifteen values from it and writes none.
 * **the one notice** - UHD mode logs "UHD mode enabled" when it turns on. That is the only side effect the old method
   had besides mutating the options, so it is a callable: the app passes `src.Util.log`, a test passes a list append,
   and the assembly itself touches nothing.

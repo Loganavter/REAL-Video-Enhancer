@@ -12,7 +12,7 @@ the defaults know and a value `allowedSettings` accepts (`"ANY"` accepts everyth
 
 Python-only on purpose: this module imports the standard library at module scope. The two app values it needs
 (`currentDirectory()` and the default output folder) are resolved inside `__init__` - and can be passed in instead -
-so the store can be exercised without PySide6, `src.Util` or a window. `tests/test_settings_store.py` pins
+so the store can be exercised without PySide6, `src.Util` or a window. `tests/settings/test_settings_store.py` pins
 the written bytes against a capture of the pre-move class.
 """
 
@@ -254,7 +254,7 @@ class Settings:
 
         # The speed row's domain is the codec table's own union of tokens (class names, NVENC `p1..p7`, SVT-AV1
         # `0..13`, libx264's `veryfast`...), imported here rather than at module scope so this store keeps importing
-        # the standard library alone: `src/VideoEncoderCatalog.py` is pure Python too, and a store test that only
+        # the standard library alone: `src/models/VideoEncoderCatalog.py` is pure Python too, and a store test that only
         # needs a file must not pull in the app.
         from ..models.VideoEncoderCatalog import stored_values as stored_encoder_speeds
 

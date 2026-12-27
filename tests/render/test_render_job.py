@@ -1,7 +1,7 @@
 """The render job's owner: the start's order, the finish's order, and the one result token.
 
 Phase 5b-4 moved `ProcessTab.run` / `renderToPipeThread` / `guiChangesOnRenderCompletion` / the start hold and the run
-card into `src/preview/render_job.py`. The three contract suites (`test_process_tab_queue_start`,
+card into `src/jobs/render_job.py`. The three contract suites (`test_process_tab_queue_start`,
 `test_run_card_lifecycle`, `test_preview_after_start`) pin the PAGE's behaviour unchanged; this module pins the new
 object's own contract, which those suites cannot see:
 
