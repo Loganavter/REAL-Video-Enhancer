@@ -563,9 +563,9 @@ _SETTER_ARG0 = {
     "setAccessibleName",
 }
 _SETTER_ARG1 = {"setTabText", "setItemText"}
-_DIALOG_ARG0 = {"NotificationOverlay", "RegularQTPopup", "ConfirmPopup", "TextOutputPopup", "IndependentQTPopup"}
+_DIALOG_ARG0 = {"NotificationOverlay", "RegularQTPopup", "ConfirmPopup", "TextOutputPopup"}
 _DIALOG_TITLE_KW = {
-    "RegularQTPopup", "ConfirmPopup", "confirm", "warn", "TextOutputPopup", "DownloadProgressPopup",
+    "RegularQTPopup", "ConfirmPopup", "confirm", "TextOutputPopup", "DownloadProgressPopup",
     "SetupDownloadPopup", "SettingUpBackendPopup", "DisplayCommandOutputPopup",
 }
 _QFILEDIALOG_METHODS = {"getOpenFileName", "getSaveFileName", "getExistingDirectory", "getOpenFileNames"}
@@ -826,11 +826,9 @@ def _sink_nodes(call: ast.Call, chain: Sequence[str]) -> list[ast.AST]:
         add(_arg_or_kw(call, 0, "message"))
     if name == "confirm":
         add(_arg_or_kw(call, 1, "message"))
-    if name == "warn":
-        add(_arg_or_kw(call, 1, "message"))
     if name in _DIALOG_TITLE_KW:
         add(_keyword(call, "title"))
-    if name in ("ConfirmPopup", "confirm", "warn"):
+    if name in ("ConfirmPopup", "confirm"):
         for kw_name in ("yes_text", "no_text"):
             add(_keyword(call, kw_name))
     # QFileDialog captions/filters: keywords and PySide6 positional indices
@@ -936,7 +934,7 @@ def _collect_local_sink_params(tree: ast.AST) -> dict[str, dict[int, str]]:
     sink_names = (
         _SETTER_ARG0 | _SETTER_ARG1 | _DIALOG_ARG0 | _DIALOG_TITLE_KW | {"Text", "Button", "ButtonRow", "QLabel",
         "QPushButton", "QCheckBox", "QAction", "ContextMenuAction", "HeadingBlock", "InlineSpan", "PropertyRow",
-        "PropertySection", "PropertiesTab", "QueueProperties", "ActionSpec", "confirm", "warn", "_tk_button"}
+        "PropertySection", "PropertiesTab", "QueueProperties", "ActionSpec", "confirm", "_tk_button"}
     )
     found: dict[str, dict[int, str]] = {}
     for func in ast.walk(tree):

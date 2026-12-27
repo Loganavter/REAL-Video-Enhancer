@@ -124,7 +124,7 @@ def _scan(root: Path):
         ("RegularQTPopup", 'RegularQTPopup("Hello")\n', "Hello"),
         ("ConfirmPopup", 'ConfirmPopup("Hello?")\n', "Hello?"),
         ("confirm", 'confirm(self, "Hello?")\n', "Hello?"),
-        ("warn", 'warn(self, "Hello!")\n', "Hello!"),
+        ("TextOutputPopup title", 'TextOutputPopup("Hello", title="Title")\n', "Title"),
         ("TextOutputPopup", 'TextOutputPopup("Hello", title="Title")\n', "Hello"),
         ("DownloadProgressPopup title", 'DownloadProgressPopup(link=u, downloadLocation=d, title="Downloading X")\n', "Downloading X"),
         ("SetupDownloadPopup title", 'SetupDownloadPopup(jobs, title="Setting up X")\n', "Setting up X"),
@@ -168,7 +168,7 @@ def test_dialog_titles_and_confirmation_labels_are_all_sinks(tmp_path):
         'TextOutputPopup("Text", title="FATAL ERROR")\n'
         'ConfirmPopup("Sure?", title="Confirm Title", yes_text="Yep", no_text="Nope")\n'
         'confirm(self, "Again?", title="Confirm Title 2", yes_text="Yes!", no_text="No!")\n'
-        'warn(self, "Careful", title="Warn Title")\n'
+        'confirm(self, "Careful", title="Warn Title")\n'
         'title = "Bound Title"\n'
         'RegularQTPopup("Bound body", title=title)\n'
     )

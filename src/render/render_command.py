@@ -26,17 +26,9 @@ service-path flags from `src.app_paths` (`--gpu_profile_path`, `--ffmpeg_log_fil
 from __future__ import annotations
 
 import os
-import sys
 from dataclasses import dataclass
 
 from .. import app_paths as service_paths
-from ..runtime.runner import (
-    _FROZEN_LIBRARY_VARS,
-    _bundle_library_roots,
-    _is_frozen,
-    _under_any_root,
-    frozen_child_environment,
-)
 from ..sidecar_paths import report_path_for_output, srcpts_path_for_output
 
 

@@ -84,8 +84,6 @@ STATUS_OFFSET_RESERVED = 22
 STATUS_OFFSET_PROCESSED = 24
 STATUS_OFFSET_REUSED = 28
 
-UINT32_MAX = 0xFFFFFFFF
-
 #: `eta_seconds` meaning "the renderer cannot estimate it (yet)".
 ETA_UNSET = -1.0
 

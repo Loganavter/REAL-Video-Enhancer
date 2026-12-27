@@ -35,7 +35,6 @@ app passes today.
 
 from __future__ import annotations
 
-import html
 import re
 import subprocess
 import sys
@@ -116,8 +115,7 @@ except Exception:  # pragma: no cover - only on an interpreter without the toolk
 
 # --------------------------------------------------------------------------------------------------------------------
 # ANSI -> painted console. The old popup converted SGR to HTML for a stock QTextEdit; a toolkit surface paints lines,
-# so the same codes become a per-line colour/weight. `ansi_to_html` is kept (re-exported by QTcustom) for callers that
-# still want the string form, and is unchanged from the original implementation.
+# so the same codes become a per-line colour/weight.
 # --------------------------------------------------------------------------------------------------------------------
 _ANSI_SGR_RE = re.compile(r"\x1b\[([0-9;]*)m")
 #: ``pip install --progress-bar raw`` prints one line per throttled update (every 0.25 s):
@@ -137,52 +135,6 @@ _ANSI_COLORS = {
     37: "white",
     90: "gray",
 }
-
-
-def ansi_to_html(text: str) -> str:
-    """Convert text with ANSI SGR sequences to a safe HTML string (kept for API compatibility)."""
-    if not text:
-        return ""
-
-    escaped = html.escape(text)
-
-    parts = _ANSI_SGR_RE.split(escaped)
-    out = []
-    open_spans = 0
-    i = 0
-    while i < len(parts):
-        chunk = parts[i]
-        out.append(chunk)
-        i += 1
-        if i < len(parts):
-            code_chunk = parts[i]
-            i += 1
-            codes = [int(c) for c in code_chunk.split(";") if c != ""] if code_chunk else [0]
-            if 0 in codes:
-                if open_spans:
-                    out.append("</span>" * open_spans)
-                    open_spans = 0
-                continue
-
-            styles = []
-            if 1 in codes:
-                styles.append("font-weight:bold")
-            for c in codes:
-                if c in _ANSI_COLORS:
-                    styles.append(f"color: {_ANSI_COLORS[c]}")
-                elif 90 <= c <= 97:
-                    color = _ANSI_COLORS.get(c - 60, None)
-                    if color:
-                        styles.append(f"color: {color}")
-
-            if styles:
-                out.append(f"<span style=\"{';'.join(styles)}\">")
-                open_spans += 1
-
-    if open_spans:
-        out.append("</span>" * open_spans)
-
-    return "".join(out).replace("\n", "<br>")
 
 
 def ansi_to_console_lines(text: str):
@@ -1205,50 +1157,3 @@ def confirm(parent, message, *, title: str = "REAL Video Enhancer", yes_text: st
     dialog = ConfirmPopup(message, parent, title=title, yes_text=yes_text, no_text=no_text, blocking=False)
     dialog.exec()
     return dialog.confirmed()
-
-
-def warn(parent, message, *, title: str = "REAL Video Enhancer") -> None:
-    """A one-button message on the toolkit dialog; replaces `QMessageBox.warning`."""
-    dialog = RegularQTPopup(message, parent=parent, blocking=False, title=title, kind="warning")
-    dialog.exec()
-
-
-# --------------------------------------------------------------------------------------------------------------------
-# 7. IndependentQTPopup - message window that can stand alone (used by the disabled process-based path)
-# --------------------------------------------------------------------------------------------------------------------
-class IndependentQTPopup(ToolkitDialog):
-    """A message window that may create its own ``QApplication`` when none exists (the old class did the same)."""
-
-    def __init__(self, message=None, *, blocking: bool = True):
-        if message is None:
-            super().__init__(title="REAL Video Enhancer", min_width=400, min_height=100, modal=True)
-            self._built = False
-            return
-
-        app = QApplication.instance()
-        created_app = False
-        if app is None:
-            app = QApplication(sys.argv)
-            created_app = True
-            try:
-                from ..theme.toolkit_theme import install as _install_theme
-
-                _install_theme(app)
-            except Exception as exc:
-                log(f"IndependentQTPopup: toolkit theme failed: {exc}")
-
-        super().__init__(title="REAL Video Enhancer", min_width=0, min_height=0, modal=True)
-        message_row, self.label, self.icon = _message_row(self, str(message), "information", text_width=400)
-        self.root_layout.addLayout(message_row, 1)
-        self._fit_to_text()
-
-        row = _action_row()
-        self.ok_button = _tk_button(i18n.translate("ui.dialogs.buttons.ok"), self)
-        self.ok_button.clicked.connect(self.accept)
-        row.addWidget(self.ok_button)
-        self.root_layout.addLayout(row)
-
-        if blocking:
-            self.exec()
-            if created_app:
-                app.exec()
