@@ -101,3 +101,136 @@ def test_a_page_switch_leaves_nothing_to_correct_on_the_next_turn():
             "one-frame geometry the user sees as content moving"
         )
     window.close()
+
+
+def _spy_fit(monkeypatch, window):
+    """Count fit() passes and deep settle_layout calls without touching C++ widget methods."""
+    from sli_ui_toolkit.managers import settle_layout as real_settle
+
+    stack = window.page_handles.menu.stackedWidget
+    counts = {"fit": 0, "settle": 0}
+
+    def counting_settle(*args, **kwargs):
+        # Only the shell's page settle is one page with deep=True; pages like Settings settle their own scroll
+        # areas with a different call shape and are not what this spy is counting.
+        if len(args) == 1 and kwargs.get("deep") is True:
+            counts["settle"] += 1
+        return real_settle(*args, **kwargs)
+
+    monkeypatch.setattr("sli_ui_toolkit.managers.settle_layout", counting_settle)
+    fit_object = window._page_stack_fit
+    original_fit = fit_object.fit
+
+    def counting_fit(only=None, force_settle=False):
+        counts["fit"] += 1
+        return original_fit(only=only, force_settle=force_settle)
+
+    monkeypatch.setattr(fit_object, "fit", counting_fit)
+    return counts, stack
+
+
+class _RecordingPage(QWidget):
+    """A page whose own setGeometry writes are counted (a Python subclass, so the counter is its method)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.geometry_writes = 0
+
+    def setGeometry(self, *args):
+        self.geometry_writes += 1
+        return super().setGeometry(*args)
+
+
+def _page_snapshot(page):
+    return [(type(child).__name__, child.objectName(), child.geometry().getRect())
+            for child in page.findChildren(QWidget)]
+
+
+def test_a_repeated_fit_with_the_same_box_does_no_geometry_work(monkeypatch):
+    """A fit that finds every page already at the stack contents rect must not rewrite or re-settle anything."""
+    app, window = _shell()
+    counts, stack = _spy_fit(monkeypatch, window)
+    probe = _RecordingPage()
+    stack.addWidget(probe)
+    for _ in range(4):
+        app.processEvents()
+    box = stack.contentsRect()
+    for index in range(stack.count()):
+        stack.widget(index).setGeometry(box)
+    probe.geometry_writes = 0
+    counts["fit"] = 0
+    counts["settle"] = 0
+
+    fit = window._page_stack_fit.fit
+    fit()
+    fit()
+
+    assert counts["fit"] == 2
+    assert probe.geometry_writes == 0, "a no-op fit rewrote page geometry"
+    assert counts["settle"] == 0, "a no-op fit re-ran the deep settle_layout walk"
+    window.close()
+
+
+def test_a_resize_updates_all_pages_without_resettling_the_qt_laid_out_current_page(monkeypatch):
+    """Normal window resize: Qt lays the visible page out synchronously; the fit pass only corrects the hidden
+    pages, and the second pass on the same box is a no-op."""
+    app, window = _shell()
+    counts, stack = _spy_fit(monkeypatch, window)
+    probe = _RecordingPage()
+    stack.addWidget(probe)
+    for _ in range(4):
+        app.processEvents()
+    page = stack.currentWidget()
+    before = _page_snapshot(page)
+    probe.geometry_writes = 0
+    counts["fit"] = 0
+    counts["settle"] = 0
+
+    window.resize(1010, 830)
+
+    box = stack.contentsRect()
+    for index in range(stack.count()):
+        assert stack.widget(index).geometry() == box, (
+            f"page {index} was left on {stack.widget(index).geometry().getRect()} after resize, expected {box.getRect()}")
+    assert counts["settle"] == 0, (
+        "a resize re-ran the deep settle on a page Qt had already laid out for the new box - the redundant walk the "
+        "fit pass used to do on every resize")
+    assert probe.geometry_writes == 1, "the hidden probe page was not given the new box exactly once"
+    for _ in range(4):
+        app.processEvents()
+    assert before != _page_snapshot(page), "the resize did not change the visible page's child layout at all"
+    after_resize = _page_snapshot(page)
+    probe.geometry_writes = 0
+    counts["fit"] = 0
+    counts["settle"] = 0
+    window._page_stack_fit.fit()
+    assert counts == {"fit": 1, "settle": 0}, "a repeat fit on the same box did work again"
+    assert probe.geometry_writes == 0, "a repeat fit rewrote geometry already at the box"
+    assert _page_snapshot(page) == after_resize, "a repeat fit changed the settled page"
+    window.close()
+
+
+def test_a_page_switch_settles_exactly_once_and_leaves_geometry_stable(monkeypatch):
+    app, window = _shell()
+    counts, stack = _spy_fit(monkeypatch, window)
+    start = stack.currentIndex()
+    for offset in range(1, stack.count()):
+        target = (start + offset) % stack.count()
+        counts["fit"] = 0
+        counts["settle"] = 0
+        stack.setCurrentIndex(target)
+        page = stack.widget(target)
+        assert counts["settle"] == 1, (
+            f"switching to page {target} ran {counts['settle']} settle passes, expected exactly one")
+        assert counts["fit"] >= 1, "page switch did not run the fit pass"
+        box = stack.contentsRect()
+        assert page.geometry() == box
+        before = _page_snapshot(page)
+        for _ in range(4):
+            app.processEvents()
+        assert before == _page_snapshot(page), "switched page still moved after the switch turn"
+        counts["fit"] = 0
+        counts["settle"] = 0
+        window._page_stack_fit.fit(only=page)
+        assert counts == {"fit": 1, "settle": 1}, "an explicit switch fit did not settle its target once"
+    window.close()

@@ -116,3 +116,116 @@ def test_zero_stays_zero(page):
 
     assert column.spacing() == 0, "a zero gutter grew"
     assert column.contentsMargins().left() == 0, "a zero margin grew"
+
+
+def test_the_scale_walk_applies_each_layout_once_not_once_per_ancestor(qapp, monkeypatch):
+    """`findChildren(QLayout)` returns descendant layouts, so walking every widget used to apply the same nested
+    layout dozens of times. The walk must reach every layout once and still lay the tree out for the new factor."""
+    import shiboken6
+    from PySide6.QtWidgets import QHBoxLayout, QLayout, QWidget
+    from sli_ui_toolkit.managers import scaled_px
+
+    root = QWidget()
+    root.setObjectName("dedupProbeRoot")
+    outer = QVBoxLayout(root)
+    outer.setContentsMargins(0, 0, 0, 0)
+    host = QWidget(root)
+    inner = QVBoxLayout(host)
+    inner.setContentsMargins(0, 0, 0, 0)
+    deep_host = QWidget(host)
+    deep = QHBoxLayout(deep_host)
+    deep.setContentsMargins(0, 0, 0, 0)
+    for _ in range(2):
+        leaf = QWidget(deep_host)
+        leaf.setMinimumSize(10, 10)
+        deep.addWidget(leaf)
+    inner.addWidget(deep_host)
+    outer.addWidget(host)
+    root.resize(300, 220)
+    root.show()
+    qapp.processEvents()
+    try:
+        UiScale.get_instance().set_factor(1.0)
+        layout_metrics.capture_layout_scale(root)
+
+        unique = set()
+        old_visits = 0
+        for widget in QApplication.allWidgets():
+            layout = widget.layout()
+            if layout is not None:
+                old_visits += 1
+                unique.add(shiboken6.getCppPointer(layout)[0])
+            for nested in widget.findChildren(QLayout):
+                old_visits += 1
+                unique.add(shiboken6.getCppPointer(nested)[0])
+        assert old_visits > len(unique), "the probe tree has no nested layouts - the dedup pin would measure nothing"
+
+        real_apply = layout_metrics.apply_layout_scale
+        applied: list[int] = []
+
+        def counting_apply(layout):
+            applied.append(shiboken6.getCppPointer(layout)[0])
+            return real_apply(layout)
+
+        monkeypatch.setattr(layout_metrics, "apply_layout_scale", counting_apply)
+        UiScale.get_instance().set_factor(1.5)
+        qapp.processEvents()
+
+        assert len(applied) == len(unique), (
+            f"scale walk applied {len(applied)} layouts for {len(unique)} unique layouts (old duplicate walk: "
+            f"{old_visits} visits)")
+        for layout in (outer, inner, deep):
+            pointer = shiboken6.getCppPointer(layout)[0]
+            assert applied.count(pointer) == 1, "a nested layout was applied more than once"
+
+        design = int(inner.property("designSpacing"))
+        assert inner.spacing() == (0 if design == 0 else int(scaled_px(design)))
+        assert deep_host.width() > 0 and deep_host.height() > 0
+        for child in (deep_host, *[deep.itemAt(i).widget() for i in range(deep.count())]):
+            assert child.geometry().width() > 0 and child.geometry().height() > 0
+    finally:
+        root.close()
+        root.deleteLater()
+        qapp.processEvents()
+
+
+def test_scale_factors_round_trip_final_geometry_and_hit_regions(qapp):
+    """0.75 -> 1.0 -> 1.5 -> 2.0 -> 1.0: spacing, child boxes and hit regions land on the factor's scale."""
+    from PySide6.QtWidgets import QWidget
+    from sli_ui_toolkit.managers import scaled_px
+
+    root = QWidget()
+    root.setObjectName("roundTripProbeRoot")
+    column = QVBoxLayout(root)
+    column.setContentsMargins(0, 0, 0, 0)
+    children = []
+    for _ in range(3):
+        child = QWidget(root)
+        child.setMinimumSize(10, 30)
+        column.addWidget(child)
+        children.append(child)
+    root.resize(240, 240)
+    root.show()
+    qapp.processEvents()
+    try:
+        UiScale.get_instance().set_factor(1.0)
+        layout_metrics.capture_layout_scale(root)
+        design = int(column.property("designSpacing"))
+        for factor in (0.75, 1.0, 1.5, 2.0, 1.0):
+            UiScale.get_instance().set_factor(factor)
+            qapp.processEvents()
+
+            expected = 0 if design == 0 else int(scaled_px(design))
+            assert column.spacing() == expected, f"spacing at {factor}: {column.spacing()} != {expected}"
+            rects = [child.geometry() for child in children]
+            assert all(root.rect().contains(rect) for rect in rects), f"child box escaped root at {factor}"
+            assert all(rect.width() > 0 and rect.height() > 0 for rect in rects), f"empty child at {factor}"
+            assert rects[0].bottom() < rects[1].top() and rects[1].bottom() < rects[2].top(), (
+                f"children overlap at {factor}: {rects}")
+            for child, rect in zip(children, rects):
+                assert root.childAt(rect.center()) is child, (
+                    f"hit region at {factor} for {child.objectName() or 'child'} does not answer its own box")
+    finally:
+        root.close()
+        root.deleteLater()
+        qapp.processEvents()
