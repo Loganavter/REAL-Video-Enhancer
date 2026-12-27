@@ -14,8 +14,8 @@ from types import SimpleNamespace
 
 import pytest
 
-bench = importlib.import_module("backend.src.pytorch.gpu_bench")
-gpu = importlib.import_module("backend.src.pytorch.gpu_profile")
+bench = importlib.import_module("backend.rve_backend.pytorch.gpu_bench")
+gpu = importlib.import_module("backend.rve_backend.pytorch.gpu_profile")
 
 PROBE = {
     "device": "NVIDIA GeForce RTX 4060 Ti",
@@ -415,8 +415,8 @@ def test_corrupt_profile_file_is_ignored_and_overwritten(tmp_path):
 
 def test_import_guard_static_rules_pass_for_new_module():
     guard = importlib.import_module("backend.tests.unit_tests.test_startup_import_guard")
-    source = (Path(__file__).resolve().parents[1] / "src/pytorch/gpu_bench.py").read_text()
-    assert guard.find_startup_import_violations(source, "src/pytorch/gpu_bench.py") == []
+    source = (Path(__file__).resolve().parents[1] / "rve_backend/pytorch/gpu_bench.py").read_text()
+    assert guard.find_startup_import_violations(source, "rve_backend/pytorch/gpu_bench.py") == []
 
 
 # --- default_runner shape-compatibility regression ----------------------------------------------

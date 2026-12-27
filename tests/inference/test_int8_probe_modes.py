@@ -19,11 +19,11 @@ from types import SimpleNamespace
 import pytest
 
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
-# `src.*` or `backend.src.*` does not build its own path any more.
+# `src.*` or `backend.rve_backend.*` does not build its own path any more.
 
 
 def test_calibration_only_result_quotes_no_percentage():
-    probe_mod = pytest.importorskip("src.utils.Int8Probe")
+    probe_mod = pytest.importorskip("backend.rve_backend.utils.Int8Probe")
     result = probe_mod.Int8ProbeResult(
         True, float("nan"), float("nan"), float("nan"), 0, 0.1, "calibration only",
         frames_used=24, certified=False)
@@ -36,20 +36,20 @@ def test_calibration_only_result_quotes_no_percentage():
 
 
 def test_certifying_result_still_prints_the_verdict():
-    probe_mod = pytest.importorskip("src.utils.Int8Probe")
+    probe_mod = pytest.importorskip("backend.rve_backend.utils.Int8Probe")
     result = probe_mod.Int8ProbeResult(False, 0.082, 0.266, 25, 7, 0.1, "over the bar")
     text = result.stats()
     assert "composition" in text and "fp16" in text
 
 
 def test_certification_is_opt_in_in_the_probe_signature():
-    probe_mod = pytest.importorskip("src.utils.Int8Probe")
+    probe_mod = pytest.importorskip("backend.rve_backend.utils.Int8Probe")
     assert inspect.signature(probe_mod.probe).parameters["certify"].default is True
 
 
 def test_the_body_serves_only_the_whole_frame_path():
     """The upscaler's tile path is the authority: a tile upscaler or a nonzero tilesize means the body is not wired in."""
-    rv = pytest.importorskip("src.render_video")
+    rv = pytest.importorskip("backend.rve_backend.render_video")
     whole = SimpleNamespace(upscaleOption=SimpleNamespace(tile_upscaler=None, tilesize=0))
     assert rv.Render._int8_body_serves_this_render(whole) is True
     for tiled in (
@@ -67,7 +67,7 @@ def _upscaler(arch: str, model):
 
 def test_the_int8_probe_is_skipped_for_a_forced_fp16_verdict():
     """Best preset forces fp16: the int8 body never runs, so its probe must not decode the clip."""
-    rv = pytest.importorskip("src.render_video")
+    rv = pytest.importorskip("backend.rve_backend.render_video")
     video = object.__new__(rv.Render)
     video.int8Fit = "fp16"
     video.upscaleOption = _upscaler("RealESRGAN Compact", SimpleNamespace(body=[]))
@@ -77,7 +77,7 @@ def test_the_int8_probe_is_skipped_for_a_forced_fp16_verdict():
 
 def test_the_int8_probe_is_skipped_for_a_non_compact_model():
     """SPAN has no Compact body: the probe used to decode frames only to fail in compact_shape."""
-    rv = pytest.importorskip("src.render_video")
+    rv = pytest.importorskip("backend.rve_backend.render_video")
     video = object.__new__(rv.Render)
     video.int8Fit = "auto"
     video.upscaleOption = _upscaler("SPAN", SimpleNamespace(conv_1=object()))
@@ -86,7 +86,7 @@ def test_the_int8_probe_is_skipped_for_a_non_compact_model():
 
 
 def test_the_int8_probe_still_runs_for_a_compact_forced_int8_render():
-    rv = pytest.importorskip("src.render_video")
+    rv = pytest.importorskip("backend.rve_backend.render_video")
     video = object.__new__(rv.Render)
     video.int8Fit = "int8"
     video.upscaleOption = _upscaler("RealESRGAN Compact", SimpleNamespace(body=[]))
@@ -95,8 +95,8 @@ def test_the_int8_probe_still_runs_for_a_compact_forced_int8_render():
 
 def test_setup_upscale_skips_the_probe_when_it_cannot_run(monkeypatch):
     """The skip is wired before any probe decode: int8Frames stays None and the option is fp16."""
-    rv = pytest.importorskip("src.render_video")
-    from src.utils import VramBudget as vb
+    rv = pytest.importorskip("backend.rve_backend.render_video")
+    from backend.rve_backend.utils import VramBudget as vb
 
     lines: list[str] = []
     monkeypatch.setattr(rv, "log", lambda message, *args, **kwargs: lines.append(message % args if args else message))
@@ -126,8 +126,8 @@ def test_setup_upscale_skips_the_probe_when_it_cannot_run(monkeypatch):
 
 
 def test_setup_upscale_runs_the_probe_for_compact_fast(monkeypatch):
-    rv = pytest.importorskip("src.render_video")
-    from src.utils import VramBudget as vb
+    rv = pytest.importorskip("backend.rve_backend.render_video")
+    from backend.rve_backend.utils import VramBudget as vb
 
     monkeypatch.setattr(rv, "log", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(vb, "log_budget", lambda _label: None)
@@ -167,7 +167,7 @@ def test_read_indices_limits_ffmpeg_and_drains_before_closing(monkeypatch):
     import io
     import subprocess
 
-    from src.utils import Int8Probe
+    from backend.rve_backend.utils import Int8Probe
 
     w, h = 4, 3
     size = w * h * 3
@@ -209,7 +209,7 @@ def test_read_indices_limits_ffmpeg_and_drains_before_closing(monkeypatch):
 
 def test_the_first_frame_gate_is_a_gross_gate_not_the_acceptance_bar():
     """The record's own separation, pinned: valid bodies 0.00000-0.28825%, bugs 3.53-100%."""
-    body_mod = pytest.importorskip("src.pytorch.Int8Body")
+    body_mod = pytest.importorskip("backend.rve_backend.pytorch.Int8Body")
     assert body_mod.FIRST_FRAME_SANITY > 0.1, "the gate must not borrow the acceptance bar - n=1 has no population"
     for share in (0.0, 0.00442, 0.01917, 0.28825):
         assert body_mod.Int8Body.sanity_ok(share), f"{share}% is a valid body reading"

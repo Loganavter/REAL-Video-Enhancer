@@ -41,8 +41,8 @@ from types import SimpleNamespace
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-TEMPORAL_CORRECTION = ROOT / "backend" / "src" / "utils" / "TemporalCorrection.py"
-RENDER_VIDEO = ROOT / "backend" / "src" / "render_video.py"
+TEMPORAL_CORRECTION = ROOT / "backend" / "rve_backend" / "utils" / "TemporalCorrection.py"
+RENDER_VIDEO = ROOT / "backend" / "rve_backend" / "render_video.py"
 
 #: The measured payload of a 2880x2160 yuv420p 8-bit frame (12 441 600 bytes) - the shape the render
 #: actually seeded as the HR picture on the int8 path (2026-12-09).
@@ -87,13 +87,13 @@ except ImportError:
     sys.modules["cv2"] = types.ModuleType("cv2")
     _stubbed.append("cv2")
 
-from backend.src.utils.TemporalCorrection import ReferenceFrameCorrector  # noqa: E402
+from backend.rve_backend.utils.TemporalCorrection import ReferenceFrameCorrector  # noqa: E402
 
-RV = pytest.importorskip("backend.src.render_video")
+RV = pytest.importorskip("backend.rve_backend.render_video")
 
 for _name in _stubbed:
     sys.modules.pop(_name, None)
-sys.modules.pop("backend.src.render_video", None)
+sys.modules.pop("backend.rve_backend.render_video", None)
 
 
 def _tensor(*shape):

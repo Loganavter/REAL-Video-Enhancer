@@ -105,7 +105,7 @@ from ..dialogs.queue_properties import QueuePropertiesDialog
 if TYPE_CHECKING:  # pragma: no cover - annotations only; the toolkit stays a runtime import
     from ..dialogs.toolkit_dialogs import ConsoleLine
 
-#: The read side of the backend's one crop record (`backend/src/RenderVideo.py: format_borders_line`).
+#: The read side of the backend's one crop record (`backend/rve_backend/RenderVideo.py: format_borders_line`).
 #: The pattern lives inside the parser so the shipped function is exactly what the harness executes: no
 #: module-level regex to re-create in a test, and no second copy of the format to drift.
 def parse_borders_line(line: object) -> tuple[int, int, int, int] | None:
@@ -5450,7 +5450,7 @@ class ProcessTab:
         has_picture = bool(has_frame or owners or rendering)
         source_preview = bool(self._engine_source_preview())
         # A pair is not "a source snapshot is decoded on the pane right now". A streaming render writes the SOURCE
-        # time of every output frame into the .srcpts sidecar as it goes (backend/src/render_video.py:1608), so the
+        # time of every output frame into the .srcpts sidecar as it goes (backend/rve_backend/render_video.py:1608), so the
         # source half is obtainable for any written result while inference runs - the compare modes belong on screen
         # THEN, not only after a source frame happens to be painted. Only a pane whose result has not been written
         # (the unprocessed queue item) or one playing the item's own input has nothing to compare.

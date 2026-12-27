@@ -1,8 +1,8 @@
 """Startup laziness of the spandrel architecture registry.
 
 Pure stdlib + fake torch/safetensors in fresh subprocesses: plain imports of
-`src.pytorch.spandrel` and the upscale wrapper must not request any
-`src.pytorch.spandrel.architectures.*` package, while registry API, ordering,
+`rve_backend.pytorch.spandrel` and the upscale wrapper must not request any
+`rve_backend.pytorch.spandrel.architectures.*` package, while registry API, ordering,
 detection and loading keep their semantics when entries resolve on first use.
 """
 from __future__ import annotations
@@ -117,7 +117,7 @@ class _FakeArchLoader:
 class _RecordingFinder:
     def find_spec(self, fullname, path=None, target=None):
         requested.append(fullname)
-        if fullname.startswith("src.pytorch.spandrel.architectures."):
+        if fullname.startswith("rve_backend.pytorch.spandrel.architectures."):
             attr = fullname.rsplit(".", 1)[-1]
             if attr in fake_architectures:
                 return importlib.util.spec_from_loader(
@@ -132,7 +132,7 @@ sys.meta_path.insert(0, finder)
 
 
 def arch_requests():
-    return [n for n in requested if n.startswith("src.pytorch.spandrel.architectures.")]
+    return [n for n in requested if n.startswith("rve_backend.pytorch.spandrel.architectures.")]
 '''
 
 
@@ -159,7 +159,7 @@ def _run(*parts: str) -> subprocess.CompletedProcess:
 # --- plain import traces ------------------------------------------------------------------------
 
 FORBIDDEN_ON_PLAIN_IMPORT = (
-    "src.pytorch.spandrel.architectures.",
+    "rve_backend.pytorch.spandrel.architectures.",
     "einops.layers",
     "einops._torch_specific",
     "torch._dynamo",
@@ -174,13 +174,13 @@ def test_plain_spandrel_import_requests_no_architecture_package():
     proc = _run(
         """
         import importlib
-        import src.pytorch.spandrel as spandrel
+        import rve_backend.pytorch.spandrel as spandrel
         assert "MAIN_REGISTRY" in spandrel.__all__
         assert len(spandrel.MAIN_REGISTRY) == 44
         print("__RESULT__" + json.dumps({
             "requested": requested,
             "arch": arch_requests(),
-            "src_modules": sorted(n for n in sys.modules if n.startswith("src.")),
+            "src_modules": sorted(n for n in sys.modules if n.startswith("rve_backend.")),
         }))
         """
     )
@@ -191,14 +191,14 @@ def test_plain_spandrel_import_requests_no_architecture_package():
         assert not any(n == forbidden or n.startswith(forbidden) for n in data["requested"]), (
             forbidden, data["requested"]
         )
-    assert not any(n.startswith("src.pytorch.spandrel.architectures.")
+    assert not any(n.startswith("rve_backend.pytorch.spandrel.architectures.")
                    for n in data["src_modules"])
 
 
 def test_plain_wrapper_import_requests_no_architecture_package():
     proc = _run(
         """
-        import src.pytorch.upscale_model_wrapper as wrapper
+        import rve_backend.pytorch.upscale_model_wrapper as wrapper
         print("__RESULT__" + json.dumps({
             "requested": requested,
             "arch": arch_requests(),
@@ -241,7 +241,7 @@ DISPLAY_NAMES = {
 def test_main_registry_api_and_exact_order():
     proc = _run(
         """
-        import src.pytorch.spandrel as sp
+        import rve_backend.pytorch.spandrel as sp
         reg = sp.MAIN_REGISTRY
         assert len(reg) == 44
         insertion = [entry.architecture.id for entry in reg.architectures("insertion")]
@@ -282,7 +282,7 @@ def test_all_lazy_entries_match_real_architecture_metadata():
     """Metadata parity for every entry; imports real packages with fake torch, no weights."""
     proc = _run(
         """
-        import src.pytorch.spandrel as sp
+        import rve_backend.pytorch.spandrel as sp
         reg = sp.MAIN_REGISTRY
         assert arch_requests() == [], arch_requests()
         checked = 0
@@ -302,8 +302,8 @@ def test_all_lazy_entries_match_real_architecture_metadata():
 def test_arch_registry_add_duplicates_before_and_circular_order():
     proc = _run(
         """
-        import src.pytorch.spandrel as sp
-        from src.pytorch.spandrel.__helpers.registry import _LazyArchitecture
+        import rve_backend.pytorch.spandrel as sp
+        from rve_backend.pytorch.spandrel.__helpers.registry import _LazyArchitecture
 
         class ConcreteArch(sp.Architecture):
             def load(self, state_dict):
@@ -361,7 +361,7 @@ def test_arch_registry_add_duplicates_before_and_circular_order():
 # --- lazy detection / load behaviour -----------------------------------------------------------
 
 _FAKE_ARCH_SHIM = textwrap.dedent(r'''
-    from src.pytorch.spandrel.__helpers.model_descriptor import (
+    from rve_backend.pytorch.spandrel.__helpers.model_descriptor import (
         Architecture, ImageModelDescriptor, StateDict,
     )
 
@@ -387,8 +387,8 @@ def test_detection_imports_candidates_in_order_and_stops_at_match():
     proc = _run(
         _FAKE_ARCH_SHIM,
         r'''
-        import src.pytorch.spandrel as sp
-        from src.pytorch.spandrel.__helpers.registry import ArchSupport
+        import rve_backend.pytorch.spandrel as sp
+        from rve_backend.pytorch.spandrel.__helpers.registry import ArchSupport
 
         # Replace MAIN_REGISTRY entries with pure stdlib fake detection functions;
         # no architecture package needs importing to check detection order.
@@ -439,8 +439,8 @@ def test_detection_imports_candidates_in_order_and_stops_at_match():
         result = loader.load_from_state_dict({"module.artcnn_marker": 1})
         assert result == ("to", loader.device), result
         assert seen == ["detect", "load"], seen
-        assert "src.pytorch.spandrel.architectures.ArtCNN" in arch_requests()
-        assert len([n for n in arch_requests() if "." not in n[len("src.pytorch.spandrel.architectures."):]]) == 1
+        assert "rve_backend.pytorch.spandrel.architectures.ArtCNN" in arch_requests()
+        assert len([n for n in arch_requests() if "." not in n[len("rve_backend.pytorch.spandrel.architectures."):]]) == 1
         print("LAZY_DETECTION_LOAD_OK")
         '''
     )
@@ -451,8 +451,8 @@ def test_unsupported_state_dict_stops_before_importing_every_architecture():
     proc = _run(
         _FAKE_ARCH_SHIM,
         r'''
-        import src.pytorch.spandrel as sp
-        from src.pytorch.spandrel.__helpers.registry import ArchSupport
+        import rve_backend.pytorch.spandrel as sp
+        from rve_backend.pytorch.spandrel.__helpers.registry import ArchSupport
 
         # A small custom registry of lazy entries: detection imports in order and
         # raises UnsupportedModelError after the last candidate without importing
@@ -479,7 +479,7 @@ def test_unsupported_state_dict_stops_before_importing_every_architecture():
         assert arch_requests() == []
         assert reg.load({"alpha_key": 1}) == ("loaded", "Alpha")
         assert calls == ["Alpha"]
-        assert arch_requests() == ["src.pytorch.spandrel.architectures.Alpha"]
+        assert arch_requests() == ["rve_backend.pytorch.spandrel.architectures.Alpha"]
         try:
             reg.load({"beta_key": 1})
         except sp.UnsupportedModelError:
@@ -488,8 +488,8 @@ def test_unsupported_state_dict_stops_before_importing_every_architecture():
             pass
         assert reg.load({"beta_key": 1}) == ("loaded", "Beta")
         assert arch_requests() == [
-            "src.pytorch.spandrel.architectures.Alpha",
-            "src.pytorch.spandrel.architectures.Beta",
+            "rve_backend.pytorch.spandrel.architectures.Alpha",
+            "rve_backend.pytorch.spandrel.architectures.Beta",
         ]
         try:
             sp.ModelLoader("cpu", reg).load_from_state_dict({"nothing": 1})
@@ -498,8 +498,8 @@ def test_unsupported_state_dict_stops_before_importing_every_architecture():
         else:
             raise AssertionError("expected UnsupportedModelError")
         assert arch_requests() == [
-            "src.pytorch.spandrel.architectures.Alpha",
-            "src.pytorch.spandrel.architectures.Beta",
+            "rve_backend.pytorch.spandrel.architectures.Alpha",
+            "rve_backend.pytorch.spandrel.architectures.Beta",
         ], arch_requests()
         print("UNSUPPORTED_LAZY_OK")
         '''
@@ -511,7 +511,7 @@ def test_canonicalization_runs_before_lazy_detection():
     proc = _run(
         _FAKE_ARCH_SHIM,
         r'''
-        import src.pytorch.spandrel as sp
+        import rve_backend.pytorch.spandrel as sp
         seen = []
 
         class Arch:

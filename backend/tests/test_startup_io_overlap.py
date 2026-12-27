@@ -35,15 +35,15 @@ except ImportError:
 else:
     _injected_cv2 = False
 
-import src.io.ffmpeg_read as ffmpeg_read  # noqa: E402
-import src.io.ffmpeg_write as ffmpeg_write  # noqa: E402
-import src.render_video as rv  # noqa: E402
-import src.utils.util as util  # noqa: E402
+import backend.rve_backend.io.ffmpeg_read as ffmpeg_read  # noqa: E402
+import backend.rve_backend.io.ffmpeg_write as ffmpeg_write  # noqa: E402
+import backend.rve_backend.render_video as rv  # noqa: E402
+import backend.rve_backend.utils.util as util  # noqa: E402
 
 if _injected_cv2:
     del sys.modules["cv2"]
     assert not _had_cv2
-from src.utils.DisplayChannel import (  # noqa: E402
+from backend.rve_backend.utils.DisplayChannel import (  # noqa: E402
     PHASE_BUILDING_ENGINE,
     PHASE_FAILED,
     PHASE_PREPARING,
@@ -51,7 +51,7 @@ from src.utils.DisplayChannel import (  # noqa: E402
 
 
 class FakeFrame:
-    """Minimal stand-in for `src.utils.frame.Frame`."""
+    """Minimal stand-in for `backend.rve_backend.utils.frame.Frame`."""
 
     def __init__(self, backend, width, height, device, gpu_id, hdr_mode, dtype,
                  high_bitdepth=False):

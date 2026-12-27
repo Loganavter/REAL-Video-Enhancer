@@ -6,7 +6,7 @@ Emitting that name made the render's CFR filler read every reuse as a hole and w
 BACKWARD 107 times, a container running to 26.276 s while its content ended at 20.395 s, and a queue pane whose scrub
 past the real content had no frame to answer with (owner: *"сик вообще не работает"*).
 
-The rule is pure (`backend/src/utils/ReuseTime.py`), so this file needs no torch, no CUDA and no render.
+The rule is pure (`backend/rve_backend/utils/ReuseTime.py`), so this file needs no torch, no CUDA and no render.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
-from src.utils.ReuseTime import stamp_reuse  # noqa: E402
+from backend.rve_backend.utils.ReuseTime import stamp_reuse  # noqa: E402
 
 
 def test_a_reused_picture_carries_the_source_frame_s_own_time():

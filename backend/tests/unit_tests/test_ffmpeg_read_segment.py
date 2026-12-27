@@ -21,7 +21,7 @@ BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
-from src.utils.Segment import audio_trim_filter, read_bounds, segment_args  # noqa: E402
+from backend.rve_backend.utils.Segment import audio_trim_filter, read_bounds, segment_args  # noqa: E402
 
 FFMPEG = os.path.join(os.path.dirname(BACKEND_DIR), "bin", "ffmpeg")
 
@@ -95,7 +95,7 @@ def clip(tmp_path):
 def _reader(clip, start, end):
     cv2 = pytest.importorskip("cv2")
     pytest.importorskip("torch")
-    from src.io.ffmpeg_read import FFmpegRead
+    from backend.rve_backend.io.ffmpeg_read import FFmpegRead
     return FFmpegRead(
         inputFile=clip, width=160, height=120, start_time=start, end_time=end,
         borderX=0, borderY=0, hdr_mode=False, backend="pytorch", device="cuda", gpu_id=0,

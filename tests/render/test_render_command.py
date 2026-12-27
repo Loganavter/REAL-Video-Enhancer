@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
-# `src.*` or `backend.src.*` does not build its own path any more.
+# `src.*` or `backend.rve_backend.*` does not build its own path any more.
 
 from src import app_paths
 from src.sidecar_paths import report_path_for_output, srcpts_path_for_output

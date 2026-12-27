@@ -6,7 +6,7 @@ backend's stdout. This file pins the replacement: a second, pid-scoped shared-me
 
 Three contracts are asserted here, and none of them needs a render, torch or a GPU:
 
-* **the two copies agree** - the backend writer (`backend/src/utils/DisplayChannel.py`) and the pane's
+* **the two copies agree** - the backend writer (`backend/rve_backend/utils/DisplayChannel.py`) and the pane's
   reader (`src/preview/transport/channel.py`) declare the same struct, offsets, phase/engine tables and name;
 * **write -> read round trip** - a hand-written block read through the shipped `DisplayReader.status`,
   field for field, and a partial update leaves the fields it did not name alone;
@@ -26,16 +26,12 @@ import sys
 import pytest
 
 _ROOT = str(__import__("pathlib").Path(__file__).resolve().parents[2])
-for _path in (_ROOT, os.path.join(_ROOT, "backend")):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
-# Both `src` trees are namespace packages here; the app's `src.constants` must not be shadowed by the
-# backend's same-named module when the pane's modules are imported.
-sys.modules.pop("src.constants", None)
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
 
 pytest.importorskip("PySide6")
 
-from src.utils import DisplayChannel as DC  # noqa: E402
+from backend.rve_backend.utils import DisplayChannel as DC  # noqa: E402
 from src.preview.transport import channel as CH  # noqa: E402
 from src.preview.transport.feed import PreviewFeed  # noqa: E402
 
@@ -97,7 +93,7 @@ def test_the_block_name_is_pid_scoped_and_identical_on_both_sides():
 
 
 def test_the_pane_formats_an_eta_the_way_the_backend_prints_one():
-    # `convertTime` in backend/src/ffmpeg.py: hours unpadded, minutes and seconds two digits.
+    # `convertTime` in backend/rve_backend/ffmpeg.py: hours unpadded, minutes and seconds two digits.
     assert CH.format_eta(0) == "0:00:00"
     assert CH.format_eta(83) == "0:01:23"
     assert CH.format_eta(5023) == "1:23:43"

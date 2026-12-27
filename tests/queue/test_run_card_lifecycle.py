@@ -12,7 +12,7 @@ without throwing away what it knows.
 
 2. **The empty pane after a start.** A render started HELD at 0 s - correct, and unchanged - but the one-frame loan
    that is supposed to paint that still was written right after `Popen`: seconds before the backend exists as a
-   process, let alone attaches the seek block. `backend/src/utils/DisplayChannel.SeekState` takes
+   process, let alone attaches the seek block. `backend/rve_backend/utils/DisplayChannel.SeekState` takes
    `last_generation = generation()` AT ATTACH as its baseline and only acts on a NEWER generation, so that request was
    consumed silently; `_display_seek_pending` then stayed set for the whole render and the frame gate refused every
    published picture (`seek_answer=None` is a streaming frame, not a seek's answer). Log evidence: `preview: the pane
@@ -516,7 +516,7 @@ def test_the_start_loan_written_before_the_renderer_attaches_is_the_baseline():
     """The mechanism the retry exists for, measured on BOTH sides of the real contract (not on a stub).
 
     The GUI's slot (`src.preview.transport.channel.DisplayReader.request_seek`, what the start writes) and the writer's reader
-    (`backend/src/utils/DisplayChannel.SeekState`, what the render process runs) are the shipped classes here: the
+    (`backend/rve_backend/utils/DisplayChannel.SeekState`, what the render process runs) are the shipped classes here: the
     request written before the process attached becomes the BASELINE the writer never acts on, and the very next
     generation is acted on. Without the retry the still at 0 s is therefore never decoded - the pane stays empty while
     the gate refuses every streaming picture (`seek_answer=None`).
@@ -526,7 +526,7 @@ def test_the_start_loan_written_before_the_renderer_attaches_is_the_baseline():
     """
     import os
 
-    from backend.src.utils.DisplayChannel import SeekState
+    from backend.rve_backend.utils.DisplayChannel import SeekState
     from src.preview.transport.channel import DisplayReader
 
     name = f"/rve-loan-test-{os.getpid()}"

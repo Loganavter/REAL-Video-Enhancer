@@ -29,7 +29,7 @@ def _toasts():
     """Import the app's module with the REPO ROOT first on the path.
 
     The suite's conftest puts `backend/` ahead of the root, so a bare `import src...` can resolve to
-    `backend/src/constants.py` (which has no `CWD`) when this file is run on its own. Putting the root back in front for
+    `backend/rve_backend/constants.py` (which has no `CWD`) when this file is run on its own. Putting the root back in front for
     this one import keeps the module resolvable both in the full suite (where it is already imported) and alone.
     """
     root = str(Path(__file__).resolve().parents[2])

@@ -16,8 +16,8 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
 sys.path.insert(0, str(BACKEND))
 
-from src.utils.ffprobe import normalize_color_range, parse_probe_document  # noqa: E402
-from src.utils.video_info import FFMpegInfoWrapper  # noqa: E402
+from backend.rve_backend.utils.ffprobe import normalize_color_range, parse_probe_document  # noqa: E402
+from backend.rve_backend.utils.video_info import FFMpegInfoWrapper  # noqa: E402
 
 
 class _SnapshotProbe:
@@ -121,9 +121,9 @@ def test_one_definition_of_the_rule() -> None:
     """The app, the probe and the writer must not each state the pair test again."""
     import inspect
 
-    from src.utils import color_signal
+    from backend.rve_backend.utils import color_signal
     from src.media.video_probe import is_hdr_signal as app_rule
-    from src.io.ffmpeg_write import is_hdr_signal as writer_rule
+    from backend.rve_backend.io.ffmpeg_write import is_hdr_signal as writer_rule
 
     source = inspect.getsourcefile(color_signal.is_hdr_signal)
     assert inspect.getsourcefile(app_rule) == source

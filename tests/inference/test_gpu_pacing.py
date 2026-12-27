@@ -9,7 +9,7 @@ import math
 
 import pytest
 
-from src.utils import GpuPacing as gp
+from backend.rve_backend.utils import GpuPacing as gp
 
 
 @pytest.fixture(autouse=True)

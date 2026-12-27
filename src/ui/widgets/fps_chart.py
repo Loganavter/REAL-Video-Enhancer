@@ -31,7 +31,7 @@ FPS_KEY = "ui.queue.properties.fps"
 class FpsSeries:
     """The run's speed over time, ready to paint: seconds on the x axis, windowed fps on the y axis.
 
-    Produced by the backend (`backend/src/utils/FpsSeries.py`) and read through the Properties dialog's
+    Produced by the backend (`backend/rve_backend/utils/FpsSeries.py`) and read through the Properties dialog's
     `_report_fps_series`; the lists are equal-length and monotonic, starting at ``(0, 0.0, 0.0)``. ``fps[0]`` is the
     synthetic start's placeholder - a rate needs a window - and every later point is
     ``delta_frames / delta_seconds``.

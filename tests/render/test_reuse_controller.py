@@ -1,7 +1,7 @@
 """The W3 FrameReuseController seam: one gate decision, one cached final picture, unchanged output.
 
 This file freezes the behavior of the top-of-loop decision on the shipped upscale-only path
-(``backend/src/render_video.py``) without a GPU, a model or a video file. Two layers:
+(``backend/rve_backend/render_video.py``) without a GPU, a model or a video file. Two layers:
 
 * the controller itself - `decide`/`emit`/`remember`/`reset` and the `Render` attribute views on it;
 * `_render_loop` driven on a stubbed pipeline (frames, gate, corrector, upscaler, writer, status and
@@ -32,7 +32,7 @@ from types import SimpleNamespace
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
-RENDER_VIDEO = _ROOT / "backend" / "src" / "render_video.py"
+RENDER_VIDEO = _ROOT / "backend" / "rve_backend" / "render_video.py"
 
 _stubbed = []
 for _name in ("torch", "cv2"):
@@ -42,12 +42,11 @@ for _name in ("torch", "cv2"):
         sys.modules[_name] = types.ModuleType(_name)
         _stubbed.append(_name)
 
-sys.path.insert(0, str(_ROOT / "backend"))
-RV = pytest.importorskip("src.render_video")
+RV = pytest.importorskip("backend.rve_backend.render_video")
 
 for _name in _stubbed:
     sys.modules.pop(_name, None)
-sys.modules.pop("src.render_video", None)
+sys.modules.pop("backend.rve_backend.render_video", None)
 
 
 # --- pure stand-ins --------------------------------------------------------------------------------
@@ -109,7 +108,7 @@ class _PipeFrame(_Frame):
 @pytest.fixture(autouse=True)
 def _pipe_frame(monkeypatch):
     """No torch here: let `_reuse_frame` build its output picture with our recording Frame."""
-    import src.utils.frame as frame_mod
+    import backend.rve_backend.utils.frame as frame_mod
     monkeypatch.setattr(frame_mod, "Frame", _PipeFrame)
 
 

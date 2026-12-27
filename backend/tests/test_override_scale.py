@@ -19,7 +19,7 @@ Three rules, one test group each:
 Group (e) covers the packed planar YUV pipes (`yuv8_output`, `yuv10_output`): the resize must be
 plane-wise, land Y and each chroma plane on the override geometry, keep the payload's plane order
 and packing (`cat(Y, U, V)` or P010's interleaved `cat(Y, UV)`), and still refuse every layout it
-cannot prove. The layout pinned here is the packers' own (`backend/src/pytorch/TorchUtils.py`):
+cannot prove. The layout pinned here is the packers' own (`backend/rve_backend/pytorch/TorchUtils.py`):
 Y `h x w`, chroma `ceil(h/2) x ceil(w/2)`, P010 with the 10-bit sample in the MSBs.
 
 This interpreter has no cv2 (the backend's venv has it). The resize plumbing is therefore exercised
@@ -42,7 +42,7 @@ np = pytest.importorskip("numpy")
 
 @pytest.fixture()
 def util():
-    return pytest.importorskip("src.utils.util")
+    return pytest.importorskip("backend.rve_backend.utils.util")
 
 
 class _FakeCv2:

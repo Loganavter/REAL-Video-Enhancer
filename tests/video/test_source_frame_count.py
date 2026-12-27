@@ -98,7 +98,7 @@ def _loader(monkeypatch, text: str = PROBE_TEXT):
 
 
 def _dialog_probe():
-    from backend.src.utils.ffprobe import parse_probe_document
+    from backend.rve_backend.utils.ffprobe import parse_probe_document
     from src.ui.dialogs.queue_properties import probe_video_file
 
     snapshot = parse_probe_document(FFPROBE_DOCUMENT, probe_version="ffprobe version 7.0")
@@ -109,7 +109,7 @@ def _dialog_probe():
 # --- the one source, read by every consumer ------------------------------------------------------
 
 def test_the_probe_snapshot_carries_the_count_and_the_duration_with_their_reading():
-    from backend.src.utils.ffprobe import parse_probe_document
+    from backend.rve_backend.utils.ffprobe import parse_probe_document
 
     snapshot = parse_probe_document(FFPROBE_DOCUMENT, probe_version="ffprobe version 7.0")
     assert snapshot is not None
@@ -121,7 +121,7 @@ def test_the_probe_snapshot_carries_the_count_and_the_duration_with_their_readin
 
 
 def test_the_window_and_the_dialog_name_one_number_and_one_length(monkeypatch):
-    from backend.src.utils.ffprobe import parse_probe_document
+    from backend.rve_backend.utils.ffprobe import parse_probe_document
 
     loader = _loader(monkeypatch)
     snapshot = parse_probe_document(FFPROBE_DOCUMENT, probe_version="ffprobe version 7.0")
@@ -155,7 +155,7 @@ def test_the_dialog_shows_which_reading_answered(monkeypatch):
 
 def test_a_probe_that_reports_no_reading_keeps_the_bare_number():
     """A snapshot without a `frame_count_measured` value still answers the count - the kind is additive."""
-    from backend.src.utils.ffprobe import VideoProbeSnapshot
+    from backend.rve_backend.utils.ffprobe import VideoProbeSnapshot
     from src.ui.dialogs.queue_properties import build_queue_properties, probe_video_file
 
     snapshot = VideoProbeSnapshot(

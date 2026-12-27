@@ -1,7 +1,8 @@
-"""Make the suite runnable from any directory: the repo root and the backend package.
+"""Make the suite runnable from any directory: the repo root.
 
-The tests import ``backend.src.*`` (from the root) and ``src.*`` (the backend package itself,
-i.e. ``backend/`` on the path). Before this file existed each invocation carried its own
+The app package is ``src.*`` and the backend package is ``backend.rve_backend.*`` -- both resolve from
+the repository root alone, so the suite no longer injects ``backend/`` on ``sys.path`` and the two
+namespace packages cannot shadow each other. Before this file existed each invocation carried its own
 ``PYTHONPATH``, which is why the same suite was green in one shell and an ImportError in another.
 
 It also owns the two guards that would otherwise need plugins this interpreter does not have
@@ -26,9 +27,8 @@ import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-for _path in (_ROOT, os.path.join(_ROOT, "backend")):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
 
 # THE SUITE'S MODULES SHARE ONE NAMESPACE. The suite lives in `tests/<type>/`, and several files import a
 # sibling test module by its BARE name (`from test_preview_owner import TABLE` - the convention the flat
@@ -154,61 +154,6 @@ def pytest_configure(config):
             "\nWARNING conftest: Qt 6.8.0.2 on CPython 3.12 segfaults inside CPython's GC (measured 3/3 runs). "
             "Run this suite under the system python3 (Qt 6.12) and keep the bundled interpreter for backend/tests.\n",
             file=sys.stderr, flush=True)
-
-
-def _rebind_app_src_modules() -> None:
-    """Bind `src.constants` and `src.version` to the APP's modules (see the docstring below).
-
-    Both names exist in this tree and in `backend/src/`, and the path order puts the backend first. The app's modules
-    work around that by dropping the cache entry and re-importing under the app root - but the re-import is a NO-OP
-    when the module that pulls them (`src.ui.tabs.ProcessTab`) is already cached, so the entry stays ABSENT and the next
-    lazy import binds the backend's: `from src.constants import BACKEND_PATH` then raises inside whatever test runs
-    later (measured 2026-12-11, after the suite was grouped: the folder-add test failed with exactly that ImportError,
-    and only in a full run).
-    """
-    import importlib
-
-    stored = list(sys.path)
-    for name in ("src.constants", "src.version"):
-        app_file = os.path.join(_ROOT, "src", name.split(".")[1] + ".py")
-        current = sys.modules.get(name)
-        if current is not None and os.path.abspath(getattr(current, "__file__", "") or "") == app_file:
-            continue
-        try:
-            sys.path.insert(0, _ROOT)
-            sys.modules.pop(name, None)
-            importlib.import_module(name)
-        except Exception:
-            pass
-        finally:
-            sys.path[:] = stored
-
-
-@pytest.fixture(autouse=True)
-def _app_src_modules_bound():
-    """EVERY test starts with the app's `src.constants`/`src.version`, not whichever module a previous test left.
-
-    The collection hook below binds them once; a test that pops the entry mid-run (twenty modules do, in their
-    module-level preamble, and two do it inside a test body) can leave it absent for everything after it, so the
-    fixture states the invariant on the clock every test already runs on. One `sys.modules` lookup when nothing moved.
-    """
-    _rebind_app_src_modules()
-    yield
-
-
-def pytest_collection_finish(session):
-    """Re-bind `src.constants` to the APP's module once every test module is imported.
-
-    Both the app (`src/constants.py`) and the backend (`backend/src/constants.py`) are namespace submodules named
-    `src.constants`, and the path setup above resolves the backend's first. The app's modules each work around that
-    by dropping the cache entry and importing under the app root - but a module that drops it LAST leaves no entry,
-    and the next lazy import (`src.ui.render.render_command` -> `..constants`) then binds the BACKEND's module, which has no
-    `BACKEND_PATH`. Which module is last depends on the file list, so a run that adds one test file can move the leak
-    into a shard that previously healed itself (measured 2026-12-02: shard 0 of `run_suite_shards.sh 4` failed
-    `test_display_wiring::test_the_process_tab_points_the_command_at_its_own_block` with `ImportError: cannot import
-    name 'BACKEND_PATH' from 'src.constants'`).
-    """
-    _rebind_app_src_modules()
 
 
 @pytest.fixture(scope="session")

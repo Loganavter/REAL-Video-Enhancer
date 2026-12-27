@@ -5,7 +5,7 @@ resolution from the preview file), so what this file still pins is the part a re
 FPS/ETA and status are repainted on a tick that carries nothing - with no picture to show, the panel used to freeze.
 
 It runs the import in a subprocess on purpose: this repository has two `src` packages (the window's `src/` and the
-backend's `backend/src/`), and `tests/conftest.py` puts the backend one first. Importing the window's module
+backend's `backend/rve_backend/`), and `tests/conftest.py` puts the backend one first. Importing the window's module
 here would either pick the wrong `src` or depend on collection order, so the test gives the subprocess the root it
 needs and nothing else.
 """

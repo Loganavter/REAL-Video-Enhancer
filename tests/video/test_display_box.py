@@ -24,7 +24,7 @@ for entry in (str(ROOT), str(ROOT / "src")):
         sys.path.insert(0, entry)
 
 from src.preview.transport.channel import BOX_FAILED, BOX_READY, BOX_REQUESTED, DisplayBoxWriter  # noqa: E402
-from src.utils.DisplayChannel import DisplayBoxState  # noqa: E402
+from backend.rve_backend.utils.DisplayChannel import DisplayBoxState  # noqa: E402
 
 
 def _name(suffix: str) -> str:
@@ -98,7 +98,7 @@ def test_a_block_too_small_for_the_request_is_clamped_with_the_aspect_kept():
     """
     from types import SimpleNamespace
 
-    from src.utils.DisplayChannel import DisplayChannel
+    from backend.rve_backend.utils.DisplayChannel import DisplayChannel
 
     # `slot_size` is a PAIR of pictures now (the result and its original), so ONE picture's area is slot_size // 6:
     # the box a pane can have is the slot divided by both halves, otherwise a fitted result could never be published

@@ -30,8 +30,8 @@ import time
 
 import pytest
 
-from src.io.ffmpeg_read import FFmpegRead
-from src.utils.SeekReader import SeekReader, probe_frame_grid
+from backend.rve_backend.io.ffmpeg_read import FFmpegRead
+from backend.rve_backend.utils.SeekReader import SeekReader, probe_frame_grid
 
 #: Scratch lives OUTSIDE the checkout. It used to be `./scratch`, a tracked folder with 21 MB of generated clips
 #: and two summary files the suite rewrote - i.e. every test run dirtied the working tree.
@@ -367,7 +367,7 @@ def test_a_probe_started_early_is_what_the_first_press_uses(monkeypatch):
     whichever request arrived first - the first seek of every render cost hundreds of milliseconds more than the rest.
     `GridProbe` starts it where the render already spends seconds (engine load) and `_ensure_grid` takes the answer.
     """
-    from src.utils import SeekReader as SR
+    from backend.rve_backend.utils import SeekReader as SR
 
     calls: list[tuple] = []
 
@@ -390,7 +390,7 @@ def test_a_probe_started_early_is_what_the_first_press_uses(monkeypatch):
 
 def test_a_probe_that_never_answers_falls_back_to_one_spawn_per_seek(monkeypatch):
     """A dead probe is not a hang: `value()` times out to None and the reader keeps today's behaviour."""
-    from src.utils import SeekReader as SR
+    from backend.rve_backend.utils import SeekReader as SR
 
     class Dead:
         def value(self, timeout=None):
@@ -408,7 +408,7 @@ def test_the_grid_is_fitted_not_a_median_and_the_frame_names_itself():
     a true 41.708. Over a 20 s clip that is ~4 frames of drift, and it is why the pane could not name the frame it
     decoded - the request was published as the picture's time instead (`delta_s` structurally zero).
     """
-    from src.utils.SeekReader import SeekReader, fit_grid
+    from backend.rve_backend.utils.SeekReader import SeekReader, fit_grid
 
     truth = 0.041708                    # 23.976 fps
     quantised = [round(offset * truth * 1000.0) / 1000.0 for offset in range(13)]

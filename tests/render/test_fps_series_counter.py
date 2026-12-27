@@ -23,7 +23,7 @@ import inspect
 
 import pytest
 
-from backend.src.utils.FpsSeries import MAX_POINTS, fps_series, next_sample_frame, sample_stride
+from backend.rve_backend.utils.FpsSeries import MAX_POINTS, fps_series, next_sample_frame, sample_stride
 
 #: The user's measured run: 493 frames of pipeline output in 22.17 s of wall clock (~22.2 fps per delivered frame),
 #: while the old slot counter ended at 628.

@@ -2,7 +2,7 @@ import torch
 import torch.nn.functional as F
 from typing import Generator
 
-# from backend.src.pytorch.InterpolateArchs.GIMM import GIMM
+# from backend.rve_backend.pytorch.InterpolateArchs.GIMM import GIMM
 from .base_interpolate import BaseInterpolate, DynamicScale
 from .InterpolateArchs.detect_interpolate_arch import ArchDetect
 from .DRBA.infer import DRBA_RVE

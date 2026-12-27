@@ -1409,7 +1409,7 @@ class Render:
         try:
             import sys as _sys, os as _os
             _root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-            for _p in (_root, _os.path.join(_root, "src"), _os.path.join(_root, "src", "utils")):
+            for _p in (_root, _os.path.join(_root, "rve_backend"), _os.path.join(_root, "rve_backend", "utils")):
                 if _p not in _sys.path:
                     _sys.path.insert(0, _p)
             from MediaCount import source_has_pts_gaps
@@ -1430,7 +1430,7 @@ class Render:
         try:
             import sys as _sys, os as _os
             _root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-            for _p in (_root, _os.path.join(_root, "src"), _os.path.join(_root, "src", "utils")):
+            for _p in (_root, _os.path.join(_root, "rve_backend"), _os.path.join(_root, "rve_backend", "utils")):
                 if _p not in _sys.path:
                     _sys.path.insert(0, _p)
             from MediaCount import source_has_pts_gaps

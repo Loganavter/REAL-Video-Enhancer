@@ -86,7 +86,7 @@ if __name__ == '__main__':
 
 # --- what the int8 body needs from the card --------------------------------------------------------------
 #
-# The Fast preset swaps the model's body for Triton kernels that accumulate in int32 (`backend/src/pytorch/
+# The Fast preset swaps the model's body for Triton kernels that accumulate in int32 (`backend/rve_backend/pytorch/
 # compact/int8_kernels.py`, `tl.dot(..., out_dtype=tl.int32)`). `tl.dot` with int8 lowers to the integer tensor-core
 # instruction, which exists from Turing (compute capability 7.5) onward; below that Triton has nothing to lower to,
 # so the body is not a slower path there - it is an unavailable one.

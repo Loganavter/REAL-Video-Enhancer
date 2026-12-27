@@ -23,19 +23,13 @@ import numpy as np
 import pytest
 
 _ROOT = str(Path(__file__).resolve().parents[2])
-for _path in (_ROOT, os.path.join(_ROOT, "backend")):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
 
-from src.utils import DisplayChannel as DC  # noqa: E402
-from src.utils.DisplayStager import DisplayStager, fit_box  # noqa: E402
-from src.utils.shm import attach as shm_attach  # noqa: E402
+from backend.rve_backend.utils import DisplayChannel as DC  # noqa: E402
+from backend.rve_backend.utils.DisplayStager import DisplayStager, fit_box  # noqa: E402
+from backend.rve_backend.utils.shm import attach as shm_attach  # noqa: E402
 
-# Both the app and the backend own a namespace submodule `src.constants`. Importing the backend modules above
-# caches the BACKEND's copy; a later app import in the same process then lacks `has_network` and fails collection
-# (measured on the base commit with the three-module acceptance list). Drop the cache as `test_display_wiring.py`
-# does; conftest rebinds the app's copy at collection_finish.
-sys.modules.pop("src.constants", None)
 
 _counter = 0
 

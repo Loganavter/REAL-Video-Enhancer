@@ -1,6 +1,6 @@
 import torch
 from .torch_utils import TorchUtils
-# from backend.src.pytorch.InterpolateArchs.GIMM import GIMM
+# from backend.rve_backend.pytorch.InterpolateArchs.GIMM import GIMM
 from .base_interpolate import BaseInterpolate
 import math
 import logging

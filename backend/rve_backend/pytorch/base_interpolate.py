@@ -4,7 +4,7 @@ from queue import Queue
 
 from ..utils.ssim import SSIM
 
-# from backend.src.pytorch.InterpolateArchs.GIMM import GIMM
+# from backend.rve_backend.pytorch.InterpolateArchs.GIMM import GIMM
 from .upscale_torch import UpscalePytorch
 import logging
 import gc

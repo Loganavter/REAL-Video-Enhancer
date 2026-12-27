@@ -153,7 +153,7 @@ ENCODERS: dict[str, Encoder] = {
                 tune_option="-tune", tunes=("hq", "uhq", "ll", "ull", "lossless")),
         # Hardware encoders for Intel/AMD GPUs. VAAPI is the Linux path both vendors'
         # drivers speak; QSV is Intel's own stack, AMF AMD's. The tokens match the
-        # backend preset tags (`backend/src/utils/encoders.py`).
+        # backend preset tags (`backend/rve_backend/utils/encoders.py`).
         Encoder("x264_vaapi", "h264_vaapi", "-quality", _VAAPI_RUNGS, _VAAPI_LEGACY),
         Encoder("x265_vaapi", "hevc_vaapi", "-quality", _VAAPI_RUNGS, _VAAPI_LEGACY),
         Encoder("av1_vaapi", "av1_vaapi", "-quality", _VAAPI_RUNGS, _VAAPI_LEGACY),

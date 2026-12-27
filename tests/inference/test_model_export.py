@@ -26,9 +26,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-WRAPPER_PATH = ROOT / "backend" / "src" / "pytorch" / "upscale_model_wrapper.py"
-SPAN_PATH = ROOT / "backend" / "src" / "pytorch" / "spandrel" / "architectures" / "SPAN" / "__arch" / "span.py"
-SPANPLUS_PATH = (ROOT / "backend" / "src" / "pytorch" / "spandrel" / "architectures" / "SPANPlus"
+WRAPPER_PATH = ROOT / "backend" / "rve_backend" / "pytorch" / "upscale_model_wrapper.py"
+SPAN_PATH = ROOT / "backend" / "rve_backend" / "pytorch" / "spandrel" / "architectures" / "SPAN" / "__arch" / "span.py"
+SPANPLUS_PATH = (ROOT / "backend" / "rve_backend" / "pytorch" / "spandrel" / "architectures" / "SPANPlus"
                  / "__arch" / "spanplus.py")
 
 
@@ -73,17 +73,17 @@ def test_span_mean_tensor_is_a_buffer_not_a_plain_attribute():
 
 # --- torch model helpers -------------------------------------------------------------------------
 def _conv3xc_classes(torch):
-    from src.pytorch.spandrel.architectures.SPAN.__arch.span import Conv3XC as SpanConv3XC
-    from src.pytorch.spandrel.architectures.SPANPlus.__arch.spanplus import Conv3XC as SpanPlusConv3XC
+    from backend.rve_backend.pytorch.spandrel.architectures.SPAN.__arch.span import Conv3XC as SpanConv3XC
+    from backend.rve_backend.pytorch.spandrel.architectures.SPANPlus.__arch.spanplus import Conv3XC as SpanPlusConv3XC
     return SpanConv3XC, SpanPlusConv3XC
 
 
 def _build_model(torch, kind):
     if kind == "span":
-        from src.pytorch.spandrel.architectures.SPAN.__arch.span import SPAN
+        from backend.rve_backend.pytorch.spandrel.architectures.SPAN.__arch.span import SPAN
         torch.manual_seed(1)
         return SPAN(num_in_ch=3, num_out_ch=3, feature_channels=8, upscale=2)
-    from src.pytorch.spandrel.architectures.SPANPlus.__arch.spanplus import SPANPlus
+    from backend.rve_backend.pytorch.spandrel.architectures.SPANPlus.__arch.spanplus import SPANPlus
     torch.manual_seed(2)
     upsampler = "dys" if kind == "spanplus_dys" else "ps"
     return SPANPlus(num_in_ch=3, num_out_ch=3, blocks=[1], feature_channels=8,
@@ -221,7 +221,7 @@ def test_export_succeeds_and_matches_eager_output(kind):
 def test_precision_probe_keeps_fp16_and_leaves_no_inference_tensors(monkeypatch):
     """A supported fp16 model must not fall back because of inference-mode tensors."""
     torch = _torch()
-    from src.pytorch import upscale_model_wrapper as wrapper_mod
+    from backend.rve_backend.pytorch import upscale_model_wrapper as wrapper_mod
 
     class TinyProbe(torch.nn.Module):
         def __init__(self):
@@ -261,10 +261,10 @@ def test_precision_probe_keeps_fp16_and_leaves_no_inference_tensors(monkeypatch)
 def test_wrapper_loads_probes_and_exports_without_inference_mode(
         kind, expected_arch, expected_headpad, tmp_path, monkeypatch):
     torch = _torch()
-    from src.pytorch import upscale_model_wrapper as wrapper_mod
+    from backend.rve_backend.pytorch import upscale_model_wrapper as wrapper_mod
 
     if kind == "compact":
-        from src.pytorch.spandrel.architectures.Compact.__arch.srvgg import SRVGGNetCompact
+        from backend.rve_backend.pytorch.spandrel.architectures.Compact.__arch.srvgg import SRVGGNetCompact
         torch.manual_seed(4)
         # PReLU (the family's default): spandrel's Compact detector keys on `body.1.weight`,
         # which a ReLU activation does not have, so a relu-only fixture is not a loadable checkpoint.

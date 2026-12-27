@@ -15,7 +15,7 @@ PROGRESS = "FPS: 29 Current Frame: 120 ETA: 0:03:19"
 
 @pytest.fixture()
 def util():
-	module = pytest.importorskip("src.utils.util")
+	module = pytest.importorskip("backend.rve_backend.utils.util")
 	yield module
 	module.set_inplace_line(False)
 
@@ -44,7 +44,7 @@ def test_the_fps_clock_starts_when_rendering_begins(monkeypatch):
     FPS fall to 0.1 and then ramp linearly back to 35. The clock now starts at `begin_rendering`: first second
     reports 0, then frames / (now - render start).
     """
-    import src.ffmpeg as ffmpeg_module
+    import backend.rve_backend.ffmpeg as ffmpeg_module
 
     now = {"t": 100.0}
     monkeypatch.setattr(ffmpeg_module.time, "monotonic", lambda: now["t"])
@@ -66,7 +66,7 @@ def test_the_fps_clock_starts_when_rendering_begins(monkeypatch):
 
 
 def test_the_progress_line_stays_silent_until_rendering_and_uses_the_render_rate(monkeypatch):
-    import src.ffmpeg as ffmpeg_module
+    import backend.rve_backend.ffmpeg as ffmpeg_module
 
     now = {"t": 20.0}
     monkeypatch.setattr(ffmpeg_module.time, "monotonic", lambda: now["t"])

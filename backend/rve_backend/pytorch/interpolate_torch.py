@@ -5,7 +5,7 @@ from queue import Queue
 
 from ..utils.ssim import SSIM
 
-# from backend.src.pytorch.InterpolateArchs.GIMM import GIMM
+# from backend.rve_backend.pytorch.InterpolateArchs.GIMM import GIMM
 from .InterpolateArchs.detect_interpolate_arch import ArchDetect
 from .interpolate_gmfss import InterpolateGMFSSTorch
 from .interpolate_gimm import InterpolateGIMMTorch

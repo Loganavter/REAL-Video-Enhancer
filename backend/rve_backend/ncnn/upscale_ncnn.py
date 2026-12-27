@@ -1,5 +1,5 @@
 
-# https://github.com/chaiNNer-org/chaiNNer/blob/2aa0b46233ba8cd90d4bb405e2bc6e16a3430546/backend/src/nodes/impl/ncnn/model.py
+# https://github.com/chaiNNer-org/chaiNNer/blob/2aa0b46233ba8cd90d4bb405e2bc6e16a3430546/backend/rve_backend/nodes/impl/ncnn/model.py
 
 from __future__ import annotations
 import pathlib

@@ -29,22 +29,22 @@
   "backend_import": [
     {
       "source": "src/media/video_probe.py",
-      "target": "backend.src.utils.pixel_depth",
+      "target": "backend.rve_backend.utils.pixel_depth",
       "reason": "shared pixel-depth parser borrowed from backend utils across the namespace boundary; planned shared core rule (arch recon Option B2/B5)"
     },
     {
       "source": "src/media/video_probe.py",
-      "target": "backend.src.utils.color_signal",
+      "target": "backend.rve_backend.utils.color_signal",
       "reason": "shared color-signal parser borrowed from backend utils across the namespace boundary; planned shared core rule (arch recon Option B2/B5)"
     },
     {
       "source": "src/ui/dialogs/queue_properties.py",
-      "target": "backend.src.utils.ffprobe",
+      "target": "backend.rve_backend.utils.ffprobe",
       "reason": "top-level ffprobe parser import in the queue properties dialog; planned shared core rule (arch recon Option B5)"
     },
     {
       "source": "src/ui/pages/render_settings.py",
-      "target": "backend.src.pytorch.trt_flavor",
+      "target": "backend.rve_backend.pytorch.trt_flavor",
       "reason": "lazy TensorRT flavor capability probe from the settings page; planned shared core rule (arch recon Option B5)"
     }
   ]

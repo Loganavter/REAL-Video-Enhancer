@@ -19,7 +19,7 @@ import sys
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BACKEND = ROOT / "backend" / "src"
+BACKEND = ROOT / "backend" / "rve_backend"
 
 #: Vendored model code: no writer of this tree owns it, and its `from ... import *` helpers are unresolvable to a linter.
 VENDORED = ("spandrel", "DRBA", "InterpolateArchs")

@@ -1,6 +1,6 @@
 """Tile-level temporal reuse for the PyTorch / TensorRT upscalers.
 
-Frame-level reuse (`backend/src/utils/TemporalReuse.py`) answers "may the whole frame be
+Frame-level reuse (`backend/rve_backend/utils/TemporalReuse.py`) answers "may the whole frame be
 re-emitted?"; this module answers the finer question: *which tiles* of the low-resolution
 frame actually changed, so only those are run through the SR network and the rest of the
 high-resolution frame is copied from the previous output.

@@ -2,7 +2,7 @@
 
 Measured 2026-12-09: `FFMpegInfoWrapper.is_hdr` searched the ffmpeg text for `bt2020` and called a
 bt2020 clip with an SDR transfer (`bt2020-10`) HDR, while `src/video_probe.is_hdr_signal` and
-`backend/src/io/ffmpeg_write.is_hdr_signal` each stated the correct pair test. `getCurrentRenderOptions`
+`backend/rve_backend/io/ffmpeg_write.is_hdr_signal` each stated the correct pair test. `getCurrentRenderOptions`
 consumed the substring, so that clip ran the HDR pipeline while the facts card - which reads the
 transfer - said SDR.
 

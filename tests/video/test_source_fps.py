@@ -17,15 +17,15 @@ import types
 
 import pytest
 
-from backend.src.utils.MediaCount import (
+from backend.rve_backend.utils.MediaCount import (
     MEASURED_DURATION_X_FPS,
     seconds_from_frames,
     slots_from_duration,
     source_duration,
     source_frame_count,
 )
-from backend.src.utils.ffprobe import parse_probe_document, parse_rate_rational, parse_stream_rate
-from backend.src.utils.video_info import FFMpegInfoWrapper
+from backend.rve_backend.utils.ffprobe import parse_probe_document, parse_rate_rational, parse_stream_rate
+from backend.rve_backend.utils.video_info import FFMpegInfoWrapper
 
 #: `24000/1001` - the NTSC rate a container states as a ratio.
 NTSC_RATE = "24000/1001"
@@ -180,7 +180,7 @@ def test_the_window_reads_the_ratio_and_computes_its_length_with_it(monkeypatch)
 
 def test_the_properties_dialog_keeps_the_fractional_rate():
     """Display uses the float: matching only the integer prefix turned `23.976` into `23` on this row."""
-    from backend.src.utils.ffprobe import parse_probe_document
+    from backend.rve_backend.utils.ffprobe import parse_probe_document
     from src.ui.dialogs.queue_properties import probe_video_file
 
     snapshot = parse_probe_document(

@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
-# `src.*` or `backend.src.*` does not build its own path any more.
+# `src.*` or `backend.rve_backend.*` does not build its own path any more.
 
-from src.utils import TemporalReuse
-from src.utils.TemporalReuse import AutoGateTuner  # noqa: E402
+from backend.rve_backend.utils import TemporalReuse
+from backend.rve_backend.utils.TemporalReuse import AutoGateTuner  # noqa: E402
 
 
 def _feed(tuner, pairs, settle=True):
@@ -432,7 +432,7 @@ def _calibration_sampling():
     """Import the pure numpy-only core where numpy is available (existing tests skip without it)."""
     pytest.importorskip("numpy")
     import numpy as np
-    from src.utils import CalibrationSampling as cs
+    from backend.rve_backend.utils import CalibrationSampling as cs
     return np, cs
 
 
@@ -719,12 +719,12 @@ def _streaming_video():
             sys.modules[name] = types.ModuleType(name)
             stubbed.append(name)
     try:
-        rv = pytest.importorskip("src.render_video")
+        rv = pytest.importorskip("backend.rve_backend.render_video")
         video = object.__new__(rv.Render)
     finally:
         for name in stubbed:
             sys.modules.pop(name, None)
-        sys.modules.pop("src.render_video", None)
+        sys.modules.pop("backend.rve_backend.render_video", None)
     cfg = cs.CalibrationSamplingConfig()
     video._auto_statistic_dual = True
     video._calib_sampling_config = cfg
@@ -992,7 +992,7 @@ def _w1_pack_solid_yuv(rgb, height, width, *, ten_bit=False, matrix="bt709"):
 def test_w1_packed_yuv_known_limited_range_colours_roundtrip(rgb, ten_bit, matrix):
     """Known limited-range YUV codes decode back to their RGB colour within +/-1 level."""
     np = pytest.importorskip("numpy")
-    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+    from backend.rve_backend.utils.CalibrationYuv import packed_yuv_to_rgb8
 
     height, width = 4, 6
     payload = _w1_pack_solid_yuv(rgb, height, width, ten_bit=ten_bit, matrix=matrix)
@@ -1007,7 +1007,7 @@ def test_w1_packed_yuv_known_limited_range_colours_roundtrip(rgb, ten_bit, matri
 def test_w1_packed_yuv_uint8_uint16_and_sequence_paths_agree():
     """10-bit and 8-bit paths both work, and a Python int sequence matches a numpy array."""
     np = pytest.importorskip("numpy")
-    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+    from backend.rve_backend.utils.CalibrationYuv import packed_yuv_to_rgb8
 
     rgb = (0.8, 0.35, 0.15)
     height, width = 4, 4
@@ -1024,7 +1024,7 @@ def test_w1_packed_yuv_uint8_uint16_and_sequence_paths_agree():
 def test_w1_packed_yuv_bt709_vs_bt2020_differ_on_saturated_colour():
     """Decoding a BT.2020 payload with the BT.709 matrix shifts a saturated red's green."""
     np = pytest.importorskip("numpy")
-    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+    from backend.rve_backend.utils.CalibrationYuv import packed_yuv_to_rgb8
 
     height, width = 4, 4
     payload = _w1_pack_solid_yuv((1.0, 0.0, 0.0), height, width,
@@ -1041,7 +1041,7 @@ def test_w1_packed_yuv_bt709_vs_bt2020_differ_on_saturated_colour():
 def test_w1_packed_yuv_odd_geometry_grid_shape_and_stride_two_sampling(height, width):
     """Odd sizes use ceil(h/2) x ceil(w/2) and Y is sampled at even rows/columns."""
     np = pytest.importorskip("numpy")
-    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+    from backend.rve_backend.utils.CalibrationYuv import packed_yuv_to_rgb8
 
     ch, cw = (height + 1) // 2, (width + 1) // 2
     y = np.arange(height * width, dtype=np.uint8) % 192 + 32
@@ -1078,7 +1078,7 @@ def test_w1_packed_yuv_rejects_malformed_inputs(kwargs, length, dtype_name):
     """Bad dimensions, stride, length, bit depth and matrix all raise ValueError."""
     pytest.importorskip("numpy")
     import numpy as np
-    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+    from backend.rve_backend.utils.CalibrationYuv import packed_yuv_to_rgb8
 
     payload = np.zeros(length, dtype=dtype_name)
     with pytest.raises(ValueError):
@@ -1089,7 +1089,7 @@ def test_w1_packed_yuv_rejects_bad_dtype_and_shape():
     """Float, bool, 2-D, empty and out-of-range sequences are rejected."""
     pytest.importorskip("numpy")
     import numpy as np
-    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+    from backend.rve_backend.utils.CalibrationYuv import packed_yuv_to_rgb8
 
     for bad in (
         np.zeros(24, dtype=np.float32),
@@ -1107,7 +1107,7 @@ def test_w1_packed_yuv_rejects_bad_dtype_and_shape():
 def test_w1_packed_yuv_does_not_mutate_input():
     """Decoding only reads the payload."""
     np = pytest.importorskip("numpy")
-    from backend.src.utils.CalibrationYuv import packed_yuv_to_rgb8
+    from backend.rve_backend.utils.CalibrationYuv import packed_yuv_to_rgb8
 
     payload = _w1_pack_solid_yuv((0.7, 0.2, 0.4), 4, 6, ten_bit=True)
     snapshot = payload.copy()
@@ -1128,7 +1128,7 @@ def _prescan_module():
             sys.modules[name] = types.ModuleType(name)
             stubbed.append(name)
     try:
-        import src.render_video as rvb
+        import backend.rve_backend.render_video as rvb
         return rvb
     finally:
         for name in stubbed:

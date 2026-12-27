@@ -17,12 +17,11 @@ import sys
 import pytest
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
-for _path in (str(_ROOT), str(_ROOT / "backend")):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
 
-from src.io.ffmpeg_write import FFmpegWrite, declares_gop, resolve_movflags  # noqa: E402
-from src.utils.encoders import EncoderSettings  # noqa: E402
+from backend.rve_backend.io.ffmpeg_write import FFmpegWrite, declares_gop, resolve_movflags  # noqa: E402
+from backend.rve_backend.utils.encoders import EncoderSettings  # noqa: E402
 
 
 def _writer(output: str, preview: bool) -> FFmpegWrite:

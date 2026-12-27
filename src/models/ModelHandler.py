@@ -742,14 +742,14 @@ def scanCustomModels(root: str | None = None) -> tuple[dict, dict]:
 #: The probe the measurement runs in: the app's OWN bundled interpreter, which is the only process with torch.
 #: A model's scale is a property of its state dict, and reading it is what a loader does - chaiNNer's "Get Model Info"
 #: answers spandrel's `ModelDescriptor.scale`, and spandrel is vendored in this app's backend
-#: (`backend/src/pytorch/spandrel`). The GUI has no torch (its interpreter raises `ModuleNotFoundError` the moment the
+#: (`backend/rve_backend/pytorch/spandrel`). The GUI has no torch (its interpreter raises `ModuleNotFoundError` the moment the
 #: descriptor is built), so the measurement is asked of the process that does, and cached: one probe per file's bytes.
 _SCALE_PROBE = r"""
 import json, os, sys
 root, path = sys.argv[1], sys.argv[2]
 sys.path.insert(0, os.path.join(root, "backend"))
 try:
-    from src.pytorch.spandrel import ModelLoader
+    from rve_backend.pytorch.spandrel import ModelLoader
     descriptor = ModelLoader().load_from_file(path)
     scale = int(getattr(descriptor, "scale", 0) or 0)
     arch = getattr(getattr(descriptor, "architecture", None), "name", "")
@@ -769,8 +769,8 @@ def _custom_model_scale(model: str, path: str | None = None) -> int:
     either; a name is a label the user may have edited.
 
     The scale belongs to the LOADER: chaiNNer's model loading is spandrel's `ModelLoader` and its "Get Model Info"
-    answers `ModelDescriptor.scale` (`backend/src/packages/chaiNNer_pytorch/pytorch/utility/get_model_info.py`); this
-    app's backend loads models the same way (`backend/src/pytorch/upscale_model_wrapper.py:load_model` ->
+    answers `ModelDescriptor.scale` (`backend/rve_backend/packages/chaiNNer_pytorch/pytorch/utility/get_model_info.py`); this
+    app's backend loads models the same way (`backend/rve_backend/pytorch/upscale_model_wrapper.py:load_model` ->
     `ModelLoader().load_from_file(...)` -> `model.scale` -> `_resolve_scale`). The GUI cannot repeat it in-process -
     spandrel needs torch and the GUI's interpreter has none - so it asks the app's BUNDLED interpreter, which does, and
     caches the answer beside the models keyed by `(path, mtime_ns, size)`. A rescan of an unchanged tree probes nothing;
@@ -929,7 +929,7 @@ import json, os, sys
 root = sys.argv[1]
 sys.path.insert(0, os.path.join(root, "backend"))
 try:
-    from src.pytorch.spandrel import ModelLoader
+    from rve_backend.pytorch.spandrel import ModelLoader
 except Exception as exc:
     for path in sys.argv[2:]:
         print(json.dumps({"path": path, "scale": 0, "error": "probe import: %s: %s" % (type(exc).__name__, exc)}), flush=True)

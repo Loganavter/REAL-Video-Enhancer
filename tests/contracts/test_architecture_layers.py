@@ -328,8 +328,8 @@ def test_allowlist_entries_carry_reasons() -> None:
         ),
         (
             "backend_import",
-            {"src/ui/pages/bad.py": "from backend.src.utils.ffprobe import parse\n"},
-            ("src/ui/pages/bad.py", "backend.src.utils.ffprobe"),
+            {"src/ui/pages/bad.py": "from backend.rve_backend.utils.ffprobe import parse\n"},
+            ("src/ui/pages/bad.py", "backend.rve_backend.utils.ffprobe"),
         ),
     ],
 )

@@ -70,7 +70,7 @@ class TrtFlavorDecision:
 
 
 def _default_app_root() -> str:
-    """The repo/app root: ``<root>/backend/src/pytorch/trt_flavor.py`` -> ``<root>``."""
+    """The repo/app root: ``<root>/backend/rve_backend/pytorch/trt_flavor.py`` -> ``<root>``."""
     here = Path(__file__).resolve()
     candidate = here.parents[3]
     if (candidate / "backend").is_dir():
@@ -79,8 +79,8 @@ def _default_app_root() -> str:
 
 
 _CANONICAL_RUNTIME_ROOTS_NAMES = (
-    "src.utils.runtime_roots",
-    "backend.src.utils.runtime_roots",
+    "rve_backend.utils.runtime_roots",
+    "backend.rve_backend.utils.runtime_roots",
 )
 
 
@@ -97,10 +97,10 @@ def _is_runtime_roots_module(module: Any, target: str) -> bool:
 
 
 def _runtime_roots_alias_allowed(alias: str, backend_src: str) -> bool:
-    """Only register a canonical alias when its top package can be the backend ``src``.
+    """Only register a canonical alias when its top package can be the backend ``rve_backend``.
 
     In tests ``src`` may be the app package while the backend lives under
-    ``backend/src``; never shadow that app namespace.  An absent top package is
+    ``backend.rve_backend``; never shadow that app namespace.  An absent top package is
     fine (the alias is then the first import).
     """
 
@@ -136,10 +136,10 @@ def _register_runtime_roots_aliases(module: Any, target: str) -> None:
 
 
 def _runtime_roots_module() -> Any | None:
-    """Locate ``backend/src/utils/runtime_roots.py`` without importing torch.
+    """Locate ``backend/rve_backend/utils/runtime_roots.py`` without importing torch.
 
-    Canonical package names (``src.utils.runtime_roots`` in the backend process,
-    ``backend.src.utils.runtime_roots`` in tests) win over any path-scan match so
+    Canonical package names (``rve_backend.utils.runtime_roots`` in the backend process,
+    ``backend.rve_backend.utils.runtime_roots`` in tests) win over any path-scan match so
     a stale test fallback copy can never hide the live state.  Relative import
     works in the backend process; the plain test loader used by the suite executes
     this file standalone, so we also look by file path and finally load the file

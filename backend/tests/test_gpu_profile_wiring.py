@@ -13,12 +13,12 @@ from pathlib import Path
 
 import pytest
 
-tf = importlib.import_module("backend.src.pytorch.trt_flavor")
-select = importlib.import_module("backend.src.pytorch.trt_runtime_select")
-cache = importlib.import_module("backend.src.pytorch.trt_engine_cache")
-gpu = importlib.import_module("backend.src.pytorch.gpu_profile")
-preflight = importlib.import_module("backend.src.pytorch.preflight")
-level_adapter = importlib.import_module("backend.src.pytorch.trt_level_adapter")
+tf = importlib.import_module("backend.rve_backend.pytorch.trt_flavor")
+select = importlib.import_module("backend.rve_backend.pytorch.trt_runtime_select")
+cache = importlib.import_module("backend.rve_backend.pytorch.trt_engine_cache")
+gpu = importlib.import_module("backend.rve_backend.pytorch.gpu_profile")
+preflight = importlib.import_module("backend.rve_backend.pytorch.preflight")
+level_adapter = importlib.import_module("backend.rve_backend.pytorch.trt_level_adapter")
 
 PROBE = {
     "device": "NVIDIA GeForce RTX 4060 Ti",

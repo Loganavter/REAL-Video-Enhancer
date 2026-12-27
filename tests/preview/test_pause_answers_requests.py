@@ -51,7 +51,7 @@ from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 
-_RENDER_VIDEO = _ROOT / "backend" / "src" / "render_video.py"
+_RENDER_VIDEO = _ROOT / "backend" / "rve_backend" / "render_video.py"
 
 
 # --- the render loop's order ------------------------------------------------------------------------

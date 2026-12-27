@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-FLAVOR_PATH = REPO / "backend" / "src" / "pytorch" / "trt_flavor.py"
+FLAVOR_PATH = REPO / "backend" / "rve_backend" / "pytorch" / "trt_flavor.py"
 
 
 def _load_flavor_module():
@@ -260,7 +260,7 @@ def test_backend_detect_imports_torch_tensorrt_before_tensorrt_on_rtx_only(tmp_p
         monkeypatch.delitem(sys.modules, name, raising=False)
     monkeypatch.setattr(sys, "meta_path", [finder, *sys.meta_path])
     try:
-        backend_detect = importlib.import_module("backend.src.utils.backend_detect")
+        backend_detect = importlib.import_module("backend.rve_backend.utils.backend_detect")
         detect = backend_detect.BackendDetect(app_root=app, env={"RVE_TRT_FLAVOR": "auto"})
         assert not finder.failed, "tensorrt was imported before torch_tensorrt on an RTX-only stack"
         assert order == ["torch_tensorrt", "tensorrt"]
@@ -278,7 +278,7 @@ def test_backend_detect_imports_torch_tensorrt_before_tensorrt_on_rtx_only(tmp_p
 
 # --- --list_backends additive report keeps legacy parsers working --------------------------------
 def test_tensorrt_report_lines_keep_legacy_parsers_compatible():
-    backend_detect = importlib.import_module("backend.src.utils.backend_detect")
+    backend_detect = importlib.import_module("backend.rve_backend.utils.backend_detect")
     lines = backend_detect.format_tensorrt_report_lines(
         "10.15.0", flavor="rtx", torch_tensorrt_version="2.15.0",
         flavors_available=("standard", "rtx"),
@@ -308,7 +308,7 @@ def test_tensorrt_report_lines_keep_legacy_parsers_compatible():
 # --- RIFE plumbing (structural: the module imports torch at top, so inspect the AST) ------------
 def test_rife_accepts_and_forwards_preflight_and_flavor():
     import ast
-    source = (REPO / "backend" / "src" / "pytorch" / "interpolate_rife.py").read_text()
+    source = (REPO / "backend" / "rve_backend" / "pytorch" / "interpolate_rife.py").read_text()
     tree = ast.parse(source)
     rife = next(node for node in tree.body
                 if isinstance(node, ast.ClassDef) and node.name == "InterpolateRifeTorch")
@@ -331,14 +331,14 @@ def test_rife_accepts_and_forwards_preflight_and_flavor():
     assert "import tensorrt\n" not in source, "RIFE must let the bootstrapped handler import the runtime"
     assert "RIFE TensorRT uses float32" in source
     assert "self.dtype = torch.float32" in source
-    factory = (REPO / "backend" / "src" / "pytorch" / "interpolate_torch.py").read_text()
+    factory = (REPO / "backend" / "rve_backend" / "pytorch" / "interpolate_torch.py").read_text()
     assert "def build_interpolation(" in factory
 
 
 # --- Provenance records flavor and torch_tensorrt version ---------------------------------------
 def test_provenance_versions_records_flavor_and_torch_tensorrt(monkeypatch):
-    provenance = importlib.import_module("backend.src.utils.Provenance")
-    flavor_mod = importlib.import_module("backend.src.pytorch.trt_flavor")
+    provenance = importlib.import_module("backend.rve_backend.utils.Provenance")
+    flavor_mod = importlib.import_module("backend.rve_backend.pytorch.trt_flavor")
     fake_tt = types.ModuleType("torch_tensorrt")
     fake_tt.__version__ = "2.15.0"
     fake_trt = types.ModuleType("tensorrt")
@@ -437,7 +437,7 @@ def test_backend_detect_can_probe_torch_without_importing_tensorrt(tmp_path, mon
     saved_path = list(sys.path)
     for name, module in fakes.items():
         monkeypatch.setitem(sys.modules, name, module)
-    for name in ("torch_tensorrt", "tensorrt", "backend.src.utils.backend_detect"):
+    for name in ("torch_tensorrt", "tensorrt", "backend.rve_backend.utils.backend_detect"):
         monkeypatch.delitem(sys.modules, name, raising=False)
 
     class _Explode:
@@ -448,7 +448,7 @@ def test_backend_detect_can_probe_torch_without_importing_tensorrt(tmp_path, mon
 
     monkeypatch.setattr(sys, "meta_path", [_Explode(), *sys.meta_path])
     try:
-        backend_detect = importlib.import_module("backend.src.utils.backend_detect")
+        backend_detect = importlib.import_module("backend.rve_backend.utils.backend_detect")
         detect = backend_detect.BackendDetect(app_root=app, env={}, probe_tensorrt=False)
         assert detect.get_tensorrt() is None
         assert detect.get_torch_tensorrt() is None
@@ -456,12 +456,12 @@ def test_backend_detect_can_probe_torch_without_importing_tensorrt(tmp_path, mon
         assert detect.get_available_tensorrt_flavors() == ("standard", "rtx")
     finally:
         sys.path[:] = saved_path
-        sys.modules.pop("backend.src.utils.backend_detect", None)
+        sys.modules.pop("backend.rve_backend.utils.backend_detect", None)
 
 
 def test_interpolate_factory_call_does_not_duplicate_backend_or_drba_keywords():
     import ast
-    source = (REPO / "backend/src/render_video.py").read_text(encoding="utf-8")
+    source = (REPO / "backend/rve_backend/render_video.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     calls = [node for node in ast.walk(tree)
              if isinstance(node, ast.Call)
@@ -474,20 +474,20 @@ def test_interpolate_factory_call_does_not_duplicate_backend_or_drba_keywords():
     assert "backend" not in keywords and "drba" not in keywords, (
         "build_interpolation receives backend/drba positionally; repeating them as keywords "
         "raises TypeError before RIFE can build")
-    factory = (REPO / "backend/src/pytorch/interpolate_torch.py").read_text(encoding="utf-8")
+    factory = (REPO / "backend/rve_backend/pytorch/interpolate_torch.py").read_text(encoding="utf-8")
     assert 'options.setdefault("backend", backend)' in factory
     assert 'options.setdefault("drba", drba)' in factory
 
 
 def test_model_loaders_resolve_auto_flavor_before_importing_tensorrt_handler():
-    for rel in ("backend/src/pytorch/upscale_torch.py",
-                "backend/src/pytorch/interpolate_rife.py"):
+    for rel in ("backend/rve_backend/pytorch/upscale_torch.py",
+                "backend/rve_backend/pytorch/interpolate_rife.py"):
         source = (REPO / rel).read_text(encoding="utf-8")
         assert "ensure_runtime_flavor(" in source, rel
         assert source.index("ensure_runtime_flavor(") < source.index(
             "from . import tensor_rt_handler"), (
             f"{rel} imports the TensorRT handler before resolving the deferred auto flavor")
-    torch_utils_source = (REPO / "backend/src/pytorch/torch_utils.py").read_text(encoding="utf-8")
+    torch_utils_source = (REPO / "backend/rve_backend/pytorch/torch_utils.py").read_text(encoding="utf-8")
     assert "BackendDetect(probe_tensorrt=False)" in torch_utils_source, (
         "torch_utils must not import the TensorRT runtime at module import time")
 
@@ -675,7 +675,7 @@ def test_backend_detect_with_channel_root_requires_imports_inside_active_roots(t
         fake_tv.__file__ = str(channel / "torchvision" / "__init__.py")
         monkeypatch.setitem(sys.modules, "torch", fake_torch)
         monkeypatch.setitem(sys.modules, "torchvision", fake_tv)
-        backend_detect = importlib.import_module("backend.src.utils.backend_detect")
+        backend_detect = importlib.import_module("backend.rve_backend.utils.backend_detect")
         detect = backend_detect.BackendDetect(app_root=app, env={}, probe_tensorrt=False)
         assert detect.pytorch_version == "2.15.0+cu132"
         assert detect.pytorch_device == "cuda"
@@ -697,7 +697,7 @@ def test_backend_detect_with_channel_root_requires_imports_inside_active_roots(t
 
 def test_runtime_roots_module_prefers_canonical_and_shares_one_state_instance(tmp_path, monkeypatch):
     resolved = _rr()
-    canonical = importlib.import_module("backend.src.utils.runtime_roots")
+    canonical = importlib.import_module("backend.rve_backend.utils.runtime_roots")
     assert resolved is canonical
     assert tf._runtime_roots_module() is resolved
 

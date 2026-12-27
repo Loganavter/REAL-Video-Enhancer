@@ -29,7 +29,7 @@ from types import SimpleNamespace
 import pytest
 
 # The suite's `src.*` name follows `sys.path` order (conftest puts `backend/` first so backend tests import
-# `backend/src`); this file imports the APP's tree, so the repository root goes first - the same preamble
+# `backend/rve_backend`); this file imports the APP's tree, so the repository root goes first - the same preamble
 # `test_preview_contracts` uses, including the dropped module so the backend's `constants` cannot be the one cached.
 _ROOT = str(Path(__file__).resolve().parents[2])
 _ORIGINAL_SYS_PATH = list(sys.path)

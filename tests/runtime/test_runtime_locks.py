@@ -853,7 +853,7 @@ def test_check_enforces_source_distribution_header_gates(tmp_path):
 def test_no_new_bare_torch_or_numpy_pins_in_app_code():
     pattern = re.compile(r"\b(?:torch|numpy)\s*==\s*[0-9]")
     matches: list[str] = []
-    for base in (ROOT / "src", ROOT / "backend" / "src"):
+    for base in (ROOT / "src", ROOT / "backend" / "rve_backend"):
         if not base.is_dir():
             continue
         for path in sorted(base.rglob("*.py")):

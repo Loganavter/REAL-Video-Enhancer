@@ -5,7 +5,7 @@ name a hardware encoder writes), `yuv420p12le` and `rgb48le` read 8 while the GU
 `source_bit_depth` said 10/12/16 for the same file - and the renderer's pipe decision, which reads
 the backend answer, quantised those sources through an 8-bit pipe (measured 2026-12-09).
 
-The rule now lives once, in `backend/src/utils/pixel_depth.py`, and `src/video_probe.py` imports it
+The rule now lives once, in `backend/rve_backend/utils/pixel_depth.py`, and `src/video_probe.py` imports it
 (the backend runs with `backend/` as `src`, so the direction is app -> backend). The wrapper is a
 one-line delegation to that rule; its module imports cv2, which the portable harness interpreter does
 not carry, so the wiring is pinned as source text and the depth answers are asserted on the rule.
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from backend.src.utils.pixel_depth import source_bit_depth as backend_depth
+from backend.rve_backend.utils.pixel_depth import source_bit_depth as backend_depth
 from src.media.video_probe import source_bit_depth as gui_depth
 
 REPO = Path(__file__).resolve().parents[2]
@@ -48,11 +48,11 @@ def test_the_gui_and_the_backend_use_the_same_rule_and_answer_the_same_depth():
 
 
 def test_the_probe_and_the_pipe_decision_read_that_one_answer():
-    probe = (REPO / "backend" / "src" / "utils" / "video_info.py").read_text(encoding="utf-8")
+    probe = (REPO / "backend" / "rve_backend" / "utils" / "video_info.py").read_text(encoding="utf-8")
     assert "return source_bit_depth(self.get_pixel_format())" in probe, (
         "get_bit_depth must answer the shared rule from the format name"
     )
-    render = (REPO / "backend" / "src" / "render_video.py").read_text(encoding="utf-8")
+    render = (REPO / "backend" / "rve_backend" / "render_video.py").read_text(encoding="utf-8")
     assert "videoInfo.get_bit_depth()" in render, (
         "the pipe decision must read the probe's answer, not re-derive the depth"
     )

@@ -13,7 +13,7 @@ import pytest
 pytest.importorskip("torch")
 import torch
 
-from src.pytorch import upscale_model_wrapper as wrapper_mod
+from backend.rve_backend.pytorch import upscale_model_wrapper as wrapper_mod
 
 
 def _bare_wrapper(model):

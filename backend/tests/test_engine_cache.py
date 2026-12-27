@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-CACHE_PATH = REPO / "backend" / "src" / "pytorch" / "trt_engine_cache.py"
+CACHE_PATH = REPO / "backend" / "rve_backend" / "pytorch" / "trt_engine_cache.py"
 RVE_VERSION = "2.4.1-dev16"
 
 
@@ -307,18 +307,18 @@ def runtime():
     for name, module in modules.items():
         mp.setitem(sys.modules, name, module)
 
-    handler = importlib.import_module("backend.src.pytorch.tensor_rt_handler")
+    handler = importlib.import_module("backend.rve_backend.pytorch.tensor_rt_handler")
     yield SimpleNamespace(handler=handler, torch=torch, torch_tensorrt=torch_tensorrt,
                           tensorrt=tensorrt)
-    for name in ("backend.src.pytorch.RawTRTEngine",
-                 "backend.src.pytorch.tensor_rt_handler", "backend.src.pytorch.torch_utils",
-                 "backend.src.utils.backend_detect", "backend.src.utils.Provenance"):
+    for name in ("backend.rve_backend.pytorch.RawTRTEngine",
+                 "backend.rve_backend.pytorch.tensor_rt_handler", "backend.rve_backend.pytorch.torch_utils",
+                 "backend.rve_backend.utils.backend_detect", "backend.rve_backend.utils.Provenance"):
         sys.modules.pop(name, None)
     mp.undo()
 
 
 def _decision(runtime, flavor="standard"):
-    tf = importlib.import_module("backend.src.pytorch.trt_flavor")
+    tf = importlib.import_module("backend.rve_backend.pytorch.trt_flavor")
     package = "tensorrt_rtx" if flavor == "rtx" else "tensorrt"
     return tf.TrtFlavorDecision(flavor, flavor, package, False, "test")
 
@@ -403,7 +403,7 @@ def test_build_engine_applies_prelu_rewrite_only_for_rtx(runtime, tmp_path, monk
         yield 0
 
     monkeypatch.setitem(
-        sys.modules, "backend.src.pytorch.prelu_rewrite",
+        sys.modules, "backend.rve_backend.pytorch.prelu_rewrite",
         SimpleNamespace(prelu_rewrite_context=fake_context),
     )
     monkeypatch.setattr(runtime.handler, "nnmodule_to_dynamo", lambda *a, **k: SimpleNamespace())
@@ -626,7 +626,7 @@ def test_raw_build_plan_handles_trt11_missing_legacy_flags(runtime, tmp_path, mo
     sys.modules["tensorrt"].Logger = _Logger
     runtime.torch.int8 = object()
     runtime.torch.bool = object()
-    raw_mod = importlib.import_module("backend.src.pytorch.RawTRTEngine")
+    raw_mod = importlib.import_module("backend.rve_backend.pytorch.RawTRTEngine")
     onnx = tmp_path / "tiny.onnx"
     onnx.write_bytes(b"fake onnx")
     plan = tmp_path / "tiny.plan"

@@ -3,7 +3,7 @@ import argparse
 import sys
 import threading
 import time
-from src.version import __version__
+from rve_backend.version import __version__
 
 
 def parse_size(text: str | None) -> tuple[int, int] | None:
@@ -37,18 +37,18 @@ class HandleApplication:
         self._activate_runtime_roots()
 
         if not self.args.list_backends:
-            from src.utils.util import log
+            from rve_backend.utils.util import log
             """from pyinstrument import Profiler
             profiler = Profiler()
             profiler.start()"""
             self._bootstrap_trt_flavor()
             if self.args.ffmpeg_path == None:
-                from src.utils.get_ffmpeg import download_ffmpeg
+                from rve_backend.utils.get_ffmpeg import download_ffmpeg
                 self.ffmpeg_path = download_ffmpeg()
             else:
                 self.ffmpeg_path = self.args.ffmpeg_path
 
-            from src.utils.video_info import OpenCVInfo, print_video_info
+            from rve_backend.utils.video_info import OpenCVInfo, print_video_info
             
             if self.args.print_video_info:
                 video_info = OpenCVInfo(self.args.print_video_info, ffmpeg_path=self.ffmpeg_path)
@@ -150,7 +150,7 @@ class HandleApplication:
         structured stderr line and nonzero exit instead of silently falling back
         to shared site-packages.
         """
-        from src.utils import runtime_roots
+        from rve_backend.utils import runtime_roots
 
         channel = getattr(self.args, "runtime_channel", None)
         app_root = getattr(self.args, "cwd", None) or None
@@ -181,7 +181,7 @@ class HandleApplication:
         return None here and are handled by trt_flavor's compatibility path.
         """
         try:
-            from src.pytorch.trt_flavor import (
+            from rve_backend.pytorch.trt_flavor import (
                 FLAVORS,
                 FLAVOR_AUTO,
                 TrtFlavorDecision,  # noqa: F401 - keep import surface explicit
@@ -190,7 +190,7 @@ class HandleApplication:
                 normalize_flavor,
                 resolve_flavor,
             )
-            from src.utils import runtime_roots
+            from rve_backend.utils import runtime_roots
 
             pin = normalize_flavor(os.environ.get("RVE_TRT_FLAVOR", FLAVOR_AUTO))
             installed = available_flavors(app_root)
@@ -223,7 +223,7 @@ class HandleApplication:
         stack that is missing fails here with an actionable error instead of silently
         switching.
         """
-        from src.pytorch.trt_flavor import (
+        from rve_backend.pytorch.trt_flavor import (
             FLAVORS,
             FLAVOR_AUTO,
             FlavorUnavailableError,
@@ -244,7 +244,7 @@ class HandleApplication:
             # shape, frame count and engine cache before it can choose a vendor root. The
             # model loader resolves and activates the chosen root before importing
             # torch_tensorrt/tensorrt; see UpscalePytorch._load / InterpolateRifeTorch._load.
-            from src.utils.util import log as _log
+            from rve_backend.utils.util import log as _log
             _log("TensorRT flavor: deferred for --preflight auto until model/frame estimate")
             return None
         try:
@@ -258,7 +258,7 @@ class HandleApplication:
             legacy = legacy_runtime_decision()
             if legacy is not None:
                 set_active_decision(legacy)
-                from src.utils.util import log as _log
+                from rve_backend.utils.util import log as _log
                 _log(f"TensorRT flavor: {legacy.resolved} ({legacy.reason})")
                 return legacy
             if self.args.backend == "tensorrt":
@@ -286,7 +286,7 @@ class HandleApplication:
             return False
 
     def listBackends(self):
-        from src.utils.backend_detect import (
+        from rve_backend.utils.backend_detect import (
             BackendDetect
         )
         half_prec_supp = False
@@ -322,7 +322,7 @@ class HandleApplication:
             half_prec_supp = backendDetect.get_half_precision()
             if half_prec_supp:
                 availableBackends.append("tensorrt")
-                from src.utils.backend_detect import format_tensorrt_report_lines
+                from rve_backend.utils.backend_detect import format_tensorrt_report_lines
                 for _line in format_tensorrt_report_lines(
                     tensorrt_ver,
                     flavor=tensorrt_flavor,
@@ -358,7 +358,7 @@ class HandleApplication:
 
     def renderVideo(self):
         
-        from src.render_video import Render
+        from rve_backend.render_video import Render
 
         # W3: `--int8_calib_cache` carries the frontend's resolved app_paths.int8_calib_dir()
         # (or "0"/"off" when disabled); int8_body reads RVE_INT8_CALIB_CACHE in this process.
@@ -970,7 +970,7 @@ class HandleApplication:
         parser.add_argument(
             "--display_state_id",
             help="Shared-memory block the pane reads composited frames from (layout: "
-                 "backend/src/utils/DisplayChannel.py). The pane sizes it; the renderer only attaches.",
+                 "backend/rve_backend/utils/DisplayChannel.py). The pane sizes it; the renderer only attaches.",
             type=str,
             default=None,
         )
@@ -983,7 +983,7 @@ class HandleApplication:
         parser.add_argument(
             "--display_box_id",
             help="Shared-memory record where the pane ANNOUNCES the box it wants frames fitted into, and the renderer "
-                 "answers with what the block really holds (layout: backend/src/utils/DisplayChannel.py). A resize "
+                 "answers with what the block really holds (layout: backend/rve_backend/utils/DisplayChannel.py). A resize "
                  "inside the allocated maximum needs no reallocation.",
             type=str,
             default=None,
@@ -998,7 +998,7 @@ class HandleApplication:
         parser.add_argument(
             "--status_state_id",
             help="Shared-memory block holding the render status (frames, ETA, FPS, phase; layout in "
-                 "backend/src/utils/DisplayChannel.py). The pane sizes it; the renderer only attaches.",
+                 "backend/rve_backend/utils/DisplayChannel.py). The pane sizes it; the renderer only attaches.",
             type=str,
             default=None,
         )
@@ -1024,26 +1024,26 @@ class HandleApplication:
         # backend never builds a service/cache root or writes service files beside settings.txt.
         parser.add_argument(
             "--gpu_profile_path",
-            help="Resolved GPU profile path from src.app_paths.gpu_profile_file(); an existing profile "
+            help="Resolved GPU profile path from rve_backend.app_paths.gpu_profile_file(); an existing profile "
                  "file in --cwd is still read as a fallback.",
             type=str,
             default=None,
         )
         parser.add_argument(
             "--ffmpeg_log_file",
-            help="Resolved FFmpeg stderr/stdout log path from src.app_paths.ffmpeg_log_file().",
+            help="Resolved FFmpeg stderr/stdout log path from rve_backend.app_paths.ffmpeg_log_file().",
             type=str,
             default=None,
         )
         parser.add_argument(
             "--mpv_log_file",
-            help="Resolved mpv output log path from src.app_paths.mpv_log_file().",
+            help="Resolved mpv output log path from rve_backend.app_paths.mpv_log_file().",
             type=str,
             default=None,
         )
         parser.add_argument(
             "--int8_calib_cache",
-            help="Resolved int8 calibration cache dir from src.app_paths.int8_calib_dir(), or '0'/'off' "
+            help="Resolved int8 calibration cache dir from rve_backend.app_paths.int8_calib_dir(), or '0'/'off' "
                  "to disable caching; sets RVE_INT8_CALIB_CACHE for this backend process.",
             type=str,
             default=None,
@@ -1072,7 +1072,7 @@ class HandleApplication:
         # A FRACTION cannot be honoured (it multiplies the frame rate and divides the interpolator's timestep): refuse it
         # at the door instead of exporting a slow-motion clip or a clip blended toward its first frame (backend audit
         # 2026-11-27, 5.13).
-        from src.utils.InterpFactor import whole_factor
+        from rve_backend.utils.InterpFactor import whole_factor
 
         self.args.interpolate_factor = whole_factor(self.args.interpolate_factor)
         if self.args.interpolate_factor == 1 and self.args.interpolate_model:
@@ -1096,7 +1096,7 @@ def _release_named_segments(names) -> None:
             continue
         try:
             try:
-                from src.utils.shm import attach as _attach
+                from rve_backend.utils.shm import attach as _attach
 
                 stale = _attach(name)
             except Exception:
@@ -1138,7 +1138,7 @@ def watch_parent(names=(), interval: float = 1.0) -> None:
             pass
         # The parent changed (or the check itself failed): this process has no owner left.
         try:
-            from src.utils.util import log
+            from rve_backend.utils.util import log
 
             log(f"parent process {parent} is gone; exiting so the GPU is released")
         except Exception:
