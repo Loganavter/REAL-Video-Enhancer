@@ -225,10 +225,11 @@ class VideoPreviewSurface(QRhiWidget):
         self._left_press = None
         self._pan_anchor = QPointF()
         self._showing_original = False
-        #: The LMB compare's own label. The flash paints the SOURCE, and on a faithful upscale that picture differs
+        #: The one ORIGINAL plate. The flash paints the SOURCE, and on a faithful upscale that picture differs
         #: from the result by only a few levels per channel - measured 2026-12-04 at the user's pane size: 2.59 % of
         #: pixels above 8 levels, 0.00 % on a small one. A state the eye cannot verify reads as "it did not switch",
-        #: so the pane says it: a plate in the corner while the hold is on, with the moment being compared.
+        #: so the pane says it: a plate over the original wherever the original is on screen (the single-mode hold,
+        #: the standing left half of `sbs`, the left of the `split` divider). It is a pure identity label.
         self._original_badge = QLabel(self)
         self._original_badge.setObjectName("previewOriginalBadge")
         # A label over the picture must never take the press that owns the flash, and never take focus.
@@ -1038,28 +1039,18 @@ class VideoPreviewSurface(QRhiWidget):
             raise ValueError(f"unknown view mode {mode!r}: expected one of {', '.join(VIEW_MODES)}")
         if mode == self._view_mode:
             return
-        # The view rect flips between the whole pane (single/split) and the RIGHT HALF (sbs with a pair), so its fit
-        # scale halves or doubles. Zoom is a source-pixel scale, so keeping the number made the same picture read as
-        # half the magnification relative to fit: 1:1 in sbs (4x the half's fit) landed on 2x the single fit - the
-        # user's "100% zoom in sbs is 50% in single, half-way back from fit" (2026-12-14). Carry the RELATIVE zoom
-        # (factor / fit) across the mode switch; a fitted view stays fitted, and a resize keeps its absolute factor.
-        old_fit = float(self._fit_scale())
+        # Zoom is an ABSOLUTE source-pixel scale (`zoom()`/`set_zoom()`): 1:1 means one frame pixel per pane pixel in
+        # every mode. Rescaling by the view rect's fit made the result depend on whether the SBS pair was already on
+        # screen when the mode changed or arrived just after it (the pair flips `_view_rect` and halves `_fit_scale`),
+        # and left `_zoom_target` stale. Mode changes therefore keep the manual factor untouched and only re-settle
+        # the fit and clamp the pan; a fitted view stays fitted.
         old_zoom = float(self.zoom())
         self._view_mode = mode
         telemetry.event("view", mode=self._view_mode)
-        new_fit = float(self._fit_scale())
-        if not self._zoom_is_fit and old_fit > 0.0 and new_fit > 0.0:
-            ratio = new_fit / old_fit
-            if abs(ratio - 1.0) > 1e-9:
-                self._zoom *= ratio
-                self._zoom_target *= ratio
-                self._pan[0] *= ratio
-                self._pan[1] *= ratio
         # No divider outside `split`: drop the fade's clock and its timer instead of repainting for nothing.
         self._stop_divider_fade(reset=True)
         # Leaving "single" ends a flash: the source becomes the standing pane instead of a held picture.
         self._showing_original = False
-        self._update_original_badge()
         # Both textures get re-uploaded once: `single` may have left the source in the shared one, and the compare
         # modes keep the result there. Cheap (one upload) and it removes a whole class of "stale half" readings. The
         # The renderer owns those flags and the mode they depend on, so it hears the mode change before any frame
@@ -1070,6 +1061,8 @@ class VideoPreviewSurface(QRhiWidget):
         # a zoomed one keeps its factor and has its pan clamped (measured 2026-12-08: sbs 2x pan 150, then single,
         # drew the picture 150 px in from the left).
         self._resettle_view()
+        # After the mode and the pair writer have settled: the plate now names the original wherever it is painted.
+        self._update_original_badge()
         if abs(float(self.zoom()) - old_zoom) > 1e-9:
             self.zoomChanged.emit(float(self.zoom()))
         if mode != "single":
@@ -1098,6 +1091,7 @@ class VideoPreviewSurface(QRhiWidget):
         if value == self._split_fraction:
             return
         self._split_fraction = value
+        self._update_original_badge()
         self.update()
 
     def _split_divider_x(self) -> float | None:
@@ -1371,10 +1365,9 @@ class VideoPreviewSurface(QRhiWidget):
         # fitted view is now a notch FROM the fitted view.
         base = self._fit_scale() if self._zoom_is_fit else getattr(self, "_zoom_target", self._zoom)
         target = base * factor
+        # `set_zoom` already emits `zoomChanged` with the DRAWN scale (a step that reached the fit floor snapped
+        # back to the Fit view, whose stored `_zoom` is 1.0 while the picture is drawn at the fit factor).
         self.set_zoom(target, around=QRectF(anchor, QSize(1, 1)))
-        # The DRAWN scale: a step that reached the fit floor snapped back to the Fit view, whose stored `_zoom` is
-        # 1.0 while the picture is drawn at the fit factor (measured 2026-12-14).
-        self.zoomChanged.emit(self.zoom())
         event.accept()
 
     def _plate_sheet(self, name: str) -> str:
@@ -1422,26 +1415,53 @@ class VideoPreviewSurface(QRhiWidget):
         """Restate the visible ORIGINAL plate in the language in force without touching the pane's state."""
         self._update_original_badge()
 
-    def _update_original_badge(self, moment: float | None = None) -> None:
-        """THE one writer of the badge's state - the compare flag, the picture in hand and the moment decide.
+    def _original_on_screen(self) -> bool:
+        """Whether the original/source picture is actually the picture on screen right now.
 
-        Called from every place `_showing_original` or the source picture changes, so the plate cannot outlive the
-        hold or appear before there is an original to show.
+        `single` shows it only while the LMB hold is on and the source has landed; the compare modes show it wherever
+        the pane's own pair is on screen (the left half in `sbs`, the left of the divider in `split`). A plate that
+        named an absent original would be a lie about which half is which (2026-12-27).
         """
-        showing = bool(self._showing_original and self._original is not None)
-        if not showing:
+        if self._view_mode == "single":
+            return bool(self._showing_original and self._original is not None)
+        if not self._pair_on_screen():
+            return False
+        if self._source_size() is None:
+            return False
+        clip = self._original_clip_rect()
+        return not clip.isEmpty() and clip.width() > 0.0 and clip.height() > 0.0
+
+    def _update_original_badge(self, moment: float | None = None) -> None:
+        """THE one writer of the badge's state - the mode, the painted pair and the original region decide.
+
+        The plate is the translated word ORIGINAL alone (no moment suffix), placed inside the region where the
+        original is actually painted: the pane's top-left in `single` and `split` (clamped left of the split divider),
+        and the left half in `sbs`. Called from every place the mode, the pair, the divider, the source or the pane's
+        geometry changes, so it cannot outlive the original or name the wrong half.
+        """
+        del moment  # the plate names the picture's identity, never the moment being compared
+        if not self._original_on_screen():
             self._original_badge.setVisible(False)
             return
-        if moment is None:
-            moment = self.shown_moment()
-        label = tr("ORIGINAL")
-        if moment is not None:
-            label = f"{label}  {float(moment):.2f} s"
-        self._original_badge.setText(label)
+        self._original_badge.setText(tr("ORIGINAL"))
         self._original_badge.adjustSize()
         margin = scaled_px(10)
-        x = int(min(max(margin, 0), max(0, self.width() - self._original_badge.width() - margin)))
-        self._original_badge.move(x, margin)
+        badge_w, badge_h = self._original_badge.width(), self._original_badge.height()
+        x, y = float(margin), float(margin)
+        if self._view_mode in ("sbs", "split"):
+            # Stay inside the ORIGINAL region: the left half in `sbs`, the left of the divider in `split`.
+            # A drag that brings the divider close to the plate clamps it inside that region; if the region is too
+            # small to hold the plate at all, hide it rather than spill over the result half.
+            clip = self._original_clip_rect()
+            low, high = max(0.0, clip.left()), min(float(self.width()), clip.right())
+            top, bottom = max(0.0, clip.top()), min(float(self.height()), clip.bottom())
+            if high - low - 2.0 * margin < badge_w or bottom - top - 2.0 * margin < badge_h:
+                self._original_badge.setVisible(False)
+                return
+            x, y = low + margin, top + margin
+        else:
+            x = max(0.0, min(float(margin), float(self.width() - badge_w - margin)))
+        self._original_badge.move(int(x), int(y))
         self._original_badge.raise_()
         self._original_badge.setVisible(True)
 
@@ -2129,7 +2149,9 @@ class VideoPreviewSurface(QRhiWidget):
         `_view_rect()` flips between the whole pane and the right half as the mode or the pair changes, and the fit
         scale follows it. A FIT view stores no scale to re-derive - `zoom()` already reads `_fit_scale()` - but its
         pan is stale geometry from the previous rect, so it is cleared and the target re-derived. A ZOOMED view keeps
-        its factor (the stated rule: a mode switch is not a reset) and only its pan is clamped to the new bounds.
+        its absolute source-pixel factor and target (the stated rule: a mode switch is not a reset) and only its pan
+        is clamped to the new bounds. That makes the final view the same whether the SBS pair was already on screen
+        at the mode switch or arrived immediately after it.
         Called by every writer that can change the view rect: `set_view_mode`, the source half arriving/leaving, a
         result landing (its pixel size sets the fit) and a resize.
         """
@@ -2139,7 +2161,12 @@ class VideoPreviewSurface(QRhiWidget):
             self._pan = [0.0, 0.0]
             self._zoom_target = self._fit_scale()
         else:
+            # Keep the target in sync with the applied absolute factor: a later wheel notch must not step from a
+            # stale fit derived from a previous view rect.
+            self._zoom_target = self._zoom
             self._clamp_pan()
+        # The plate follows the original region: mode, pair arrival/gap, result size and resize all land here.
+        self._update_original_badge()
 
     # -- RHI ---------------------------------------------------------------
     #
