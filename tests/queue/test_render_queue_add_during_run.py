@@ -592,6 +592,8 @@ def _batch_window(*videos: str, monkeypatch, notes: list | None = None, queued=(
 
     process_tab = types.ModuleType("src.ui.tabs.ProcessTab")
     process_tab.would_ask_for_overwrite = lambda path: path in asked
+    # Mirrors ProcessTab.OVERWRITE_QUESTION (the page constant Wave 3's entry function now imports).
+    process_tab.OVERWRITE_QUESTION = "Output files in render queue already exist, do you want to overwrite?"
     monkeypatch.setitem(sys.modules, "src.ui.tabs.ProcessTab", process_tab)
 
     window = SimpleNamespace(
