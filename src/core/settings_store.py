@@ -317,7 +317,7 @@ class Settings:
             # one translated language the app ships. Appended, not prepended: an existing `settings.txt` keeps its
             # first 30 lines and gains this one at the end on the next write, so nothing a user hand-edited moves.
             "language": DEFAULT_LANGUAGE,
-            # The output path the USER chose (`src/ui/files/output_path.py` owns reading and writing it). Empty means
+            # The output path the USER chose (`src/core/output_path.py` owns reading and writing it). Empty means
             # "nothing chosen": the General page then shows a path derived from the input file and the options, and a
             # derived path is never written here. `output_folder_location` above is the LAST EXPORT FOLDER
             # (`output_path.record_export` writes it when a job ends; no control maintains it).

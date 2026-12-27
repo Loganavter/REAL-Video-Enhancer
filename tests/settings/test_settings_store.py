@@ -1,6 +1,6 @@
 """`settings.txt`: one writer, pinned to the bytes the pre-move class produced.
 
-P3 of the seam plan moved the file's owner out of `SettingsTab` into `src/ui/settings/settings_store.py`. The tab must keep
+P3 of the seam plan moved the file's owner out of `SettingsTab` into `src/core/settings_store.py`. The tab must keep
 writing the same file, or every existing `settings.txt` starts being rewritten with a different layout (and a
 hand-edited `encoder_command` is the user's most-reported casualty). The golden below is a capture of the OLD class's
 file, taken before the first edit by executing the source at commit eb966ae1
@@ -30,15 +30,15 @@ from src.core.settings_store import Settings
 #: Two lines were added deliberately, and both are APPENDED rather than prepended so an existing `settings.txt` keeps
 #: its layout and gains them at the end instead of every line a user ever hand-edited moving one position down:
 #:
-#: * `language,en` (2026-11-24) - the interface language (`src/ui/settings/settings_store.py`);
+#: * `language,en` (2026-11-24) - the interface language (`src/core/settings_store.py`);
 #: * `output_file_path,` (2026-11-27) - the output path the USER chose, empty when nothing was chosen
-#:   (`src/ui/files/output_path.py`). The 30 lines above are the pre-move bytes, unchanged and in the pre-move order.
+#:   (`src/core/output_path.py`). The 30 lines above are the pre-move bytes, unchanged and in the pre-move order.
 #:
 #: Five more, appended the same way (2026-11-28): the window's saved NORMAL geometry and its maximized flag
 #: (`src/ui/shell/window.py` restores them, the window's owner writes them on close). Empty coordinates mean "never
 #: saved" - a first launch still opens at the design size. The 32 lines above stay byte-identical.
 #: `font_family,` follows the same rule (2026-11-28): empty means "the application's own face", the default the app
-#: has always opened in (`src/ui/settings/settings_store.py::validate_font_family`).
+#: has always opened in (`src/core/settings_store.py::validate_font_family`).
 #:
 #: Two more, appended the same way (2026-11-28): the preview splitter's per-mode splits, in DESIGN px
 #: (`src/ui/pages/proc_page.py` writes them on a drag, `preview_split` validates them). Empty means "never dragged" -

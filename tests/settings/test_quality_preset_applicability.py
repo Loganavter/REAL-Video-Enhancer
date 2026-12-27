@@ -1,6 +1,6 @@
 """Quality Preset Fast/Best is shown only where the int8 body can actually run.
 
-Single source of truth: ``src.ui.quality_preset.quality_preset_applicability``. The row hides for a
+Single source of truth: ``src.system.quality_preset.quality_preset_applicability``. The row hides for a
 non-Compact model (SPAN/SPANPlus/etc), a non-PyTorch/TensorRT backend, tiling enabled, or a card
 without int8 support; the stored ``fast`` value is clamped to ``best`` so the settings file never
 disagrees with the visible row.
