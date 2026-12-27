@@ -30,7 +30,7 @@ __all__ = ["ALLOWED_PAGE_READS", "READS", "REPORTS", "PreviewHostPort"]
 #: grow a method nobody uses.
 REPORTS: tuple[str, ...] = (
     "_clip_duration", "_commit_result", "_compare_fill_note_arrival", "_compare_fps", "_compare_lead",
-    "_compare_playhead", "_compare_source_path", "_display_chain", "_ensure_live_tail",
+    "_compare_playhead", "_compare_source_path", "_ensure_live_tail",
     "_live_produced_fraction", "_live_timeline", "_log_queue_compare_no_result", "_log_source_crop_unknown",
     "_next_result_generation", "_on_original_requested", "_on_preview_pause_toggled", "_open_source_decoder",
     "_pane_display_box", "_press_session", "_preview_session", "_push_preview_state", "_queue_owns_pane",
@@ -109,7 +109,7 @@ ALLOWED_PAGE_READS: dict[str, frozenset[str]] = {
         "_preview_duration", "_preview_paused", "_preview_playback_path", "_preview_playhead",
         "_queue_item_is_the_job", "_queue_pane_decoder", "_queue_pane_output", "_queue_pane_path",
         "_display_seek_pending", "_queue_pane_position", "_seek_fast_frame", "_seek_pressed_at",
-        "_shadow_loan_asked", "_shadow_loan_closed", "_source_fill", "_write_display_wanted",
+        "_shadow_loan_asked", "_shadow_loan_closed", "_source_fill",
         "currentFrame", "fps",
         "isPreview", "max_value",
         "page_handles", "renderProcess", "videoFrameCount",
