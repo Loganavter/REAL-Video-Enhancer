@@ -7,6 +7,10 @@ the pair swscale takes (`tv`/`pc`), and HDR is the transfer/primaries pair, neve
 
 The ffmpeg `-i` stream-line parser was removed with the header-scraping path; these fixtures are
 ffprobe JSON documents instead of copied stream lines.
+
+The app cannot import the frozen backend package and the backend cannot import `src`, so the pure
+HDR rule has two twin copies: `src/core/color_signal.py` and `backend/rve_backend/utils/color_signal.py`.
+`tests/gate/test_source_facts_agreement.py` pins them to the same answers.
 """
 from __future__ import annotations
 
@@ -118,17 +122,58 @@ def test_hdr_is_the_signal_not_a_substring() -> None:
 
 
 def test_one_definition_of_the_rule() -> None:
-    """The app, the probe and the writer must not each state the pair test again."""
+    """Each tree states the HDR pair test once; the app and frozen backend copies are twins.
+
+    The probe and the writer re-export their own tree's definition instead of restating the pair
+    test. The two `color_signal.py` files must hold structurally identical `is_hdr_signal`
+    definitions, and neither imports the other; `tests/gate/test_source_facts_agreement.py` pins
+    the copies to the same answers.
+    """
+    import ast
     import inspect
 
-    from backend.rve_backend.utils import color_signal
-    from src.media.video_probe import is_hdr_signal as app_rule
     from backend.rve_backend.io.ffmpeg_write import is_hdr_signal as writer_rule
+    from backend.rve_backend.utils import color_signal as backend_signal
+    from src.core import color_signal as core_signal
+    from src.media.video_probe import is_hdr_signal as app_rule
 
-    source = inspect.getsourcefile(color_signal.is_hdr_signal)
-    assert inspect.getsourcefile(app_rule) == source
-    assert inspect.getsourcefile(writer_rule) == source
-    assert inspect.getsource(color_signal).count("def is_hdr_signal") == 1
+    backend_path = Path(inspect.getsourcefile(backend_signal.is_hdr_signal)).resolve()
+    app_path = Path(inspect.getsourcefile(core_signal.is_hdr_signal)).resolve()
+    assert backend_path.name == "color_signal.py"
+    assert backend_path.parts[-3:] == ("rve_backend", "utils", "color_signal.py")
+    assert app_path.name == "color_signal.py"
+    assert app_path.parts[-3:] == ("src", "core", "color_signal.py")
+    assert backend_path != app_path
+
+    # the probe and the writer import their own tree's copy; neither restates the pair test
+    assert Path(inspect.getsourcefile(app_rule)).resolve() == app_path
+    assert Path(inspect.getsourcefile(writer_rule)).resolve() == backend_path
+    assert Path(inspect.getsourcefile(backend_signal.is_hdr_signal)).resolve() == backend_path
+
+    backend_tree = ast.parse(backend_path.read_text(encoding="utf-8"))
+    app_tree = ast.parse(app_path.read_text(encoding="utf-8"))
+    backend_defs = [node for node in ast.walk(backend_tree)
+                    if isinstance(node, ast.FunctionDef) and node.name == "is_hdr_signal"]
+    app_defs = [node for node in ast.walk(app_tree)
+                if isinstance(node, ast.FunctionDef) and node.name == "is_hdr_signal"]
+    assert len(backend_defs) == 1
+    assert len(app_defs) == 1
+    assert ast.dump(backend_defs[0], include_attributes=False) == ast.dump(
+        app_defs[0], include_attributes=False
+    )
+
+    # neither copy imports the other tree
+    def _imports(tree):
+        modules = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                modules.extend(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                modules.append(node.module or "")
+        return modules
+
+    assert all("rve_backend" not in module for module in _imports(app_tree))
+    assert all(not module.startswith(("src", "core")) for module in _imports(backend_tree))
 
 
 # --- the range: declared, aliased or absent -------------------------------------------------------
