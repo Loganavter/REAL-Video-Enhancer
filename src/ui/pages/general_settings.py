@@ -25,7 +25,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # `DoubleSpinBox` for a `QDoubleSpinBox`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import RowsContent
-from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, CheckBox, ComboBox, CustomLineEdit, DoubleSpinBox,
+from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, ComboBox, CustomLineEdit, DoubleSpinBox,
     OverlayScrollArea, ProgressBar, SurfacePanel, SurfaceScrollArea, Text)
 from src.ui.layout.combo_policy import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.layout.combo_policy import cap_combo_to_row
@@ -34,6 +34,7 @@ from ..text.typography import apply, apply_control_fonts, BODY_PT, CAPTION_PT, G
 from ..widgets.queue_table import (QueueRowMetrics, queue_row_colors, render_queue)
 from ..queue.render_jobs import fps_number, task_rate
 from src.ui.pages.handles import GeneralSettingsHandles
+from src.ui.pages.row_controls import row_checkbox
 from ..layout.scale_follower import ScaleFollower
 from ..text import i18n
 from ..theme.toolkit_boot import MONO_ROLE
@@ -417,29 +418,6 @@ class _DeckWiringRelay(QObject):
             elif event.type() == QEvent.Type.Hide:
                 self._page._stop_preview_clock()
         return False
-
-
-def _row_checkbox(parent) -> CheckBox:
-    """A toolkit `CheckBox` shaped for an RVE settings row.
-
-    Two statements the row needs and the toolkit control does not carry as constructor arguments:
-
-    * **the row size.** `CheckBox` builds on `Button`'s standalone control size, so an empty box is a fixed 36x36
-      square (measured offscreen: `minimumSize() == maximumSize() == 36x36`, hint 24x30). RVE's row box is the
-      indicator plus its label - the row's own height decides - so the square is released here.
-    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/tabs/SettingsTab.py` writes the setting from
-      it). The toolkit declares `stateChanged`, but emits it from `setCheckState` only: a plain two-state click or
-      `setChecked` emits `toggled(bool)` alone (measured), so without this line a click would never be persisted.
-
-    Both belong in the toolkit's `CheckBox` (a `size=` for a row shape, `stateChanged` on every state change); until
-    it grows them they are stated once here instead of once per widget.
-    """
-    box = CheckBox(parent=parent)
-    box.setMinimumSize(0, 0)
-    box.setMaximumSize(16777215, 16777215)
-    box.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-    box.toggled.connect(lambda checked: box.stateChanged.emit(2 if checked else 0))
-    return box
 
 
 def _as_int(text: str) -> int:
@@ -983,7 +961,7 @@ class GeneralSettingsPage:
         self.horizontalSpacer_21 = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_56.addItem(self.horizontalSpacer_21)
         # A two-state box: the Designer's `setTristate(False)` below states exactly what the toolkit box is.
-        self.interpolateCheckBox = _row_checkbox(self.widget_37)
+        self.interpolateCheckBox = row_checkbox(self.widget_37)
         self.interpolateCheckBox.setObjectName(u"interpolateCheckBox")
         self.interpolateCheckBox.setTristate(False)
         self.horizontalLayout_56.addWidget(self.interpolateCheckBox)
@@ -1057,7 +1035,7 @@ class GeneralSettingsPage:
         self.horizontalLayout_31.addWidget(self.label_36)
         self.horizontalSpacer_16 = QSpacerItem(226, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_31.addItem(self.horizontalSpacer_16)
-        self.sloMoModeCheckBox = _row_checkbox(self.sloMoModeContainer)
+        self.sloMoModeCheckBox = row_checkbox(self.sloMoModeContainer)
         self.sloMoModeCheckBox.setObjectName(u"sloMoModeCheckBox")
         self.horizontalLayout_31.addWidget(self.sloMoModeCheckBox)
         self.verticalLayout_38.addWidget(self.sloMoModeContainer)
@@ -1072,7 +1050,7 @@ class GeneralSettingsPage:
         self.horizontalLayout_65.addWidget(self.label_86)
         self.horizontalSpacer_33 = QSpacerItem(324, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_65.addItem(self.horizontalSpacer_33)
-        self.decompressCheckBox = _row_checkbox(self.decompressModelContainer_2)
+        self.decompressCheckBox = row_checkbox(self.decompressModelContainer_2)
         self.decompressCheckBox.setObjectName(u"decompressCheckBox")
         self.horizontalLayout_65.addWidget(self.decompressCheckBox)
         self.decompressContainer = QWidget(self.scrollAreaWidgetContents_4)
@@ -1102,7 +1080,7 @@ class GeneralSettingsPage:
         self.horizontalLayout_62.addWidget(self.label_82)
         self.horizontalSpacer_32 = QSpacerItem(337, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_62.addItem(self.horizontalSpacer_32)
-        self.denoiseCheckBox = _row_checkbox(self.denoiseCheckBoxContainer)
+        self.denoiseCheckBox = row_checkbox(self.denoiseCheckBoxContainer)
         self.denoiseCheckBox.setObjectName(u"denoiseCheckBox")
         self.horizontalLayout_62.addWidget(self.denoiseCheckBox)
         self.denoiseContainer = QWidget(self.scrollAreaWidgetContents_4)
@@ -1138,7 +1116,7 @@ class GeneralSettingsPage:
         self.horizontalLayout_59.addWidget(self.label_78)
         self.horizontalSpacer_28 = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_59.addItem(self.horizontalSpacer_28)
-        self.deblurCheckBox = _row_checkbox(self.deblurCheckBoxContainer)
+        self.deblurCheckBox = row_checkbox(self.deblurCheckBoxContainer)
         self.deblurCheckBox.setObjectName(u"deblurCheckBox")
         self.horizontalLayout_59.addWidget(self.deblurCheckBox)
         self.deblurContainer = QWidget(self.scrollAreaWidgetContents_4)
@@ -1180,7 +1158,7 @@ class GeneralSettingsPage:
         self.horizontalLayout_57.addWidget(self.label_77)
         self.horizontalSpacer_27 = QSpacerItem(40, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_57.addItem(self.horizontalSpacer_27)
-        self.upscaleCheckBox = _row_checkbox(self.widget_39)
+        self.upscaleCheckBox = row_checkbox(self.widget_39)
         self.upscaleCheckBox.setObjectName(u"upscaleCheckBox")
         self.horizontalLayout_57.addWidget(self.upscaleCheckBox)
         self.horizontalLayout_58.addWidget(self.widget_39)

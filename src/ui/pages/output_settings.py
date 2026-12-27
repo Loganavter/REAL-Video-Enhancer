@@ -17,11 +17,12 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # `QLineEdit`, `Button` for a `QPushButton`, `CheckBox` for a `QCheckBox`, `ComboBox` for a `QComboBox` and
 # `DoubleSpinBox` for a `QDoubleSpinBox`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.managers import scaled_px
-from sli_ui_toolkit.widgets import (CheckBox, ComboBox, DoubleSpinBox, SurfacePanel,
+from sli_ui_toolkit.widgets import (ComboBox, DoubleSpinBox, SurfacePanel,
     SurfaceScrollArea, Text)
 from src.ui.layout.combo_policy import cap_combo_to_row
 from ..text.typography import apply, BODY_PT
 from src.ui.pages.handles import OutputSettingsHandles
+from src.ui.pages.row_controls import row_checkbox
 from ..layout.scale_follower import ScaleFollower
 from ..text import i18n
 from ..layout.layout_metrics import scale_layout
@@ -43,29 +44,6 @@ ROW_HEIGHT_PX = 30
 #: The rows' design gap (10) and the tight gap before the last row (6).
 ROW_GAP_PX = 10
 TIGHT_GAP_PX = 6
-
-
-def _row_checkbox(parent) -> CheckBox:
-    """A toolkit `CheckBox` shaped for an RVE settings row.
-
-    Two statements the row needs and the toolkit control does not carry as constructor arguments:
-
-    * **the row size.** `CheckBox` builds on `Button`'s standalone control size, so an empty box is a fixed 36x36
-      square (measured offscreen: `minimumSize() == maximumSize() == 36x36`, hint 24x30). RVE's row box is the
-      indicator plus its label - the row's own height decides - so the square is released here.
-    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/tabs/SettingsTab.py` writes the setting from
-      it). The toolkit declares `stateChanged`, but emits it from `setCheckState` only: a plain two-state click or
-      `setChecked` emits `toggled(bool)` alone (measured), so without this line a click would never be persisted.
-
-    Both belong in the toolkit's `CheckBox` (a `size=` for a row shape, `stateChanged` on every state change); until
-    it grows them they are stated once here instead of once per widget.
-    """
-    box = CheckBox(parent=parent)
-    box.setMinimumSize(0, 0)
-    box.setMaximumSize(16777215, 16777215)
-    box.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-    box.toggled.connect(lambda checked: box.stateChanged.emit(2 if checked else 0))
-    return box
 
 
 class OutputSettingsPage:
@@ -113,7 +91,7 @@ class OutputSettingsPage:
         self.horizontalLayout_17.addWidget(self.label_20)
         self.horizontalSpacer_3 = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_17.addItem(self.horizontalSpacer_3)
-        self.scene_change_detection_enabled = _row_checkbox(self.sceneChangeDetectionSettingContainer)
+        self.scene_change_detection_enabled = row_checkbox(self.sceneChangeDetectionSettingContainer)
         self.scene_change_detection_enabled.setObjectName(u"scene_change_detection_enabled")
         self.horizontalLayout_17.addWidget(self.scene_change_detection_enabled)
         self.verticalLayout_25.addWidget(self.sceneChangeDetectionSettingContainer)
@@ -174,7 +152,7 @@ class OutputSettingsPage:
         self.horizontalLayout_25.addWidget(self.label_48)
         self.horizontalSpacer_10 = QSpacerItem(468, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_25.addItem(self.horizontalSpacer_10)
-        self.auto_border_cropping = _row_checkbox(self.widget_9)
+        self.auto_border_cropping = row_checkbox(self.widget_9)
         self.auto_border_cropping.setObjectName(u"auto_border_cropping")
         self.horizontalLayout_25.addWidget(self.auto_border_cropping)
         self.verticalLayout_25.addWidget(self.widget_9)

@@ -21,10 +21,11 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # two-button `Stepper` is no longer built anywhere (measured 2026-12-04). Nothing here
 # needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.managers import scaled_px
-from sli_ui_toolkit.widgets import CheckBox, ComboBox, DoubleSpinBox, SurfacePanel, Text
+from sli_ui_toolkit.widgets import ComboBox, DoubleSpinBox, SurfacePanel, Text
 from src.ui.layout.combo_policy import cap_combo_to_row
 from ..text.typography import apply, BODY_PT
 from src.ui.pages.handles import RenderSettingsHandles
+from src.ui.pages.row_controls import row_checkbox
 from ..layout.scale_follower import ScaleFollower
 from ..text import i18n
 
@@ -34,29 +35,6 @@ SPIN_ALIGNMENT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 
 #: The render rows' design gap in DESIGN px (the Designer's 10 between every label and its control).
 ROW_GAP_PX = 10
-
-
-def _row_checkbox(parent) -> CheckBox:
-    """A toolkit `CheckBox` shaped for an RVE settings row.
-
-    Two statements the row needs and the toolkit control does not carry as constructor arguments:
-
-    * **the row size.** `CheckBox` builds on `Button`'s standalone control size, so an empty box is a fixed 36x36
-      square (measured offscreen: `minimumSize() == maximumSize() == 36x36`, hint 24x30). RVE's row box is the
-      indicator plus its label - the row's own height decides - so the square is released here.
-    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/tabs/SettingsTab.py` writes the setting from
-      it). The toolkit declares `stateChanged`, but emits it from `setCheckState` only: a plain two-state click or
-      `setChecked` emits `toggled(bool)` alone (measured), so without this line a click would never be persisted.
-
-    Both belong in the toolkit's `CheckBox` (a `size=` for a row shape, `stateChanged` on every state change); until
-    it grows them they are stated once here instead of once per widget.
-    """
-    box = CheckBox(parent=parent)
-    box.setMinimumSize(0, 0)
-    box.setMaximumSize(16777215, 16777215)
-    box.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-    box.toggled.connect(lambda checked: box.stateChanged.emit(2 if checked else 0))
-    return box
 
 
 def _gpu_tooltip(backend: str, count: int) -> str:
@@ -158,7 +136,7 @@ class RenderSettingsPage:
         self.horizontalLayout_67.addWidget(self.label_88)
         self.horizontalSpacer_34 = QSpacerItem(488, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_67.addItem(self.horizontalSpacer_34)
-        self.auto_hdr_mode = _row_checkbox(self.renderSettingsContainer)
+        self.auto_hdr_mode = row_checkbox(self.renderSettingsContainer)
         self.auto_hdr_mode.setObjectName(u"auto_hdr_mode")
         sizePolicy12 = QSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         sizePolicy12.setHorizontalStretch(0)
@@ -175,7 +153,7 @@ class RenderSettingsPage:
         self.tensorRTOptLevelSettingsContainer_3.addWidget(self.label_84)
         self.horizontalSpacer_31 = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.tensorRTOptLevelSettingsContainer_3.addItem(self.horizontalSpacer_31)
-        self.dynamic_tensorrt_engine = _row_checkbox(self.renderSettingsContainer)
+        self.dynamic_tensorrt_engine = row_checkbox(self.renderSettingsContainer)
         self.dynamic_tensorrt_engine.setObjectName(u"dynamic_tensorrt_engine")
         sizePolicy12.setHeightForWidth(self.dynamic_tensorrt_engine.sizePolicy().hasHeightForWidth())
         self.dynamic_tensorrt_engine.setSizePolicy(sizePolicy12)
@@ -204,7 +182,7 @@ class RenderSettingsPage:
         self.precisionSettingsContainer_2.addWidget(self.label_22)
         self.horizontalSpacer_15 = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.precisionSettingsContainer_2.addItem(self.horizontalSpacer_15)
-        self.uhd_mode = _row_checkbox(self.renderSettingsContainer)
+        self.uhd_mode = row_checkbox(self.renderSettingsContainer)
         self.uhd_mode.setObjectName(u"uhd_mode")
         self.precisionSettingsContainer_2.addWidget(self.uhd_mode)
         self.verticalLayout_12.addLayout(self.precisionSettingsContainer_2)
