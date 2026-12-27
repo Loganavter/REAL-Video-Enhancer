@@ -54,7 +54,7 @@ import os
 from PySide6.QtCore import QObject, QThread, Qt, Signal
 
 from .frame_names import read_names
-from .frames import FORMATS, frame_pts, pack_frame, stream_color_tags
+from .frames import FORMATS, MEDIA_ORIGIN, frame_pts, frame_stream, pack_frame, stream_color_tags
 from . import telemetry
 
 _MICROS = 1_000_000
@@ -309,14 +309,8 @@ class TailReader(QObject):
         value = self._media_origin
         return 0.0 if value is None else float(value)
 
-    @property
-    def media_origin(self) -> float | None:
-        """The file's own first timestamp, seconds; None until the container is open.
-
-        It is SUBTRACTED from every published media time and index (the pane's clock is content time) and added back
-        to every container seek; it stays readable for the log line and for tests that pin the shift.
-        """
-        return self._media_origin
+    #: The file's own first timestamp, seconds; shared with `VideoDecoder` via `frames.MEDIA_ORIGIN`.
+    media_origin = MEDIA_ORIGIN
 
     @property
     def published_frames(self) -> int:
@@ -622,22 +616,8 @@ class TailReader(QObject):
     def _reset_stream(self) -> None:
         self._stream.codec_context.flush_buffers()
         self._demux = self._container.demux(self._stream)
-        self._frame_iter = self._frame_stream()
+        self._frame_iter = frame_stream(self._demux)
         self._exhausted = False
-
-    def _frame_stream(self):
-        """Decoded frames from the current demux position, one packet at a time.
-
-        One generator across polls: dropping it between polls would throw away the frames of a packet
-        that is already in the decoder.
-        """
-        while True:
-            try:
-                packet = next(self._demux)
-            except StopIteration:
-                return
-            for frame in packet.decode():
-                yield frame
 
     def _drop_container(self) -> None:
         self._demux = None

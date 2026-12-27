@@ -434,7 +434,7 @@ def test_a_custom_model_scale_is_probed_once_and_cached(models_tree, monkeypatch
     assert len(probes) == 2, "a changed model was answered from a stale cache entry"
 
 
-def test_a_model_nothing_can_read_claims_no_scale(models_tree, monkeypatch):
+def test_a_probed_model_with_no_scale_claims_no_scale(models_tree, monkeypatch):
     """A probe that cannot name a scale leaves the entry at `0` (unknown), never at the historical 4."""
     import os
 

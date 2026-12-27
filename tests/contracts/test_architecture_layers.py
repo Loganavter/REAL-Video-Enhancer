@@ -2,9 +2,10 @@
 
 The layers this gate freezes are deliberately modest and all measured from the current tree:
 the Qt-free core packages, the jobs edge into UI, the UI page/widget direction, the preview
-widgets' foundation-only UI imports, and the frontend -> backend package boundary. Every rule
-is an AST scan over ``src/**/*.py`` (top-level and function-body imports alike); no module is
-imported and no widget is built.
+widgets' foundation-only UI imports, the preview package's ban on importing the jobs package
+(one-way: jobs may read preview, preview reads the shared pure leaves), and the frontend ->
+backend package boundary. Every rule is an AST scan over ``src/**/*.py`` (top-level and
+function-body imports alike); no module is imported and no widget is built.
 
 A violation may only remain in ``architecture_allowlist.json`` with a reason. The allowlist is
 shrink-only in both directions: a new unlisted edge fails, and an entry whose edge disappeared
@@ -32,6 +33,7 @@ RULE_NAMES = (
     "qt_free_core",
     "core_ui",
     "jobs_ui",
+    "preview_jobs",
     "pages_tabs",
     "widgets_forbidden",
     "preview_ui",
@@ -230,6 +232,7 @@ _PREDICATES = {
     "qt_free_core": lambda e: _under_any(e.source, QT_FREE_ROOTS) and _is_qt(e.target),
     "core_ui": lambda e: _under_any(e.source, QT_FREE_ROOTS) and _is_ui(e.target),
     "jobs_ui": lambda e: _in_dir(e.source, "src/jobs") and _is_ui(e.target),
+    "preview_jobs": lambda e: _in_dir(e.source, "src/preview") and _matches(e.target, ("src.jobs",)),
     "pages_tabs": lambda e: _in_dir(e.source, "src/ui/pages") and _matches(e.target, ("src.ui.tabs",)),
     "widgets_forbidden": lambda e: _in_dir(e.source, "src/ui/widgets") and _matches(e.target, WIDGET_FORBIDDEN),
     "preview_ui": lambda e: (
@@ -310,6 +313,11 @@ def test_allowlist_entries_carry_reasons() -> None:
             "jobs_ui",
             {"src/jobs/bad.py": "from ..ui.text.i18n import trans\n"},
             ("src/jobs/bad.py", "src.ui.text.i18n"),
+        ),
+        (
+            "preview_jobs",
+            {"src/preview/bad.py": "def f():\n    from ..jobs.render_job import pane_keeps_its_frame\n"},
+            ("src/preview/bad.py", "src.jobs.render_job"),
         ),
         (
             "pages_tabs",

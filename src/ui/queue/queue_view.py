@@ -24,8 +24,9 @@ from __future__ import annotations
 
 import threading
 
-from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtCore import QObject, Signal
 
+from .gui_thread import on_gui_thread
 from .list_view import ListView
 
 
@@ -83,11 +84,8 @@ class QueueView(QObject):
 
     # -- the queued path -----------------------------------------------------------------------------
 
-    def _on_gui_thread(self) -> bool:
-        try:
-            return QThread.currentThread() is self.thread()
-        except Exception:            # pragma: no cover - a destroyed C++ object cannot own a write
-            return False
+    #: The method name stays the class's protocol; the check lives in `gui_thread.on_gui_thread`.
+    _on_gui_thread = on_gui_thread
 
     def _apply_pending(self) -> None:
         with self._pending_lock:

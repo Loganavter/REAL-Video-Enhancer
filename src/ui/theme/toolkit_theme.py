@@ -36,26 +36,10 @@ deepened blue accent (`#134b8f`) passes AA on the selected tab chip. Stage accen
 
 from __future__ import annotations
 
-import re
-
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtGui import QColor
 
 from . import theme_data
-
-#: Colours RVE's stylesheet still owns because the widget that paints them is still stock: the page/nav surfaces,
-#: the scroll areas, the tab widget, the list and the text edits. They become tokens when those widgets migrate (W6),
-#: and naming them here is the honest alternative to dropping the audit - a rule that vanishes from the table without a
-#: reason is exactly how a colour gets lost.
-QSS_OWNED: dict[str, str] = {
-    "#16191d": "page/nav surfaces (#leftMenuSubContainer, #bottomMenuSubContainer, QStackedWidget) - stock until W6",
-    "#cccccc": "tooltip/disabled text in rich-text labels - stock until W4 finishes",
-}
-
-
-#: `QPalette` roles the token table cannot map. `Link` moved into the data as the `link` token (the toolkit palette
-#: carries `link`), so this compatibility table is empty; kept so the fallback palette builder mirrors the old shape.
-FALLBACK_ROLES: dict[str, str] = {}
 
 #: The dimmed `QPalette` group per look, from `themes.json`. `ThemeManager._apply_theme_to_app_unlocked` writes every
 #: ENABLED role with `q_palette.setColor(role, colour)`, and that overload sets ALL colour groups - the Disabled one
@@ -82,8 +66,6 @@ def qt_palette():
     tokens = theme_data.TOKEN_MAPS[theme_data.DEFAULT_THEME]
     for role_name, token in theme_data.QT_PALETTE_ROLE_TOKENS:
         palette.setColor(getattr(QPalette.ColorRole, role_name), QColor(tokens[token]))
-    for name, hex_value in FALLBACK_ROLES.items():
-        palette.setColor(getattr(QPalette.ColorRole, name), QColor(hex_value))
     for name, hex_value in FALLBACK_DISABLED_ROLES.items():
         palette.setColor(QPalette.ColorGroup.Disabled, getattr(QPalette.ColorRole, name), QColor(hex_value))
     return palette
@@ -144,12 +126,6 @@ def enabled() -> bool:
     switch is gone; the env var is ignored.
     """
     return True
-
-
-def _hexargb(value: str) -> str:
-    """`#rrggbb`, `#aarrggbb` and Qt's `.name()` spellings compared in one space (alpha included)."""
-    color = QColor(value)
-    return color.name(QColor.NameFormat.HexArgb).lower()
 
 
 def token_color(name: str) -> QColor | None:

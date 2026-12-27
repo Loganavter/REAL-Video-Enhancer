@@ -6,20 +6,18 @@ from PySide6.QtCore import QThread, Signal, QMutex, QMutexLocker
 from ...Util import networkCheck
 
 # W5: the seven popups are toolkit-backed. Their bodies live in `src/ui/dialogs/toolkit_dialogs.py`; this is the
-# import surface the app already uses, plus the two thread classes the dialogs own and the ANSI helper that used to
-# live here. Keeping the names here means no call site (and no harness test) changes.
+# import surface the app already uses, plus the two thread classes the dialogs own. Keeping the names here means no
+# call site (and no harness test) changes.
 from .toolkit_dialogs import (
     DisplayCommandOutputPopup,
     DownloadAndReportToQTThread,
     DownloadProgressPopup,
-    IndependentQTPopup,
     NotificationOverlay,
     RegularQTPopup,
     SettingUpBackendPopup,
     SetupDownloadPopup,
     SubprocessThread,
     TextOutputPopup,
-    ansi_to_html,
 )
 from ..text import i18n
 
@@ -27,7 +25,6 @@ __all__ = [
     "DisplayCommandOutputPopup",
     "DownloadAndReportToQTThread",
     "DownloadProgressPopup",
-    "IndependentQTPopup",
     "NetworkCheckPopup",
     "NotificationOverlay",
     "RegularQTPopup",
@@ -36,7 +33,6 @@ __all__ = [
     "SubprocessThread",
     "TextOutputPopup",
     "UpdateGUIThread",
-    "ansi_to_html",
     "needs_network_else_exit",
 ]
 
