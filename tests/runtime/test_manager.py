@@ -497,7 +497,9 @@ def test_install_stack_auto_installs_channel_and_adds_source_flags(tmp_path):
         assert stack_argv.index(flag) > only_binary_index
     assert "--no-build-isolation" in stack_argv
     assert stack_argv.index("--no-build-isolation") > only_binary_index
-    assert stack_argv[stack_argv.index("-r") + 1].endswith(f"trt-demo/{TARGET}.txt")
+    assert Path(stack_argv[stack_argv.index("-r") + 1]) == (
+        tmp_path / "runtime" / "locks" / "trt-demo" / f"{TARGET}.txt"
+    )
     assert not any(part == "uninstall" for part in stack_argv)
 
     stages = [event.stage for event in events]

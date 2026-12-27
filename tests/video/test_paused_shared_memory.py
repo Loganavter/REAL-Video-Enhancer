@@ -91,6 +91,24 @@ def test_the_old_shape_is_what_printed_the_warning():
     assert "leaked shared_memory" in result.stderr
 
 
+def test_allocation_size_rounds_on_windows_and_keeps_posix(monkeypatch):
+    """Windows SharedMemory creators/attachers agree on a granularity-sized block; POSIX stays exact."""
+    from backend.rve_backend.utils import shm as backend_shm
+    from src.ipc import shared_flag
+
+    monkeypatch.setattr(shared_flag.sys, "platform", "linux")
+    assert shared_flag._allocation_size(75) == 75
+    assert backend_shm._allocation_size(75) == 75
+
+    monkeypatch.setattr(shared_flag.sys, "platform", "win32")
+    monkeypatch.setattr(shared_flag.mmap, "ALLOCATIONGRANULARITY", 65536)
+    assert shared_flag._allocation_size(75) == 65536
+    assert shared_flag._allocation_size(65536) == 65536
+    assert shared_flag._allocation_size(65537) == 131072
+    assert backend_shm._allocation_size(75) == 65536
+    assert backend_shm._allocation_size(65537) == 131072
+
+
 def test_releasing_a_block_whose_segment_is_already_gone_does_not_talk_to_the_tracker(monkeypatch):
     """(2026-11-26) the terminal printed `KeyError: '//status_state<pid>'` from the resource tracker at exit.
 
