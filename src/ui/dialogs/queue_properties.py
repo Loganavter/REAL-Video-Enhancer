@@ -11,7 +11,8 @@ Its plugin machinery is deliberately not ported: RVE has no plugin system and on
 
 What is measured, and by which probe
 ------------------------------------
-One read-only probe at open time: the shared backend ``VideoProbe`` (``backend/rve_backend/utils/ffprobe.py``) runs one
+One read-only probe at open time: the shared ``VideoProbe`` (``src/core/ffprobe.py``; the backend keeps a twin pinned by
+agreement tests) runs one
 ``ffprobe -show_format -show_streams`` JSON read and answers the container, the video stream (codec, frame size, pixel
 format, chroma layout, bit depth, frame rate, frame count, duration, colour metadata) and the audio and subtitle
 streams. When the container declares no ``nb_frames`` the probe's one-read precedence asks the whole-file packet count
@@ -87,7 +88,7 @@ from ..widgets.fps_chart import (
     _paint_crosshair,
     _percentile,
 )
-from backend.rve_backend.utils.ffprobe import (
+from ...core.ffprobe import (
     MEASURED_DURATION_X_FPS,
     MEASURED_PACKETS,
     VideoProbe,
