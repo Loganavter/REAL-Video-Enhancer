@@ -3,10 +3,8 @@ import os
 import threading
 from dataclasses import dataclass
 
-from ..Util import createDirectory, log, errorAndLog
+from ..Util import createDirectory, log
 from ..constants import CUSTOM_MODELS_PATH
-from ..ui.dialogs.QTcustom import RegularQTPopup
-from ..ui.text import i18n
 
 """
 Key value pairs of the model name in the GUI
@@ -1027,156 +1025,28 @@ _MODEL_KINDS = {
 }
 
 
-#: Cache of raw-label lookup per display language and of translated model-table views.
-_RAW_LABEL_INDEX: dict[str, dict[str, str]] = {}
-_DISPLAY_MODEL_VIEWS: dict[tuple[int, str], tuple[dict, dict]] = {}
 #: One shared empty table for model kinds a backend does not offer (e.g. directml's missing slots), so repeated
 #: lookups return a stable mapping and never allocate fresh dicts that would turn into cache keys.
 _EMPTY_MODEL_TABLE: dict = {}
 
-
-#: Raw English model-catalogue label -> semantic dotted key in `ui.models.*`, so display labels come from the
-#: JSON language packs while the raw English label stays the stored settings/catalogue identifier.
-_MODEL_LABEL_KEYS: dict[str, str] = {
-    'AniSD (Old Animation) (High Quality Source) (2X) (Fast)': "ui.models.label_anisd_old_animation_high_quality_source_2x_fast",
-    'AniSD (Old Animation) (Low Quality Source) (2X) (Fast)': "ui.models.label_anisd_old_animation_low_quality_source_2x_fast",
-    'AniSD (Old Animation) (Medium Quality Source) (2X) (Fast)': "ui.models.label_anisd_old_animation_medium_quality_source_2x_fast",
-    'AnimeSR (Animation) (Low-High Quality Source) (4X) (Slow)': "ui.models.label_animesr_animation_low_high_quality_source_4x_slow",
-    'DNcnn (Fast)': "ui.models.label_dncnn_fast",
-    'DRUNET (Slow)': "ui.models.label_drunet_slow",
-    'DeH264 PLKSR (Very Slow) (Low Quality Source)': "ui.models.label_deh264_plksr_very_slow_low_quality_source",
-    'DeH264 RTMoSR (Fast) (High/Medium Quality Source)': "ui.models.label_deh264_rtmosr_fast_high_medium_quality_source",
-    'DeH264 SPAN (Fast) (Medium/Low Quality Source)': "ui.models.label_deh264_span_fast_medium_low_quality_source",
-    'DeH264 SuperUltraCompact (UltraFast) (High/Medium Quality Source)': "ui.models.label_deh264_superultracompact_ultrafast_high_medium_quality_source",
-    'ESRGAN AnimeVideo V3 (Animation) (2X) (Fast)': "ui.models.label_esrgan_animevideo_v3_animation_2x_fast",
-    'ESRGAN AnimeVideo V3 (Animation) (3X) (Fast)': "ui.models.label_esrgan_animevideo_v3_animation_3x_fast",
-    'ESRGAN AnimeVideo V3 (Animation) (4X) (Fast)': "ui.models.label_esrgan_animevideo_v3_animation_4x_fast",
-    'ESRGAN Plus (Animation Model) (4X) (Slow)': "ui.models.label_esrgan_plus_animation_model_4x_slow",
-    'ESRGAN Plus (General Model) (4X) (Slow)': "ui.models.label_esrgan_plus_general_model_4x_slow",
-    'GIMM (Slow Model, Realistic/General)': "ui.models.label_gimm_slow_model_realistic_general",
-    'GMFSS (Slow Model, Animation)': "ui.models.label_gmfss_slow_model_animation",
-    'GMFSS (Slow Model, Animation/Realistic)': "ui.models.label_gmfss_slow_model_animation_realistic",
-    'GMFSS Pro (Slow Model, Animation) (Helps with text warping)': "ui.models.label_gmfss_pro_slow_model_animation_helps_with_text_warping",
-    'GMFSS Pro (Slow Model, Animation/Realistic) (Helps with text warping)': "ui.models.label_gmfss_pro_slow_model_animation_realistic_helps_with_text_warping",
-    'IFRNet (Fast Model, Realistic only)': "ui.models.label_ifrnet_fast_model_realistic_only",
-    'JaNai V2 (Animation) (2X) (Fast)': "ui.models.label_janai_v2_animation_2x_fast",
-    'JaNai V3 (Animation) (2X) (Fast)': "ui.models.label_janai_v3_animation_2x_fast",
-    'NAFNet GoPro (Deblur) (Fast)': "ui.models.label_nafnet_gopro_deblur_fast",
-    'NAFNet GoPro (Deblur) (Slow)': "ui.models.label_nafnet_gopro_deblur_slow",
-    'Nomos8k (Realistic) (High Quality Source) (4X) (Fast)': "ui.models.label_nomos8k_realistic_high_quality_source_4x_fast",
-    'Nomos8k (Realistic) (Low Quality Source) (4X) (Fast)': "ui.models.label_nomos8k_realistic_low_quality_source_4x_fast",
-    'Nomos8k (Realistic) (Medium Quality Source) (4X) (Fast)': "ui.models.label_nomos8k_realistic_medium_quality_source_4x_fast",
-    'OpenProteus (Realistic) (HD Input) (2X) (Fast)': "ui.models.label_openproteus_realistic_hd_input_2x_fast",
-    'RIFE 4.15': "ui.models.label_rife_4_15",
-    'RIFE 4.18 (Realistic)': "ui.models.label_rife_4_18_realistic",
-    'RIFE 4.22 (Recommended Model)': "ui.models.label_rife_4_22_recommended_model",
-    'RIFE 4.22 (Slow, Animation)': "ui.models.label_rife_4_22_slow_animation",
-    'RIFE 4.22-lite (Latest LITE model)': "ui.models.label_rife_4_22_lite_latest_lite_model",
-    'RIFE 4.25': "ui.models.label_rife_4_25",
-    'RIFE 4.26 (Latest General Model, Recommended)': "ui.models.label_rife_4_26_latest_general_model_recommended",
-    'RIFE 4.26 Heavy (Slowest RIFE Model, Animation)': "ui.models.label_rife_4_26_heavy_slowest_rife_model_animation",
-    'RIFE 4.6 (Fastest Model)': "ui.models.label_rife_4_6_fastest_model",
-    'RIFE 4.7 (Smoothest Model)': "ui.models.label_rife_4_7_smoothest_model",
-    'RealCUGAN Pro (Animation) (2X) (Slow)': "ui.models.label_realcugan_pro_animation_2x_slow",
-    'RealCUGAN Pro (Animation) (3X) (Slow)': "ui.models.label_realcugan_pro_animation_3x_slow",
-    'RealisticVideo (4X) (Fast)': "ui.models.label_realisticvideo_4x_fast",
-    'SCUNet Color (Slow)': "ui.models.label_scunet_color_slow",
-    'SPAN (Animation) (2X)': "ui.models.label_span_animation_2x",
-    'SPAN Spanimation V2 (Animation) (2X) (Fast)': "ui.models.label_span_spanimation_v2_animation_2x_fast",
-    'SPANPlus Dynamic BHI (Realistic) (2X) (Fast)': "ui.models.label_spanplus_dynamic_bhi_realistic_2x_fast",
-    'SPANPlus Spanimation V3 (Animation) (2X) (Fast)': "ui.models.label_spanplus_spanimation_v3_animation_2x_fast",
-    'Spanimation (Animation) (2X) (Fast)': "ui.models.label_spanimation_animation_2x_fast",
-    'Spanimation V2 (Animation) (2X) (Fast)': "ui.models.label_spanimation_v2_animation_2x_fast",
-    'Sudo Shuffle SPAN (Animation) (2X) (Fast)': "ui.models.label_sudo_shuffle_span_animation_2x_fast",
-    'sudo_maxxvit': "ui.models.label_sudo_maxxvit",
-}
+#: Bumped whenever `_publishCustomModels` restates the live raw tables, so the UI catalogue adapter can invalidate
+#: its translated caches without this module importing the UI.
+CATALOGUE_VERSION: int = 0
 
 
-def display_model_label(label: str) -> str:
-    """Translate one model-catalogue display label through `ui.models.*` (custom names pass through)."""
-    key = _MODEL_LABEL_KEYS.get(label)
-    if key is not None:
-        return i18n.tr(key)
-    return i18n.translate(label)
-
-
-def _all_model_labels() -> tuple[str, ...]:
-    """Every raw catalogue label the app holds, including live custom entries."""
-    labels: list[str] = []
-    seen: set[str] = set()
-    for name, table in list(globals().items()):
-        if not name.endswith("Models") or not isinstance(table, dict):
-            continue
-        for label in table:
-            if isinstance(label, str) and label not in seen:
-                seen.add(label)
-                labels.append(label)
-    return tuple(labels)
-
-
-def _raw_label_index() -> dict[str, str]:
-    """`display label -> raw English label` for the language in force; exact raw labels win."""
-    language = i18n.current_language()
-    index = _RAW_LABEL_INDEX.get(language)
-    if index is None:
-        raw_labels = _all_model_labels()
-        index = {}
-        for raw in raw_labels:
-            index.setdefault(display_model_label(raw), raw)
-        for raw in raw_labels:
-            index[raw] = raw
-        _RAW_LABEL_INDEX[language] = index
-    return index
-
-
-def raw_model_label(label: str) -> str:
-    """Reverse a displayed (possibly translated) model label to its raw English catalogue label.
-
-    The reverse map covers every model table; an exact raw label always maps to itself (so a raw key that
-    happens to equal another entry's translation still names itself), and an unknown/dynamic name (a custom
-    model file) passes through unchanged.
-    """
-    if not isinstance(label, str):
-        return label
-    index = _raw_label_index()
-    if label in index:
-        return index[label]
-    if label in _all_model_labels():
-        return label
-    return label
-
-
-def _fill_display_view(view: dict, table: dict) -> None:
-    view.clear()
-    for label, value in table.items():
-        view[display_model_label(label)] = value
-
-
-def _model_table_for_display(table: dict) -> dict:
-    """The live mapping for one backend table: raw under English, a stable translated view under RU."""
-    language = i18n.current_language()
-    if language == "en":
-        return table
-    if not table:
-        return _EMPTY_MODEL_TABLE
-    key = (id(table), language)
-    entry = _DISPLAY_MODEL_VIEWS.get(key)
-    if entry is None:
-        view: dict = {}
-        _DISPLAY_MODEL_VIEWS[key] = (table, view)
-    else:
-        _table, view = entry
-    _fill_display_view(view, table)
-    return view
+def catalogue_version() -> int:
+    """Monotonic version of the live raw catalogue tables."""
+    return CATALOGUE_VERSION
 
 
 def model_facts(kind: str, name: str, backend: str | None = None) -> ModelFacts | None:
     """THE answer to "what is this model": one entry, one scale, for every consumer.
 
-    `kind` is one of `_MODEL_KINDS` (`"upscale"`, `"interpolate"`, ...), `name` the catalogue key - the text the combo
-    shows. The scale comes from the catalogue when it states one; a CUSTOM entry the catalogue cannot state is measured
-    once by the loader that will run it (spandrel, through the app's bundled interpreter - the GUI has no torch) and the
-    answer is cached by the file's own bytes. `None` when the name is not in the table at all.
+    `kind` is one of `_MODEL_KINDS` (`"upscale"`, `"interpolate"`, ...), `name` the raw English catalogue key (the UI
+    wrapper in `src.ui.model_catalogue` resolves displayed labels first). The scale comes from the catalogue when it
+    states one; a CUSTOM entry the catalogue cannot state is measured once by the loader that will run it (spandrel,
+    through the app's bundled interpreter - the GUI has no torch) and the answer is cached by the file's own bytes.
+    `None` when the name is not in the table at all.
 
     Why this exists as one function: the tuple used to be read by index in every consumer (`REAL-Video-Enhancer.py`
     builds the render options from it, the queue's properties dialog shows it, the preview asked it how big the picture
@@ -1185,15 +1055,15 @@ def model_facts(kind: str, name: str, backend: str | None = None) -> ModelFacts 
     if not backend:
         # The catalogue is per backend; a caller without one has no table to read.
         return None
-    tables = getModels(backend)
+    tables = get_model_tables(backend)
+    if tables is None:
+        return None
     try:
         table = tables[_MODEL_KINDS[kind]]
     except (KeyError, IndexError):
         return None
-    raw_name = raw_model_label(name)
-    entry = table.get(name)
-    if entry is None:
-        entry = table.get(display_model_label(raw_name))
+    raw_name = name
+    entry = table.get(raw_name)
     if entry is None:
         return None
     file, download, scale, arch = (list(entry) + [None, None, 0, ""])[:4]
@@ -1240,7 +1110,9 @@ def _composeTotalModels() -> dict:
 
 
 def _publishCustomModels(pytorch_entries: dict, ncnn_entries: dict) -> None:
-    """Put one scan into the live tables IN PLACE (`getModels` hands these objects out, never copies)."""
+    """Put one scan into the live tables IN PLACE (`get_model_tables` hands these objects out, never copies)."""
+    global CATALOGUE_VERSION
+
     customPytorchUpscaleModels.clear()
     customPytorchUpscaleModels.update(pytorch_entries)
     customNCNNUpscaleModels.clear()
@@ -1257,11 +1129,7 @@ def _publishCustomModels(pytorch_entries: dict, ncnn_entries: dict) -> None:
         table.update(entries)
     totalModels.clear()
     totalModels.update(_composeTotalModels())
-    _RAW_LABEL_INDEX.clear()
-    current = i18n.current_language()
-    for (_table_id, language), (table, view) in list(_DISPLAY_MODEL_VIEWS.items()):
-        if language == current:
-            _fill_display_view(view, table)
+    CATALOGUE_VERSION += 1
 
 
 def rescanCustomModels(root: str | None = None) -> bool:
@@ -1284,9 +1152,10 @@ totalModels: dict = {}
 _publishCustomModels(*scanCustomModels())
 
 
-def getModels(backend:str):
+def get_model_tables(backend: str) -> tuple[dict, ...] | None:
     """
-    returns models based on backend, used for populating the model comboboxes [interpolate, upscale]
+    returns the raw catalogue tables based on backend, in `getModels` order [interpolate, upscale, ...];
+    None for an unknown backend (the UI adapter owns the popup).
     """
     match backend.split(" ")[0]:
         case "ncnn":
@@ -1318,31 +1187,12 @@ def getModels(backend:str):
             decompressModels = _EMPTY_MODEL_TABLE
             sceneChangeModels = _EMPTY_MODEL_TABLE
         case _:
-            RegularQTPopup(
-                i18n.tr("ui.downloads.popup_backend_import_failed")
-            )
-            errorAndLog("Failed to import any backends!")
-            return {}
-    return tuple(
-        _model_table_for_display(table)
-        for table in (
-            interpolateModels,
-            upscaleModels,
-            deblurModels,
-            denoiseModels,
-            decompressModels,
-            sceneChangeModels,
-        )
+            return None
+    return (
+        interpolateModels,
+        upscaleModels,
+        deblurModels,
+        denoiseModels,
+        decompressModels,
+        sceneChangeModels,
     )
-
-def getModelDisplayName(model: str):
-    try:
-        raw = raw_model_label(model)
-        cutPosition = raw.index(" (") if " (" in raw else len(raw)
-        onlyName = raw[:cutPosition]
-        return onlyName.lower().replace(' ', '-')
-    except:
-        try:
-            return (model[0] + model[1]) if len(model) >= 2 else ""
-        except Exception:
-            return ""

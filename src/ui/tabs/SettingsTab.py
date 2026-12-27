@@ -223,7 +223,9 @@ def _quality_preset_live_context(parent) -> tuple[str, bool] | None:
     advanced = getattr(handles, "advanced", None)
     tiling = getattr(advanced, "tilingCheckBox", None)
     backend = str(backend_combo.currentText() or "")
-    model_name = str(model_combo.currentText() or "")
+    from ..model_catalogue import raw_model_label
+
+    model_name = raw_model_label(str(model_combo.currentText() or ""))
     architecture = upscale_model_architecture(model_name, backend)
     tiling_enabled = bool(tiling.isChecked()) if tiling is not None else False
     return architecture, tiling_enabled

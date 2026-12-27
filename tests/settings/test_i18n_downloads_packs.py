@@ -128,6 +128,7 @@ def test_live_download_page_switch_and_model_labels_use_packs(language, qapp, mo
     from sli_ui_toolkit.managers import UiScale
     from src.models import ModelHandler
     from src.runtime.manifest import load_manifest
+    from src.ui import model_catalogue as ModelView
     from src.runtime.select import HostProbe
     from src.ui.pages.download_page import DownloadPagePage, summarize_runtime
     from src.ui.tabs import DownloadTab as download_tab_module
@@ -184,8 +185,8 @@ def test_live_download_page_switch_and_model_labels_use_packs(language, qapp, mo
         assert "Detected GPU: NVIDIA (cc 8.6)" in page.runtimeSummaryLabel.text()
         assert "TensorRT standard: available" in page.downloadTensorRTBtn.toolTip()
         assert "TensorRT stacks" in page.label_8.toolTip()
-        assert ModelHandler.display_model_label(raw_label) == raw_label
-        assert ModelHandler.getModels("pytorch (cuda)")[1] is ModelHandler.pytorchUpscaleModels
+        assert ModelView.display_model_label(raw_label) == raw_label
+        assert ModelView.getModels("pytorch (cuda)")[1] is ModelHandler.pytorchUpscaleModels
 
         language.emit_language_changed("ru")
         assert page.label_25.text() == "Установить зависимости"
@@ -207,18 +208,18 @@ def test_live_download_page_switch_and_model_labels_use_packs(language, qapp, mo
             id(page.runtimeSummaryLabel),
         ) == widget_ids
         assert getattr(page, "_download_tab", None) is tab
-        assert ModelHandler.display_model_label(raw_label) == ru_label
-        assert ModelHandler.raw_model_label(ru_label) == raw_label
-        assert ModelHandler.raw_model_label(raw_label) == raw_label
-        assert ru_label in ModelHandler.getModels("pytorch (cuda)")[1]
-        assert ModelHandler.getModels("pytorch (cuda)")[1][ru_label] == ModelHandler.pytorchUpscaleModels[raw_label]
+        assert ModelView.display_model_label(raw_label) == ru_label
+        assert ModelView.raw_model_label(ru_label) == raw_label
+        assert ModelView.raw_model_label(raw_label) == raw_label
+        assert ru_label in ModelView.getModels("pytorch (cuda)")[1]
+        assert ModelView.getModels("pytorch (cuda)")[1][ru_label] == ModelHandler.pytorchUpscaleModels[raw_label]
 
         language.emit_language_changed("en")
         assert page.label_25.text() == "Install Recommended Dependencies"
         assert "Detected GPU: NVIDIA (cc 8.6)" in page.runtimeSummaryLabel.text()
         assert "TensorRT standard: available" in page.downloadTensorRTBtn.toolTip()
-        assert ModelHandler.display_model_label(raw_label) == raw_label
-        assert ModelHandler.getModels("pytorch (cuda)")[1] is ModelHandler.pytorchUpscaleModels
+        assert ModelView.display_model_label(raw_label) == raw_label
+        assert ModelView.getModels("pytorch (cuda)")[1] is ModelHandler.pytorchUpscaleModels
     finally:
         root.deleteLater()
         scale.set_factor(factor_before)

@@ -1417,6 +1417,8 @@ def _catalogue_findings(catalogue: Catalogue) -> list[Finding]:
 #: Module-level semantic-key maps in product source: values must be dotted pack keys present in the catalogue.
 _SEMANTIC_KEY_MAP_FILES = {
     "src/ui/pages/general_settings.py": ("_INFO_LABEL_KEYS", "_STAGE_LABEL_KEYS", "_RUN_STATE_KEYS"),
+    "src/ui/model_catalogue.py": ("_MODEL_LABEL_KEYS",),
+    "src/ui/downloads.py": ("DOWNLOAD_TEXT_KEYS",),
 }
 _SPEED_RUNG_FILES = ("src/models/VideoEncoderCatalog.py",)
 
