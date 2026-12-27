@@ -43,7 +43,8 @@ from test_control_queue_add_refusal import _Window, _ask, _channel
 
 from src.render_jobs import failure_reason, fps_text, percentage, short_duration
 from src.ui.capture import capture_server
-from src.ui.queue.queue_rows import _estimate, queue_row_text
+from src.ui.widgets.queue_table import queue_row_text
+from src.ui.widgets.queue_table.text import _estimate
 from src.ui.queue.service import QueueService
 from src.ui.render.RenderQueue import RenderQueue
 

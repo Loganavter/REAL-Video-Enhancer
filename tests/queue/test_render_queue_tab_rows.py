@@ -57,7 +57,7 @@ from PySide6.QtGui import QColor  # noqa: E402
 
 from src.ui.text import i18n
 from src.ui.render.RenderQueue import RenderQueue  # noqa: E402
-from src.ui.queue.queue_rows import (  # noqa: E402
+from src.ui.widgets.queue_table import (  # noqa: E402
     QUEUE_REGION_MENU,
     QueueRowButton,
     QueueRowMetrics,
@@ -473,7 +473,7 @@ def test_a_click_on_the_current_row_is_not_a_new_selection(qapp):
     The pane follows that signal by seeking its decoder, so a re-emit on every click advanced the picture a frame or
     two on any left click, the "..." included (measured live 2026-12-02). Selection is a MOVE, not a press.
     """
-    from src.ui.queue.queue_rows import RenderQueueTable
+    from src.ui.widgets.queue_table import RenderQueueTable
 
     table = RenderQueueTable()
     try:
@@ -536,7 +536,7 @@ def _region_layers(row, region, tm, states=frozenset()):
 
 
 def _plate_of(row):
-    from src.ui.queue.queue_rows import QUEUE_REGION_PLATE
+    from src.ui.widgets.queue_table import QUEUE_REGION_PLATE
 
     return next(region for region in row.regions() if region.id == QUEUE_REGION_PLATE)
 
@@ -549,7 +549,7 @@ def _edge_run(row):
     every text baseline, so the only thing that can paint there is a row-wide background. Per-region plates leave the
     column GAPS at their natural colour, which splits this run.
     """
-    from src.ui.queue.queue_rows import QUEUE_ROW_RADIUS_PX
+    from src.ui.widgets.queue_table import QUEUE_ROW_RADIUS_PX
 
     image = row.grab().toImage()
     y = row.height() - 2
@@ -571,7 +571,7 @@ def test_a_press_on_the_row_starts_no_wash(qapp):
     A row is built directly here (not through a wired tab): this is the ROW's own declaration, and one more page of
     widgets in this file is one more chance for the offscreen platform to die mid-run.
     """
-    from src.ui.queue.queue_rows import (
+    from src.ui.widgets.queue_table import (
         QUEUE_REGION_MENU,
         QUEUE_REGION_PATH_ICON,
         QUEUE_REGION_PLATE,
@@ -609,7 +609,7 @@ def test_a_hover_anywhere_in_the_row_paints_nothing(qapp):
     from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.widgets import ButtonState
 
-    from src.ui.queue.queue_rows import (
+    from src.ui.widgets.queue_table import (
         QUEUE_REGION_MENU,
         QUEUE_REGION_PATH_ICON,
         QUEUE_REGION_PLATE,
@@ -664,7 +664,8 @@ def test_each_region_states_its_own_fact_in_its_tooltip(qapp, monkeypatch):
     from PySide6.QtGui import QHelpEvent
 
     from src.ui.widgets.queue_table import adapter as queue_adapter
-    from src.ui.queue.queue_rows import QUEUE_REGION_MENU, QUEUE_REGION_PATH_ICON, QUEUE_REGION_TITLE, _tooltip_path
+    from src.ui.widgets.queue_table import QUEUE_REGION_MENU, QUEUE_REGION_PATH_ICON, QUEUE_REGION_TITLE
+    from src.ui.widgets.queue_table.text import _tooltip_path
 
     _table, _queue, row = _one_row(qapp)
     _settle(qapp)
@@ -718,8 +719,8 @@ def test_each_region_states_its_own_fact_in_its_tooltip(qapp, monkeypatch):
     from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.widgets import ButtonState
 
-    from src.ui.queue import queue_rows
-    from src.ui.queue.queue_rows import (
+    from src.ui.widgets import queue_table
+    from src.ui.widgets.queue_table import (
         QUEUE_REGION_MENU,
         QUEUE_REGION_PATH_ICON,
         QUEUE_REGION_PLATE,
@@ -757,10 +758,10 @@ def test_each_region_states_its_own_fact_in_its_tooltip(qapp, monkeypatch):
             f"a pointer on the title lit {region_id}")
 
     asked: list[tuple] = []
-    monkeypatch.setattr(queue_rows.QueueRowSource, "open_menu",
+    monkeypatch.setattr(queue_table.QueueRowSource, "open_menu",
                         lambda self, index, anchor, point=None: asked.append((index, anchor)))
     opened: list[int] = []
-    monkeypatch.setattr(queue_rows.QueueRowSource, "open_folder",
+    monkeypatch.setattr(queue_table.QueueRowSource, "open_folder",
                         lambda self, index: opened.append(index) or True)
 
     row._on_region(QUEUE_REGION_MENU)
@@ -779,7 +780,7 @@ def test_an_idle_row_paints_no_plate_at_all(qapp):
     """
     from sli_ui_toolkit.theme import ThemeManager
 
-    from src.ui.queue.queue_rows import QueueRowColors
+    from src.ui.widgets.queue_table import QueueRowColors
 
     table, _queue, row = _one_row(qapp)
     chosen, hover = QColor("#2f5f8f"), QColor("#4a4a4a")
@@ -805,10 +806,10 @@ def test_the_folder_glyph_reveals_the_videos_folder(qapp, tmp_path, monkeypatch)
     """A press on the folder glyph opens the DIRECTORY of the queued file - the row's second sub-control.
 
 (2026-12-02) The opener
-    is the app's own `Util.open_folder` behind `queue_rows._reveal_folder`, and a directory that is gone is a no-op: a
+    is the app's own `Util.open_folder` behind `adapter._reveal_folder`, and a directory that is gone is a no-op: a
     queue points at files on disks that get unmounted.
     """
-    from src.ui.queue import queue_rows
+    from src.ui.widgets import queue_table
     from src.ui.widgets.queue_table import adapter as queue_adapter
 
     video = tmp_path / "clip1440_20s.mkv"
@@ -821,19 +822,19 @@ def test_the_folder_glyph_reveals_the_videos_folder(qapp, tmp_path, monkeypatch)
     opened: list[str] = []
     monkeypatch.setattr(queue_adapter, "_reveal_folder", opened.append)
 
-    table.row_at(0)._on_region(queue_rows.QUEUE_REGION_PATH_ICON)
+    table.row_at(0)._on_region(queue_table.QUEUE_REGION_PATH_ICON)
     assert opened == [str(tmp_path)], f"the folder glyph opened {opened} instead of the video's folder"
 
     queue.add(_job(str(tmp_path / "removed" / "clip.mkv")))
     table.refresh()
     _settle(qapp)
-    table.row_at(1)._on_region(queue_rows.QUEUE_REGION_PATH_ICON)
+    table.row_at(1)._on_region(queue_table.QUEUE_REGION_PATH_ICON)
     assert opened == [str(tmp_path)], "a missing directory still opened something"
 
 
 def test_the_other_regions_still_select_and_open_the_menu(qapp, monkeypatch):
     """The two sub-controls did not swallow the row's own jobs: a press on the body selects, "..." asks the menu."""
-    from src.ui.queue import queue_rows
+    from src.ui.widgets import queue_table
 
     tab_page, table, queue = _wired_tab(qapp)
     for index in range(2):
@@ -843,14 +844,14 @@ def test_the_other_regions_still_select_and_open_the_menu(qapp, monkeypatch):
     row = table.row_at(1)
 
     asked: list[tuple] = []
-    monkeypatch.setattr(queue_rows.QueueRowSource, "open_menu",
+    monkeypatch.setattr(queue_table.QueueRowSource, "open_menu",
                         lambda self, index, anchor, point=None: asked.append((index, anchor)))
 
-    row._on_region(queue_rows.QUEUE_REGION_TITLE)
+    row._on_region(queue_table.QUEUE_REGION_TITLE)
     _settle(qapp)
     assert queue.selectedRows() == [1], "a press on the row's body stopped reaching the model"
 
-    row._on_region(queue_rows.QUEUE_REGION_MENU)
+    row._on_region(queue_table.QUEUE_REGION_MENU)
     assert asked and asked[0][0] == 1, "the \"...\" region stopped asking for the queue's menu"
 
 
@@ -867,7 +868,7 @@ def test_a_selected_row_paints_exactly_one_plate_the_size_of_the_row(qapp):
     """
     from sli_ui_toolkit.theme import ThemeManager
 
-    from src.ui.queue.queue_rows import QUEUE_REGION_PLATE, QueueRowColors
+    from src.ui.widgets.queue_table import QUEUE_REGION_PLATE, QueueRowColors
 
     tab_page, table, queue = _wired_tab(qapp)
     chosen = QColor("#2f5f8f")
@@ -912,7 +913,7 @@ def test_a_press_between_the_columns_selects_the_row(qapp):
     from PySide6.QtCore import QPointF
     from PySide6.QtTest import QTest
 
-    from src.ui.queue.queue_rows import QUEUE_REGION_PLATE
+    from src.ui.widgets.queue_table import QUEUE_REGION_PLATE
 
     tab_page, table, queue = _wired_tab(qapp)
     for index in range(2):
@@ -945,7 +946,7 @@ def test_a_press_below_the_rows_clears_the_selection(qapp):
     from PySide6.QtCore import QPoint
     from PySide6.QtTest import QTest
 
-    from src.ui.queue.queue_rows import QUEUE_REGION_PLATE
+    from src.ui.widgets.queue_table import QUEUE_REGION_PLATE
 
     tab_page, table, queue = _wired_tab(qapp)
     for index in range(2):
@@ -973,7 +974,7 @@ def test_remove_and_clear_leave_no_plate_behind(qapp):
     `removeSelected()` rebuilds the visible rows from the model and `clear()` empties the list - the selection goes
     with the rows (this is the model's own bookkeeping, not a paint leftover).
     """
-    from src.ui.queue.queue_rows import QueueRowColors
+    from src.ui.widgets.queue_table import QueueRowColors
 
     tab_page, table, queue = _wired_tab(qapp)
     table.set_colors(QueueRowColors(selected=QColor("#2f5f8f"), hover=QColor("#4a4a4a")))
@@ -1006,7 +1007,7 @@ def test_the_menu_opens_from_the_pressed_region_not_the_rows_centre(qapp):
     landed at (358,137), inside the 500 px column. The toolkit placed it correctly; the anchor was wrong. The region's
     centre is right of the row's centre and, mapped through the list, puts the menu's left edge at/after the press.
     """
-    from src.ui.queue.queue_rows import QUEUE_REGION_MENU, QUEUE_REGION_TITLE
+    from src.ui.widgets.queue_table import QUEUE_REGION_MENU, QUEUE_REGION_TITLE
 
     _tab_page, table, queue = _wired_tab(qapp)
     queue.add(_job())
@@ -1042,7 +1043,7 @@ def test_the_menu_opens_from_the_pressed_region_not_the_rows_centre(qapp):
 
 
 def _badge_region(row):
-    from src.ui.queue.queue_rows import QUEUE_REGION_BADGE
+    from src.ui.widgets.queue_table import QUEUE_REGION_BADGE
 
     return next(region for region in row.regions() if region.id == QUEUE_REGION_BADGE)
 
@@ -1214,7 +1215,7 @@ def test_the_frame_is_painted_rounded_not_square(qapp):
     from PySide6.QtGui import QColor
     from sli_ui_toolkit.theme import ThemeManager
 
-    from src.ui.queue.queue_rows import RenderQueueTable
+    from src.ui.widgets.queue_table import RenderQueueTable
 
     _toolkit(qapp)
     table = RenderQueueTable(surface_token="surface.list")
@@ -1244,7 +1245,7 @@ def test_the_rows_sit_inside_the_frame_and_the_band_shares_the_inset(qapp):
     """
     from PySide6.QtCore import QPoint
 
-    from src.ui.queue.queue_rows import QueueRowMetrics
+    from src.ui.widgets.queue_table import QueueRowMetrics
 
     _tab_page, table, queue = _wired_tab(qapp)
     queue.add(_job())
@@ -1261,7 +1262,7 @@ def test_the_rows_sit_inside_the_frame_and_the_band_shares_the_inset(qapp):
     # what keeps a caption over its column.
     from sli_ui_toolkit.managers import scaled_px
 
-    from src.ui.queue.queue_rows import QUEUE_ROW_SPAN_PX
+    from src.ui.widgets.queue_table import QUEUE_ROW_SPAN_PX
 
     span = int(scaled_px(QUEUE_ROW_SPAN_PX))
     strip = table.body().scrollbar_width()

@@ -14,9 +14,6 @@ from __future__ import annotations
 
 import pathlib
 
-from PySide6.QtCore import QRectF
-from PySide6.QtGui import QColor
-
 from ...render_jobs import failure_reason, fps_number, fps_text, percentage, short_duration, state_text, task_rate
 
 __all__ = ["fps_number", "fps_text", "task_rate", "percentage", "short_duration", "state_text", "failure_reason"]
@@ -67,59 +64,6 @@ def no_pending_job(jobs) -> bool:
         if str(getattr(state, "status", "pending") or "pending") == "pending":
             return False
     return True
-
-
-def queue_row_painter(queue):
-    """A `TextListWidget` row painter that draws the file name, a thin progress bar and the percentage."""
-
-    def paint(painter, index, rect: QRectF, metrics, text: str, selected: bool, hovered: bool) -> None:
-        from sli_ui_toolkit.theme import ThemeManager
-
-        manager = ThemeManager.get_instance()
-
-        def token(name: str, fallback: str) -> QColor:
-            try:
-                colour = QColor(manager.get_color(name))
-            except Exception:
-                colour = QColor()
-            return colour if colour.isValid() else QColor(fallback)
-
-        jobs = queue.getQueue()
-        state = getattr(jobs[index], "state", None) if 0 <= index < len(jobs) else None
-        text_colour = token("dialog.text", "#ffffff")
-        painter.setPen(text_colour)
-
-        trailing = ""
-        if state is not None and state.status in ("rendering", "done", "failed"):
-            trailing = f"{percentage(state)}%"
-        trailing_width = 0
-        if trailing:
-            trailing_width = metrics.horizontalAdvance(trailing) + 8
-            painter.drawText(
-                QRectF(rect.x() + rect.width() - trailing_width, rect.y(), trailing_width, rect.height()),
-                int(0x0080 | 0x0002),   # AlignRight | AlignVCenter
-                trailing,
-            )
-        bar_room = max(0.0, rect.width() - trailing_width)
-        painter.drawText(
-            QRectF(rect.x(), rect.y(), bar_room, rect.height()),
-            int(0x0001 | 0x0080),       # AlignLeft | AlignVCenter
-            metrics.elidedText(text, 2, int(bar_room)),   # ElideMiddle
-        )
-
-        if state is None or state.status == "pending":
-            return
-        fraction = 1.0 if state.status == "done" else max(0.0, min(1.0, float(state.progress or 0.0)))
-        thickness = 2
-        track = QRectF(rect.x(), rect.y() + rect.height() - thickness, rect.width(), thickness)
-        painter.fillRect(track, token("input.border.thin", "#2d3138"))
-        if fraction > 0.0:
-            accent = token("accent", "#0078d4")
-            if state.status == "failed":
-                accent = token("BrightText", "#ff0000")
-            painter.fillRect(QRectF(track.x(), track.y(), track.width() * fraction, thickness), accent)
-
-    return paint
 
 
 def queue_tooltip(queue, *, tr=None, trf=None):

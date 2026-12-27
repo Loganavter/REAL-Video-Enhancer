@@ -46,7 +46,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 from src.render_jobs import failure_reason, state_text  # noqa: E402
 from src.ui.text import i18n
 from src.ui.render.RenderQueue import JobState, RenderQueue  # noqa: E402
-from src.ui.queue.queue_rows import (  # noqa: E402
+from src.ui.widgets.queue_table import (  # noqa: E402
     QueueRowSource,
     RenderQueueTable,
     queue_row_status,

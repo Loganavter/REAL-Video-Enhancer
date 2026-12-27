@@ -48,7 +48,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 from PySide6.QtCore import QPoint  # noqa: E402
 
 from src.ui.text import i18n
-from src.ui.queue.queue_rows import (  # noqa: E402
+from src.ui.widgets.queue_table import (  # noqa: E402
     QUEUE_CAPTION_EXPORTS,
     QUEUE_CAPTION_PROPERTIES,
     QUEUE_CAPTION_STATUS,
@@ -130,7 +130,7 @@ def _card_page(qapp):
 def _fill_card(page, qapp, count: int = 3):
     """Mirror `count` jobs into the card through the glue's own two calls (painter, then names)."""
     from src.ui.render.RenderQueue import RenderQueue
-    from src.ui.queue.queue_rows import queue_row_painter as painter_for
+    from src.ui.widgets.queue_table import queue_row_painter as painter_for
 
     table = page.infoQueueRows
     queue = RenderQueue(table)

@@ -2511,7 +2511,7 @@ def install(window) -> None:
             index = 0
         report["index"] = index
         report["count"] = widget.count() if callable(getattr(widget, "count", None)) else None
-        # The list's own click path (`RenderQueueTable.select`, `src/ui/queue/queue_rows.py`); `setCurrentRow` is the
+        # The list's own click path (`RenderQueueTable.select`, `src/ui/widgets/queue_table/table.py`); `setCurrentRow` is the
         # double-shaped fallback for a bare `QListWidget` double.
         table_select = getattr(widget, "select", None)
         mover = getattr(widget, "setCurrentRow", None)

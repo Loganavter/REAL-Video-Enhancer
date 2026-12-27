@@ -31,7 +31,7 @@ from src.ui.layout.combo_policy import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.layout.combo_policy import cap_combo_to_row
 from src.ui.widgets.tile_preview import TilePreview
 from ..text.typography import apply, apply_control_fonts, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
-from ..queue.queue_rows import (QueueRowMetrics, queue_row_colors, render_queue)
+from ..widgets.queue_table import (QueueRowMetrics, queue_row_colors, render_queue)
 from ..render.render_jobs import fps_number, task_rate
 from src.ui.pages.handles import GeneralSettingsHandles
 from ..layout.scale_follower import ScaleFollower
@@ -158,7 +158,7 @@ INFO_PILL_RADIUS_PX = 9
 INFO_BAR_HEIGHT_PX = 6
 
 #: The compact Render Queue card: FOUR rows of toolkit Buttons (one per job), then a scrolling box. The rows' own
-#: geometry lives in `src/ui/queue/queue_rows.py` (thumbnail, title block, properties column, status, badge, menu) because
+#: geometry lives in `src/ui/widgets/queue_table/` (thumbnail, title block, properties column, status, badge, menu) because
 #: the row - and its narrow-width decision - is that module's; this page owns only how many rows the card shows and
 #: what the empty card says. Four rows is the card's whole budget in the info column: the box is exactly
 #: `INFO_QUEUE_ROWS * row_height` and the fifth row scrolls inside it.
@@ -2149,7 +2149,7 @@ class GeneralSettingsPage:
         # ONE widget for the queue: the SAME `RenderQueueTable` the Render Queue tab builds ((measured 2026-12-02):
         # *"Это что за выполнение двойной работы?"*). It owns the column band, the row area and the rows, so the card
         # states only the box it wants - FOUR rows, scrolling past that. The properties column, the fixed status block
-        # and the width thresholds all belong to `src/ui/queue/queue_rows.py`.
+        # and the width thresholds all belong to `src/ui/widgets/queue_table/`.
         #
         # `surface_token=None` - the card paints the plate, not the table's own `dialog.background` default. Measured
         # 2026-12-02 on the built page: the card did paint its 6 px radius and hold its 12 px margins, but the table's
@@ -2403,7 +2403,7 @@ class GeneralSettingsPage:
     def _apply_queue_row_colors(self) -> None:
         """Hand the card the row palette (restated on a theme or scale pass).
 
-        The mapping itself lives in `queue_rows.queue_row_colors()`: the Render Queue TAB is the same table widget and
+        The mapping itself lives in `queue_table.queue_row_colors()`: the Render Queue TAB is the same table widget and
         was resolving nothing at all, so one host had colours and the other did not. One mapping, and the table
         re-resolves it on `theme_changed` by itself - this call keeps the card's own scale/theme pass explicit.
         """

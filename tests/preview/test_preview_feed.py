@@ -49,7 +49,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
-from src.ui.render import shared_flag
+from src.ipc import shared_flag
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.preview.transport.channel import (  # noqa: E402
     DISPLAY_FLAG_HAS_ORIGINAL,
