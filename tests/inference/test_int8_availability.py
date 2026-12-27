@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 pytest.importorskip("PySide6")
 pytest.importorskip("requests")
 
-from src.ui.system.GPUDetect import INT8_MIN_CAPABILITY, int8_decision  # noqa: E402
+from src.system.gpu_detect import INT8_MIN_CAPABILITY, int8_decision  # noqa: E402
 
 
 def test_ampere_ada_hopper_and_blackwell_are_supported():
@@ -60,7 +60,7 @@ def test_the_threshold_is_the_one_the_kernels_compile_for():
 
 def test_fast_is_not_offered_when_triton_is_missing_from_the_backend_python(monkeypatch):
     """A capable card is not enough: the int8 kernels import Triton, and Windows torch wheels do not install it."""
-    from src.ui.system import GPUDetect
+    from src.system import gpu_detect as GPUDetect
 
     monkeypatch.setattr(GPUDetect, "compute_capability", lambda: (8, 9))
     monkeypatch.setattr(GPUDetect, "triton_available", lambda: False)
@@ -72,7 +72,7 @@ def test_fast_is_not_offered_when_triton_is_missing_from_the_backend_python(monk
 
 
 def test_fast_is_offered_when_the_card_and_triton_are_both_present(monkeypatch):
-    from src.ui.system import GPUDetect
+    from src.system import gpu_detect as GPUDetect
 
     monkeypatch.setattr(GPUDetect, "compute_capability", lambda: (8, 9))
     monkeypatch.setattr(GPUDetect, "triton_available", lambda: True)
@@ -87,7 +87,7 @@ def test_triton_probe_uses_installed_runtime_roots(monkeypatch, tmp_path):
     """The UI probe must see Triton in runtimes/<channel>, like the backend --runtime-channel render."""
     import os
     from src import constants
-    from src.ui.system import GPUDetect
+    from src.system import gpu_detect as GPUDetect
 
     root = tmp_path / "runtimes" / "pytorch-cuda-cu132"
     root.mkdir(parents=True)

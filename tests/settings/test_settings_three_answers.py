@@ -35,8 +35,8 @@ pytest.importorskip("sli_ui_toolkit")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.settings import settings_store
-from src.ui.settings.settings_store import Settings  # noqa: E402
+from src.core import settings_store
+from src.core.settings_store import Settings  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -135,7 +135,7 @@ def _glue(qapp, tmp_path, monkeypatch, *, half_precision=True, stored_values=Non
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
     from src.ui.pages.encoder_options import EncoderOptionsPage
-    import src.ui.system.GPUDetect as GPUDetect
+    import src.system.gpu_detect as GPUDetect
 
     # The card's int8 policy is not this file's subject; the real probe shells out to nvidia-smi / torch.
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (True, "the test card runs int8"))

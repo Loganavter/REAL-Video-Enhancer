@@ -218,7 +218,7 @@ def build_host_probe(
     resolved_python = PYTHON_VERSION if python_version is None else python_version
     if gpu_vendors is None:
         try:
-            from ..system.GPUDetect import host_gpu_vendors
+            from ...system.gpu_detect import host_gpu_vendors
 
             vendors = host_gpu_vendors()
         except Exception:
@@ -227,7 +227,7 @@ def build_host_probe(
         vendors = set(gpu_vendors)
     if compute_capability is None and vendors:
         try:
-            from ..system.GPUDetect import compute_capability as probe_capability
+            from ...system.gpu_detect import compute_capability as probe_capability
 
             compute_capability = probe_capability()
         except Exception:

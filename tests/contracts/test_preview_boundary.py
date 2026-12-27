@@ -50,7 +50,6 @@ AUX_ROOTS = (ROOT / "src" / "jobs", ROOT / "src" / "ipc")
 #: module the old scope no longer reached.
 ALLOWED_UPWARD_IMPORTS = {
     "src.jobs.render_job": {
-        "src.ui.files",
         "src.ui.render.inference_limit",
         "src.ui.render.render_failure",
         "src.ui.render.render_log",

@@ -225,7 +225,7 @@ class RenderQueueTable(QWidget):
         """
         self._settings = settings
         values = getattr(settings, "settings", None) or {}
-        from ...settings.settings_store import (QUEUE_COL_SHARE_A_KEY, QUEUE_COL_SHARE_B_KEY,
+        from ....core.settings_store import (QUEUE_COL_SHARE_A_KEY, QUEUE_COL_SHARE_B_KEY,
                                                queue_col_share)
 
         a = queue_col_share(values.get(QUEUE_COL_SHARE_A_KEY, ""), QUEUE_COL_SHARE_A_KEY)
@@ -263,7 +263,7 @@ class RenderQueueTable(QWidget):
         self.set_column_split(a, b)
         settings = self._settings
         if settings is not None:
-            from ...settings.settings_store import (QUEUE_COL_SHARE_A_KEY, QUEUE_COL_SHARE_B_KEY)
+            from ....core.settings_store import (QUEUE_COL_SHARE_A_KEY, QUEUE_COL_SHARE_B_KEY)
 
             settings.writeSetting(QUEUE_COL_SHARE_A_KEY, f"{a:.4f}", save=False)
             settings.writeSetting(QUEUE_COL_SHARE_B_KEY, f"{b:.4f}", save=False)

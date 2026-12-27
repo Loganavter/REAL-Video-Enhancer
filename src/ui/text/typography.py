@@ -130,7 +130,7 @@ def apply_font_family(family: str | None, available=None) -> str:
     """
     from sli_ui_toolkit.managers import UiFont
 
-    from ..settings.settings_store import SYSTEM_FONT_FAMILY, validate_font_family
+    from ...core.settings_store import SYSTEM_FONT_FAMILY, validate_font_family
 
     resolved = validate_font_family(family, available)
     if resolved == SYSTEM_FONT_FAMILY:

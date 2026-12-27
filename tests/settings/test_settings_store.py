@@ -22,7 +22,7 @@ import pytest
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
 # `src.*` or `backend.src.*` does not build its own path any more.
 
-from src.ui.settings.settings_store import Settings
+from src.core.settings_store import Settings
 
 
 #: The file the pre-move class wrote for `default_output_folder="/fixed/Videos"` and nothing else.

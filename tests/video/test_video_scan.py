@@ -13,7 +13,7 @@ import sys
 
 import pytest
 
-from src.ui.files import video_scan
+from src.media import video_scan
 
 
 def _write(path, text: str = "x") -> str:

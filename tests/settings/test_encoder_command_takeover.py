@@ -26,7 +26,7 @@ pytest.importorskip("sli_ui_toolkit")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.settings.settings_store import Settings  # noqa: E402
+from src.core.settings_store import Settings  # noqa: E402
 
 #: A line only a person could have typed: it names an encoder the row does not, at a quality the rows do not show.
 MANUAL = "-c:v hevc_nvenc -cq:v 10 -preset p1 -pix_fmt yuv420p10le -c:a copy -c:s copy"
@@ -42,7 +42,7 @@ def _glue(qapp, tmp_path, monkeypatch, stored: dict[str, str]):
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
     from src.ui.pages.encoder_options import EncoderOptionsPage
-    import src.ui.system.GPUDetect as GPUDetect
+    import src.system.gpu_detect as GPUDetect
 
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (True, "the test card runs int8"))
     UiScale.get_instance().set_factor(1.0)

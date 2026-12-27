@@ -42,7 +42,7 @@ from src.ui.queue.queue_rows import (  # noqa: E402
     RenderQueueTable,
     queue_row_columns,
 )
-from src.ui.settings.settings_store import (  # noqa: E402
+from src.core.settings_store import (  # noqa: E402
     QUEUE_COL_SHARE_A_KEY,
     QUEUE_COL_SHARE_B_KEY,
     Settings,
@@ -378,7 +378,7 @@ def test_absurd_shares_and_narrow_row_are_clamped(qapp):
 
 
 def test_junk_share_is_reported_and_reads_as_no_share(monkeypatch):
-    from src.ui.settings import settings_store
+    from src.core import settings_store
 
     reported = []
     monkeypatch.setattr(settings_store, "log", reported.append)

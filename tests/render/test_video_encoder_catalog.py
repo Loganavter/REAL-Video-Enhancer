@@ -234,7 +234,7 @@ def test_a_windows_nvidia_host_offers_only_software_and_nvenc():
 
 
 def test_the_host_vendor_parser_reads_adapter_descriptions():
-    from src.ui.system.GPUDetect import _parse_vendor_names
+    from src.system.gpu_detect import _parse_vendor_names
 
     assert _parse_vendor_names("NVIDIA GeForce RTX 4060 Ti") == {"nvidia"}
     assert _parse_vendor_names("Intel(R) UHD Graphics 630") == {"intel"}
@@ -246,7 +246,7 @@ def test_the_host_vendor_parser_reads_adapter_descriptions():
 
 
 def test_host_gpu_vendors_reads_windows_registry_and_falls_back_to_nvidia_smi(monkeypatch):
-    import src.ui.system.GPUDetect as GD
+    import src.system.gpu_detect as GD
 
     monkeypatch.setattr(GD, "PLATFORM", "win32")
     monkeypatch.setattr(GD, "_windows_registry_gpu_names", lambda: ["NVIDIA GeForce RTX 4060 Ti"])

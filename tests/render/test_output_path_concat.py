@@ -46,7 +46,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from src.ui.files import output_path
+from src.core import output_path
 
 from test_output_path_owner import _Field, _settings, _window, _field_of  # noqa: E402
 

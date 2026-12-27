@@ -112,8 +112,8 @@ def glue(qapp, tmp_path, monkeypatch):
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
     from src.ui.pages.encoder_options import EncoderOptionsPage
-    from src.ui.settings.settings_store import Settings
-    import src.ui.system.GPUDetect as GPUDetect
+    from src.core.settings_store import Settings
+    import src.system.gpu_detect as GPUDetect
 
     # The card's int8 policy is not this file's subject; the real probe shells out to nvidia-smi / torch.
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (True, "the test card runs int8"))
@@ -440,7 +440,7 @@ def test_settings_glue_passes_the_host_vendor_probe_to_the_encoder_row(monkeypat
     """The row's predicate must come from the host probe, not from a bare platform guess."""
     from types import SimpleNamespace
     from src.ui.tabs.SettingsTab import SettingsTab
-    import src.ui.system.GPUDetect as GD
+    import src.system.gpu_detect as GD
 
     seen = {}
 

@@ -12,7 +12,7 @@ class RVEBackendWrapper:
     def _get_ffmpeg_info(self):
         from ..constants import BACKEND_PATH, PYTHON_EXECUTABLE_PATH
         from ..Util import log, subprocess_popen_without_terminal
-        from ..ui.render.render_command import frozen_child_environment
+        from ..runtime.runner import frozen_child_environment
 
         command = [
             PYTHON_EXECUTABLE_PATH,

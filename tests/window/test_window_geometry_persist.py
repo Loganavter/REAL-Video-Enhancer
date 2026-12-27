@@ -40,7 +40,7 @@ DEFAULT_SIZE = QSize(1163, 700)
 
 def _settings(tmp_path):
     """A settings owner over a temp file, exactly the app's store with the machine's paths replaced."""
-    from src.ui.settings.settings_store import Settings
+    from src.core.settings_store import Settings
 
     return Settings(
         settings_file=str(tmp_path / "settings.txt"),
@@ -76,7 +76,7 @@ def _settle(qapp, turns=4):
 
 def test_a_saved_rect_is_restored_exactly(qapp, tmp_path):
     """The rect the user closed with is the rect the next launch opens with - position included."""
-    from src.ui.settings.settings_store import window_rect
+    from src.core.settings_store import window_rect
 
     settings = _settings(tmp_path)
     settings.writeWindowGeometry((120, 90, 1300, 820), False)
@@ -133,7 +133,7 @@ def test_the_maximized_flag_is_applied(qapp, tmp_path):
 
 def test_closing_a_normal_window_writes_its_current_geometry(qapp, tmp_path):
     """Read from the LIVE window at close time, not from a copy taken at build."""
-    from src.ui.settings.settings_store import window_rect, window_was_maximized
+    from src.core.settings_store import window_rect, window_was_maximized
     from src.ui.shell.window import save_window_geometry
 
     settings = _settings(tmp_path)
@@ -149,7 +149,7 @@ def test_closing_a_normal_window_writes_its_current_geometry(qapp, tmp_path):
 
 def test_closing_maximized_keeps_the_saved_normal_rect(qapp, tmp_path):
     """The maximized geometry is the screen's; writing it as "normal" is how an app forgets the user's size."""
-    from src.ui.settings.settings_store import window_rect, window_was_maximized
+    from src.core.settings_store import window_rect, window_was_maximized
     from src.ui.shell.window import save_window_geometry
 
     settings = _settings(tmp_path)
@@ -172,7 +172,7 @@ def test_closing_maximized_keeps_the_saved_normal_rect(qapp, tmp_path):
 
 def test_garbage_geometry_falls_back_to_the_default_size_and_says_so(qapp, tmp_path, monkeypatch):
     """A hand-edited/foreign value is a preference to ignore, never an exception at start."""
-    from src.ui.settings import settings_store
+    from src.core import settings_store
 
     messages: list[str] = []
     monkeypatch.setattr(settings_store, "log", messages.append)

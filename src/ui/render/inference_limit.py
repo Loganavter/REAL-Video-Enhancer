@@ -127,7 +127,7 @@ def backend_environment(base: Mapping[str, str] | None = None, cap: int | None =
     In a frozen PyInstaller build the library path is sanitized first (see `frozen_child_environment`) so the
     external backend never inherits the app's bundled library directory; non-frozen output is unchanged.
     """
-    from .render_command import frozen_child_environment
+    from ...runtime.runner import frozen_child_environment
 
     env = frozen_child_environment(base)
     if env is None:

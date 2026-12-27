@@ -49,7 +49,7 @@ from src.ui.use_cases import single_instance
 from src.ui.use_cases import startup as startup_io
 # The output path's one owner: the string the field shows, the string a render writes to, and the directory fallback
 # (`src/ui/output_path.py` holds the rules; this module only wires them to widgets and to the settings file).
-from src.ui.files import output_path as output_path_io
+from src.core import output_path as output_path_io
 from src.ui.render.stage_cards import keep_stage_cards_operable
 from src.ui.use_cases import models as model_io
 from src.ui.tabs.HomeTab import HomeTab
@@ -1364,7 +1364,7 @@ class MainWindow(QMainWindow):
             return
         if multi_file:
             from src.ui.files.batch_probe import BatchProbeThread
-            from src.ui.files.video_scan import video_files
+            from src.media.video_scan import video_files
 
             self.page_handles.general.outputFileText.setEnabled(False)
             # The batch is REPLACED by a new folder, never appended to: picking a folder twice used to double every

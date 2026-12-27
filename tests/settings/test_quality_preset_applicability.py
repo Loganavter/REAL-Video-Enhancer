@@ -79,13 +79,13 @@ def _parent(qapp, *, model_name="SPAN model", backend="pytorch (cuda)", tiling=F
 
 @pytest.fixture()
 def card_ready(monkeypatch):
-    from src.ui.system import GPUDetect
+    from src.system import gpu_detect as GPUDetect
 
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (True, "compute capability 8.9"))
 
 
 def test_single_predicate_covers_every_reason():
-    from src.ui.quality_preset import quality_preset_applicability
+    from src.system.quality_preset import quality_preset_applicability
 
     def verdict(**overrides):
         base = dict(
