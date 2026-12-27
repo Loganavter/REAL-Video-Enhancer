@@ -47,18 +47,22 @@ class Recording:
         self.download_error = download_error
         self.update_error = update_error
         self.calls = []
+        self.ui_calls = []
 
-    def download(self):
+    def download(self, ui=None):
         self.calls.append("download")
+        self.ui_calls.append(("download", ui))
         if self.download_error is not None:
             raise self.download_error
 
-    def get_if_update_available(self):
+    def get_if_update_available(self, ui=None):
         self.calls.append("asked")
+        self.ui_calls.append(("asked", ui))
         return self.update_available
 
-    def update_if_updates_available(self):
+    def update_if_updates_available(self, ui=None):
         self.calls.append("updated")
+        self.ui_calls.append(("updated", ui))
         if self.update_error is not None:
             raise self.update_error
 
@@ -158,6 +162,111 @@ def test_an_update_check_that_raises_propagates():
     classes, _ = _types(broken)
     with pytest.raises(RuntimeError):
         startup.update_available_dependencies(classes)
+
+
+def test_missing_dependency_download_and_update_checks_receive_the_injected_ui():
+    class FakeUI:
+        pass
+
+    ui = FakeUI()
+    missing = Missing()
+    classes, _ = _types(missing)
+    assert startup.download_missing_dependencies(classes, ui=ui) == ["Missing"]
+    assert missing.ui_calls == [("download", ui)]
+
+    stale = Recording(update_available=True)
+    classes, _ = _types(stale)
+    assert startup.update_available_dependencies(classes, ui=ui) == ["Recording"]
+    assert stale.ui_calls == [("asked", ui), ("updated", ui)]
+
+
+def test_real_download_jobs_check_network_then_convert_to_legacy_tuple():
+    from src.integrations.download_jobs import DownloadJob, DownloadText
+
+    for requires_network in (True, False):
+        events = []
+
+        def finish():
+            events.append("finish")
+
+        class FakeUI:
+            def require_network(self):
+                events.append("network")
+
+            def to_popup_job(self, job):
+                events.append(
+                    (
+                        "job",
+                        job.title.key,
+                        job.link,
+                        job.download_path,
+                        job.finish is finish,
+                        job.requires_network,
+                    )
+                )
+                return ("Downloading X", job.link, job.download_path, job.finish)
+
+        class BatchedJob:
+            def is_installed(self):
+                return False
+
+            def download_job(self):
+                return DownloadJob(
+                    DownloadText("ui.downloads.deps_downloading_backend"),
+                    "https://example.invalid/x",
+                    "/tmp/x",
+                    finish,
+                    requires_network=requires_network,
+                )
+
+        def fake_batch(jobs):
+            events.append(("batch", jobs[0][0], jobs[0][3] is finish))
+
+        names = startup.download_missing_dependencies(
+            [BatchedJob], batch_runner=fake_batch, ui=FakeUI()
+        )
+
+        assert names == ["BatchedJob"]
+        if requires_network:
+            assert events[0] == "network", "the network gate must run before popup conversion"
+        else:
+            assert "network" not in events
+        assert ("job", "ui.downloads.deps_downloading_backend", "https://example.invalid/x", "/tmp/x", True, requires_network) in events
+        assert events[-1] == ("batch", "Downloading X", True)
+
+
+def test_legacy_tuple_jobs_and_fake_dependencies_keep_the_default_ui_lazy(monkeypatch):
+    def forbidden():
+        raise AssertionError("the default Qt download UI must not be resolved for portable fakes")
+
+    monkeypatch.setattr(startup, "_default_download_ui", forbidden)
+
+    finish = lambda: None
+
+    class Batched:
+        def is_installed(self):
+            return False
+
+        def download_job(self):
+            return ("Downloading X", "https://example.invalid/x", "/tmp/x", finish)
+
+    jobs = []
+
+    def fake_batch(batch_jobs):
+        jobs.extend(batch_jobs)
+
+    assert startup.download_missing_dependencies([Batched], batch_runner=fake_batch) == ["Batched"]
+    assert jobs == [("Downloading X", "https://example.invalid/x", "/tmp/x", finish)]
+
+    missing = Missing()
+    classes, _ = _types(missing)
+    assert startup.download_missing_dependencies(classes) == ["Missing"]
+    assert missing.calls == ["missing", "download"]
+
+    stale = Recording(update_available=True)
+    classes, _ = _types(stale)
+    assert startup.update_available_dependencies(classes) == ["Recording"]
+    assert stale.calls == ["asked", "updated"]
 
 
 # --- the backend probe and its report ---------------------------------------------------------------------

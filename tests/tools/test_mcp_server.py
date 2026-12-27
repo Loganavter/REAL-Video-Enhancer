@@ -257,6 +257,10 @@ def test_pid_zero_is_not_a_process(app_modules, fake_base, lease_releases):
     assert str(0) in answer["stale"]
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="POSIX zombie semantics (unreaped child, kill(pid, 0) and /proc); Windows has no equivalent",
+)
 def test_an_unreaped_child_is_not_a_running_instance(app_modules, fake_base, lease_releases):
     """`kill(pid, 0)` succeeds for a zombie; a just-killed app must not read as running."""
     _catalog, backend, _protocol = app_modules

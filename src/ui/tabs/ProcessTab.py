@@ -97,7 +97,7 @@ _preview_diagnostics.install(sink=log, level_enabled=lambda level: log_policy().
 from .SettingsTab import Settings
 from ...render.render_command import build_command as build_render_command
 from ...integrations.DiscordRPC import DiscordRPC
-from ...models.ModelHandler import getModels
+from ..model_catalogue import getModels
 from ...render.RenderQueue import RenderOptions
 from ..pages.handles import WindowHandles
 from ..dialogs.queue_properties import QueuePropertiesDialog
@@ -2656,7 +2656,7 @@ class ProcessTab:
     def _model_tables(backend: str):
         """The backend's model tables for the file -> display-name mapping; empty when unavailable."""
         try:
-            from ...app.models import getModels
+            from ..model_catalogue import getModels
             return getModels(backend)
         except Exception:
             return ()
@@ -2673,12 +2673,12 @@ class ProcessTab:
         if not model:
             return None
         # Never hand `getModels` a token it does not know: its fallthrough raises a MODAL dialog
-        # (`RegularQTPopup`, ModelHandler.py:712), and a hover/facts path that opens a dialog blocks the UI thread
+        # (`RegularQTPopup`, model_catalogue.py), and a hover/facts path that opens a dialog blocks the UI thread
         # forever - measured 2026-12-02 as a hung pytest run whose faulthandler stack led exactly there.
         if backend.split(" ")[0].strip().lower() not in ("ncnn", "pytorch", "tensorrt", "directml"):
             return None
         try:
-            from ...models.ModelHandler import getModels
+            from ..model_catalogue import getModels
 
             _interpolate, upscale_models, _deblur, _denoise, _decompress, _scene = getModels(backend)
             entry = upscale_models.get(model)
@@ -2924,9 +2924,9 @@ class ProcessTab:
         if remembered:
             index = combo.findText(remembered)
             if index < 0:
-                from ...models import ModelHandler
+                from .. import model_catalogue
 
-                shown = getattr(ModelHandler, "display_model_label", lambda label: label)(remembered)
+                shown = getattr(model_catalogue, "display_model_label", lambda label: label)(remembered)
                 if shown != remembered:
                     index = combo.findText(shown)
             if index >= 0:
@@ -6954,10 +6954,10 @@ def _find_stage_model_index(combo, label: str) -> int:
     """
     if not label:
         return -1
-    from ...models import ModelHandler
+    from .. import model_catalogue
 
     candidates = [label]
-    raw = getattr(ModelHandler, "raw_model_label", None)
+    raw = getattr(model_catalogue, "raw_model_label", None)
     if callable(raw):
         try:
             raw_label = raw(label)
@@ -6965,7 +6965,7 @@ def _find_stage_model_index(combo, label: str) -> int:
             raw_label = label
         if raw_label and raw_label not in candidates:
             candidates.append(raw_label)
-    display = getattr(ModelHandler, "display_model_label", None)
+    display = getattr(model_catalogue, "display_model_label", None)
     if callable(display):
         for source in list(candidates):
             try:
@@ -6985,9 +6985,9 @@ def _raw_stage_model_label(text: str) -> str:
     """Reverse a displayed model label to its raw English catalogue label, identity fallback."""
     if not text:
         return ""
-    from ...models import ModelHandler
+    from .. import model_catalogue
 
-    raw = getattr(ModelHandler, "raw_model_label", None)
+    raw = getattr(model_catalogue, "raw_model_label", None)
     if not callable(raw):
         return text
     try:

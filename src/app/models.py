@@ -6,8 +6,8 @@ and stop the add with a message when it answers False. The block is the same eve
 function (P3 of the seam plan): the window still decides which slots are on and what the message says, and this decides
 what "download the pair" means.
 
-`download_model` is `src.integrations.DownloadModels.DownloadModel` in the app - injected, because that module builds a Qt popup and
-this one has to stay exercisable without a display.
+`download_model` is the UI-bound downloader the app injects (`src.ui.downloads.UiDownloadModel`, wrapping the pure
+`src.integrations.DownloadModels.DownloadModel` progress port) - this module has to stay exercisable without a display.
 """
 
 from __future__ import annotations

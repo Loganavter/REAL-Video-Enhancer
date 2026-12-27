@@ -614,10 +614,10 @@ def test_model_retranslate_hook_registers_on_handles_and_page():
 
 
 def test_prefer_scale_matched_model_matches_displayed_remembered_label(monkeypatch):
-    from src.models import ModelHandler
+    from src.ui import model_catalogue
     from src.ui.tabs.ProcessTab import ProcessTab
 
-    monkeypatch.setattr(ModelHandler, "display_model_label", lambda label: f"RU:{label}", raising=False)
+    monkeypatch.setattr(model_catalogue, "display_model_label", lambda label: f"RU:{label}", raising=False)
     class _Tab:
         prefer_scale_matched_model = ProcessTab.prefer_scale_matched_model
 
@@ -632,7 +632,7 @@ def test_prefer_scale_matched_model_matches_displayed_remembered_label(monkeypat
     assert combo.currentIndex() == 0
 
     # Without the seam helper the guard falls back to identity and the raw exact label still matches.
-    monkeypatch.setattr(ModelHandler, "display_model_label", lambda label: label, raising=False)
+    monkeypatch.setattr(model_catalogue, "display_model_label", lambda label: label, raising=False)
     exact = _Combo(["RIFE 4.6", "Other"], -1)
     tab.page_handles.general.upscaleModelComboBox = exact
     tab.prefer_scale_matched_model()

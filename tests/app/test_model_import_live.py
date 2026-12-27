@@ -53,6 +53,7 @@ if "pypresence" not in sys.modules:
     sys.modules["pypresence"].Presence = object  # type: ignore[attr-defined]
 
 from src.models import ModelHandler  # noqa: E402
+from src.ui import model_catalogue as ModelView  # noqa: E402
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.ui.pages.general_settings import GeneralSettingsPage  # noqa: E402
 
@@ -184,14 +185,14 @@ def test_the_rescan_publishes_into_the_objects_every_list_already_holds(models_t
     Replacing the module globals instead of filling them would leave the window's lists on the startup snapshot -
     exactly the defect the report describes, only quieter.
     """
-    live = ModelHandler.getModels(BACKEND)[1]
+    live = ModelView.getModels(BACKEND)[1]
     identity = id(live)
     assert IMPORTED not in live
 
     _import(models_tree)
     assert ModelHandler.rescanCustomModels() is True
 
-    assert id(ModelHandler.getModels(BACKEND)[1]) == identity, "the live table was replaced, not filled"
+    assert id(ModelView.getModels(BACKEND)[1]) == identity, "the live table was replaced, not filled"
     # The scale is MEASURED, not invented: the fixture's file is not a real model, so nothing can read a factor out of
     # it and the entry claims `0` (unknown) instead of the historical 4 (see `test_a_custom_model_scale_is_measured_...`).
     assert live[IMPORTED] == (IMPORTED, IMPORTED, 0, "custom")
@@ -281,7 +282,7 @@ def _render_window(page) -> SimpleNamespace:
 
     namespace = {
         "RenderOptions": RenderOptions,
-        "getModels": ModelHandler.getModels,
+        "getModels": ModelView.getModels,
         "model_io": model_io,
         "NotificationOverlay": _refuse,
         "DownloadModel": object,
@@ -469,9 +470,9 @@ def test_one_reader_answers_what_a_model_IS(models_tree, monkeypatch):
 
     # A shipped model: the catalogue states its scale. The name comes FROM the table (the catalogue changes), and the
     # entry states a factor - that is the case the probe must never override.
-    table = ModelHandler.getModels("pytorch (cuda)")[1]
+    table = ModelView.getModels("pytorch (cuda)")[1]
     shipped_name = next(name for name, entry in table.items() if int(entry[2] or 0) > 0)
-    shipped = ModelHandler.model_facts("upscale", shipped_name, "pytorch (cuda)")
+    shipped = ModelView.model_facts("upscale", shipped_name, "pytorch (cuda)")
     assert shipped is not None and shipped.source == "catalog" and shipped.scale > 0
 
     # A custom entry: the LOADER's measurement, cached per bytes.
@@ -482,7 +483,7 @@ def test_one_reader_answers_what_a_model_IS(models_tree, monkeypatch):
     monkeypatch.setattr(ModelHandler, "_probe_model_scales",
                         lambda paths: {os.path.realpath(p): (2, "RealESRGAN Compact", "") for p in paths})
     ModelHandler.rescanCustomModels()
-    measured = ModelHandler.model_facts("upscale", "2x-Custom-Anime(1).pth", "pytorch (cuda)")
+    measured = ModelView.model_facts("upscale", "2x-Custom-Anime(1).pth", "pytorch (cuda)")
     assert measured is not None and measured.source == "probe" and measured.scale == 2
     assert measured.arch == "custom", "the render path still needs the custom directory sentinel"
     assert measured.architecture == "RealESRGAN Compact"
@@ -495,12 +496,12 @@ def test_one_reader_answers_what_a_model_IS(models_tree, monkeypatch):
     monkeypatch.setattr(ModelHandler, "_probe_model_scales",
                         lambda paths: {os.path.realpath(p): (0, "", "UnsupportedModelError: ?") for p in paths})
     ModelHandler.rescanCustomModels()
-    unknown = ModelHandler.model_facts("upscale", "mystery.pth", "pytorch (cuda)")
+    unknown = ModelView.model_facts("upscale", "mystery.pth", "pytorch (cuda)")
     assert unknown is not None and unknown.source == "unknown" and unknown.scale == 0
     assert unknown.architecture == ""
 
     # A name no catalogue holds is None, not a made-up entry.
-    assert ModelHandler.model_facts("upscale", "nothing-like-this.pth", "pytorch (cuda)") is None
+    assert ModelView.model_facts("upscale", "nothing-like-this.pth", "pytorch (cuda)") is None
 
 
 def test_no_consumer_reads_the_model_tuple_itself():

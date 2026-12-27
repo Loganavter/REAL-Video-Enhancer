@@ -470,6 +470,7 @@ def test_backendhandler_fatal_popup_translates_and_keeps_exit(i18n_env, monkeypa
     import subprocess
 
     from src import Backendhandler as backend_module
+    from src.ui.backend_probe import show_fatal_backend_error
     from src.ui.dialogs import QTcustom
 
     i18n = i18n_env
@@ -492,17 +493,20 @@ def test_backendhandler_fatal_popup_translates_and_keeps_exit(i18n_env, monkeypa
     )
 
     i18n.emit_language_changed("ru")
-    with pytest.raises(SystemExit):
-        backend_module.BackendHandler(None).getAvailableBackends()
+    with pytest.raises(SystemExit) as caught:
+        backend_module.BackendHandler(None, fatal_error=show_fatal_backend_error).getAvailableBackends()
+    assert caught.value.code == 1
     assert pops[-1] == (
         "ОБНАРУЖЕНА ОШИБКА НАСТРОЙКИ БЭКЕНДА!\nERROR: boom\n",
         "КРИТИЧЕСКАЯ ОШИБКА",
     )
 
     i18n.emit_language_changed("en")
-    with pytest.raises(SystemExit):
-        backend_module.BackendHandler(None).getAvailableBackends()
+    with pytest.raises(SystemExit) as caught_en:
+        backend_module.BackendHandler(None, fatal_error=show_fatal_backend_error).getAvailableBackends()
+    assert caught_en.value.code == 1
     assert pops[-1] == ("ERROR DETECTED IN BACKEND SETUP!\nERROR: boom\n", "FATAL ERROR")
+    assert not (tmp_path / "cache.json").exists(), "the fatal callback path must not write the cache"
 
 
 # --- 6. model raw-label storage seam --------------------------------------------------------------------------
@@ -548,19 +552,19 @@ def _fake_start_window(chosen: str):
 
 
 def test_start_render_stores_raw_model_label_with_identity_fallback(i18n_env, monkeypatch):
-    from src.models import ModelHandler
+    from src.ui import model_catalogue
 
     start_render = _start_render_method()
 
     # Fallback path: no raw_model_label helper yet -> the chosen label is stored unchanged.
-    monkeypatch.delattr(ModelHandler, "raw_model_label", raising=False)
+    monkeypatch.delattr(model_catalogue, "raw_model_label", raising=False)
     fallback_window, fallback_writes = _fake_start_window("Показанная модель 4x")
     start_render(fallback_window)
     assert fallback_writes == [("last_upscale_model", "Показанная модель 4x")]
 
     # With the wave-D seam present, the displayed (possibly translated) label is mapped back to its raw English form.
     monkeypatch.setattr(
-        ModelHandler,
+        model_catalogue,
         "raw_model_label",
         lambda label: "RIFE 4.26 (Latest General Model, Recommended)",
         raising=False,

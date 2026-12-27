@@ -781,7 +781,9 @@ class RuntimeManager:
 
     @staticmethod
     def _default_site_packages_dir(app_root: str, python_executable: str) -> str:
-        prefix = os.path.dirname(os.path.dirname(os.path.abspath(python_executable)))
+        prefix = os.path.dirname(os.path.abspath(python_executable))
+        if os.path.basename(prefix).lower() in ("bin", "scripts"):
+            prefix = os.path.dirname(prefix)
         win_candidate = os.path.join(prefix, "Lib", "site-packages")
         if sys.platform == "win32" or os.path.isdir(win_candidate):
             return win_candidate

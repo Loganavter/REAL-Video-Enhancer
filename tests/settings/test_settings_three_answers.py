@@ -547,12 +547,12 @@ def test_all_five_stage_combos_restore_remembered_models_after_repopulation(qapp
 
 def test_a_translated_selection_persists_as_raw_english_label_and_restores(qapp, tmp_path, monkeypatch):
     """A translated display label is stored in raw English and resolves back under a translated catalogue."""
-    from src.models import ModelHandler
+    from src.ui import model_catalogue
 
     shown = {"RIFE 4.6": "RU:RIFE 4.6", "2x matched": "RU:2x matched", "deblur-b": "RU:deblur-b"}
     raw = {value: key for key, value in shown.items()}
-    monkeypatch.setattr(ModelHandler, "display_model_label", lambda label: shown.get(label, label), raising=False)
-    monkeypatch.setattr(ModelHandler, "raw_model_label", lambda label: raw.get(label, label), raising=False)
+    monkeypatch.setattr(model_catalogue, "display_model_label", lambda label: shown.get(label, label), raising=False)
+    monkeypatch.setattr(model_catalogue, "raw_model_label", lambda label: raw.get(label, label), raising=False)
     catalogue = (
         {"interp-a": (), "RU:RIFE 4.6": (), "interp-last": ()},
         {"4x first": (), "RU:2x matched": (), "Other up": ()},

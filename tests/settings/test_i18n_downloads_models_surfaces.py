@@ -81,6 +81,7 @@ def language(qapp):
 @pytest.fixture()
 def handler_env(language):
     from src.models import ModelHandler
+    from src.ui import model_catalogue as ModelView
 
     # A shared user checkout may carry local custom models in custom_models/ that `scanCustomModels` merged into the
     # live tables at import; isolate these tests to the shipped catalogue and restore the caller's custom entries
@@ -91,7 +92,7 @@ def handler_env(language):
     )
     ModelHandler._publishCustomModels({}, {})
     try:
-        yield language, ModelHandler
+        yield language, ModelHandler, ModelView
     finally:
         ModelHandler._publishCustomModels(*before)
         language.configure_i18n("en")
@@ -114,85 +115,98 @@ def test_downloads_ru_pack_is_well_formed_russian_catalogue():
 
 
 def test_every_model_display_label_has_a_translation(handler_env):
-    language, ModelHandler = handler_env
+    language, ModelHandler, ModelView = handler_env
 
     _en, ru = _downloads_packs()
     labels: set[str] = set()
     for backend in ("ncnn", "pytorch", "tensorrt", "directml"):
-        for table in ModelHandler.getModels(backend):
+        for table in ModelView.getModels(backend):
             labels.update(table.keys())
     # `sudo_scene_detect` is the stored settings token/identifier (documented data), not prose.
     display_labels = labels - {"sudo_scene_detect"}
     assert len(display_labels) == 51, f"expected 51 model display labels, got {len(display_labels)}"
     for label in display_labels:
-        key = ModelHandler._MODEL_LABEL_KEYS.get(label)
+        key = ModelView._MODEL_LABEL_KEYS.get(label)
         assert key is not None, f"missing semantic key for model label {label!r}"
         assert key in ru, f"missing RU pack translation for model label {label!r} ({key})"
         translated = ru[key]
         assert translated.strip() and translated != label
     # User custom model file names are data, never translated or rewritten by the reverse map.
     for custom in ("2x-AniScale.pth", "2x-Futsuu-Anime(1).pth", "2x-LD-Anime-Compact.pth", "2x_Ani4K_Compact_35000.pth"):
-        assert ModelHandler.display_model_label(custom) == custom
-        assert ModelHandler.raw_model_label(custom) == custom
+        assert ModelView.display_model_label(custom) == custom
+        assert ModelView.raw_model_label(custom) == custom
 
 
 def test_model_label_translations_preserve_leading_scale_and_proper_names():
-    from src.models import ModelHandler
+    from src.ui import model_catalogue as ModelView
 
     _en, ru = _downloads_packs()
-    for label, key in ModelHandler._MODEL_LABEL_KEYS.items():
+    for label, key in ModelView._MODEL_LABEL_KEYS.items():
         if label.startswith(("RIFE ", "GMFSS", "Nomos8k", "DeH264", "SPAN", "AniSD", "ESRGAN")):
             translated = ru[key]
             assert translated != label and any("А" <= ch <= "я" for ch in translated), (label, translated)
-    assert ru[ModelHandler._MODEL_LABEL_KEYS["sudo_maxxvit"]].startswith("sudo_maxxvit")
-    assert "(4X)" in ru[ModelHandler._MODEL_LABEL_KEYS[
+    assert ru[ModelView._MODEL_LABEL_KEYS["sudo_maxxvit"]].startswith("sudo_maxxvit")
+    assert "(4X)" in ru[ModelView._MODEL_LABEL_KEYS[
         "Nomos8k (Realistic) (High Quality Source) (4X) (Fast)"]]
-    assert "(2X)" in ru[ModelHandler._MODEL_LABEL_KEYS[
+    assert "(2X)" in ru[ModelView._MODEL_LABEL_KEYS[
         "RealCUGAN Pro (Animation) (2X) (Slow)"]]
 
 
 # --- DownloadDeps / DownloadModels ---------------------------------------------------------------------------
 
 
-def _fake_popup(monkeypatch, DownloadDeps):
+def _fake_download_surface(monkeypatch):
+    from src.ui import downloads
+
     calls: list[tuple] = []
+    networks: list[bool] = []
 
     class FakePopup:
         def __init__(self, *, link, downloadLocation, title):
             calls.append(("popup", title, link))
 
-    monkeypatch.setattr(DownloadDeps, "DownloadProgressPopup", FakePopup)
-    monkeypatch.setattr(DownloadDeps, "needs_network_else_exit", lambda: None)
-    return calls
+    monkeypatch.setattr(downloads.QTcustom, "DownloadProgressPopup", FakePopup)
+    monkeypatch.setattr(downloads.QTcustom, "needs_network_else_exit", lambda: networks.append(True))
+    return calls, networks, downloads.QtDownloadUI()
 
 
 def test_download_deps_job_titles_are_translated(language, monkeypatch, tmp_path):
     from src.integrations import DownloadDeps
+    from src.ui.downloads import QtDownloadUI
 
     language.configure_i18n("ru")
     monkeypatch.setattr(DownloadDeps, "USE_LOCAL_BACKEND", False)
     monkeypatch.setattr(DownloadDeps, "PLATFORM", "win32")
     monkeypatch.setattr(DownloadDeps, "CPU_ARCH", "x86_64")
     monkeypatch.setattr(DownloadDeps, "PYTHON_VERSION", "3.12.9")
-    monkeypatch.setattr(DownloadDeps, "needs_network_else_exit", lambda: None)
     monkeypatch.setattr(DownloadDeps.Backend, "download_path", str(tmp_path / "backend.tar.gz"))
     monkeypatch.setattr(DownloadDeps.Python, "download_path", str(tmp_path / "python" / "python.tar.gz"))
     monkeypatch.setattr(DownloadDeps.FFMpeg, "download_path", str(tmp_path / "ffmpeg"))
     monkeypatch.setattr(DownloadDeps.FFProbe, "download_path", str(tmp_path / "ffprobe_archive"))
     monkeypatch.setattr(DownloadDeps.VCRedList, "download_path", str(tmp_path / "VC_redist.x64.exe"))
 
-    assert DownloadDeps.Backend().download_job()[0] == "Загрузка Backend"
-    assert DownloadDeps.Python().download_job()[0] == "Загрузка Python 3.12.9"
-    assert DownloadDeps.FFMpeg().download_job()[0] == "Загрузка FFMpeg"
-    assert DownloadDeps.FFProbe().download_job()[0] == "Загрузка FFProbe"
-    assert DownloadDeps.VCRedList().download_job()[0] == "Загрузка VCRedist"
+    ui = QtDownloadUI()
+    cases = [
+        (DownloadDeps.Backend(), "Загрузка Backend"),
+        (DownloadDeps.Python(), "Загрузка Python 3.12.9"),
+        (DownloadDeps.FFMpeg(), "Загрузка FFMpeg"),
+        (DownloadDeps.FFProbe(), "Загрузка FFProbe"),
+        (DownloadDeps.VCRedList(), "Загрузка VCRedist"),
+    ]
+    for dependency, expected_title in cases:
+        job = dependency.download_job()
+        assert job.requires_network is True
+        assert ui.to_popup_job(job)[0] == expected_title
+    python_job = DownloadDeps.Python().download_job()
+    assert python_job.title.fields == (("version", "3.12.9"),)
 
 
 def test_download_deps_download_popup_titles_are_translated(language, monkeypatch, tmp_path):
     from src.integrations import DownloadDeps
+    from src.ui import downloads
 
     language.configure_i18n("ru")
-    calls = _fake_popup(monkeypatch, DownloadDeps)
+    calls, networks, ui = _fake_download_surface(monkeypatch)
     monkeypatch.setattr(DownloadDeps, "USE_LOCAL_BACKEND", False)
     monkeypatch.setattr(DownloadDeps, "PLATFORM", "linux")
     monkeypatch.setattr(DownloadDeps, "CPU_ARCH", "x86_64")
@@ -210,10 +224,10 @@ def test_download_deps_download_popup_titles_are_translated(language, monkeypatc
     monkeypatch.setattr(DownloadDeps.FFProbe, "installed_path", str(tmp_path / "bin" / "ffprobe"))
     monkeypatch.setattr(DownloadDeps.VCRedList, "download_path", str(tmp_path / "VC_redist.x64.exe"))
 
-    DownloadDeps.Backend().download()
-    DownloadDeps.Python().download()
-    DownloadDeps.FFMpeg().download()
-    DownloadDeps.FFProbe().download()
+    DownloadDeps.Backend().download(ui)
+    DownloadDeps.Python().download(ui)
+    DownloadDeps.FFMpeg().download(ui)
+    DownloadDeps.FFProbe().download(ui)
 
     # VCRedist.download runs only on Windows.
     monkeypatch.setattr(DownloadDeps, "PLATFORM", "win32")
@@ -225,9 +239,10 @@ def test_download_deps_download_popup_titles_are_translated(language, monkeypatc
         SimpleNamespace(shell32=SimpleNamespace(ShellExecuteW=lambda *a: 42)),
         raising=False,
     )
-    monkeypatch.setattr(DownloadDeps, "RegularQTPopup", lambda message: None)
-    DownloadDeps.VCRedList().download()
+    monkeypatch.setattr(downloads.QTcustom, "RegularQTPopup", lambda message: None)
+    DownloadDeps.VCRedList().download(ui)
 
+    assert len(networks) == 5, "every download asks the UI network gate first"
     assert [title for _kind, title, _link in calls] == [
         "Загрузка Backend",
         "Загрузка Python 3.12.9",
@@ -239,6 +254,7 @@ def test_download_deps_download_popup_titles_are_translated(language, monkeypatc
 
 def test_python_update_confirm_and_vcredist_failure_messages_are_translated(language, monkeypatch, tmp_path):
     from src.integrations import DownloadDeps
+    from src.ui import downloads
     from src.ui.dialogs import toolkit_dialogs
 
     language.configure_i18n("ru")
@@ -253,7 +269,8 @@ def test_python_update_confirm_and_vcredist_failure_messages_are_translated(lang
         return False
 
     monkeypatch.setattr(toolkit_dialogs, "confirm", fake_confirm)
-    assert dep.get_if_update_available() is False
+    ui = downloads.QtDownloadUI()
+    assert dep.get_if_update_available(ui) is False
     assert confirm_calls == [
         (
             "Установленная версия Python старше текущей версии RVE. Обновить?",
@@ -262,10 +279,10 @@ def test_python_update_confirm_and_vcredist_failure_messages_are_translated(lang
     ]
 
     monkeypatch.setattr(DownloadDeps, "PLATFORM", "win32")
-    _fake_popup(monkeypatch, DownloadDeps)
+    _calls, _networks, ui = _fake_download_surface(monkeypatch)
     monkeypatch.setattr(DownloadDeps.VCRedList, "download_path", str(tmp_path / "VC_redist.x64.exe"))
     popups: list[str] = []
-    monkeypatch.setattr(DownloadDeps, "RegularQTPopup", popups.append)
+    monkeypatch.setattr(downloads.QTcustom, "RegularQTPopup", popups.append)
     import ctypes
 
     def failing_shell(*args):
@@ -277,7 +294,7 @@ def test_python_update_confirm_and_vcredist_failure_messages_are_translated(lang
         SimpleNamespace(shell32=SimpleNamespace(ShellExecuteW=failing_shell)),
         raising=False,
     )
-    DownloadDeps.VCRedList().download()
+    DownloadDeps.VCRedList().download(ui)
     assert popups[-1] == (
         "Ошибка запуска установщика VCRedist: boom\nУстановщик сейчас закроется."
     )
@@ -288,18 +305,19 @@ def test_python_update_confirm_and_vcredist_failure_messages_are_translated(lang
         SimpleNamespace(shell32=SimpleNamespace(ShellExecuteW=lambda *a: 5)),
         raising=False,
     )
-    DownloadDeps.VCRedList().download()
+    DownloadDeps.VCRedList().download(ui)
     assert popups[-1] == "Не удалось запустить установщик VCRedist. Запустите его вручную."
 
 
 def test_download_model_title_preserves_filename(language, monkeypatch, tmp_path):
     from src.integrations import DownloadModels
+    from src.ui import downloads
 
     calls: list[dict] = []
     monkeypatch.setattr(DownloadModels, "networkCheck", lambda: True)
-    monkeypatch.setattr(DownloadModels, "DownloadProgressPopup", lambda **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(downloads.QTcustom, "DownloadProgressPopup", lambda **kwargs: calls.append(kwargs))
 
-    model = DownloadModels.DownloadModel("model.pth", "2x-Custom.pth", modelPath=str(tmp_path / "models"))
+    model = downloads.UiDownloadModel("model.pth", "2x-Custom.pth", modelPath=str(tmp_path / "models"))
     language.configure_i18n("ru")
     assert model.downloadModel() is True
     assert calls[-1]["title"] == "Загрузка: 2x-Custom.pth"
@@ -312,37 +330,37 @@ def test_download_model_title_preserves_filename(language, monkeypatch, tmp_path
 
 
 def test_model_handler_display_and_raw_label_roundtrip(handler_env):
-    language, ModelHandler = handler_env
+    language, ModelHandler, ModelView = handler_env
     raw_label = "Nomos8k (Realistic) (High Quality Source) (4X) (Fast)"
     ru_label = "Nomos8k (реалистичная) (источник высокого качества) (4X) (быстрая)"
 
-    assert ModelHandler.display_model_label(raw_label) == raw_label
+    assert ModelView.display_model_label(raw_label) == raw_label
     language.configure_i18n("ru")
-    assert ModelHandler.display_model_label(raw_label) == ru_label
-    assert ModelHandler.raw_model_label(ru_label) == raw_label
-    assert ModelHandler.raw_model_label(raw_label) == raw_label  # exact raw wins
-    assert ModelHandler.raw_model_label("custom-file(6).pth") == "custom-file(6).pth"
-    assert ModelHandler.display_model_label("custom-file(6).pth") == "custom-file(6).pth"
+    assert ModelView.display_model_label(raw_label) == ru_label
+    assert ModelView.raw_model_label(ru_label) == raw_label
+    assert ModelView.raw_model_label(raw_label) == raw_label  # exact raw wins
+    assert ModelView.raw_model_label("custom-file(6).pth") == "custom-file(6).pth"
+    assert ModelView.display_model_label("custom-file(6).pth") == "custom-file(6).pth"
 
     # Every display label round-trips in Russian and maps back to the exact raw key.
     raw_labels = set(ModelHandler.totalModels)
     for raw in raw_labels:
-        displayed = ModelHandler.display_model_label(raw)
-        assert ModelHandler.raw_model_label(displayed) == raw
+        displayed = ModelView.display_model_label(raw)
+        assert ModelView.raw_model_label(displayed) == raw
 
 
 def test_getmodels_translated_view_keeps_raw_tables_and_values(handler_env):
-    language, ModelHandler = handler_env
+    language, ModelHandler, ModelView = handler_env
     raw_table = ModelHandler.pytorchUpscaleModels
     raw_keys = set(raw_table)
     raw_snapshot = dict(raw_table)
 
-    en_tables = ModelHandler.getModels("pytorch (cuda)")
+    en_tables = ModelView.getModels("pytorch (cuda)")
     assert en_tables[1] is raw_table
     assert set(en_tables[1]) == raw_keys
 
     language.configure_i18n("ru")
-    ru_tables = ModelHandler.getModels("pytorch (cuda)")
+    ru_tables = ModelView.getModels("pytorch (cuda)")
     ru_upscale = ru_tables[1]
     assert set(raw_table) == raw_keys and dict(raw_table) == raw_snapshot
     raw_label = "Nomos8k (Realistic) (High Quality Source) (4X) (Fast)"
@@ -350,99 +368,99 @@ def test_getmodels_translated_view_keeps_raw_tables_and_values(handler_env):
     assert ru_label in ru_upscale
     assert ru_upscale[ru_label] == raw_table[raw_label]
     # The translated view is a stable live mapping while the language stays the same.
-    assert ModelHandler.getModels("pytorch (cuda)")[1] is ru_upscale
+    assert ModelView.getModels("pytorch (cuda)")[1] is ru_upscale
 
     # Custom model file names pass through unchanged in the translated view.
     entries = {"my_custom.pth": ("my_custom.pth", "my_custom.pth", 2, "custom")}
     ModelHandler._publishCustomModels(entries, {})
-    ru_custom = ModelHandler.getModels("pytorch (cuda)")[1]
+    ru_custom = ModelView.getModels("pytorch (cuda)")[1]
     assert ru_custom["my_custom.pth"] == ("my_custom.pth", "my_custom.pth", 2, "custom")
-    assert ModelHandler.raw_model_label("my_custom.pth") == "my_custom.pth"
+    assert ModelView.raw_model_label("my_custom.pth") == "my_custom.pth"
 
 
 def test_model_facts_accepts_displayed_labels_and_keeps_raw_name(handler_env):
-    language, ModelHandler = handler_env
+    language, ModelHandler, ModelView = handler_env
     raw_label = "Nomos8k (Realistic) (High Quality Source) (4X) (Fast)"
     display = "Nomos8k (реалистичная) (источник высокого качества) (4X) (быстрая)"
     raw_entry = ModelHandler.pytorchUpscaleModels[raw_label]
 
     language.configure_i18n("ru")
-    by_display = ModelHandler.model_facts("upscale", display, "pytorch (cuda)")
-    by_raw = ModelHandler.model_facts("upscale", raw_label, "pytorch (cuda)")
+    by_display = ModelView.model_facts("upscale", display, "pytorch (cuda)")
+    by_raw = ModelView.model_facts("upscale", raw_label, "pytorch (cuda)")
     assert by_display is not None and by_raw is not None
     assert by_display.name == raw_label and by_raw.name == raw_label
     assert by_display.file == raw_entry[0] == by_raw.file
     assert by_display.download == raw_entry[1] == by_raw.download
     assert by_display.scale == int(raw_entry[2]) == by_raw.scale
     assert by_display.arch == raw_entry[3] == by_raw.arch
-    assert ModelHandler.model_facts("upscale", "nothing-like-this.pth", "pytorch (cuda)") is None
+    assert ModelView.model_facts("upscale", "nothing-like-this.pth", "pytorch (cuda)") is None
 
 
 def test_get_model_display_name_is_language_stable_for_displayed_labels(handler_env):
-    language, ModelHandler = handler_env
+    language, ModelHandler, ModelView = handler_env
     raw_label = "RealCUGAN Pro (Animation) (2X) (Slow)"
-    expected = ModelHandler.getModelDisplayName(raw_label)
+    expected = ModelView.getModelDisplayName(raw_label)
     assert expected == "realcugan-pro"
 
     language.configure_i18n("ru")
-    displayed = ModelHandler.display_model_label(raw_label)
+    displayed = ModelView.display_model_label(raw_label)
     assert displayed != raw_label
-    assert ModelHandler.getModelDisplayName(displayed) == expected
-    assert ModelHandler.getModelDisplayName(raw_label) == expected
+    assert ModelView.getModelDisplayName(displayed) == expected
+    assert ModelView.getModelDisplayName(raw_label) == expected
     # Custom file names are not translated or rewritten by the reverse map.
-    assert ModelHandler.getModelDisplayName("2x-Custom-Anime.pth") == "2x-custom-anime.pth"
+    assert ModelView.getModelDisplayName("2x-Custom-Anime.pth") == "2x-custom-anime.pth"
 
 
 def test_getmodels_directml_empty_tables_do_not_grow_view_cache(handler_env):
-    language, ModelHandler = handler_env
+    language, ModelHandler, ModelView = handler_env
     language.configure_i18n("ru")
-    size_before = len(ModelHandler._DISPLAY_MODEL_VIEWS)
+    size_before = len(ModelView._DISPLAY_MODEL_VIEWS)
 
-    first = ModelHandler.getModels("directml")
+    first = ModelView.getModels("directml")
     assert len(first) == 6
-    assert first[2] is first[3] is first[4] is first[5] is ModelHandler._EMPTY_MODEL_TABLE
-    size_after_first = len(ModelHandler._DISPLAY_MODEL_VIEWS)
+    assert first[2] is first[3] is first[4] is first[5] is ModelView._EMPTY_MODEL_TABLE
+    size_after_first = len(ModelView._DISPLAY_MODEL_VIEWS)
     assert size_after_first - size_before <= 2, "only the two non-empty onnx tables may enter the view cache"
     assert not [
-        table for table, _view in ModelHandler._DISPLAY_MODEL_VIEWS.values() if not table
+        table for table, _view in ModelView._DISPLAY_MODEL_VIEWS.values() if not table
     ], "empty model tables must not enter the view cache"
 
     for _ in range(100):
-        again = ModelHandler.getModels("directml")
+        again = ModelView.getModels("directml")
         assert len(again) == 6
         assert again[0] is first[0] and again[1] is first[1]
-        assert again[2] is again[3] is again[4] is again[5] is ModelHandler._EMPTY_MODEL_TABLE
+        assert again[2] is again[3] is again[4] is again[5] is ModelView._EMPTY_MODEL_TABLE
         assert again[2] is first[2]
-    assert len(ModelHandler._DISPLAY_MODEL_VIEWS) == size_after_first
+    assert len(ModelView._DISPLAY_MODEL_VIEWS) == size_after_first
 
     # Non-empty backend tables still cache a stable live translated view under RU.
-    pytorch_one = ModelHandler.getModels("pytorch (cuda)")
-    pytorch_two = ModelHandler.getModels("pytorch (cuda)")
+    pytorch_one = ModelView.getModels("pytorch (cuda)")
+    pytorch_two = ModelView.getModels("pytorch (cuda)")
     assert pytorch_one[1] is pytorch_two[1]
     assert len(pytorch_one) == 6 and pytorch_one[1]
 
     # English still returns the raw catalogue tables by identity, including the shared empty table.
     language.configure_i18n("en")
-    en_directml = ModelHandler.getModels("directml")
+    en_directml = ModelView.getModels("directml")
     assert len(en_directml) == 6
-    assert en_directml[2] is ModelHandler._EMPTY_MODEL_TABLE
-    assert ModelHandler.getModels("pytorch (cuda)")[1] is ModelHandler.pytorchUpscaleModels
+    assert en_directml[2] is ModelView._EMPTY_MODEL_TABLE
+    assert ModelView.getModels("pytorch (cuda)")[1] is ModelHandler.pytorchUpscaleModels
 
 
 def test_getmodels_unknown_backend_popup_is_translated_and_log_stays_raw(handler_env, monkeypatch):
-    language, ModelHandler = handler_env
+    language, ModelHandler, ModelView = handler_env
     popups: list[str] = []
     logs: list[str] = []
-    monkeypatch.setattr(ModelHandler, "RegularQTPopup", popups.append)
-    monkeypatch.setattr(ModelHandler, "errorAndLog", logs.append)
+    monkeypatch.setattr(ModelView.QTcustom, "RegularQTPopup", popups.append)
+    monkeypatch.setattr(ModelView, "errorAndLog", logs.append)
 
     language.configure_i18n("ru")
-    assert ModelHandler.getModels("unknown-backend") == {}
+    assert ModelView.getModels("unknown-backend") == {}
     assert popups == ["Не удалось импортировать бэкенды! Попробуйте переустановить приложение."]
     assert logs == ["Failed to import any backends!"]
 
     language.configure_i18n("en")
-    assert ModelHandler.getModels("unknown-backend") == {}
+    assert ModelView.getModels("unknown-backend") == {}
     assert popups[-1] == "Failed to import any backends!, please try to reinstall the app!"
 
 
