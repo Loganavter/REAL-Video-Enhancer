@@ -5,12 +5,13 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QThread, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QTimer, Qt, Signal
 from PySide6.QtGui import QRegion
 from PySide6.QtWidgets import QFrame, QSizePolicy, QWidget
 from sli_ui_toolkit.widgets import SurfaceScrollArea
 
 from ...queue import queue_trace
+from ...queue.gui_thread import on_gui_thread
 from . import adapter
 from .adapter import QueueRowSource
 from .colors import QueueRowColors, queue_row_colors
@@ -1073,11 +1074,8 @@ class QueueRowsView(SurfaceScrollArea):
             return
         self._apply()
 
-    def _on_gui_thread(self) -> bool:
-        try:
-            return QThread.currentThread() is self.thread()
-        except Exception:  # pragma: no cover - a widget whose C++ object is gone
-            return False
+    #: The method name stays the class's protocol; the check lives in `queue.gui_thread.on_gui_thread`.
+    _on_gui_thread = on_gui_thread
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
         """Never let the scroll area turn a yielded row key into a scroll.

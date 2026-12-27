@@ -268,7 +268,7 @@ def test_only_next_result_generation_writes_the_pages_result_generation():
 
     Three attributes share the name but not the user, and are deliberately left for W4's ownership census:
     ``src/preview/widgets/video_preview.py:247,440`` (the widget's painted-generation cadence counter),
-    ``src/jobs/render_job.py:126`` (the job controller's backing field, initialised once), and
+    ``src/jobs/render_job.py:65`` (the job controller's backing field, initialised once), and
     ``src/ui/tabs/ProcessTab.py:1703`` (the descriptor that exposes that backing field as the page's attribute).
     The census matches the RECEIVER, so a second write through a page/host/port is caught without judging them.
     """
