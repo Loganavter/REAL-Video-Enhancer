@@ -20,7 +20,7 @@ def _logical_lines(path: Path):
 
 def test_requirements_pin_toolkit_and_markdown():
     lines = _logical_lines(REPO_ROOT / "requirements.txt")
-    assert "sli-ui-toolkit==2026.12.20" in lines
+    assert "sli-ui-toolkit==2026.12.21" in lines
     assert any(line.startswith("markdown>=") for line in lines)
     assert "PySide6-essentials==6.12.1" in lines
     text = "\n".join(lines)

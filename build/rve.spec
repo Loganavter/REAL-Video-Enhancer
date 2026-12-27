@@ -46,7 +46,7 @@ TOOLKIT_ROOT = find_toolkit_root()
 if TOOLKIT_ROOT is None:
     raise SystemExit(
         "sli_ui_toolkit is not importable in the build interpreter; "
-        "install requirements-gui.txt (sli-ui-toolkit==2026.12.20) before packaging."
+        "install requirements-gui.txt (sli-ui-toolkit==2026.12.21) before packaging."
     )
 
 PYSIDE6_ROOT = find_pyside6_root()

@@ -102,7 +102,10 @@ def test_a_path_that_is_a_directory_is_readable_as_a_failure_not_a_crash(tmp_pat
     assert any("IsADirectoryError" in line and str(target) in line for line in logged), logged
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file; the failure cannot be staged")
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="POSIX mode-0/root staging; unavailable on Windows",
+)
 def test_a_file_the_process_cannot_read_keeps_the_defaults(tmp_path, monkeypatch):
     path = tmp_path / "settings.txt"
     path.write_text("precision,float32\n", encoding="utf-8")
