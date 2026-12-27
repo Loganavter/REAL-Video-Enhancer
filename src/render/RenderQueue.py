@@ -1,6 +1,6 @@
 import threading
 
-from ...preview.paths import resolved
+from ..preview.paths import resolved
 from dataclasses import dataclass
 
 
@@ -431,7 +431,7 @@ class RenderQueue:
             return None
         if callable(getattr(view, "apply", None)) and callable(getattr(view, "selected_rows", None)):
             return view
-        from ..queue.list_view import ListView
+        from ..ui.queue.list_view import ListView
 
         return ListView(view)
 
@@ -985,7 +985,7 @@ def batch_add_message(added: int, *, total: int | None = None) -> str:
     refused belongs to the read's own notice - that is the moment they are refused - and a row that was already queued
     simply is not a second row.
     """
-    from ..text import i18n
+    from ..ui.text import i18n
 
     try:
         count = max(0, int(added))

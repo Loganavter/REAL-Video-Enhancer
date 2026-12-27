@@ -55,7 +55,7 @@ def _build_tab(console):
     default token) - plus a status line, which is the plain default-ink ambient row.
     """
     from src.ui.tabs import ProcessTab as process_tab_module
-    from src.ui.render.render_log import LEVEL_ERROR, LEVEL_PHASE, LEVEL_STATUS, LEVEL_WARN, LogLine
+    from src.render.render_log import LEVEL_ERROR, LEVEL_PHASE, LEVEL_STATUS, LEVEL_WARN, LogLine
 
     tab = object.__new__(process_tab_module.ProcessTab)
     tab.page_handles = types.SimpleNamespace(logs=types.SimpleNamespace(renderOutput=console))

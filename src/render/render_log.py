@@ -43,8 +43,8 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Sequence
 
-from ... import app_paths
-from ...render_jobs import task_rate
+from .. import app_paths
+from ..render_jobs import task_rate
 
 #: Levels a line can carry; the host maps them to theme colours.
 LEVEL_INFO = "info"

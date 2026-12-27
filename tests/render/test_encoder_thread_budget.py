@@ -23,8 +23,8 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from backend.rve_backend.io import ffmpeg_write as FB  # noqa: E402
-from src.ui.render import inference_limit as IL  # noqa: E402
-from src.ui.render.inference_limit import (  # noqa: E402
+from src.render import inference_limit as IL  # noqa: E402
+from src.render.inference_limit import (  # noqa: E402
     ENCODER_THREADS_ENV,
     backend_environment,
     encoder_thread_cap,

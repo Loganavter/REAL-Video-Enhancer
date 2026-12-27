@@ -494,7 +494,7 @@ class PipelineFacts:
     backend: str = ""
     preset: str = ""
     #: `reuse`/`by_cel` are a DISPLAY of the stored pair for the ribbon's hover. They are not the gate:
-    #: nothing is enabled, disabled or executed from them - the render obeys `src/ui/render/render_command.py`,
+    #: nothing is enabled, disabled or executed from them - the render obeys `src/render/render_command.py`,
     #: and the four-state selector maps onto that pair in `SettingsTab`.
     reuse: bool = False
     by_cel: bool = False

@@ -36,7 +36,7 @@ except ModuleNotFoundError:
 from PySide6.QtCore import QObject, QThread, Signal  # noqa: E402
 from PySide6.QtGui import QImage  # noqa: E402
 
-from src.ui.render.RenderQueue import RenderQueue  # noqa: E402
+from src.render.RenderQueue import RenderQueue  # noqa: E402
 from src.ui.widgets.queue_table import (  # noqa: E402
     QUEUE_THUMB_H_PX,
     QUEUE_THUMB_W_PX,

@@ -1,28 +1,7 @@
 {
   "qt_free_core": [],
   "core_ui": [],
-  "jobs_ui": [
-    {
-      "source": "src/jobs/render_job.py",
-      "target": "src.ui.render.inference_limit",
-      "reason": "render worker process policy (backend_environment, limit_process); planned move to src/render/policy.py (arch recon Option B4)"
-    },
-    {
-      "source": "src/jobs/render_job.py",
-      "target": "src.ui.render.render_failure",
-      "reason": "render failure interpretation (describe_exit, describe_failure); planned move to src/render/logs.py (arch recon Option B4)"
-    },
-    {
-      "source": "src/jobs/render_job.py",
-      "target": "src.ui.render.render_log",
-      "reason": "render log stream types (LiveStatus, RenderLogFilter); planned move to src/render/logs.py (arch recon Option B4)"
-    },
-    {
-      "source": "src/jobs/render_job.py",
-      "target": "src.ui.render.terminal_log",
-      "reason": "lazy TerminalLog construction in the worker loop; planned move to src/render/logs.py or inject from the host (arch recon Option B4)"
-    }
-  ],
+  "jobs_ui": [],
   "pages_tabs": [],
   "widgets_forbidden": [],
   "preview_ui": [],

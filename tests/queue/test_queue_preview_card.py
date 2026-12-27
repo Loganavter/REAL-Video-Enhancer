@@ -72,7 +72,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
 from src.ui.text import i18n
-from src.ui.render.RenderQueue import RenderQueue  # noqa: E402
+from src.render.RenderQueue import RenderQueue  # noqa: E402
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_QUEUE_EMPTY,
     INFO_QUEUE_PIN_LABEL,

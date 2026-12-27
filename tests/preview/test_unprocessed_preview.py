@@ -346,7 +346,7 @@ def test_the_tick_reads_the_queue_row_without_resolving_every_row(tmp_path, monk
     """
     import os
 
-    from src.ui.render.RenderQueue import RenderQueue
+    from src.render.RenderQueue import RenderQueue
 
     queue = RenderQueue()
     rows = []

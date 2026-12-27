@@ -81,7 +81,7 @@ ALL_RULES = frozenset({
 HELPER_FUNCTIONS: dict[str, tuple[str, ...]] = {
     "src/render_jobs.py": ("failure_reason", "state_text"),
     "src/ui/queue/render_jobs.py": ("missing_input", "queue_tooltip"),
-    "src/ui/render/render_failure.py": ("describe_exit", "describe_failure"),
+    "src/render/render_failure.py": ("describe_exit", "describe_failure"),
     "src/ui/use_cases/startup.py": ("_format_yes_no", "format_system_report"),
 }
 #: Prefix-matched helper families in a file (queue_properties' format_* helpers return UI row values; the numeric/unit
@@ -92,7 +92,7 @@ HELPER_FUNCTION_PREFIXES: dict[str, tuple[str, ...]] = {
 #: Module-level text tables whose string values are rendered in the UI (signal explanations, hover phrases, headings).
 HELPER_TEXT_TABLES: dict[str, tuple[str, ...]] = {
     "src/render_jobs.py": ("_SIGNAL_HOVER", "_KILLED_HEAD", "_CODE_HEAD"),
-    "src/ui/render/render_failure.py": ("_SIGNAL_WHY",),
+    "src/render/render_failure.py": ("_SIGNAL_WHY",),
 }
 #: Model display-name catalogue dicts: their KEYS are the combo labels shown to the user (audit A2/A4 ModelHandler).
 MODEL_LABEL_TABLE_SUFFIXES: dict[str, tuple[str, ...]] = {
@@ -868,6 +868,7 @@ def discover_files(root: Path) -> list[Path]:
     files.extend(p for p in single if p.is_file())
     for pattern in (
         "src/ui/**/*.py",
+        "src/render/*.py",
         "src/preview/**/*.py",
         "src/models/*.py",
         "src/integrations/*.py",

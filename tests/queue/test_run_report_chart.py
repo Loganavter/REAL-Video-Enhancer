@@ -68,7 +68,7 @@ from PySide6.QtGui import QColor  # noqa: E402
 from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
 from sli_ui_toolkit.managers import scaled_px  # noqa: E402
 
-from src.ui.render.RenderQueue import JobState  # noqa: E402
+from src.render.RenderQueue import JobState  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402
 from src.sidecar_paths import report_path_for_output  # noqa: E402
 

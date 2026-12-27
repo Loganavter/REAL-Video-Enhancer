@@ -83,9 +83,9 @@ from src.preview.transport.channel import (  # noqa: E402
     SEEK_STATE_SHARED_MEMORY_ID,
     DisplayReader,
 )
-from src.ui.render.render_command import RenderPaths, build_command  # noqa: E402
+from src.render.render_command import RenderPaths, build_command  # noqa: E402
 from src.preview.transport.frames import FrameRef  # noqa: E402
-from src.ui.render.RenderQueue import RenderOptions  # noqa: E402
+from src.render.RenderQueue import RenderOptions  # noqa: E402
 
 # Leave the suite's path order as it was: these modules are imported (and bound) now; the app's `src.constants` stays
 # cached for their lazy imports, while backend `src.utils`/`src.pytorch` resolve from the backend root as before.

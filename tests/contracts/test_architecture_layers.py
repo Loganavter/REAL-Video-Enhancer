@@ -308,8 +308,8 @@ def test_allowlist_entries_carry_reasons() -> None:
         ),
         (
             "jobs_ui",
-            {"src/jobs/bad.py": "from ..ui.render.render_log import LiveStatus\n"},
-            ("src/jobs/bad.py", "src.ui.render.render_log"),
+            {"src/jobs/bad.py": "from ..ui.text.i18n import trans\n"},
+            ("src/jobs/bad.py", "src.ui.text.i18n"),
         ),
         (
             "pages_tabs",
@@ -351,9 +351,9 @@ def test_preview_foundation_imports_are_allowed() -> None:
 
 
 def test_allowlisted_edge_passes_and_disappearing_edge_is_stale() -> None:
-    pair = ("src/jobs/bad.py", "src.ui.render.render_log")
+    pair = ("src/jobs/bad.py", "src.ui.text.i18n")
     allowlist = {"jobs_ui": {pair: "synthetic accepted debt"}}
-    present = {"src/jobs/bad.py": "from ..ui.render.render_log import LiveStatus\n"}
+    present = {"src/jobs/bad.py": "from ..ui.text.i18n import trans\n"}
     violations, stale, _ = _evaluate(present, allowlist)
     assert pair not in violations["jobs_ui"]
     assert not stale["jobs_ui"]

@@ -2,7 +2,7 @@
 
 `src/app_paths.py` is the ONLY module that builds service/cache paths or reads the cache-root env
 overrides. W3 wires the backend's remaining four path consumers through CLI args resolved by
-`src/ui/render/render_command.py` (`--gpu_profile_path`, `--ffmpeg_log_file`, `--mpv_log_file`,
+`src/render/render_command.py` (`--gpu_profile_path`, `--ffmpeg_log_file`, `--mpv_log_file`,
 `--int8_calib_cache`), so the backend never invents a cache root or writes a service file beside
 `settings.txt`.
 
@@ -279,7 +279,7 @@ def test_build_command_passes_resolved_service_paths_and_int8_disable(monkeypatc
     from test_render_command import FakeSettings, options
 
     from src import app_paths
-    from src.ui.render.render_command import RenderPaths, build_command
+    from src.render.render_command import RenderPaths, build_command
 
     paths = RenderPaths(
         python="/opt/rve/python/bin/python",

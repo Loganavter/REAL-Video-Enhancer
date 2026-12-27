@@ -58,7 +58,7 @@ except ModuleNotFoundError:  # pragma: no cover
 pytest.importorskip("PySide6")
 
 from src.ui.tabs.ProcessTab import queue_menu_entries, queue_properties_target  # noqa: E402
-from src.ui.render.RenderQueue import JobState, RenderQueue  # noqa: E402
+from src.render.RenderQueue import JobState, RenderQueue  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402
 from src.sidecar_paths import report_path_for_output  # noqa: E402
 from backend.rve_backend.utils.ffprobe import parse_probe_document, VideoProbeSnapshot  # noqa: E402

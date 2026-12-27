@@ -278,7 +278,7 @@ def test_helper_registry_scans_audit_a4_pools(tmp_path):
                 'def missing_input(jobs):\n'
                 '    return "a job has no input file"\n'
             ),
-            "src/ui/render/render_failure.py": (
+            "src/render/render_failure.py": (
                 'def describe_exit(code):\n'
                 '    return f"the backend exited with code {code}"\n'
                 'def describe_failure(codes):\n'
@@ -313,9 +313,9 @@ def test_helper_registry_scans_audit_a4_pools(tmp_path):
         ("src/render_jobs.py", "Not yet started"),
         ("src/render_jobs.py", "stopped from outside the app"),
         ("src/ui/queue/render_jobs.py", "a job has no input file"),
-        ("src/ui/render/render_failure.py", "the backend exited with code {code}"),
-        ("src/ui/render/render_failure.py", "{codes} render processes failed"),
-        ("src/ui/render/render_failure.py", "the backend crashed"),
+        ("src/render/render_failure.py", "the backend exited with code {code}"),
+        ("src/render/render_failure.py", "{codes} render processes failed"),
+        ("src/render/render_failure.py", "the backend crashed"),
         ("src/ui/use_cases/startup.py", "Yes"),
         ("src/ui/use_cases/startup.py", "No"),
         ("src/ui/use_cases/startup.py", "System Information:"),
