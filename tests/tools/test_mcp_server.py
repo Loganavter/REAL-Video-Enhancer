@@ -257,6 +257,18 @@ def test_pid_zero_is_not_a_process(app_modules, fake_base, lease_releases):
     assert str(0) in answer["stale"]
 
 
+def test_pid_alive_probes_a_live_process_without_disturbing_or_killing_it(app_modules):
+    """A liveness probe must not signal the checked process: on Windows `os.kill(pid, 0)` sends CTRL_C_EVENT (0)."""
+    _catalog, backend, _protocol = app_modules
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        assert backend._pid_alive(proc.pid) is True
+        assert proc.poll() is None, "probing liveness must not interrupt or kill the process"
+    finally:
+        _reap(proc)
+    assert backend._pid_alive(proc.pid) is False, "a reaped process is not alive"
+
+
 @pytest.mark.skipif(
     sys.platform == "win32",
     reason="POSIX zombie semantics (unreaped child, kill(pid, 0) and /proc); Windows has no equivalent",
