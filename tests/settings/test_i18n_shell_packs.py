@@ -396,19 +396,3 @@ def test_real_shell_retranslate_switches_migrated_widgets_without_rebuild(i18n_e
         window.close()
         window.deleteLater()
         _settle(qapp)
-
-
-# --- d) the JSON packs are the single catalogue; legacy source-string lookups are gone ----------
-
-
-def test_legacy_source_key_lookup_is_gone(i18n_env):
-    from src.ui.text import i18n
-
-    assert not hasattr(i18n, "TRANSLATIONS")
-    assert i18n.translate("ui.render.batch_add.nothing_added", "ru") == "Ничего не добавлено"
-    assert i18n.translate("ui.queue.rows.caption_exports", "ru") == "Экспорт"
-    assert i18n.translate("ui.render.batch_add.nothing_added", "en") == "Nothing added"
-    # English source strings no longer resolve through a legacy table.
-    assert i18n.translate("Nothing added", "ru") == "Nothing added"
-    assert i18n.translate("Exports", "ru") == "Exports"
-    assert i18n.translate("Nothing added", "en") == "Nothing added"

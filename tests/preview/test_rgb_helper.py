@@ -1,16 +1,14 @@
 """The off-process planar-to-RGB24 helper (`rgb_helper` + `rgb_worker`) and its graceful fallback.
 
-The helper is one function on a free-threaded Python 3.15 interpreter: PySide6 is still GIL-only, so the Qt app
+The helper targets a free-threaded Python 3.15 interpreter: PySide6 is still GIL-only, so the Qt app
 cannot move to that interpreter, while `frames._planar_rgb24` - the compare source's per-frame conversion - is
-exactly the code that starved on the GIL (18 ms idle, 381 ms behind a busy Python thread on the GIL build; 8 ms in
-both cases on 3.15.2t). What is pinned here: the helper's answer is byte-identical to the in-process conversion, the
-two shared-memory windows travel as the protocol says, and a disabled/missing helper leaves the in-process path
-working unchanged.
+the code that starved on the GIL. No free-threaded 3.15 helper interpreter is provisioned in this cycle, so the
+live helper-path conversion expectation is retired; what is pinned here is the wire/stride format, the fake-Popen
+startup contract, reset, and the disabled/missing helper leaving the in-process path working unchanged.
 """
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -54,27 +52,6 @@ class _Frame:
                 raw = b"".join(row + b"\x00" * pad_rows for _ in range(plane.shape[0]))
             planes.append(_Plane(raw, 2 * plane.shape[1] + pad_rows))
         self.planes = planes
-
-
-def _helper_possible() -> bool:
-    if not rgb_helper._enabled():
-        return False
-    return any(candidate and os.path.exists(candidate) for candidate in rgb_helper._candidates())
-
-
-def test_the_helper_is_byte_identical_to_the_in_process_conversion():
-    if not _helper_possible():
-        pytest.skip("no free-threaded Python 3.15 helper interpreter on this host")
-    frame = _Frame(64, 48)
-    rgb_helper.reset()
-    try:
-        local = F._planar_rgb24(frame, "yuv420p10le", (2, 2, 10, 0), "bt709", "tv")
-        shared = F.rgb24_buffer(frame, "bt709", "tv")
-        assert rgb_helper._STATE["error"] is None, rgb_helper._STATE["error"]
-        assert rgb_helper._STATE["calls"] == 1, "the helper did not answer this conversion"
-        assert shared == local
-    finally:
-        rgb_helper.reset()
 
 
 def test_a_padded_plane_stride_is_repacked_for_the_wire():

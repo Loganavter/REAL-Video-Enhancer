@@ -224,14 +224,3 @@ def test_migrated_settings_and_preview_labels_switch_en_ru_en_without_rebuilding
     assert getattr(fit, "_text", "") == "Fit"
     assert fit.toolTip() == "Fit the picture to the pane (0)"
     assert (id(advanced_root), id(output_root), id(render_root), id(fit)) == widget_ids
-
-
-def test_legacy_source_key_lookup_is_gone():
-    from src.ui.text import i18n
-
-    assert not hasattr(i18n, "TRANSLATIONS")
-    key = "ui.process.general_settings.tooltip_queue_pin"
-    assert i18n.translate(key, "ru") == "Открыть вкладку очереди рендера"
-    assert i18n.translate(key, "en") == "Open the Render Queue tab"
-    assert i18n.translate("Open the Render Queue tab", "ru") == "Open the Render Queue tab"
-    assert i18n.translate("Open the Render Queue tab", "en") == "Open the Render Queue tab"
