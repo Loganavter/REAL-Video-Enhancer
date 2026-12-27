@@ -6,7 +6,10 @@ bt2020 clip with an SDR transfer (`bt2020-10`) HDR, while `src/video_probe.is_hd
 consumed the substring, so that clip ran the HDR pipeline while the facts card - which reads the
 transfer - said SDR.
 
-This module is the single definition. Both the backend and the app import it; nothing restates it.
+The frozen backend keeps this copy; the app keeps its twin at `src/core/color_signal.py`. Neither
+imports the other (the frontend must not import the backend package and the frozen backend cannot
+import `src`), and `tests/gate/test_source_facts_agreement.py` pins the two copies to the same
+answers.
 """
 from __future__ import annotations
 
