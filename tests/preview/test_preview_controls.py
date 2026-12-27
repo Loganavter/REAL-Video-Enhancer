@@ -877,7 +877,7 @@ def test_the_mode_capsule_glyphs_paint_at_full_ink_like_the_zoom_capsule(control
     theme = ThemeManager.get_instance()
     app = _app()
     previous = theme.get_current_theme()
-    icons = Path(__file__).resolve().parents[2] / "icons"
+    icons = Path(__file__).resolve().parents[2] / "src" / "resources" / "icons"
     files = {
         "mode_single": "square.svg",
         "mode_sbs": "columns.svg",
