@@ -73,12 +73,19 @@ from src.ui.pages.general_settings import (  # noqa: E402
     INFO_STAGE_TRACK_TOKEN,
     INFO_STAGE_TOOLTIP_MODEL_CHARS,
     INFO_TRACK_HEIGHT_PX,
+    INFO_TRACK_UNDERLINE_BOTTOM_PAD_PX,
+    INFO_TRACK_UNDERLINE_GAP_PX,
+    INFO_TRACK_UNDERLINE_PX,
     GeneralSettingsPage,
     PipelineFacts,
     PipelineStage,
     ribbon_columns_for,
     ribbon_row_spans,
+    stage_accent_path,
+    stage_underline_band_height_px,
+    stage_underline_rect,
 )
+from PySide6.QtCore import QPointF, QRectF  # noqa: E402
 from sli_ui_toolkit.managers import scaled_px  # noqa: E402
 from sli_ui_toolkit.ui.widgets.buttons.content import RowsContent  # noqa: E402
 from sli_ui_toolkit.ui.widgets.text.plain import wrapped_line_count  # noqa: E402
@@ -723,10 +730,10 @@ def test_the_card_has_no_footer(language, qapp):
 
 
 def test_a_hover_states_only_what_the_cell_cannot(language, qapp):
-    """Three rules the user set on 2026-12-02, one per kind of stage.
+    """Every stage button has a plain-text translated hover (measured 2026-12-27).
 
-    * a stage whose only parameter is the model it paints gets NO hover - repeating the cell teaches the reader to
-      stop opening hovers;
+    * off stages state `Status: <off>`; enabled model-only stages state `Model: <model>` (capped), or
+      `Status: <on>` when no model is present;
     * the shared render settings are not stage facts, and two of them are not even global (the Best/Fast body attaches
       to the upscale object only; the reuse gate is never created while interpolation runs);
     * Interpolate's model and its three switches live on two tabs and are painted nowhere in the ribbon.
@@ -735,14 +742,24 @@ def test_a_hover_states_only_what_the_cell_cannot(language, qapp):
     for key, _share in INFO_STAGE_ORDER:
         button = page.infoStages[key]["button"]
         tip = button.toolTip()
+        assert tip.strip(), f"{key} must always have a non-empty tooltip"
         assert "<" not in tip and ">" not in tip, "the hover text is plain text, not raw markup"
+        assert tip.splitlines()[0] == i18n.translate(key, "en"), f"{key}'s hover must start with its translated name"
+        assert not any(not line.strip() or ":" not in line for line in tip.splitlines()[1:]), (
+            f"{key}'s hover has a blank or unlabelled fact row: {tip!r}")
 
-    # Off stages say nothing at all: `off` is painted in the cell, and the accent rail is off.
+    # Off stages state their status, not silence.
     for key in ("Decompress", "Deblur"):
-        assert page.infoStages[key]["button"].toolTip() == "", f"{key} is off and has nothing to add"
+        assert page.infoStages[key]["button"].toolTip().splitlines() == [
+            i18n.translate(key, "en"),
+            f"{i18n.translate('Status', 'en')}: {i18n.translate('off', 'en')}",
+        ], f"{key} is off and must state Status: off"
 
-    # Restoration stages carry a model and nothing else - the cell already paints it.
-    assert page.infoStages["Denoise"]["button"].toolTip() == "", "Denoise has no fact beyond its model"
+    # Restoration stages carry their capped model.
+    assert page.infoStages["Denoise"]["button"].toolTip().splitlines() == [
+        i18n.translate("Denoise", "en"),
+        f"{i18n.translate('Model', 'en')}: drunet_color.pth",
+    ]
 
     interp = page.infoStages["Interpolate"]["button"].toolTip().splitlines()
     assert interp[0] == i18n.translate("Interpolate", "en")
@@ -755,7 +772,8 @@ def test_a_hover_states_only_what_the_cell_cannot(language, qapp):
 
     upscale = page.infoStages["Upscale"]["button"].toolTip().splitlines()
     assert upscale[0] == i18n.translate("Upscale", "en")
-    assert upscale[1] == f"{i18n.translate('Model', 'en')}: 2\u00d7 {i18n.translate('native', 'en')}"
+    assert upscale[1] == f"{i18n.translate('Model', 'en')}: 2x-Custom-Anime(1).pth"
+    assert upscale[2] == f"{i18n.translate('Native scale', 'en')}: \u00d72"
     # requested == native, so the cell's `scale x2` is not repeated
     assert not any(line.startswith(f"{i18n.translate('Scale', 'en')}:") for line in upscale)
     assert (f"{i18n.translate('Quality Preset', 'en')}: {i18n.translate('Fast', 'en')} \u00b7 "
@@ -776,7 +794,8 @@ def test_an_upscale_scale_row_appears_only_when_it_departs_from_native(language,
     _settle(qapp)
     lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
     assert f"{i18n.translate('Scale', 'en')}: \u00d72" in lines
-    assert f"{i18n.translate('Model', 'en')}: 4\u00d7 {i18n.translate('native', 'en')}" in lines
+    assert f"{i18n.translate('Model', 'en')}: 4xNomos8k_span_otf_medium" in lines
+    assert f"{i18n.translate('Native scale', 'en')}: \u00d74" in lines
     assert f"{i18n.translate('Reuse', 'en')}: {i18n.translate('off', 'en')}" in lines
 
 
@@ -799,19 +818,62 @@ def test_a_long_model_name_is_capped_in_the_hover_text(language, qapp):
     assert model not in _text(page, "Interpolate", VALUE_ROW)
 
 
+@pytest.mark.parametrize("lang", ("en", "ru"))
+def test_upscale_hover_states_the_selected_model_with_or_without_a_native_scale(language, qapp, lang):
+    """The Upscale tooltip names the selected model (capped), and states the native factor under its own label."""
+    model = "a-very-long-upscale-model-filename-that-goes-on-and-on-" * 2 + ".pth"
+    page = _page(qapp)
+    language.emit_language_changed(lang)
+    # A custom model with no native factor: the model row is present, no Native scale or Scale row.
+    page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, model, 2, None),), backend="tensorrt"))
+    _settle(qapp)
+    lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
+    assert lines[0] == i18n.translate("Upscale", lang)
+    assert lines[1] == f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(model)}"
+    assert model not in "\n".join(lines)
+    assert not any(line.startswith(f"{i18n.translate('Native scale', lang)}: ") for line in lines[1:])
+    assert not any(line.startswith(f"{i18n.translate('Scale', lang)}: ") for line in lines[1:])
+    # With a native factor: the model row stays, the native factor gets its own labelled row.
+    page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, model, 2, 2),), backend="tensorrt"))
+    _settle(qapp)
+    lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
+    assert lines[1] == f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(model)}"
+    assert f"{i18n.translate('Native scale', lang)}: \u00d72" in lines[1:]
+    assert not any(line.startswith(f"{i18n.translate('Scale', lang)}: ") for line in lines[1:])
+    # No model at all: the Model row is omitted, the tooltip still has its facts.
+    page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, "", 2, None),), backend="tensorrt"))
+    _settle(qapp)
+    lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
+    assert lines[0] == i18n.translate("Upscale", lang)
+    assert not any(line.startswith(f"{i18n.translate('Model', lang)}: ") for line in lines[1:])
+    assert any(line.startswith(f"{i18n.translate('Reuse', lang)}: ") for line in lines[1:])
+
+
 def test_stage_hover_follows_the_language_switch(language, qapp):
     """The hover text is catalogue-backed: a switch re-states the words, never the model or the numbers."""
     page = _page(qapp)
     before = {key: page.infoStages[key]["button"].toolTip() for key, _share in INFO_STAGE_ORDER}
-    assert before["Deblur"] == "", "an off stage has no hover to translate"
+    assert before["Deblur"].splitlines() == [
+        i18n.translate("Deblur", "en"),
+        f"{i18n.translate('Status', 'en')}: {i18n.translate('off', 'en')}",
+    ], "an off stage states Status: off in English"
 
     language.emit_language_changed("ru")
     _settle(qapp)
     after = {key: page.infoStages[key]["button"].toolTip() for key, _share in INFO_STAGE_ORDER}
     assert after != before
+    for key, _share in INFO_STAGE_ORDER:
+        assert after[key].strip() and after[key] != before[key], f"{key}'s hover did not follow the language switch"
+        assert after[key].splitlines()[0] == i18n.translate(key, "ru"), f"{key}'s Russian stage name is missing"
+    assert after["Deblur"].splitlines() == [
+        i18n.translate("Deblur", "ru"),
+        f"{i18n.translate('Status', 'ru')}: {i18n.translate('off', 'ru')}",
+    ], "an off stage states Status: выкл in Russian"
+    assert f"{i18n.translate('Model', 'ru')}: drunet_color.pth" in after["Denoise"]
     upscale = after["Upscale"].splitlines()
     assert upscale[0] == i18n.translate("Upscale", "ru")
-    assert f"{i18n.translate('Model', 'ru')}: 2\u00d7 {i18n.translate('native', 'ru')}" in upscale
+    assert f"{i18n.translate('Model', 'ru')}: 2x-Custom-Anime(1).pth" in upscale
+    assert f"{i18n.translate('Native scale', 'ru')}: \u00d72" in upscale
     assert (f"{i18n.translate('Quality Preset', 'ru')}: {i18n.translate('Fast', 'ru')} \u00b7 "
             f"{i18n.translate('int8 body', 'ru')}") in upscale
     assert f"{i18n.translate('Reuse', 'ru')}: {i18n.translate('by cel', 'ru')}" in upscale
@@ -914,6 +976,7 @@ def test_russian_captions_wrap_into_two_reserved_lines_at_every_card_width(langu
         INFO_TRACK_GAP_PX,
         MONO_ROLE,
         stage_track_height_px,
+        stage_underline_band_height_px,
     )
 
     page = _page(qapp)
@@ -936,7 +999,8 @@ def test_russian_captions_wrap_into_two_reserved_lines_at_every_card_width(langu
     name_line = QFontMetrics(ui_font(pixel_size=INFO_STAGE_FONT_PX)).lineSpacing()
     mono_line = QFontMetrics(ui_font(pixel_size=INFO_STAGE_FONT_PX, family=MONO_ROLE)).lineSpacing()
     assert rows_height == INFO_STAGE_NAME_RESERVE_LINES * name_line + 2 * mono_line + 2 * RowsContent.row_gap
-    assert cell_height == stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX)) + rows_height
+    assert cell_height == (stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX))
+                           + rows_height + stage_underline_band_height_px())
 
     value_ys = []
     wrapped_long = []
@@ -1036,13 +1100,15 @@ def _two_line_baseline(page) -> int:
         INFO_TRACK_GAP_PX,
         MONO_ROLE,
         stage_track_height_px,
+        stage_underline_band_height_px,
     )
 
     name_line = QFontMetrics(ui_font(pixel_size=INFO_STAGE_FONT_PX)).lineSpacing()
     mono_line = QFontMetrics(ui_font(pixel_size=INFO_STAGE_FONT_PX, family=MONO_ROLE)).lineSpacing()
     rows_height = (INFO_STAGE_NAME_RESERVE_LINES * name_line + 2 * mono_line
                    + 2 * RowsContent.row_gap)
-    return stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX)) + rows_height
+    return (stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX))
+            + rows_height + stage_underline_band_height_px())
 
 
 def _assert_caption_fit(page, qapp, *, expect_three_line: bool = False) -> list[int]:
@@ -1054,7 +1120,11 @@ def _assert_caption_fit(page, qapp, *, expect_three_line: bool = False) -> list[
     Every name row reserves the SAME shared maximum (at least two lines), so `RowsContent._row_layout` gives all
     five stages the same name height and therefore one value/sub baseline - no clipping and no misalignment.
     """
-    from src.ui.pages.general_settings import INFO_TRACK_GAP_PX, stage_track_height_px
+    from src.ui.pages.general_settings import (
+        INFO_TRACK_GAP_PX,
+        stage_track_height_px,
+        stage_underline_band_height_px,
+    )
 
     height = page._stage_cell_height()
     value_ys = []
@@ -1081,7 +1151,8 @@ def _assert_caption_fit(page, qapp, *, expect_three_line: bool = False) -> list[
             assert y + h <= page.infoStages[key]["button"].height(), (
                 f"{key}'s {row.text!r} paints below its button")
         assert page.infoStages[key]["button"].height() == height, f"{key}'s button height differs"
-        assert main.height() == height - stage_track_height_px() - max(0, scaled_px(INFO_TRACK_GAP_PX))
+        assert main.height() == (height - stage_track_height_px() - max(0, scaled_px(INFO_TRACK_GAP_PX))
+                                 - stage_underline_band_height_px())
         value_ys.append((natural, rowlist[VALUE_ROW][1]))
 
     if expect_three_line:
@@ -1206,3 +1277,79 @@ def test_language_factor_and_pipeline_changes_remeasure_the_shared_height(langua
     _settle(qapp)
     assert page._stage_cell_height() == _two_line_baseline(page), "switching back to English kept the taller height"
     _assert_caption_fit(page, qapp)
+
+
+# --- 11. every stage has a hover, and the underline has breathing room (measured 2026-12-27) ---------
+
+
+@pytest.mark.parametrize("lang", ("en", "ru"))
+def test_every_stage_button_has_a_translated_tooltip_in_mixed_and_all_off_plans(language, qapp, lang):
+    """All five buttons state their name and at least one `Label: value` row in every plan and language."""
+    page = _page(qapp)
+    for plan in (CONFIGURED,
+                 PipelineFacts(stages=tuple(PipelineStage(key, False) for key, _ in INFO_STAGE_ORDER))):
+        page.set_pipeline(plan)
+        language.emit_language_changed(lang)
+        _settle(qapp)
+        for key, _share in INFO_STAGE_ORDER:
+            tip = page.infoStages[key]["button"].toolTip()
+            lines = tip.splitlines()
+            assert tip.strip(), f"{key} has no tooltip in {lang}"
+            assert lines[0] == i18n.translate(key, lang), f"{key}'s first line is not its translated name in {lang}"
+            assert lines[1:], f"{key} has no fact row in {lang}"
+            assert all(line.strip() and ": " in line for line in lines[1:]), (
+                f"{key} has a blank or unlabelled fact row: {tip!r}")
+            assert "<" not in tip and ">" not in tip, "the hover text must be plain text"
+            stage = next((s for s in plan.stages if s.key == key), PipelineStage(key))
+            if not stage.enabled:
+                assert lines[1] == f"{i18n.translate('Status', lang)}: {i18n.translate('off', lang)}"
+            elif key in ("Decompress", "Denoise", "Deblur"):
+                expected = (f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(stage.model)}"
+                            if stage.model else
+                            f"{i18n.translate('Status', lang)}: {i18n.translate('on', lang)}")
+                assert lines[1:2] == [expected]
+            elif key == "Interpolate":
+                assert lines[1] == f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(stage.model)}"
+            elif key == "Upscale":
+                if stage.model:
+                    assert lines[1] == f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(stage.model)}"
+                else:
+                    assert not any(line.startswith(f"{i18n.translate('Model', lang)}: ") for line in lines[1:])
+                expected_native = f"{i18n.translate('Native scale', lang)}: \u00d7{stage.native}"
+                assert (expected_native in lines[1:]) == (stage.native is not None)
+                assert (f"{i18n.translate('Scale', lang)}: \u00d7{stage.factor}" in lines[1:]) == (
+                    stage.factor is not None and stage.native is not None and stage.factor != stage.native)
+                expected_reuse = ("by cel" if plan.reuse and plan.by_cel else "on" if plan.reuse else "off")
+                assert lines[-1] == f"{i18n.translate('Reuse', lang)}: {i18n.translate(expected_reuse, lang)}"
+
+
+def test_the_active_underline_has_a_gap_above_it_and_padding_below(language, qapp, scale_state):
+    """The underline sits in a reserved band below the rows, not flush with the text or the cell bottom."""
+    from sli_ui_toolkit.managers import UiScale
+
+    for factor in (1.0, 1.25, 1.5):
+        UiScale.get_instance().set_factor(factor)
+        page = _caption_page(qapp, factor, SHIPPED_PX, language="ru")
+        gap = max(0, scaled_px(INFO_TRACK_UNDERLINE_GAP_PX))
+        bar_h = max(1, scaled_px(INFO_TRACK_UNDERLINE_PX))
+        bottom_pad = max(0, scaled_px(INFO_TRACK_UNDERLINE_BOTTOM_PAD_PX))
+        assert stage_underline_band_height_px() == gap + bar_h + bottom_pad
+        for key, _share in INFO_STAGE_ORDER:
+            button = page.infoStages[key]["button"]
+            main = button.region_rect(MAIN_REGION)
+            underline = stage_underline_rect(QRectF(0, 0, button.width(), button.height()))
+            # Rows end above the underline, the gap separates them, and the bar clears the cell bottom.
+            assert button.height() - main.bottom() == gap + bar_h + bottom_pad
+            assert underline.top() - main.bottom() == gap
+            assert underline.height() == bar_h
+            assert button.height() - underline.bottom() == bottom_pad
+            path = stage_accent_path(True)(QRectF(0, 0, button.width(), button.height()))
+            assert path.contains(QPointF(underline.center().x(), underline.center().y())), (
+                "the active path must carry the underline at its reserved position")
+            assert path.boundingRect().bottom() <= button.height() - bottom_pad + 0.01
+            assert path.boundingRect().top() < main.top(), "the track dot must stay above the rows"
+            # The rows still fit inside main, above the reserved band.
+            rowlist = list(RowsContent(rows=page.infoStageRows[key], compact=True)
+                           ._row_layout(main.toAlignedRect(), main.toAlignedRect().height()))
+            assert rowlist and all(y + h <= main.bottom() + 0.01 for _r, y, h in rowlist)
+

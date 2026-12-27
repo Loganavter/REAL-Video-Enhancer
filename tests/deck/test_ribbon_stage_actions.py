@@ -85,8 +85,8 @@ from src.ui.pages.general_settings import (  # noqa: E402
 #: The ribbon's stage keys, in paint order - the order the page builds them in.
 KEYS = [key for key, _share in INFO_STAGE_ORDER]
 
-#: The user's plan: two stages state a model (and interpolation a factor), three are off - so two stages have hover
-#: facts and three have none, which is the interesting mix for the rail's tooltips.
+#: The user's plan: two stages state a model (and interpolation a factor), three are off - every stage now has a
+#: fact row, so the rail's tooltips cover both status rows and model/switch rows.
 PLAN = PipelineFacts(
     stages=(
         PipelineStage("Interpolate", True, "rife-v4.26", 2),
@@ -455,11 +455,13 @@ def test_the_rail_card_states_its_name_and_its_cells_facts(language, qapp):
 
 (2026-12-04) (2026-12-07) - the rail card paints the `mini` form, which has NO name block, so the name is the
     one thing the card cannot show. The facts stay the cell's, written by the one writer (`_render_pipeline`), never a
-    second copy; a stage whose only parameter is its painted model still states nothing BEYOND the name, which is why
-    the cell's hover is empty for it while the card's is not.
+    second copy; the card puts its own title first and the cell contributes only its fact rows.
 
     2026-12-07 (later the same day): *"убрать тултипы с обычного режима сетки когда карточки не открыты"* - a
     GRID card paints its own name under the artwork, so it states nothing at all; only the rail's mini needs a hover.
+
+    (measured 2026-12-27) every cell button now states a `Label: value` fact even when off or model-only, so every
+    rail mini carries those facts under its title - with no duplicated title.
     """
     page = _page(qapp, language)
     page.set_pipeline(PLAN)
@@ -475,20 +477,22 @@ def test_the_rail_card_states_its_name_and_its_cells_facts(language, qapp):
     for key in KEYS:
         tile = deck.tile(INFO_STAGE_TILE_IDS[key])
         assert tile is not None
-        facts = _button(page, key).toolTip()
+        tip = _button(page, key).toolTip()
+        facts = "\n".join(tip.splitlines()[1:])
         if key == "Upscale":
             assert tile.toolTip() == "", "the open stage paints its name in the band - no hover on it"
-            assert facts, "the cell keeps its own facts even while its card is open"
+            assert tip.strip(), "the cell keeps its own tooltip even while its card is open"
             continue
         expected = f"{tile.title()}\n{facts}" if facts else tile.title()
         assert tile.toolTip() == expected, (
             f"{key}'s rail card must state its name and then the cell's facts: {tile.toolTip()!r} != {expected!r}")
         assert tile.toolTip().startswith(tile.title()) and tile.title(), (
             f"{key}'s rail card states no name at all: {tile.toolTip()!r}")
+        assert tile.toolTip().count(tile.title()) == 1, f"{key}'s rail card duplicated its own title"
         if facts:
             stated.add(key)
-    assert stated == {"Interpolate"}, (
-        f"the rail's only card with a fact beyond its painted model is Interpolate, not {sorted(stated)}")
+    assert stated == {"Interpolate", "Decompress", "Denoise", "Deblur"}, (
+        f"every rail mini must state the cell's facts under its title, not {sorted(stated)}")
 
     # The rail's ADD control names itself, in the page's language (measured 2026-12-07): a 24 px glyph over the artwork has no other label. This fixture runs the page in English (the `language`
     # fixture IS the i18n module), and the Russian entry is pinned in the catalogue itself.

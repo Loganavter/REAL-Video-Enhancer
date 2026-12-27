@@ -169,6 +169,10 @@ INFO_TRACK_HEIGHT_PX = 16
 INFO_TRACK_GAP_PX = 4
 INFO_TRACK_DOT_RADIUS_PX = 4
 INFO_TRACK_UNDERLINE_PX = 2
+#: Reserved band below the text rows: gap above the active underline, then the bar, then padding to the cell bottom.
+#: The underline sits inside this band instead of flush with the last text row and the cell edge (measured 2026-12-27).
+INFO_TRACK_UNDERLINE_GAP_PX = 4
+INFO_TRACK_UNDERLINE_BOTTOM_PAD_PX = 4
 INFO_RIBBON_BUTTON_GAP_PX = 8
 INFO_VALUE_GAP_PX = 4
 INFO_RIBBON_STRIP_PAD_PX = 8
@@ -562,6 +566,23 @@ def stage_accent_rect(rect: QRectF) -> QRectF:
     """
     return QRectF(rect)
 
+def stage_underline_band_height_px() -> int:
+    """The height reserved below the text rows for the underline gap, bar and bottom padding."""
+    return (max(0, scaled_px(INFO_TRACK_UNDERLINE_GAP_PX))
+            + max(1, scaled_px(INFO_TRACK_UNDERLINE_PX))
+            + max(0, scaled_px(INFO_TRACK_UNDERLINE_BOTTOM_PAD_PX)))
+
+
+def stage_underline_rect(rect: QRectF) -> QRectF:
+    """The active stage's underline inside its reserved bottom band in the cell's own coordinates."""
+    bar_h = max(1, scaled_px(INFO_TRACK_UNDERLINE_PX))
+    inset = max(2, scaled_px(6))
+    bottom_pad = max(0, scaled_px(INFO_TRACK_UNDERLINE_BOTTOM_PAD_PX))
+    y = rect.bottom() - bottom_pad - bar_h
+    width = max(0.0, rect.width() - inset)
+    return QRectF(rect.left() + inset / 2.0, y, width, float(bar_h))
+
+
 def stage_accent_path(enabled: bool):
     """The stage's own track mark, centred on its button: a hollow neutral ring when off, a filled accent dot and
     accent underline when the stage runs. There is no connecting line across the ribbon any more - only these dots.
@@ -580,19 +601,17 @@ def stage_accent_path(enabled: bool):
             return path
         path.setFillRule(Qt.FillRule.WindingFill)
         path.addEllipse(QPointF(dot_x, center_y), radius, radius)
-        bar_h = max(1, scaled_px(INFO_TRACK_UNDERLINE_PX))
-        inset = max(2, scaled_px(6))
-        width = max(0.0, rect.width() - inset)
-        if width > 0.0:
-            path.addRoundedRect(QRectF(rect.left() + inset / 2.0, rect.bottom() - bar_h, width, bar_h),
-                                bar_h / 2.0, bar_h / 2.0)
+        underline = stage_underline_rect(rect)
+        if underline.width() > 0.0:
+            path.addRoundedRect(underline, underline.height() / 2.0, underline.height() / 2.0)
         return path
     return path_fn
 def stage_main_rect(rect: QRectF) -> QRectF:
-    """Everything below the track band and its gap: the cell's plate and the three text rows (full width, no chevron)."""
+    """Below the track band and its gap, above the reserved underline band: the plate and the three text rows."""
     top = rect.top() + stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX))
+    bottom = rect.bottom() - stage_underline_band_height_px()
     return QRectF(rect.left(), top, max(0.0, rect.width()),
-                  max(0.0, rect.bottom() - top))
+                  max(0.0, bottom - top))
 
 
 class _ThemeRepaintRelay(QObject):
@@ -2604,7 +2623,9 @@ class GeneralSettingsPage:
             if tile_id is not None and not self.pipelineDeck.is_open(tile_id):
                 deck_tile = self.pipelineDeck.tile(tile_id)
                 if deck_tile is not None:
-                    deck_tile.set_hover_facts(tooltip)
+                    # The rail card puts its own title first: the cell's hover leads with the stage name, so only the
+                    # fact rows belong here (measured 2026-12-27).
+                    deck_tile.set_hover_facts("\n".join(tooltip.splitlines()[1:]))
                     # The rail's add control names itself in the page's language (2026-12-07): a 24 px glyph over the
                     # artwork has no other label; the Russian catalogue entry carries the same translation.
                     control = deck_tile.add_control()
@@ -2718,8 +2739,9 @@ class GeneralSettingsPage:
         return height
 
     def _stage_cell_height(self) -> int:
-        """The height of the WHOLE cell: the track band (16 px), its gap (4 px) and the three text rows."""
-        return stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX)) + self._stage_rows_height()
+        """The WHOLE cell: track band, gap, text rows, then the reserved underline gap / bar / bottom pad."""
+        return (stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX))
+                + self._stage_rows_height() + stage_underline_band_height_px())
 
     def _sync_ribbon_cell_height(self) -> bool:
         """Restate the shared caption reservation and cell height when the current widths need more (or fewer) lines.
@@ -3025,25 +3047,22 @@ class GeneralSettingsPage:
 
     @staticmethod
     def _stage_tooltip(facts: PipelineFacts, stage: PipelineStage, language: str | None) -> str:
-        """The hover for one stage: the facts the CELL cannot show, and nothing else.
+        """The hover for one stage: always its translated name plus at least one `Label: value` fact row.
 
-        Three rules, each measured against an user complaint (2026-12-02):
-
-        * a stage whose only parameter is the model it paints gets NO hover - the model name, the `off` and the accent
-          rail are already on screen, and a popup that repeats its own anchor teaches the reader to stop opening them;
-        * the shared render settings (Backend, Quality Preset, Reuse) are NOT stage facts. Two of them are not even
-          global: the Best/Fast body attaches to the upscale object only, and the reuse gate is never created while
-          interpolation runs - which is why they appear under Upscale and nowhere else;
-        * Interpolate's own switches (SloMo, Ensemble, Dynamic scaled flow) and its model live on two tabs and are
-          painted nowhere in the ribbon, so they are exactly what its hover is for.
+        Every stage button has a tooltip (measured 2026-12-27), including off stages (`Status: <off>`) and enabled
+        model-only stages (`Model: <model>`, capped, or `Status: <on>` when no model was stated). Upscale states its
+        selected model under `Model` and its own factor separately under `Native scale` (measured 2026-12-27).
+        Interpolate and Upscale keep their own fact rows. The shared render settings (Backend, Quality Preset, Reuse)
+        are NOT facts of stages other than Upscale: two of them are not even global (the Best/Fast body attaches to the upscale
+        object only, and the reuse gate is never created while interpolation runs). Interpolate's own switches
+        (SloMo, Ensemble, Dynamic scaled flow) and its model live on two tabs and are painted nowhere in the ribbon.
         """
-        if not stage.enabled:
-            return ""
-
         name = i18n.translate(stage.key, language)
         rows: list[tuple[str, str]] = []
 
-        if stage.key == "Interpolate":
+        if not stage.enabled:
+            rows.append((i18n.translate("Status", language), i18n.translate("off", language)))
+        elif stage.key == "Interpolate":
             if stage.model:
                 rows.append((i18n.translate("Model", language), GeneralSettingsPage._capped(stage.model)))
             rows.append((i18n.translate("SloMo mode", language), i18n.translate("on" if facts.slomo else "off", language)))
@@ -3051,9 +3070,12 @@ class GeneralSettingsPage:
             rows.append((i18n.translate("Dynamic scaled flow", language),
                          i18n.translate("on" if facts.dynamic_flow else "off", language)))
         elif stage.key == "Upscale":
+            if stage.model:
+                rows.append((i18n.translate("Model", language), GeneralSettingsPage._capped(stage.model)))
+            # The model's own factor is a different fact from its name (measured 2026-12-27): stating `2× native`
+            # under `Model` hid the selected filename the cell elided.
             if stage.native is not None:
-                rows.append((i18n.translate("Model", language),
-                             f"{stage.native}\u00d7 {i18n.translate('native', language)}"))
+                rows.append((i18n.translate("Native scale", language), f"\u00d7{stage.native}"))
             # The requested scale is painted in the cell; it is repeated ONLY when it departs from the model's own
             # factor, because that is the case where the cell alone reads as if the model produced it.
             if stage.factor is not None and stage.native is not None and stage.factor != stage.native:
@@ -3065,12 +3087,11 @@ class GeneralSettingsPage:
                              f"{i18n.translate(preset_key, language)} \u00b7 {body}"))
             reuse = "by cel" if (facts.reuse and facts.by_cel) else ("on" if facts.reuse else "off")
             rows.append((i18n.translate("Reuse", language), i18n.translate(reuse, language)))
+        elif stage.model:
+            rows.append((i18n.translate("Model", language), GeneralSettingsPage._capped(stage.model)))
         else:
-            # Decompress / Denoise / Deblur: the model is the only parameter and the cell paints it.
-            return ""
+            rows.append((i18n.translate("Status", language), i18n.translate("on", language)))
 
-        if not rows:
-            return ""
         lines = [name] + [f"{label}: {value}" for label, value in rows]
         return "\n".join(lines)
 
@@ -3482,8 +3503,8 @@ class GeneralSettingsPage:
         widgets = self.infoStages.get(key) if key is not None else None
         deck_tile = self.pipelineDeck.tile(tile_id)
         if deck_tile is not None:
-            facts = widgets["button"].toolTip() if widgets is not None else ""
-            deck_tile.set_hover_facts(facts)
+            tooltip = widgets["button"].toolTip() if widgets is not None else ""
+            deck_tile.set_hover_facts("\n".join(tooltip.splitlines()[1:]))
         if opener is not None:
             opener.setFocus(Qt.FocusReason.OtherFocusReason)
 
