@@ -307,3 +307,156 @@ def test_a_page_switch_settles_exactly_once_and_leaves_geometry_stable(monkeypat
         window._page_stack_fit.fit(only=page)
         assert counts == {"fit": 1, "settle": 1}, "an explicit switch fit did not settle its target once"
     window.close()
+
+
+def _geometry_by_type_and_name(widget):
+    """Grouped child geometry/visibility so two shells can be compared without depending on QObject ids."""
+    grouped = {}
+    for child in widget.findChildren(QWidget):
+        key = (type(child).__name__, child.objectName())
+        grouped.setdefault(key, []).append((child.geometry().getRect(), child.isVisible()))
+    return {key: sorted(values) for key, values in grouped.items()}
+
+
+def _visit_every_page(app, window):
+    stack = window.page_handles.menu.stackedWidget
+    for index in range(stack.count()):
+        stack.setCurrentIndex(index)
+        for _ in range(4):
+            app.processEvents()
+    stack.setCurrentIndex(2)
+    for _ in range(4):
+        app.processEvents()
+
+
+def test_a_hidden_scale_cycle_settles_collapsed_pane_children_like_a_fresh_shell():
+    """After hide -> scale cycle -> show -> 0.75 every page child matches a fresh shell at 0.75.
+
+    The hidden video-info pipeline card (collapsed while no plan states it) grew to the 2.0 minimum (220 px at 0.75
+    instead of the fresh shell's factor box) and kept that box when the factor dropped: Qt layouts skip hidden items,
+    so its own minimum shrinking never resized it, and its ribbon cells kept the taller box's rows. The compact queue
+    pin kept another factor's fixed width, and hidden pages carried residual children until visited. Fresh and dirty
+    trees must agree after the cycle, including repeated cycles.
+    """
+    from sli_ui_toolkit.managers import UiScale
+
+    scale = UiScale.get_instance()
+    before = scale.factor()
+    try:
+        scale.set_factor(1.0)
+        app, fresh_window = _shell()
+        _visit_every_page(app, fresh_window)
+        scale.set_factor(0.75)
+        for _ in range(4):
+            app.processEvents()
+        _visit_every_page(app, fresh_window)
+        fresh_stack = fresh_window.page_handles.menu.stackedWidget
+        fresh_pages = {
+            index: _geometry_by_type_and_name(fresh_stack.widget(index))
+            for index in range(fresh_stack.count())
+        }
+        fresh_card = [child for child in fresh_stack.widget(2).findChildren(QWidget)
+                      if child.objectName() == "videoInfoPipelineCard"][0]
+        canonical_card = fresh_card.geometry().getRect()
+        fresh_window.close()
+        for _ in range(3):
+            app.processEvents()
+
+        scale.set_factor(1.0)
+        for _ in range(2):
+            app.processEvents()
+        app, window = _shell()
+        _visit_every_page(app, window)
+        for _ in range(2):
+            window.hide()
+            for _ in range(3):
+                app.processEvents()
+            for factor in (1.5, 2.0, 0.75, 1.0):
+                scale.set_factor(factor)
+                for _ in range(2):
+                    app.processEvents()
+            window.show()
+            for _ in range(4):
+                app.processEvents()
+        scale.set_factor(0.75)
+        for _ in range(4):
+            app.processEvents()
+        _visit_every_page(app, window)
+        stack = window.page_handles.menu.stackedWidget
+        dirty_card = [child for child in stack.widget(2).findChildren(QWidget)
+                      if child.objectName() == "videoInfoPipelineCard"][0]
+        assert dirty_card.geometry().getRect() == canonical_card, (
+            f"the collapsed video-info card is {dirty_card.geometry().getRect()} after the hidden scale cycles, "
+            f"not the fresh shell's {canonical_card} at 0.75")
+        for index in range(stack.count()):
+            page = stack.widget(index)
+            assert _geometry_by_type_and_name(page) == fresh_pages[index], (
+                f"page {index} ({type(page).__name__}) still differs from a fresh shell at 0.75 after the hidden "
+                "scale cycle and visiting every page")
+        window.close()
+    finally:
+        scale.set_factor(before)
+
+
+def test_collapsed_preview_children_match_a_fresh_shell_after_hidden_scale_cycles():
+    """The collapsed preview pane's hidden subtree follows the factor too, across repeated hide/scale/show cycles.
+
+    `processInfoContainer` is hidden when the band is collapsed; its preview surface and controls otherwise keep the
+    geometry of the factor they had before collapsing and never see the scale changes (measured 2026-12-27 at 0.75:
+    previewSubContainer 1048x667 vs 1048x131, VideoPreview 1048x333 vs 1048x63).
+    """
+    from sli_ui_toolkit.managers import UiScale
+
+    scale = UiScale.get_instance()
+    before = scale.factor()
+    try:
+        scale.set_factor(1.0)
+        app, fresh_window = _shell()
+        fresh_shell = fresh_window._page_stack_fit._shell
+        _visit_every_page(app, fresh_window)
+        scale.set_factor(0.75)
+        for _ in range(4):
+            app.processEvents()
+        _visit_every_page(app, fresh_window)
+        fresh_shell.procPage_page.set_preview_collapsed(True)
+        for _ in range(4):
+            app.processEvents()
+        fresh_pane = [child for child in fresh_window.page_handles.menu.stackedWidget.widget(2).findChildren(QWidget)
+                      if child.objectName() == "processInfoContainer"][0]
+        fresh_children = _geometry_by_type_and_name(fresh_pane)
+        fresh_window.close()
+        for _ in range(3):
+            app.processEvents()
+
+        scale.set_factor(1.0)
+        for _ in range(2):
+            app.processEvents()
+        app, window = _shell()
+        shell = window._page_stack_fit._shell
+        _visit_every_page(app, window)
+        shell.procPage_page.set_preview_collapsed(True)
+        for _ in range(4):
+            app.processEvents()
+        for _ in range(2):
+            window.hide()
+            for _ in range(3):
+                app.processEvents()
+            for factor in (1.5, 2.0, 0.75, 1.0):
+                scale.set_factor(factor)
+                for _ in range(2):
+                    app.processEvents()
+            window.show()
+            for _ in range(4):
+                app.processEvents()
+        scale.set_factor(0.75)
+        for _ in range(4):
+            app.processEvents()
+        _visit_every_page(app, window)
+        pane = [child for child in window.page_handles.menu.stackedWidget.widget(2).findChildren(QWidget)
+                if child.objectName() == "processInfoContainer"][0]
+        assert _geometry_by_type_and_name(pane) == fresh_children, (
+            "the collapsed preview pane's children still differ from a fresh shell at 0.75 after repeated hidden "
+            "scale cycles")
+        window.close()
+    finally:
+        scale.set_factor(before)

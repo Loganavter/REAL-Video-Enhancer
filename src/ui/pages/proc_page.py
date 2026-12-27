@@ -157,6 +157,10 @@ class _PageLayoutFilter(QObject):
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
         if event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            if event.type() == QEvent.Type.Show:
+                # A page that was hidden across a scale change gets a Show on re-entry; the collapsed pane's hidden
+                # children need one targeted layout pass (not a resize re-settle).
+                self._page._collapsed_pane_needs_settle = True
             self._page._apply_layout_policy()
         return False
 
@@ -338,6 +342,12 @@ class TabStripHost(QObject):
             ThemeManager.get_instance().theme_changed.connect(self.refresh)
         except Exception:                     # a host without a theme manager still gets geometry
             pass
+        try:
+            from sli_ui_toolkit.managers import UiScale
+
+            UiScale.get_instance().scale_changed.connect(self._on_scale_changed)
+        except Exception:                     # a host without the scale singleton still gets geometry
+            pass
         self.refresh()
 
     # -- the answer -------------------------------------------------------------------------------
@@ -380,11 +390,31 @@ class TabStripHost(QObject):
     def _refresh_geometry(self, *_args) -> None:
         """A width-only change: reuse cached natural widths and do not re-ink the buttons."""
         self._apply_geometry(self._cached_fit(recompute=False))
+        self._reset_hidden_overflow_bar()
+
+    def _on_scale_changed(self, *_args) -> None:
+        """Natural tab hints change with the factor: drop the cached widths and re-fit the strip."""
+        self.refresh()
+
+    def _reset_hidden_overflow_bar(self) -> None:
+        """Give a hidden overflow bar one canonical empty geometry.
+
+        The toolkit bar hides its horizontal overflow strip when the tabs fit without resetting the geometry the
+        strip had while it was shown (or while the page was hidden across a scale change), so an identical page
+        could carry a stale 500x8 or 54x14 hidden child after a cycle (measured 2026-12-27). The strip is hidden and
+        the toolkit sets its geometry again before showing it, so emptying it here keeps hidden geometry stable.
+        """
+        scroll = getattr(self._bar, "_h_scroll", None)
+        if scroll is None or not scroll.isHidden():
+            return
+        if scroll.x() != 0 or scroll.y() != 0 or scroll.width() != 0 or scroll.height() != 0:
+            scroll.setGeometry(0, 0, 0, 0)
 
     def refresh(self, *_args) -> None:
         """Re-measure after anything that changes widths/theme/labels, then re-ink the selection."""
         self._apply_geometry(self._cached_fit(recompute=True))
         self._paint_selection()
+        self._reset_hidden_overflow_bar()
 
     def reveal(self, index: int) -> None:
         """Scroll the strip so tab ``index`` is whole inside the bar, if the strip is offset at all."""
@@ -1047,6 +1077,12 @@ class ProcPagePage:
         self._policy_column = scaled_px(PROCESS_COLUMN_PX)
         self._preview_collapsed = False
         self._applying_layout = False
+        #: Last factor the collapsed preview pane's hidden children were settled at, plus a flag for Show/collapse
+        #: transitions at the same factor. The pane is hidden in collapsed mode and Qt layouts skip hidden widgets, so
+        #: a hidden scale cycle otherwise leaves its children on the peak factor's geometry (measured 2026-12-27:
+        #: previewSubContainer 1048x667 vs 1048x131 and VideoPreview 1048x333 vs 1048x63 at 0.75).
+        self._collapsed_pane_factor: float | None = None
+        self._collapsed_pane_needs_settle = False
         self._base_grid_bottom = self.gridLayout_3.contentsMargins().bottom()
         # The boundary between the preview and the column: ONE live splitter, rebuilt when a mode needs the other
         # orientation (Qt cannot re-orient a `QSplitter`). Its sizes are re-applied on every policy pass, so a resize
@@ -1338,8 +1374,44 @@ class ProcPagePage:
             self.previewBandToggle.setVisible(mode == STACK)
             self.layoutState.changed.emit(mode, column, self._preview_collapsed)
             self._position_overlays()
+            self._settle_collapsed_preview_pane()
         finally:
             self._applying_layout = False
+
+    def _settle_collapsed_preview_pane(self) -> None:
+        """Lay out the hidden preview pane's subtree when it is collapsed at a live factor.
+
+        In collapsed mode `processInfoContainer` is hidden (`_apply_split_floors`); Qt's layouts skip hidden items, so
+        a scale cycle while it is hidden - or collapsing it before a cycle - left its preview surface and controls on
+        an earlier factor's box. Settling the pane's own subtree gives the hidden children the current factor's
+        geometry without touching the shell's one-page deep settle (and only when the page is visible; a hidden scale
+        cycle waits for the page's Show).
+        """
+        if not self._preview_collapsed:
+            self._collapsed_pane_factor = None
+            self._collapsed_pane_needs_settle = False
+            return
+        factor = UiScale.get_instance().factor()
+        if not (self._collapsed_pane_needs_settle or self._collapsed_pane_factor != factor):
+            return
+        self._collapsed_pane_needs_settle = False
+        self._collapsed_pane_factor = factor
+        if not self.procPage.isVisible():
+            # The hidden scale cycle must not walk hidden pages; re-show delivers Show and re-runs this pass.
+            self._collapsed_pane_needs_settle = True
+            return
+        pane = self.processInfoContainer
+        if pane is None or not pane.isHidden():
+            return
+        try:
+            from sli_ui_toolkit.managers import settle_layout
+        except Exception:  # pragma: no cover - toolkit absent in a bare import
+            return
+        try:
+            # Two positional arguments: the shell's page-fit spy counts only its own one-page deep settle shape.
+            settle_layout(pane, None, deep=True)
+        except Exception:  # pragma: no cover - a pane mid-teardown must not break a policy pass
+            pass
 
     # -- the boundary: one splitter, one owner ----------------------------------------------------------------
 
@@ -1372,6 +1444,10 @@ class ProcPagePage:
             for pane in (self.processContainer, self.processInfoContainer):
                 pane.setParent(self.pageScrollBody)
             splitter.hide()
+            # Detach the retired splitter from the page tree immediately: deleteLater waits for a deferred-delete
+            # pass, and until then the page's findChildren still carries the previous orientation's splitter (one per
+            # mode switch; measured 2026-12-27 as extra hidden previewSplitter children after a hidden scale cycle).
+            splitter.setParent(None)
             splitter.deleteLater()
             self._split = None
             self._split_orientation = None
@@ -1740,6 +1816,7 @@ class ProcPagePage:
     def _apply_render_row(self, mode: str) -> None:
         """Move the render row into the sticky footer in stacked mode and back into the column's flow in side mode."""
         footer = self.renderRowFooter
+        row_height = max(self.widget_13.sizeHint().height(), self.widget_13.minimumSizeHint().height())
         if mode == STACK:
             if self._render_row_in_flow:
                 self.verticalLayout_21.removeItem(self.renderRowBox)
@@ -1747,7 +1824,6 @@ class ProcPagePage:
             if self.renderRowFooterLayout.indexOf(self.widget_13) < 0:
                 self.renderRowBox.removeWidget(self.widget_13)
                 self.renderRowFooterLayout.addWidget(self.widget_13)
-            row_height = max(self.widget_13.sizeHint().height(), self.widget_13.minimumSizeHint().height())
             footer.setFixedHeight(row_height)
             footer.show()
             footer.raise_()
@@ -1764,6 +1840,10 @@ class ProcPagePage:
                 # column's LAST item so it keeps sitting on the bottom edge.
                 self.verticalLayout_21.addLayout(self.renderRowBox)
                 self._render_row_in_flow = True
+            # The hidden footer is not in the side layout, but its fixed height is still a page child's geometry: a
+            # scale cycle through stacked mode left it at that mode's row height (measured 2026-12-27: 222 px at 0.75
+            # against the fresh shell's 115). Re-state it at this factor's row height before hiding.
+            footer.setFixedHeight(row_height)
             footer.hide()
             margins = self.gridLayout_3.contentsMargins()
             self.gridLayout_3.setContentsMargins(
@@ -1809,6 +1889,7 @@ class ProcPagePage:
         # The glyph is the ACTION the press performs, like the preview's own pause/play button.
         self.previewBandToggle.setText(u"\u25b8" if collapsed else u"\u25be")
         self._apply_preview_band_tooltip()
+        self._collapsed_pane_needs_settle = True
         self._apply_layout_policy()
 
     def retranslate(self, language: str | None = None) -> None:

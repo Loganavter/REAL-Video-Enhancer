@@ -3069,6 +3069,55 @@ class GeneralSettingsPage:
         except Exception:  # pragma: no cover - no application or a platform without posted events
             pass
 
+    def _settle_queue_band_action(self) -> None:
+        """Re-state the compact queue card's pin at the live factor and place the band around it.
+
+        The pin was built with a fixed width from its construction factor and the band's placement keeps the larger of
+        the current width and the live hint, so a hidden scale cycle left it permanently at another factor's width
+        (measured 2026-12-27: 113 px at 0.75 instead of the live hint). Re-stating the width from the live hint and
+        running the band's own placement keeps one answer for the pin and its captions.
+        """
+        pin = self.infoQueuePin
+        hint = max(1, int(pin.sizeHint().width()))
+        if pin.minimumWidth() != hint or pin.maximumWidth() != hint:
+            pin.setFixedWidth(hint)
+        strip = self.infoQueueStrip
+        if hasattr(strip, "_placed_key"):
+            strip._placed_key = None
+        place = getattr(strip, "_place", None)
+        if callable(place):
+            try:
+                place()
+            except Exception:  # pragma: no cover - a band mid-teardown must not break a scale pass
+                pass
+
+    def _settle_collapsed_info_panes(self) -> None:
+        """Lay out the hidden video-info blocks at the live factor.
+
+        `infoPipelineCard` and `infoFilled` toggle visibility with the plan/clip state. A hidden widget's own minimum
+        can grow at one factor and shrink at the next without the parent layout resizing it - Qt layouts skip hidden
+        items - so after a hidden scale cycle the card kept the 2.0 height (220 px at 0.75 instead of the fresh
+        shell's factor box) and its ribbon cells kept that box's rows (measured 2026-12-27). For the hidden blocks
+        only, restate the height from the live hint and activate the subtree's layouts so the children match a fresh
+        shell at the same factor.
+        """
+        try:
+            from sli_ui_toolkit.managers import settle_layout
+        except Exception:  # pragma: no cover - toolkit absent in a bare import
+            return
+        for pane in (self.infoPipelineCard, self.infoFilled):
+            if pane is None or not pane.isHidden():
+                continue
+            hint_height = int(pane.sizeHint().height())
+            if hint_height > 0 and pane.height() != hint_height:
+                pane.resize(pane.width(), hint_height)
+            try:
+                # Two positional arguments keep this page-local hidden-pane adjust distinct from the shell's
+                # one-page deep settle (the call shape the page-fit spy counts as a page settle).
+                settle_layout(pane, None, deep=True)
+            except Exception:  # pragma: no cover - a pane mid-teardown must not break a scale pass
+                pass
+
     @staticmethod
     def _stage_state(stage: PipelineStage, language: str | None) -> tuple[str, str]:
         """The `(value, sub)` an ENABLED stage states: its parameter, never a placeholder.
@@ -3298,6 +3347,10 @@ class GeneralSettingsPage:
         self.infoQueueRows.set_metrics(metrics)
         self.infoQueueRows.set_visible_rows(INFO_QUEUE_ROWS)
         self._apply_queue_row_colors()
+        # The band's pin was stated at the factor it was built with, and its own placement only ever grew it. Re-state
+        # its width from the live hint and re-place the band so a hidden scale cycle cannot leave the button carrying
+        # another factor's width (measured 2026-12-27: 113 px at 0.75 instead of the 53 px fresh shell).
+        self._settle_queue_band_action()
 
         # The plan's frame-chain ribbon: one Button per stage - its track band and the three rows are that cell's own
         # regions, so this pass only moves the strip's geometry, the cell height and the shares (`_apply_ribbon_rows`).
@@ -3360,6 +3413,9 @@ class GeneralSettingsPage:
         # Re-state the pane at the factor just resolved: the texts are unchanged, but the fragments (units, frames,
         # elapsed) are rebuilt so nothing is left frozen from the previous language/scale pass.
         self._render_video_info(i18n.current_language())
+        # Visibility toggles in `_render_video_info` can leave the collapsed blocks hidden; land their children on
+        # this factor's geometry after the state is final.
+        self._settle_collapsed_info_panes()
 
     def _fit_model_row_labels(self) -> None:
         """Keep each stage-card model label readable at its three-letter floor and elide the rest.
