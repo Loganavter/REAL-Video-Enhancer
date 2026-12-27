@@ -10,7 +10,7 @@ for the same 20 files one process at a time, and the work runs on a thread, so t
 keeps scrolling, and each record arrives as progress.
 
 This half has no Qt at all, so `tests/test_video_scan.py` can drive it on the portable interpreter; the
-`QThread` wrapper lives in `batch_probe.py`.
+`QThread` wrapper lives in `src/ui/tasks/batch_probe.py`.
 """
 
 from __future__ import annotations

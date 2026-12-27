@@ -33,7 +33,7 @@ _OWNED = (
     ROOT / "src/ui/pages/general_settings.py",
     ROOT / "src/ui/render/RenderQueue.py",
     ROOT / "src/ui/render/render_failure.py",
-    ROOT / "src/ui/render/render_jobs.py",
+    ROOT / "src/ui/queue/render_jobs.py",
     ROOT / "src/render_jobs.py",
     ROOT / "src/jobs/render_job.py",
 )

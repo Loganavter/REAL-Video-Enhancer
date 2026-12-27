@@ -665,7 +665,7 @@ def test_a_folder_press_during_the_read_queues_every_file(monkeypatch):
     Breaks it: the pre-fix loop read `list(self.batchVideos)` at press time - one of three files - and reported
     "Added 1 to the queue" for a folder of three, with the other two simply absent.
     """
-    from src.ui.files import batch_probe
+    from src.ui.tasks import batch_probe
 
     paths = ["/videos/a.mp4", "/videos/b.mp4", "/videos/c.mp4"]
     window, notes = _batch_window(monkeypatch=monkeypatch)

@@ -30,7 +30,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QStackedWidget, QTabWidget, QWidget  # noqa: E402
 
 from src.ui.capture import capture_server
-from src.ui.capture import page_capture
+from src.ui.devtools import page_capture
 
 
 class TopTabHost(QWidget):

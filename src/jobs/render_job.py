@@ -580,7 +580,7 @@ class RenderJobController(QObject):
                 host.setStatus("Failed")
             if not ok and not stopped:
                 # Whatever the exit code, the row's hover line and the popup both read this: the
-                # mark_finished(ok=False) path IS the error surface (src/ui/render/render_jobs.py state_text
+                # mark_finished(ok=False) path IS the error surface (src/ui/queue/render_jobs.py state_text
                 # appends state.error to the row's line).
                 log(f"render failed: {render_failure}")
                 failures = self._host_field("_render_failures")

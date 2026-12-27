@@ -22,7 +22,7 @@ pytest.importorskip("PySide6")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.render.stage_cards import STAGE_CARDS, keep_stage_cards_operable  # noqa: E402
+from src.ui.pages.stage_cards import STAGE_CARDS, keep_stage_cards_operable  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 

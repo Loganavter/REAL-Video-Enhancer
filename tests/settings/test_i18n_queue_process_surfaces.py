@@ -52,7 +52,7 @@ from PySide6.QtCore import QPointF  # noqa: E402
 from src.render_jobs import failure_reason, state_text  # noqa: E402
 from src.ui.text import i18n  # noqa: E402
 from src.ui.render.render_failure import describe_exit, describe_failure  # noqa: E402
-from src.ui.render.render_jobs import missing_input, queue_tooltip as legacy_queue_tooltip  # noqa: E402
+from src.ui.queue.render_jobs import missing_input, queue_tooltip as legacy_queue_tooltip  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 

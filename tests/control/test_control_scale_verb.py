@@ -23,7 +23,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
 from src.ui.capture import capture_server
-from src.ui.capture import page_capture
+from src.ui.devtools import page_capture
 
 
 def _request(root, verb: str, request_id: str, qapp) -> dict:

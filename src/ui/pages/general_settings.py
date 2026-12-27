@@ -32,7 +32,7 @@ from src.ui.layout.combo_policy import cap_combo_to_row
 from src.ui.widgets.tile_preview import TilePreview
 from ..text.typography import apply, apply_control_fonts, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
 from ..widgets.queue_table import (QueueRowMetrics, queue_row_colors, render_queue)
-from ..render.render_jobs import fps_number, task_rate
+from ..queue.render_jobs import fps_number, task_rate
 from src.ui.pages.handles import GeneralSettingsHandles
 from ..layout.scale_follower import ScaleFollower
 from ..text import i18n
@@ -1237,7 +1237,7 @@ class GeneralSettingsPage:
         # (measured 2026-12-04) ("это нужно переместить на страницу инференса внутрь окна апскейлинга"): the row was
         # the Download page's, which made an upscale input look like an app-install action. It is a plain row of the
         # card (a layout, not another wrapper widget) and nothing here is gated by the stage switch: the card stays
-        # operable whatever `upscaleCheckBox` says (`src/ui/render/stage_cards.py:keep_stage_cards_operable`).
+        # operable whatever `upscaleCheckBox` says (`src/ui/pages/stage_cards.py:keep_stage_cards_operable`).
         # TWO lines, not one ((measured 2026-12-05) and "очень странная политика по
         # тексту и ширине этих кнопок - нужно её приравнять к остальным кнопкам"). On ONE line the label, the stretch
         # and two model buttons competed for a ~446 px card: the label elided and both buttons clipped their own text
