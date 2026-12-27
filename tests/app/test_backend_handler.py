@@ -11,6 +11,8 @@ import hashlib
 import json
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -740,3 +742,265 @@ def test_service_path_accessors_resolve_at_call_time(monkeypatch, tmp_path):
     monkeypatch.setenv("RVE_CACHE_ROOT", str(explicit))
     assert app_paths.backends_file() == str(explicit / "cache" / "backends.json")
     assert app_paths.engine_build_times_file() == str(explicit / "state" / "engine-build-times.json")
+
+
+# --- Concurrent probe execution (measured 2026-12-27) ------------------------------------------------------
+
+Handler = Backendhandler.BackendHandler
+
+
+def _parallel_report(backends, marker, extra_lines=()):
+    lines = ["RVE Backend Version: 1.0", *extra_lines, f"Probe marker: {marker}", "Half precision support: True"]
+    lines.append("Available Backends: " + str(list(backends)))
+    return "\n".join(lines)
+
+
+def _parallel_install_run(monkeypatch, responder):
+    calls = []
+    lock = threading.Lock()
+
+    def fake_run(argv, **kwargs):
+        with lock:
+            calls.append((list(argv), kwargs))
+        return subprocess.CompletedProcess(argv, *responder(argv, kwargs))
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    return calls
+
+
+_PARALLEL_PLAN = [
+    {"kind": "channel", "id": "pytorch-cuda-cu132", "argv": ["probe-0"], "env": None},
+    {"kind": "stack", "id": "trt-standard", "argv": ["probe-1"], "env": {"RVE_TRT_FLAVOR": "standard"}},
+    {"kind": "stack", "id": "trt-rtx", "argv": ["probe-2"], "env": {"RVE_TRT_FLAVOR": "rtx"}},
+]
+
+
+@pytest.fixture
+def _parallel_hermetic(monkeypatch, tmp_path):
+    cache_path = tmp_path / "cache" / "backends.json"
+    handler = Backendhandler.BackendHandler
+    monkeypatch.setattr(handler, "_cache_path", staticmethod(lambda: str(cache_path)))
+    monkeypatch.setattr(handler, "_backend_stamp", staticmethod(lambda: "test-stamp"))
+    monkeypatch.setattr(handler, "_legacy_cache_path", staticmethod(lambda: str(tmp_path / "legacy.json")))
+    monkeypatch.setattr(handler, "_probe_plan", staticmethod(lambda: _PARALLEL_PLAN))
+    popups = []
+    exits = []
+    from src.ui.dialogs import QTcustom
+    monkeypatch.setattr(QTcustom, "TextOutputPopup", lambda msg, title=None: popups.append((msg, title)), raising=False)
+    monkeypatch.setattr(
+        Backendhandler, "exit",
+        lambda code=0: (exits.append(code), (_ for _ in ()).throw(SystemExit(code)))[1],
+        raising=False,
+    )
+    return cache_path, popups, exits
+
+
+def test_parallel_three_probes_run_concurrently_and_preserve_plan_order(monkeypatch, _parallel_hermetic):
+    """A three-way barrier proves all probes are in flight simultaneously; results follow plan order."""
+    cache_path, popups, exits = _parallel_hermetic
+    barrier = threading.Barrier(3, timeout=10)
+    active = []
+    active_lock = threading.Lock()
+    start = time.monotonic()
+
+    # Completion order is deliberately the reverse of plan order.
+    reports = {
+        "probe-0": (0, _parallel_report(["pytorch (cuda)", "tensorrt"], "zero"), ""),
+        "probe-1": (0, _parallel_report(["tensorrt", "pytorch (cuda)"], "one", ("TensorRT Flavor: standard",)), ""),
+        "probe-2": (0, _parallel_report(["tensorrt-rtx", "pytorch (cuda)"], "two", ("TensorRT Flavor: rtx",)), ""),
+    }
+    release = {"probe-2": 0.0, "probe-1": 0.05, "probe-0": 0.10}
+
+    def responder(argv, kwargs):
+        name = argv[0]
+        with active_lock:
+            active.append(name)
+        barrier.wait()
+        time.sleep(release[name])
+        return reports[name]
+
+    calls = _parallel_install_run(monkeypatch, responder)
+    backends, output = Handler(None).getAvailableBackends()
+    elapsed = time.monotonic() - start
+
+    assert len(calls) == 3
+    assert sorted(active) == ["probe-0", "probe-1", "probe-2"]
+    # Barrier + staggered releases: ~0.1 s instead of the ~0.15 s + barrier if serialized.
+    assert elapsed < 0.4
+    assert backends == ["pytorch (cuda)", "tensorrt", "tensorrt-rtx"]
+    lines = output.splitlines()
+    assert [line for line in lines if line.startswith("Probe marker:")] == [
+        "Probe marker: zero",
+        "Probe marker: one",
+        "Probe marker: two",
+    ]
+    assert output.rstrip().endswith("Available Backends: ['pytorch (cuda)', 'tensorrt', 'tensorrt-rtx']")
+    assert "TensorRT Flavor: standard" in lines
+    assert "TensorRT Flavor: rtx" in lines
+    assert popups == [] and exits == []
+    cached = json.loads(cache_path.read_text(encoding="utf-8"))
+    assert cached == {"stamp": "test-stamp", "backends": backends, "output": output}
+
+
+def test_parallel_single_probe_does_not_spawn_worker_threads(monkeypatch, _parallel_hermetic):
+    cache_path, popups, exits = _parallel_hermetic
+    mono = ["probe-only"]
+    monkeypatch.setattr(Handler, "_probe_plan", staticmethod(lambda: [
+        {"kind": "legacy", "id": "legacy", "argv": mono, "env": None},
+    ]))
+    thread_ids = []
+
+    def responder(argv, kwargs):
+        thread_ids.append(threading.get_ident())
+        return 0, _parallel_report(["pytorch (cuda)"], "only"), ""
+
+    calls = _parallel_install_run(monkeypatch, responder)
+    backends, output = Handler(None).getAvailableBackends()
+
+    assert thread_ids == [threading.get_ident()]
+    assert len(calls) == 1
+    assert backends == ["pytorch (cuda)"]
+    assert output == " ".join(_parallel_report(["pytorch (cuda)"], "only").split(" ")) + " "
+    assert popups == [] and exits == []
+
+
+def test_parallel_cache_hit_makes_no_subprocess_calls(monkeypatch, _parallel_hermetic):
+    cache_path, popups, exits = _parallel_hermetic
+    calls = _parallel_install_run(monkeypatch, lambda argv, kwargs: (0, _parallel_report(["pytorch (cuda)"], "cold"), ""))
+    first = Handler(None).getAvailableBackends()
+    assert len(calls) == 3
+    second = Handler(None).getAvailableBackends()
+    assert second == first
+    assert len(calls) == 3
+    assert popups == [] and exits == []
+
+
+def test_parallel_one_failing_probe_shows_one_popup_and_exits_once(monkeypatch, _parallel_hermetic):
+    """Failure of any probe in the plan produces a single deterministic popup and one exit(1)."""
+    cache_path, popups, exits = _parallel_hermetic
+    all_started = threading.Barrier(3, timeout=10)
+
+    def responder(argv, kwargs):
+        all_started.wait()
+        if argv[0] == "probe-1":
+            return 0, "backend traceback\nTRACEBACK: boom\n", ""
+        # Delay the other two so a broken failure path could emit several popups.
+        time.sleep(0.05)
+        return 0, _parallel_report(["pytorch (cuda)"], argv[0]), ""
+
+    calls = _parallel_install_run(monkeypatch, responder)
+    with pytest.raises(SystemExit) as caught:
+        Handler(None).getAvailableBackends()
+
+    assert caught.value.code == 1
+    assert len(calls) == 3
+    assert exits == [1]
+    assert popups == [("ERROR DETECTED IN BACKEND SETUP!\nbackend traceback\nTRACEBACK: boom\n", "FATAL ERROR")]
+    assert not cache_path.exists()
+
+
+def test_parallel_return_code_one_in_second_probe_is_deterministic(monkeypatch, _parallel_hermetic):
+    cache_path, popups, exits = _parallel_hermetic
+
+    def responder(argv, kwargs):
+        if argv[0] == "probe-1":
+            return 1, "exit one\n", ""
+        return 0, _parallel_report(["pytorch (cuda)"], argv[0]), ""
+
+    _parallel_install_run(monkeypatch, responder)
+    with pytest.raises(SystemExit) as caught:
+        Handler(None).getAvailableBackends()
+
+    assert caught.value.code == 1
+    assert exits == [1]
+    assert popups == [("ERROR DETECTED IN BACKEND SETUP!\nexit one\n", "FATAL ERROR")]
+    assert not cache_path.exists()
+
+
+def test_parallel_four_probes_are_bounded_to_three_workers(monkeypatch, _parallel_hermetic):
+    """The pool caps concurrent subprocesses at 3 even if the plan grows."""
+    cache_path, popups, exits = _parallel_hermetic
+    plan = [{"kind": "legacy", "id": f"p{i}", "argv": [f"probe-{i}"], "env": None} for i in range(4)]
+    monkeypatch.setattr(Handler, "_probe_plan", staticmethod(lambda: plan))
+    active = []
+    peak = []
+    lock = threading.Lock()
+    first_wave = threading.Event()
+
+    def responder(argv, kwargs):
+        with lock:
+            active.append(argv[0])
+            peak.append(len(active))
+            filled = len(active) >= 3
+        # Hold the first three until the pool is saturated, then let the queued fourth run.
+        if filled:
+            first_wave.set()
+        else:
+            assert first_wave.wait(timeout=5)
+        time.sleep(0.01)
+        with lock:
+            active.remove(argv[0])
+        return 0, _parallel_report(["pytorch (cuda)"], argv[0]), ""
+
+    calls = _parallel_install_run(monkeypatch, responder)
+    backends, output = Handler(None).getAvailableBackends()
+
+    assert len(calls) == 4
+    assert max(peak) == 3
+    assert backends == ["pytorch (cuda)"]
+    assert [line for line in output.splitlines() if line.startswith("Probe marker:")] == [
+        f"Probe marker: probe-{i}" for i in range(4)
+    ]
+
+
+def test_parallel_simulated_three_probe_timing(monkeypatch, _parallel_hermetic):
+    """Same-cell simulated timing only; supervisor replays the real cold start on a leased display."""
+    cache_path, popups, exits = _parallel_hermetic
+    probe_seconds = 0.15  # scaled stand-in for ~3.3 s per real probe
+
+    def responder(argv, kwargs):
+        time.sleep(probe_seconds)
+        return 0, _parallel_report(["pytorch (cuda)"], argv[0]), ""
+
+    _parallel_install_run(monkeypatch, responder)
+    start = time.monotonic()
+    Handler(None).getAvailableBackends()
+    elapsed = time.monotonic() - start
+
+    # Sequential estimate is 3 * 0.15 = 0.45 s; concurrent is ~0.15 s.
+    assert elapsed < 0.3
+    assert popups == [] and exits == []
+
+
+def test_parallel_future_exception_propagates_and_closes_pool(monkeypatch, _parallel_hermetic):
+    cache_path, popups, exits = _parallel_hermetic
+
+    def responder(argv, kwargs):
+        if argv[0] == "probe-2":
+            raise OSError("cannot start interpreter")
+        return 0, _parallel_report(["pytorch (cuda)"], argv[0]), ""
+
+    _parallel_install_run(monkeypatch, responder)
+    with pytest.raises(OSError, match="cannot start interpreter"):
+        Handler(None).getAvailableBackends()
+    assert not cache_path.exists()
+
+
+def test_parallel_executor_is_shut_down_on_failure(monkeypatch, _parallel_hermetic):
+    """The `with` block closes the pool even when a probe raises; no worker threads survive."""
+    import concurrent.futures
+
+    cache_path, popups, exits = _parallel_hermetic
+    shutdown_calls = []
+    real_shutdown = concurrent.futures.ThreadPoolExecutor.shutdown
+
+    def tracked_shutdown(self, *args, **kwargs):
+        shutdown_calls.append(True)
+        return real_shutdown(self, *args, **kwargs)
+
+    monkeypatch.setattr(concurrent.futures.ThreadPoolExecutor, "shutdown", tracked_shutdown)
+    _parallel_install_run(monkeypatch, lambda argv, kwargs: (_ for _ in ()).throw(OSError("boom")))
+    with pytest.raises(OSError, match="boom"):
+        Handler(None).getAvailableBackends()
+    assert shutdown_calls
+    assert [t for t in threading.enumerate() if "ThreadPoolExecutor" in t.name] == []
