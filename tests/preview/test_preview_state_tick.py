@@ -16,21 +16,12 @@ import sys
 import threading
 import time
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# The app and the backend both own a `src` namespace package; the suite's conftest puts the backend first and
-# `ProcessTab` needs the APP's `src.constants` (same pattern as `test_process_readouts_language.py`).
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports, stubbed only when the interpreter lacks them.
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
@@ -46,7 +37,6 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 from src.ui.dialogs.QTcustom import UpdateGUIThread  # noqa: E402
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 def _pump(qapp, predicate, seconds: float = 5.0) -> bool:

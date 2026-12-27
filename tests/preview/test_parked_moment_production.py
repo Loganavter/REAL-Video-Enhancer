@@ -14,18 +14,10 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# The app's `ProcessTab` needs ITS `src.constants`, so the app root goes first for this module (see test_seek_ceiling).
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 try:  # pragma: no cover - the branch taken depends on the interpreter
     import cpuinfo  # noqa: F401
@@ -44,7 +36,6 @@ pytest.importorskip("PySide6")
 
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 CLIP_SECONDS = 100.0
 

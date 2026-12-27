@@ -41,7 +41,6 @@ pytest.importorskip("PySide6")
 pytest.importorskip("sli_ui_toolkit")
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
 
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")

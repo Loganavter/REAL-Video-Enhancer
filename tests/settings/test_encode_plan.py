@@ -10,11 +10,6 @@ specific encoder uses instead of `-pix_fmt`, which is why a table of YUV names w
 """
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-
 from src.media.encode_plan import SourceFacts, describe_encode, resolve_encode_plan  # noqa: E402
 
 NVENC_10_BIT_BT709 = ("-c:v hevc_nvenc -cq:v 10 -preset p1 -pix_fmt yuv420p10le "

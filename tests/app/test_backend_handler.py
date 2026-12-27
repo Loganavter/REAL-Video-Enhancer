@@ -18,13 +18,6 @@ from pathlib import Path
 
 import pytest
 
-# The app and backend both own a `src` namespace package; keep the app root first like
-# the runtime tests and drop a cached backend constants module if collection order loaded it.
-_ROOT = str(Path(__file__).resolve().parents[2])
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 from src import Backendhandler  # noqa: E402
 from src.runtime.manifest import load_manifest, manifest_digest, normalize_arch, normalize_platform  # noqa: E402

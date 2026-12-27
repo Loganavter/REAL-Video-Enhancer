@@ -25,20 +25,10 @@ from __future__ import annotations
 import os
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# The app and the backend both live in a `src` namespace package; the suite's conftest puts the backend first. The
-# app's `ProcessTab` needs the app's `src.constants`, so the app root goes first for this module (same pattern as
-# `test_display_wiring.py` / `test_preview_frame_on_demand.py`).
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports: stub them ONLY when the interpreter does not have them.
 try:  # pragma: no cover - the branch taken depends on the interpreter
@@ -65,8 +55,6 @@ from src.preview.transport.decode import VideoDecoder  # noqa: E402
 from src.preview.transport.frames import FrameRef  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
-# Leave the suite's path order as it was (the app modules are imported and bound now).
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 _QUEUE_TAB = 2  # General, Encoder Options, Render Queue, Advanced, Logs
 

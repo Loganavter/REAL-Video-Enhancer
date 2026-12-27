@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-# The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
+# The repo root is on `sys.path` through `tests/conftest.py`; a test that needs
 # `src.*` or `backend.rve_backend.*` does not build its own path any more.
 
 # RenderVideo pulls torch/tensorrt; the resolver itself is plain python, so import it lazily and skip when

@@ -13,21 +13,16 @@ Three contracts are asserted here, and none of them needs a render, torch or a G
 * **a half-written record answers `None`** - the writer's odd generation is what marks a record in
   flight, and a write that completes between the reader's two probes is refused rather than reported.
 
-It reorders `sys.path` the way `test_display_wiring.py` does: this repository has two `src` packages, and
-the backend modules (`src.utils`) and the pane's modules (`src.ui`) have to be importable in one process.
+The backend writer (`backend.rve_backend.utils.DisplayChannel`) and the app's reader
+(`src.preview.transport.channel`) both resolve from the repository root alone.
 """
 
 from __future__ import annotations
 
 import os
 import struct
-import sys
 
 import pytest
-
-_ROOT = str(__import__("pathlib").Path(__file__).resolve().parents[2])
-if _ROOT not in sys.path:
-    sys.path.insert(0, _ROOT)
 
 pytest.importorskip("PySide6")
 

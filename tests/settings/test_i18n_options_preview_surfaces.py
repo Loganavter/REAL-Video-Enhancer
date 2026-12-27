@@ -8,16 +8,12 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 
 import pytest
 
 pytest.importorskip("PySide6")
 pytest.importorskip("sli_ui_toolkit")
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-if _ROOT not in sys.path:
-    sys.path.insert(0, _ROOT)
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
                       ("pypresence", {"Presence": object})):
     try:  # pragma: no cover - branch depends on interpreter

@@ -18,9 +18,6 @@ import pytest
 pytest.importorskip("PySide6")
 
 ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) in sys.path:
-    sys.path.remove(str(ROOT))
-sys.path.insert(0, str(ROOT))
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 

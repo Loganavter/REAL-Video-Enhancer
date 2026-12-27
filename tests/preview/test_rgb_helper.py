@@ -10,13 +10,9 @@ startup contract, reset, and the disabled/missing helper leaving the in-process 
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-if _ROOT not in sys.path:
-    sys.path.insert(0, _ROOT)
 
 np = pytest.importorskip("numpy")
 

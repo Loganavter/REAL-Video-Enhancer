@@ -18,17 +18,10 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 try:  # pragma: no cover - the branch taken depends on the interpreter
     import cpuinfo  # noqa: F401
@@ -48,7 +41,6 @@ pytest.importorskip("PySide6")
 from src.ui.tabs.ProcessTab import ProcessTab, overwrite_prompt_path  # noqa: E402
 from src.ui.queue.render_jobs import no_pending_job  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 def _row(output: str, *, status: str = "pending", approved: bool = False):

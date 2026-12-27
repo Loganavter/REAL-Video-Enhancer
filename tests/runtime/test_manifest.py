@@ -11,13 +11,6 @@ from pathlib import Path
 
 import pytest
 
-# The app and backend both own a `src` namespace package; the suite's conftest puts the
-# backend first. Mirror the house pattern for app modules (`test_seek_ceiling.py`).
-_ROOT = str(Path(__file__).resolve().parents[2])
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 from src.runtime.manifest import (  # noqa: E402
     Channel,

@@ -38,7 +38,6 @@ from __future__ import annotations
 import sys
 import time
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -49,17 +48,7 @@ pytest.importorskip("PySide6")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-#: The app checkout root: `ProcessTab` pulls `src.constants`, and the suite's conftest puts the backend's `src`
-#: first (the same seam `test_general_settings_info.py` / `test_preview_after_start.py` resolve). The app's optional
-#: runtime imports are stubbed only when this interpreter lacks them.
-_ROOT = str(Path(__file__).resolve().parents[2])
-#: The app and the backend both live in a `src` namespace package: the suite's conftest puts the backend first, so the
-#: app root goes first for this module (the same preamble as `test_preview_after_start.py` / `test_display_wiring.py`).
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
+#: The app's optional runtime imports are stubbed only when this interpreter lacks them.
 
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
                       ("pypresence", {"Presence": object})):
@@ -78,7 +67,6 @@ from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.preview.source_register import SourceRegister  # noqa: E402
 from src.preview.use_cases import supply  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 TOTAL_FRAMES = 493
 RUN_SECONDS = 754.0                  # 0:12:34 of wall clock

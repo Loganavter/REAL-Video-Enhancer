@@ -204,20 +204,8 @@ def _fake_tab(qapp, tab_list, card, jobs):
 
 
 def _process_tab():
-    """`src.ui.tabs.ProcessTab`, imported with the APP's `src` ahead of the backend's."""
-    import os
-    from pathlib import Path
-
-    root = str(Path(__file__).resolve().parents[2])
-    before = list(sys.path)
-    if root in sys.path:
-        sys.path.remove(root)
-    sys.path.insert(0, root)
-    sys.modules.pop("src.constants", None)
-    try:
-        from src.ui.tabs.ProcessTab import ProcessTab
-    finally:
-        sys.path[:] = before
+    """`src.ui.tabs.ProcessTab`, imported on demand for the glue test."""
+    from src.ui.tabs.ProcessTab import ProcessTab
     return ProcessTab
 
 

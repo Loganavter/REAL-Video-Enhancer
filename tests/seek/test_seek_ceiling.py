@@ -29,21 +29,10 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-# BOTH the app and the backend live in a `src` directory (they are namespace packages). The suite's conftest puts the
-# backend first, which makes `src.constants` the backend's module - the app's `ProcessTab` needs ITS `src.constants`
-# (it owns `has_network` and the pid-scoped names), so the app root goes first for this module. Backend modules do not
-# exist under the app root, so they still resolve.
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 # The app's optional runtime imports: stub them ONLY when the interpreter does not have them, so this module never
 # shadows a real install for the rest of the suite.
@@ -64,9 +53,6 @@ pytest.importorskip("PySide6")
 
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 
-# Leave the suite's path order as it was: these modules are imported (and bound) now, while backend `src.utils`
-# resolves from the backend root as before.
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 PANE_SIZE = (800, 600)
 

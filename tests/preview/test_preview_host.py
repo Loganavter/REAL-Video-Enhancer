@@ -28,15 +28,7 @@ from types import SimpleNamespace
 
 import pytest
 
-# The suite's `src.*` name follows `sys.path` order (conftest puts `backend/` first so backend tests import
-# `backend/rve_backend`); this file imports the APP's tree, so the repository root goes first - the same preamble
-# `test_preview_contracts` uses, including the dropped module so the backend's `constants` cannot be the one cached.
 _ROOT = str(Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
                       ("pypresence", {"Presence": object})):
@@ -57,7 +49,6 @@ from src.preview.display_bridge import DisplayBridge  # noqa: E402
 from src.preview.file_bridge import FileBridge, TailBridge  # noqa: E402
 from src.preview.host import PreviewHost  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 REPO = Path(_ROOT)
 

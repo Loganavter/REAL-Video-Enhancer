@@ -23,8 +23,6 @@ import numpy as np
 import pytest
 
 _ROOT = str(Path(__file__).resolve().parents[2])
-if _ROOT not in sys.path:
-    sys.path.insert(0, _ROOT)
 
 from backend.rve_backend.utils import DisplayChannel as DC  # noqa: E402
 from backend.rve_backend.utils.DisplayStager import DisplayStager, fit_box  # noqa: E402

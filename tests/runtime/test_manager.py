@@ -17,10 +17,6 @@ from pathlib import Path
 import pytest
 
 _ROOT = str(Path(__file__).resolve().parents[2])
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 from src.runtime import manager as manager_module  # noqa: E402
 from src.runtime.manifest import load_manifest, normalize_arch, normalize_platform  # noqa: E402
@@ -1953,8 +1949,6 @@ def test_mutation_lock_is_cross_process_flock(tmp_path):
     script = (
         "import sys\n"
         "root, manifest_path = sys.argv[1], sys.argv[2]\n"
-        "sys.path.insert(0, root)\n"
-        "sys.modules.pop('src.constants', None)\n"
         "from src.runtime.manager import RuntimeManager\n"
         "m = RuntimeManager(app_root=root, manifest_path=manifest_path)\n"
         "m._acquire_mutation_lock()\n"

@@ -30,8 +30,6 @@ pytest.importorskip("sli_ui_toolkit")
 from PySide6.QtGui import QFont, QFontDatabase, QFontInfo  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 FONT_DIR = ROOT / "src" / "ui" / "text" / "fonts"
 FAMILY = "Fira Mono Medium"

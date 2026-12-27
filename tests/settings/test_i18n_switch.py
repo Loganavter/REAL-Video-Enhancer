@@ -35,7 +35,6 @@ ENTRY = ROOT / "REAL-Video-Enhancer.py"
 
 pytest.importorskip("PySide6")
 
-sys.path.insert(0, str(ROOT))
 
 #: The semantic pack keys this file asserts in Russian. Named once so a pack edit and a test edit cannot drift apart
 #: silently: an entry removed from the packs fails here with the key in the message.

@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 
 import pytest
 
@@ -43,10 +42,7 @@ pytest.importorskip("sli_ui_toolkit")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-#: The app checkout root: `ProcessTab` pulls `src.constants`, and the suite's conftest puts the backend's `src` first
-#: (the same seam `test_general_settings_info.py` resolves). The app's optional runtime imports are stubbed only when
-#: this interpreter lacks them.
-_ROOT = str(Path(__file__).resolve().parents[2])
+#: The app's optional runtime imports are stubbed only when this interpreter lacks them.
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
                       ("pypresence", {"Presence": object})):
     try:  # pragma: no cover - the branch depends on the interpreter
@@ -452,15 +448,7 @@ def _settings(**values):
 
 
 def test_the_feed_reads_the_same_settings_the_command_reads():
-    _path_before = list(sys.path)
-    if _ROOT in sys.path:
-        sys.path.remove(_ROOT)
-    sys.path.insert(0, _ROOT)
-    sys.modules.pop("src.constants", None)
-    try:
-        from src.ui.tabs.ProcessTab import ProcessTab
-    finally:
-        sys.path[:] = _path_before
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     tab = object.__new__(ProcessTab)
     facts = tab.pipeline_facts(general=_general(), settings=_settings())
@@ -512,15 +500,7 @@ def test_the_feed_reads_the_same_settings_the_command_reads():
 
 def test_the_tick_hands_the_plan_to_the_pane(language, qapp):
     """`updateProcessTab` is the app's own 100 ms clock; the plan must ride it, not a test-only setter."""
-    _path_before = list(sys.path)
-    if _ROOT in sys.path:
-        sys.path.remove(_ROOT)
-    sys.path.insert(0, _ROOT)
-    sys.modules.pop("src.constants", None)
-    try:
-        from src.ui.tabs.ProcessTab import ProcessTab
-    finally:
-        sys.path[:] = _path_before
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     page = _page(qapp)
     tab = object.__new__(ProcessTab)

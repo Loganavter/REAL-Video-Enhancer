@@ -22,15 +22,9 @@ Levels are 8-bit luma levels (0..255) throughout, the unit the thresholds use; f
 
 from __future__ import annotations
 
-import os
-import sys
 import time
 
 import pytest
-
-BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if BACKEND_DIR not in sys.path:
-    sys.path.insert(0, BACKEND_DIR)
 
 from backend.rve_backend.utils import TemporalReuse as TR  # noqa: E402
 

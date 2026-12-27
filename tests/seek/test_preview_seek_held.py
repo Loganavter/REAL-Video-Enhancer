@@ -43,21 +43,12 @@ import sys
 import tempfile
 import time
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-# The app root must win over the backend for `ProcessTab` (both are `src` namespace portions; the suite's conftest puts
-# the backend first, which makes `src.constants` the backend's module - the house pattern of `test_seek_ceiling.py`).
-_ROOT = str(Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 try:  # pragma: no cover - depends on the interpreter
     import cpuinfo  # noqa: F401
@@ -81,9 +72,7 @@ from page_presenter import install_presenter  # noqa: E402
 from src.preview.transport.tail import LiveTailThread  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRATCH = os.path.join(tempfile.gettempdir(), "rve-seek-scratch")
 
 FRAME_BYTES = 12      # a 2x2 rgb24 "frame" in the fake container

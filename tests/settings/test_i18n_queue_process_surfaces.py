@@ -26,12 +26,6 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("sli_ui_toolkit")
 
-_ROOT = str(Path(__file__).resolve().parents[2])
-_ORIGINAL_SYS_PATH = list(sys.path)
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 for _name, _attrs in (
     ("cpuinfo", {"get_cpu_info": lambda *args, **kwargs: {}}),
@@ -54,7 +48,6 @@ from src.ui.text import i18n  # noqa: E402
 from src.render.render_failure import describe_exit, describe_failure  # noqa: E402
 from src.ui.queue.render_jobs import missing_input, queue_tooltip as legacy_queue_tooltip  # noqa: E402
 
-sys.path[:] = _ORIGINAL_SYS_PATH
 
 
 @pytest.fixture()

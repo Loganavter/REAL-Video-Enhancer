@@ -5,18 +5,10 @@ from __future__ import annotations
 import sys
 import types
 from dataclasses import replace
-from pathlib import Path
 
 from PySide6.QtGui import QColor
 from sli_ui_toolkit.widgets import FADE_DEFAULT, ScrollbarPolicy, ScrollbarTrigger
 
-# The app and the backend both own a `src` namespace package; the suite's conftest puts the backend first. The app
-# root goes first for this module so `src.ui.theme.scrollbar_policy` resolves to the app's module.
-_ROOT = str(Path(__file__).resolve().parents[2])
-if _ROOT in sys.path:
-    sys.path.remove(_ROOT)
-sys.path.insert(0, _ROOT)
-sys.modules.pop("src.constants", None)
 
 from src.ui.theme.scrollbar_policy import RVE_SCROLLBAR_POLICY  # noqa: E402
 
