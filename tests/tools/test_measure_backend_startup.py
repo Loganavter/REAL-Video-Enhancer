@@ -339,6 +339,28 @@ def test_run_writes_full_schema_artifact_and_cleans_up(tmp_path):
         assert calls[0]["kwargs"]["start_new_session"] is True
 
 
+def test_run_captures_a_final_line_without_a_trailing_newline(tmp_path):
+    script = tmp_path / "partial.py"
+    script.write_text(
+        "import sys\n"
+        "sys.stdout.write('BACKEND: phase: video probe 7 ms')\n"
+        "sys.stdout.flush()\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "partial.json"
+    args = _args(out=str(out), scenario="trt-rtx-cache-span")
+    artifact = runner.run_scenario(
+        args,
+        popen_factory=_fake_popen_factory(script.read_text(encoding="utf-8"), []),
+        timeout_s=10,
+    )
+    assert artifact["timed_out"] is False
+    assert artifact["first_frame_seen"] is False
+    assert artifact["terminated_by_runner"] is False
+    assert [p["name"] for p in artifact["phases"]] == ["video probe"]
+    assert artifact["phases"][0]["ms"] == 7.0
+
+
 def test_run_refuses_overwrite_unless_force(tmp_path):
     script = tmp_path / "child.py"
     script.write_text(_FAKE_CHILD, encoding="utf-8")
