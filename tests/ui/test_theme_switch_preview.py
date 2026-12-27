@@ -57,7 +57,7 @@ from src.preview.actions import (  # noqa: E402
     build_button,
     play_plate_palette,
 )
-from src.preview.controls import PreviewControls, glyph_ink  # noqa: E402
+from src.preview.widgets.controls import PreviewControls, glyph_ink  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
 PANE_SIZE = (621, 721)

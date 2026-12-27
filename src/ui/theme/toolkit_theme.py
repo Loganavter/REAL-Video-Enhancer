@@ -195,7 +195,7 @@ def picture_surface_colour(theme: str | None = None) -> str:
     One answer per theme, because the pane is a SURFACE of the window, not a lightbox that ignores it:
 
     * **dark** - :data:`PICTURE_MATTE`. It is one step below the page (#16191d) so the pane reads as a recessed well,
-      and the transport's ghost glyphs are picked against it (``preview/controls.glyph_ink``);
+      and the transport's ghost glyphs are picked against it (``preview/widgets/controls.glyph_ink``);
     * **light** - the theme's window-body plate (`dialog.background`), matching the plate around the pane so its
       square corners never cut the plate's rounded edge; the paper look of the page surface made the previewer read
       dark inside a light window when it kept the matte (measured 2026-12-05, 2026-12-10).

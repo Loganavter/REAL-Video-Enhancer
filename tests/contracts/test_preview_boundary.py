@@ -661,17 +661,14 @@ VERB_GATE_SITES: dict[str, tuple[str, ...]] = {
 #: `_timeline` is the second rule this wave removes.
 _OLD_GATE_DEFS = ("_picture", "_timeline")
 
-#: The two implementations whose `setEnabled` calls ARE the widget gate (the bar's members and the scrubber), plus
-#: their old-path compatibility shims so a shim cannot grow a second gate. A third module that disables a preview
-#: control by reading the state directly would be a site outside the table.
+#: The two implementations whose `setEnabled` calls ARE the widget gate (the bar's members and the scrubber). A third
+#: module that disables a preview control by reading the state directly would be a site outside the table.
 _SETENABLED_MODULES = (
     "src.preview.widgets.controls",
     "src.preview.widgets.timeline",
-    "src.preview.controls",
-    "src.preview.timeline",
 )
-#: The controls implementation and its old-path compatibility shim: only `_emit_verb` may emit a command.
-_CONTROL_EMIT_MODULES = ("src.preview.widgets.controls", "src.preview.controls")
+#: The controls implementation: only `_emit_verb` may emit a command.
+_CONTROL_EMIT_MODULES = ("src.preview.widgets.controls",)
 
 
 def _enclosing_function(tree: ast.Module, line: int) -> str | None:
@@ -761,10 +758,6 @@ def test_the_verb_gate_can_be_shown_red():
         "src.preview.widgets.timeline", "def set_state(self, state):\n    self.setEnabled(state.has_picture())\n")
     assert _verb_gate_problems(
         "src.preview.widgets.controls", "def shortcut(self):\n    self.commandRequested.emit(command, None)\n")
-    assert _verb_gate_problems(
-        "src.preview.controls", "def shortcut(self):\n    self.commandRequested.emit(command, None)\n")
-    assert _verb_gate_problems(
-        "src.preview.timeline", "def set_state(self, state):\n    self.setEnabled(state.has_picture())\n")
     assert _verb_gate_problems(
         "src.ui.capture.capture_server",
         "def set_view_mode(self):\n    controller.dispatch(PreviewCommand.SET_MODE, 'sbs')\n")

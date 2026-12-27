@@ -94,7 +94,7 @@ def preview_page(qapp):
     """
     from src.ui.text import i18n
     from src.ui.pages.proc_page import ProcPagePage
-    from src.preview.controls import PreviewControls
+    from src.preview.widgets.controls import PreviewControls
     from src.preview.state import PreviewPhase, PreviewState
 
     _toolkit(qapp)

@@ -289,7 +289,7 @@ def play_plate_palette(theme_manager=None):
     """The play control's plate per state, derived from the live accent token.
 
     `Button.set_background_color()` takes a `QColor` and stores it as a token override, so the old call here froze the
-    theme the button was built under while `glyph_ink` (`preview/controls.py`) re-read the accent on every paint -
+    theme the button was built under while `glyph_ink` (`preview/widgets/controls.py`) re-read the accent on every paint -
     after a switch the glyph and its plate came from two different themes. This is the same "surface" custom-background
     tint the toolkit derived for that override, but the seed is read from the theme manager when the painter asks.
     """

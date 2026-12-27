@@ -844,7 +844,7 @@ class ProcPagePage:
         rows: list[list] = []
         controls = None
         try:
-            from ...preview.controls import PreviewControls
+            from ...preview.widgets.controls import PreviewControls
 
             controls = self.previewSubContainer.findChild(PreviewControls)
         except Exception:  # a page built without the control module keeps the picture row
