@@ -68,9 +68,7 @@ PLAN = PipelineFacts(
 )
 
 
-def _settle(qapp, rounds: int = 10) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_10 as _settle
 
 
 @pytest.fixture()

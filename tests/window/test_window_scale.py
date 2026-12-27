@@ -111,9 +111,7 @@ def _shell(qapp, factor: float):
     return builder, window
 
 
-def _settle(qapp, turns: int = 8) -> None:
-    for _ in range(turns):
-        qapp.processEvents()
+from qt_test_helpers import settle_turns_8 as _settle
 
 
 def _size(widget) -> tuple[int, int]:

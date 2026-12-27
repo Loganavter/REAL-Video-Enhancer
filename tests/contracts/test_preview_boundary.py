@@ -86,8 +86,7 @@ def _dotted(path: Path) -> str:
     return ".".join(path.relative_to(ROOT).with_suffix("").parts)
 
 
-def _parse(path: Path) -> ast.Module:
-    return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+from qt_test_helpers import parse_python_file as _parse
 
 
 def _is_hostish(node: ast.AST) -> bool:

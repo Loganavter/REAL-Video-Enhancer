@@ -29,9 +29,7 @@ if "resources_rc" not in sys.modules:
 WINDOW = (1163, 900)
 
 
-def _settle(qapp, turns: int = 10) -> None:
-    for _ in range(turns):
-        qapp.processEvents()
+from qt_test_helpers import settle_turns_10 as _settle
 
 
 @pytest.fixture()

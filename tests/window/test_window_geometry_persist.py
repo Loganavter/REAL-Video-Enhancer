@@ -38,14 +38,7 @@ SCREEN = QRect(0, 0, 1920, 1080)
 DEFAULT_SIZE = QSize(1163, 700)
 
 
-def _settings(tmp_path):
-    """A settings owner over a temp file, exactly the app's store with the machine's paths replaced."""
-    from src.core.settings_store import Settings
-
-    return Settings(
-        settings_file=str(tmp_path / "settings.txt"),
-        default_output_folder=str(tmp_path / "Videos"),
-    )
+from qt_test_helpers import temp_settings as _settings
 
 
 def _build(qapp, settings=None, available=None):

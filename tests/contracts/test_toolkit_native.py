@@ -163,8 +163,7 @@ windowOpacity windowRole windowState windowTitle windowTitleChanged windowType x
 # -- source helpers -----------------------------------------------------------------------------------------------
 
 
-def _parse(path: Path) -> ast.Module:
-    return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+from qt_test_helpers import parse_python_file as _parse
 
 
 def _page_trees() -> dict[str, ast.Module]:

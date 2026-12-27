@@ -683,14 +683,10 @@ def test_runtime_manifest_path_injection_and_meipass_layout(tmp_path, monkeypatc
     assert frozen[frozen.index("--runtime-channel") + 1] == "ncnn"
 
 
-def _clear_frozen(monkeypatch):
-    monkeypatch.delattr(sys, "frozen", raising=False)
-    monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+from qt_test_helpers import clear_frozen_markers as _clear_frozen
 
 
-def _set_frozen(monkeypatch, meipass="/opt/rve/_internal"):
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "_MEIPASS", meipass, raising=False)
+from qt_test_helpers import set_frozen_markers as _set_frozen
 
 
 def test_frozen_child_environment_is_unchanged_outside_a_frozen_build(monkeypatch):

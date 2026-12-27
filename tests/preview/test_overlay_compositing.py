@@ -80,11 +80,7 @@ def _playing(playhead: float) -> PreviewState:
     )
 
 
-def _layer(layers, key: str):
-    for entry in layers:
-        if entry[0] == key:
-            return entry
-    return None
+from qt_test_helpers import find_layer as _layer
 
 
 def test_a_plain_widget_pane_keeps_the_raster_controls():

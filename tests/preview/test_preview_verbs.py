@@ -157,10 +157,7 @@ MATRIX = {
 }
 
 
-def _emitted(controls):
-    seen: list[tuple[object, object]] = []
-    controls.commandRequested.connect(lambda command, value: seen.append((command, value)))
-    return seen
+from qt_test_helpers import emitted_commands as _emitted
 
 
 def _press(pane, key, modifier=Qt.KeyboardModifier.NoModifier):

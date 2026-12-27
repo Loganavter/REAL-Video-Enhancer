@@ -166,15 +166,7 @@ MIGRATED_SOURCES = (
 )
 
 
-def _flatten(obj: dict, prefix: str = "") -> dict[str, str]:
-    out: dict[str, str] = {}
-    for key, value in obj.items():
-        dotted = f"{prefix}.{key}" if prefix else key
-        if isinstance(value, dict):
-            out.update(_flatten(value, dotted))
-        else:
-            out[dotted] = value
-    return out
+from qt_test_helpers import flatten_dict as _flatten
 
 
 def _call_site_keys(rel: str) -> list[str]:
@@ -239,19 +231,10 @@ def i18n_env(qapp):
         qapp.processEvents()
 
 
-def _settle(qapp, rounds: int = 10) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_10 as _settle
 
 
-def _button_text(button) -> str:
-    value = getattr(button, "_text", None)
-    if isinstance(value, str) and value:
-        return value
-    try:
-        return " ".join(region.text for region in button.regions() if getattr(region, "text", None))
-    except Exception:
-        return ""
+from qt_test_helpers import button_text as _button_text
 
 
 # --- a) mirrored nested key sets and every migrated call site resolves -------------------------

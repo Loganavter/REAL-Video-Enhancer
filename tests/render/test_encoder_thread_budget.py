@@ -66,10 +66,7 @@ def _writer(*, custom_encoder="-c:v libx264 -crf 18", video_encoder=None) -> FB.
     return writer
 
 
-def _output_options(command: list[str]) -> list[str]:
-    """Everything after the LAST input pair; an option there describes the output, not the pipe."""
-    at = max(index for index, token in enumerate(command) if token == "-i")
-    return command[at + 2:]
+from qt_test_helpers import output_options as _output_options
 
 
 def _values(command: list[str], option: str) -> list[str]:

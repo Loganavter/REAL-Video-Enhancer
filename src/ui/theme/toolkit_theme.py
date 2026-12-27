@@ -222,7 +222,7 @@ def stored_theme() -> str:
 #: the other hosts' ghost as it is.
 #:
 #: Nothing is lost from a checkable control: its active state is the checked RING (`CheckedOutlineLayer`, wired in
-#: `src/preview/actions.py`), which is a layer of its own, not a background fill.
+#: `src/preview/widgets/actions.py`), which is a layer of its own, not a background fill.
 BARE_VARIANT = "bare"
 
 

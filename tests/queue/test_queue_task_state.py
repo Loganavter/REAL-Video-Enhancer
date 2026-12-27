@@ -65,9 +65,7 @@ from src.render.render_log import status_text  # noqa: E402
 PUBLISHED_RATE = 24.0
 
 
-def _settle(qapp, rounds: int = 8) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_8 as _settle
 
 
 def _job(name: str, *, frames: int = 48, fps: int = 24) -> types.SimpleNamespace:

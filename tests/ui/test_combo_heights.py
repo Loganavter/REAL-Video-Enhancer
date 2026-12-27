@@ -94,9 +94,7 @@ def restore_ui_scale():
         scale.set_factor(previous)
 
 
-def _settle(qapp, turns: int = 8) -> None:
-    for _ in range(turns):
-        qapp.processEvents()
+from qt_test_helpers import settle_turns_8 as _settle
 
 
 def _collect(page: QWidget, found: dict[str, QWidget]) -> None:

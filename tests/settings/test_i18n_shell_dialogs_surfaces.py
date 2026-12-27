@@ -37,19 +37,10 @@ if "pypresence" not in sys.modules:
     sys.modules["pypresence"] = _pypresence
 
 
-def _settle(qapp, rounds: int = 8) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_8 as _settle
 
 
-def _button_text(button) -> str:
-    value = getattr(button, "_text", None)
-    if isinstance(value, str) and value:
-        return value
-    try:
-        return " ".join(region.text for region in button.regions() if getattr(region, "text", None))
-    except Exception:
-        return ""
+from qt_test_helpers import button_text as _button_text
 
 
 @pytest.fixture()

@@ -89,9 +89,7 @@ def _body_width(page) -> int:
     return page.pageScroll.viewport().width() - scaled_px(BODY_INSET_PX)
 
 
-def _settle(qapp, turns: int = 10) -> None:
-    for _ in range(turns):
-        qapp.processEvents()
+from qt_test_helpers import settle_turns_10 as _settle
 
 
 def _settings(tmp_path) -> Settings:

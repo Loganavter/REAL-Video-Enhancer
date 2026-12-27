@@ -129,18 +129,7 @@ def _glue(qapp, tmp_path, monkeypatch):
     return tab, store, settings_page, window
 
 
-def _answers(monkeypatch, values):
-    """Replace the prompt: answers are consumed in order, and the call count is the assertion."""
-    from src.ui.tabs import SettingsTab as settings_tab_module
-
-    calls: list[dict] = []
-
-    def fake(*_args, **kwargs):
-        calls.append(kwargs)
-        return values.pop(0)
-
-    monkeypatch.setattr(settings_tab_module, "ask_unsaved_settings", fake)
-    return calls
+from qt_test_helpers import fake_unsaved_answers as _answers
 
 
 def _spy_writes(monkeypatch, store):
@@ -156,9 +145,7 @@ def _spy_writes(monkeypatch, store):
     return writes
 
 
-def _toggle_preview(page) -> None:
-    box = page.rve_settings_page._handles.preview_enabled
-    box.setChecked(not box.isChecked())
+from qt_test_helpers import toggle_preview_enabled as _toggle_preview
 
 
 def _flip(preview: str) -> str:
