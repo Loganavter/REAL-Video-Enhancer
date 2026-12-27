@@ -54,7 +54,7 @@ from src.ui.pages.stage_cards import keep_stage_cards_operable
 from src.ui.use_cases import models as model_io
 from src.ui.tabs.HomeTab import HomeTab
 from src.Backendhandler import BackendHandler
-from src.ui.animation.AnimationHandler import AnimationHandler
+# No page animation handler: page switches and window startup paint directly.
 from src.ui.dialogs.QTcustom import RegularQTPopup, NotificationOverlay, TextOutputPopup
 from src.ui.render.RenderQueue import RenderQueue, RenderOptions, batch_add_message
 from src.media.VideoInfo import VideoLoader
@@ -376,7 +376,7 @@ class MainWindow(QMainWindow):
         # rendered through an offscreen opacity surface that had not been painted yet: a dark window until the first
         # input (user report 2026-11-22). A window effect is worse than no animation: it changes how EVERYTHING below
         # is painted. Page switches are instant for the same reason (see the switchTo* methods).
-        self.animationHandler = AnimationHandler()
+        # No startup fade handler is constructed for the same reason.
 
         if not self.anyBackendsInstalled:
             RegularQTPopup(
