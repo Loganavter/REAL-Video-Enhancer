@@ -35,7 +35,7 @@ BOTTOM = "bottom"
 
 
 def _key(text: str) -> str:
-    """Mark an English source string as a catalogue key (translated where the control is built/retranslated)."""
+    """Mark an English source string as the reference label whose pack key is stated beside it."""
     return text
 
 
@@ -63,6 +63,9 @@ class ActionSpec:
     value: object = None
     text: str = ""
     tip: str = ""
+    #: Semantic pack keys resolved through `i18n` when the control is built/retranslated.
+    text_key: str = ""
+    tip_key: str = ""
     icon: QIcon | None = None
     icon_size: int = 16
     #: toggle buttons carry `value` to the command; a plain button emits its command on release.
@@ -92,6 +95,7 @@ ACTIONS: tuple[ActionSpec, ...] = (
     # and smaller than the same controls on Linux where the glyphs read at their full size (measured 2026-12-19).
     ActionSpec(
         id="mode_single", command=PreviewCommand.SET_MODE, value="single", tip=_key("Single picture (1)"),
+        tip_key="ui.preview.actions.tip_mode_single",
         icon=icon("square"), icon_size=24, checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
         shortcut="1",
         visible_when=lambda s: s.has_pair,
@@ -99,6 +103,7 @@ ACTIONS: tuple[ActionSpec, ...] = (
     ),
     ActionSpec(
         id="mode_sbs", command=PreviewCommand.SET_MODE, value="sbs", tip=_key("Side by side: source | result (2)"),
+        tip_key="ui.preview.actions.tip_mode_sbs",
         icon=icon("columns"), icon_size=24, checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
         shortcut="2",
         visible_when=lambda s: s.has_pair,
@@ -106,13 +111,15 @@ ACTIONS: tuple[ActionSpec, ...] = (
     ),
     ActionSpec(
         id="mode_split", command=PreviewCommand.SET_MODE, value="split", tip=_key("Split: source left of the divider (3)"),
+        tip_key="ui.preview.actions.tip_mode_split",
         icon=icon("divide-square"), icon_size=24, checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
         shortcut="3",
         visible_when=lambda s: s.has_pair,
         checked_when=lambda s: s.mode == "split",
     ),
     ActionSpec(
-        id="zoom_out", command=PreviewCommand.ZOOM_OUT, tip=_key("Zoom out (-)"), icon=icon("zoom-out"),
+        id="zoom_out", command=PreviewCommand.ZOOM_OUT, tip=_key("Zoom out (-)"), tip_key="ui.preview.actions.tip_zoom_out",
+        icon=icon("zoom-out"),
         icon_size=20, variant=BARE_VARIANT, group="zoom", bar=TOP, size=(28, 30), priority=30,
         shortcut="-",
     ),
@@ -121,32 +128,38 @@ ACTIONS: tuple[ActionSpec, ...] = (
     # members wear the stage ribbon's `bare` variant, so the capsule's plate is the only surface under them.
     ActionSpec(
         id="zoom_fit", command=PreviewCommand.ZOOM_FIT, text=_key("Fit"), tip=_key("Fit the picture to the pane (0)"),
+        text_key="ui.preview.actions.text_zoom_fit", tip_key="ui.preview.actions.tip_zoom_fit",
         checkable=True, group="zoom", variant=BARE_VARIANT, bar=TOP, size=(0, 30), priority=40,
         checked_when=lambda s: s.zoom_fit, shortcut="0",
     ),
     ActionSpec(
         id="zoom_one", command=PreviewCommand.ZOOM_ONE, text=_key("1:1"), tip=_key("One source pixel per screen pixel (9)"),
+        text_key="ui.preview.actions.text_zoom_one", tip_key="ui.preview.actions.tip_zoom_one",
         checkable=True, group="zoom", variant=BARE_VARIANT, bar=TOP, size=(0, 30), priority=40,
         shortcut="9",
         checked_when=lambda s: (not s.zoom_fit) and abs(float(s.zoom) - 1.0) < 1e-3,
     ),
     ActionSpec(
-        id="zoom_in", command=PreviewCommand.ZOOM_IN, tip=_key("Zoom in (+)"), icon=icon("zoom-in"),
+        id="zoom_in", command=PreviewCommand.ZOOM_IN, tip=_key("Zoom in (+)"),
+        tip_key="ui.preview.actions.tip_zoom_in", icon=icon("zoom-in"),
         icon_size=20, variant=BARE_VARIANT, group="zoom", bar=TOP, size=(28, 30), priority=30,
         shortcut="Shift+=",   # the "+" key on a US layout; the pane also takes bare "="
     ),
     ActionSpec(
-        id="step_back", command=PreviewCommand.STEP_BACK, tip=_key("One frame back (,)"), icon=icon("skip-back"),
+        id="step_back", command=PreviewCommand.STEP_BACK, tip=_key("One frame back (,)"),
+        tip_key="ui.preview.actions.tip_step_back", icon=icon("skip-back"),
         icon_size=20, variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, shortcut=",",
     ),
     ActionSpec(
         id="play", command=PreviewCommand.PLAY_PAUSE, tip=_key("Play / pause"),
+        tip_key="ui.preview.actions.tip_play",
         icon=icon("play"), icon_size=22, bar=BOTTOM, size=(36, 36), priority=100,
         shortcut="Space",
         icon_when=lambda s: icon("pause") if s.playing() else icon("play"),
     ),
     ActionSpec(
-        id="step_forward", command=PreviewCommand.STEP_FORWARD, tip=_key("One frame forward (.)"), icon=icon("skip-forward"),
+        id="step_forward", command=PreviewCommand.STEP_FORWARD, tip=_key("One frame forward (.)"),
+        tip_key="ui.preview.actions.tip_step_forward", icon=icon("skip-forward"),
         icon_size=20, variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, shortcut=".",
     ),
 )
@@ -339,7 +352,7 @@ def build_button(spec: ActionSpec, parent=None, *,
         variant = PLAY_PLATE_VARIANT
     button = Button(
         icon=spec.icon,
-        text=i18n.translate(spec.text),
+        text=i18n.translate(spec.text_key or spec.text),
         toggle=spec.checkable,
         variant=variant,
         icon_size=spec.icon_size,
@@ -351,7 +364,7 @@ def build_button(spec: ActionSpec, parent=None, *,
     if spec.tip:
         # The app installs the toolkit's tooltip filter at start-up (`install_application_tooltips`), so this string is
         # rendered by the toolkit's own tooltip system - no hand-rolled tooltip widget.
-        button.setToolTip(i18n.translate(spec.tip))
+        button.setToolTip(i18n.translate(spec.tip_key or spec.tip))
     # A stable name for the control channel and the tests: `preview_<id>` addresses the button without coordinates.
     button.setObjectName(f"preview_{spec.id}")
     return button
@@ -359,9 +372,9 @@ def build_button(spec: ActionSpec, parent=None, *,
 
 def retranslate_action_button(button: Button, spec: ActionSpec) -> None:
     """Restate one built control's text and tooltip in the language in force, keeping the widget and its state."""
-    button.setText(i18n.translate(spec.text))
+    button.setText(i18n.translate(spec.text_key or spec.text))
     if spec.tip:
-        button.setToolTip(i18n.translate(spec.tip))
+        button.setToolTip(i18n.translate(spec.tip_key or spec.tip))
 
 
 def checked_for(spec: ActionSpec, state: PreviewState) -> bool:

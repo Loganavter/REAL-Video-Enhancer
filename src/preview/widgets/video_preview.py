@@ -1443,7 +1443,7 @@ class VideoPreviewSurface(QRhiWidget):
         if not self._original_on_screen():
             self._original_badge.setVisible(False)
             return
-        self._original_badge.setText(tr("ORIGINAL"))
+        self._original_badge.setText(tr("ui.preview.badge.original"))
         self._original_badge.adjustSize()
         margin = scaled_px(10)
         badge_w, badge_h = self._original_badge.width(), self._original_badge.height()

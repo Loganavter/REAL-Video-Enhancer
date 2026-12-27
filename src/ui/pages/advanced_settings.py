@@ -9,7 +9,7 @@ counts that gate records.
 
 from __future__ import annotations
 
-from PySide6.QtCore import (QCoreApplication, QSize, Qt)
+from PySide6.QtCore import (QSize, Qt)
 from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout,
     QWidget)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
@@ -322,48 +322,47 @@ class AdvancedSettingsPage:
         return [self.generalContainer, self.upscaleContainer, self.interpolateContainer_2]
 
     def retranslate(self, language: str | None = None) -> None:
-        self.label_41.setText(QCoreApplication.translate("MainWindow", u"General Settings", None))
+        self.label_41.setText(i18n.tr("ui.settings.advanced.heading_general"))
         self.label_18.setToolTip("")
         self.label_18.setStatusTip("")
-        self.label_18.setText(QCoreApplication.translate("MainWindow", u"Benchmark Mode", None))
-        self.label_gpuYield.setText(QCoreApplication.translate("MainWindow", u"GPU yield", None))
-        self.gpuYieldComboBox.setItemText(0, QCoreApplication.translate("MainWindow", u"Off", None))
-        self.gpuYieldComboBox.setItemText(1, QCoreApplication.translate("MainWindow", u"5 %", None))
-        self.gpuYieldComboBox.setItemText(2, QCoreApplication.translate("MainWindow", u"10 %", None))
-        self.gpuYieldComboBox.setItemText(3, QCoreApplication.translate("MainWindow", u"20 %", None))
+        self.label_18.setText(i18n.tr("ui.settings.advanced.label_benchmark_mode"))
+        self.label_gpuYield.setText(i18n.tr("ui.settings.advanced.label_gpu_yield"))
+        self.gpuYieldComboBox.setItemText(0, i18n.tr("ui.settings.advanced.gpu_yield_off"))
+        self.gpuYieldComboBox.setItemText(1, i18n.tr("ui.settings.advanced.gpu_yield_5"))
+        self.gpuYieldComboBox.setItemText(2, i18n.tr("ui.settings.advanced.gpu_yield_10"))
+        self.gpuYieldComboBox.setItemText(3, i18n.tr("ui.settings.advanced.gpu_yield_20"))
         self.gpuYieldComboBox.setToolTip(i18n.tooltip(
-            "Pause after each frame for this share of its processing time, so the desktop keeps the GPU for a "
-            "moment between kernels. The render is slower by about the same share. 5 % by default."))
+            "ui.settings.advanced.tooltip_gpu_yield"))
         self.benchmarkModeCheckBox.setText("")
-        self.label_40.setText(QCoreApplication.translate("MainWindow", u"Upscale/Restoration Tile Settings", None))
-        self.label_33.setText(QCoreApplication.translate("MainWindow", u"Tiling", None))
+        self.label_40.setText(i18n.tr("ui.settings.advanced.heading_tiling"))
+        self.label_33.setText(i18n.tr("ui.settings.advanced.label_tiling"))
         self.tilingCheckBox.setText("")
-        self.label_32.setText(QCoreApplication.translate("MainWindow", u"Tile Size", None))
-        self.tileSizeComboBox.setItemText(0, QCoreApplication.translate("MainWindow", u"512", None))
-        self.tileSizeComboBox.setItemText(1, QCoreApplication.translate("MainWindow", u"384", None))
-        self.tileSizeComboBox.setItemText(2, QCoreApplication.translate("MainWindow", u"256", None))
-        self.tileSizeComboBox.setItemText(3, QCoreApplication.translate("MainWindow", u"128", None))
-        self.tileSizeComboBox.setItemText(4, QCoreApplication.translate("MainWindow", u"64", None))
-        self.label_42.setText(QCoreApplication.translate("MainWindow", u"Interpolate Settings", None))
-        self.label_70.setText(QCoreApplication.translate("MainWindow", u"Dynamic Scaled Flow (Pytorch Only)", None))
+        self.label_32.setText(i18n.tr("ui.settings.advanced.label_tile_size"))
+        self.tileSizeComboBox.setItemText(0, i18n.tr("ui.settings.advanced.tile_size_512"))
+        self.tileSizeComboBox.setItemText(1, i18n.tr("ui.settings.advanced.tile_size_384"))
+        self.tileSizeComboBox.setItemText(2, i18n.tr("ui.settings.advanced.tile_size_256"))
+        self.tileSizeComboBox.setItemText(3, i18n.tr("ui.settings.advanced.tile_size_128"))
+        self.tileSizeComboBox.setItemText(4, i18n.tr("ui.settings.advanced.tile_size_64"))
+        self.label_42.setText(i18n.tr("ui.settings.advanced.heading_interpolate"))
+        self.label_70.setText(i18n.tr("ui.settings.advanced.label_dynamic_scaled_flow"))
         self.dynamicScaledOpticalFlowCheckBox.setText("")
-        self.label_68.setText(QCoreApplication.translate("MainWindow", u"Ensemble (Pytorch/TensorRT Only)", None))
+        self.label_68.setText(i18n.tr("ui.settings.advanced.label_ensemble"))
         self.ensembleCheckBox.setText("")
         # Tooltips are catalogue documents assembled from parts (`src/ui/text/i18n.py::tooltip`), so they are rebuilt in
         # this pass: a `setToolTip` left in `build()` keeps the language the page was built in.
         self.benchmarkModeCheckBox.setToolTip(i18n.tooltip(
-            'Perform processing without outputing new video. This tests the raw performance of the inference.'
+            "ui.settings.advanced.tooltip_benchmark"
         ))
         self.tilingCheckBox.setToolTip(i18n.tooltip(
-            'Split up processing upscaled frames into chunks.',
-            'Lowers VRAM usage, but also slows down render.',
-            'Only use when render failes due to VRAM limits.'
+            "ui.settings.advanced.tooltip_tiling_title",
+            "ui.settings.advanced.tooltip_tiling_line_1",
+            "ui.settings.advanced.tooltip_tiling_line_2",
         ))
         self.dynamicScaledOpticalFlowCheckBox.setToolTip(i18n.tooltip(
-            'Scales optical flow based on the difference between frames.',
-            'Helps with anime interpolation.'
+            "ui.settings.advanced.tooltip_dynamic_scaled_flow_line_1",
+            "ui.settings.advanced.tooltip_dynamic_scaled_flow_line_2",
         ))
         self.ensembleCheckBox.setToolTip(i18n.tooltip(
-            'Ensembles flow, can produce better results.',
-            'Only compadible with older RIFE models and GMFSS'
+            "ui.settings.advanced.tooltip_ensemble_line_1",
+            "ui.settings.advanced.tooltip_ensemble_line_2",
         ))

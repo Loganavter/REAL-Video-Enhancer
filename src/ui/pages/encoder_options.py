@@ -9,7 +9,7 @@ counts that gate records.
 
 from __future__ import annotations
 
-from PySide6.QtCore import (QCoreApplication, QObject, QSize)
+from PySide6.QtCore import (QObject, QSize)
 from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout,
     QWidget)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
@@ -57,27 +57,35 @@ def encoder_codec(encoder_combo) -> str:
 
 
 def _with_speed_note(document: str, note: str) -> str:
-    """Append one plain paragraph to a catalogue tooltip document (the note is code, not a catalogue key)."""
+    """Append one plain paragraph to a catalogue tooltip document (the note is a translated pack part)."""
     return document.replace("</body></html>", f"<p>{note}</p></body></html>")
+
+
+def _speed_label(label: str) -> str:
+    """Translate one catalog speed rung through its pack key; numeric/data rungs keep their token."""
+    return i18n.tr("ui.settings.encoder.speed." + label)
+
+
+def _tune_label(label: str) -> str:
+    """Translate one catalog tune option through its pack key; numeric/data options keep their token."""
+    return i18n.tr("ui.settings.encoder.tune." + label)
 
 
 def speed_tooltip(codec: str) -> str:
     """The speed row's tooltip for this codec: the catalogue document, plus what the row can do here."""
     document = i18n.tooltip(
-        'Encoder Speed:',
-        '- Speed at which the encoder processes the video, Slower processing time means Better results for the file size.'
+        "ui.settings.encoder.tooltip_speed_title",
+        "ui.settings.encoder.tooltip_speed_line_1",
     )
     found = catalog.spec(codec)
     if found is None or not catalog.has_speed(codec):
         return _with_speed_note(
             document,
-            i18n.translate(
-                "This encoder has no speed control: there is no speed option to choose for it."))
+            i18n.tr("ui.settings.encoder.note_no_speed_control"))
     if found.option == "-cpu-used":
         return _with_speed_note(
             document,
-            i18n.translate(
-                "libvpx-vp9 has no -preset: its speed is -cpu-used 0..8, where 8 is the fastest."))
+            i18n.tr("ui.settings.encoder.note_vp9_no_preset"))
     return document
 
 
@@ -106,8 +114,8 @@ def populate_video_encoder_speed(speed_combo, encoder_combo, stored_value=None) 
     rows = catalog.options(codec)
     no_speed = not rows
     wanted = (
-        [(QCoreApplication.translate("MainWindow", NO_SPEED_LABEL, None), "")] if no_speed
-        else [(QCoreApplication.translate("MainWindow", label, None), value) for label, value in rows]
+        [(NO_SPEED_LABEL, "")] if no_speed
+        else [(_speed_label(label), value) for label, value in rows]
     )
     current = [
         (speed_combo.itemText(index), speed_combo.itemData(index))
@@ -134,15 +142,15 @@ def populate_video_encoder_speed(speed_combo, encoder_combo, stored_value=None) 
         rows = catalog.options(codec)
         if rows:
             for label, value in rows:
-                # The label is the catalogue key: `placebo` keeps its translation, and numeric/NVENC
-                # tokens fall through unchanged because the catalogue has no entry for them.
-                speed_combo.addItem(QCoreApplication.translate("MainWindow", label, None), value)
+                # The label resolves through `ui.settings.encoder.speed.*`: `placebo` keeps its
+                # translation, and numeric/NVENC tokens fall through unchanged.
+                speed_combo.addItem(_speed_label(label), value)
             speed_combo.setEnabled(True)
             chosen = catalog.coerce(codec, stored_value)
             index = speed_combo.findData(chosen)
             speed_combo.setCurrentIndex(index if index >= 0 else 0)
         else:
-            speed_combo.addItem(QCoreApplication.translate("MainWindow", NO_SPEED_LABEL, None), "")
+            speed_combo.addItem(NO_SPEED_LABEL, "")
             speed_combo.setEnabled(False)
             speed_combo.setCurrentIndex(0)
     finally:
@@ -154,16 +162,14 @@ def populate_video_encoder_speed(speed_combo, encoder_combo, stored_value=None) 
 def tune_tooltip(codec: str) -> str:
     """The tune row's tooltip for this codec: what a tune is here, or that this codec has none."""
     document = i18n.tooltip(
-        'Video Tune:',
-        '- The encoder tuning preset, on par with quality for the codecs that expose one '
-        '(x264/x265 tunes, NVENC hq/uhq, VP9 tune-content).',
-        '- Default passes no tune flag: the encoder own tuning applies.',
+        "ui.settings.encoder.tooltip_tune_title",
+        "ui.settings.encoder.tooltip_tune_line_1",
+        "ui.settings.encoder.tooltip_tune_line_2",
     )
     if not catalog.has_tune(codec):
         return _with_speed_note(
             document,
-            i18n.translate(
-                "This encoder has no tune option: there is no tune to choose for it."))
+            i18n.tr("ui.settings.encoder.note_no_tune_option"))
     return document
 
 
@@ -179,9 +185,9 @@ def populate_video_tune(tune_combo, encoder_combo, stored_value=None) -> str:
     rows = catalog.tune_options(codec)
     no_tune = not rows
     wanted = [
-        (QCoreApplication.translate("MainWindow", NO_SPEED_LABEL, None), "")
+        (NO_SPEED_LABEL, "")
     ] if no_tune else [
-        (QCoreApplication.translate("MainWindow", label, None), value)
+        (_tune_label(label), value)
         for label, value in rows
     ]
     current = [(tune_combo.itemText(index), tune_combo.itemData(index)) for index in range(tune_combo.count())]
@@ -504,32 +510,28 @@ class EncoderOptionsPage:
         return populate_video_tune(self.video_tune, self.encoder, stored_value)
 
     def retranslate(self, language: str | None = None) -> None:
-        self._encoder_command_tooltip.set_help(QCoreApplication.translate(
-            "MainWindow",
-            u"Encoder command: the encoder settings passed to FFMpeg, can be manually tweaked. "
-            u"The field shows the part that fits; the whole command is in this tooltip.",
-            None))
-        self.label_74.setText(QCoreApplication.translate("MainWindow", u"Encoder Settings", None))
-        self.encoderLabel.setText(QCoreApplication.translate("MainWindow", u"Video Encoder", None))
+        self._encoder_command_tooltip.set_help(i18n.tr("ui.settings.encoder.help_command"))
+        self.label_74.setText(i18n.tr("ui.settings.encoder.heading_encoder_settings"))
+        self.encoderLabel.setText(i18n.tr("ui.settings.encoder.label_video_encoder"))
         # The row shows the ffmpeg encoder names; the stored setting keeps its catalog token
         # as item data (the catalog translates token -> ffmpeg name for the command line, and
         # settings files/backend tags keep the token they have always carried). Inapplicable
         # codecs are filtered out by the predicate SettingsTab states after its probe.
         self._populate_encoders()
-        self.encoderLabel_2.setText(QCoreApplication.translate("MainWindow", u"Video Encoder Speed", None))
+        self.encoderLabel_2.setText(i18n.tr("ui.settings.encoder.label_video_encoder_speed"))
         # The ladder is per codec (`src/VideoEncoderCatalog.py`), fastest first; the language pass rebuilds
         # it so the labels are translated while the user's own rung stays selected. The tooltip is rebuilt
         # with it, because it names the option this codec actually has (VP9's is `-cpu-used`).
         self.populate_video_encoder_speed(self.video_encoder_speed.currentData())
-        self.encoderLabelTune.setText(QCoreApplication.translate("MainWindow", u"Video Tune", None))
+        self.encoderLabelTune.setText(i18n.tr("ui.settings.encoder.label_video_tune"))
         self.populate_video_tune(self.video_tune.currentData())
-        self.encoderLabel_5.setText(QCoreApplication.translate("MainWindow", u"Video Quality", None))
-        self.video_quality.setItemText(0, QCoreApplication.translate("MainWindow", u"Lossless", None))
-        self.video_quality.setItemText(1, QCoreApplication.translate("MainWindow", u"Ultra", None))
-        self.video_quality.setItemText(2, QCoreApplication.translate("MainWindow", u"Very_High", None))
-        self.video_quality.setItemText(3, QCoreApplication.translate("MainWindow", u"High", None))
-        self.video_quality.setItemText(4, QCoreApplication.translate("MainWindow", u"Medium", None))
-        self.video_quality.setItemText(5, QCoreApplication.translate("MainWindow", u"Low", None))
+        self.encoderLabel_5.setText(i18n.tr("ui.settings.encoder.label_video_quality"))
+        self.video_quality.setItemText(0, i18n.tr("ui.settings.encoder.quality_lossless"))
+        self.video_quality.setItemText(1, i18n.tr("ui.settings.encoder.quality_ultra"))
+        self.video_quality.setItemText(2, i18n.tr("ui.settings.encoder.quality_very_high"))
+        self.video_quality.setItemText(3, i18n.tr("ui.settings.encoder.quality_high"))
+        self.video_quality.setItemText(4, i18n.tr("ui.settings.encoder.quality_medium"))
+        self.video_quality.setItemText(5, i18n.tr("ui.settings.encoder.quality_low"))
         # The VALUE the builder reads back; the visible text is a catalogue string.
         self.video_quality.setItemData(0, 'Lossless')
         self.video_quality.setItemData(1, 'Ultra')
@@ -537,13 +539,13 @@ class EncoderOptionsPage:
         self.video_quality.setItemData(3, 'High')
         self.video_quality.setItemData(4, 'Medium')
         self.video_quality.setItemData(5, 'Low')
-        self.label_49.setText(QCoreApplication.translate("MainWindow", u"Video Container", None))
+        self.label_49.setText(i18n.tr("ui.settings.encoder.label_video_container"))
         self.video_container.setItemText(0, u"mkv")
         self.video_container.setItemText(1, u"mp4")
         self.video_container.setItemText(2, u"mov")
         self.video_container.setItemText(3, u"webm")
         self.video_container.setItemText(4, u"avi")
-        self.encoderLabel_7.setText(QCoreApplication.translate("MainWindow", u"Video Pixel Format", None))
+        self.encoderLabel_7.setText(i18n.tr("ui.settings.encoder.label_video_pixel_format"))
         self.video_pixel_format.setItemText(0, u"yuv420p")
         self.video_pixel_format.setItemText(1, u"yuv422p")
         self.video_pixel_format.setItemText(2, u"yuv444p")
@@ -554,32 +556,32 @@ class EncoderOptionsPage:
         # this pass: a `setToolTip` left in `build()` keeps the language the page was built in. The encoder command's
         # tooltip is already rebuilt above through `_encoder_command_tooltip.set_help`.
         self.encoder.setToolTip(i18n.tooltip(
-            'Encoder:',
-            '- Compression algorithm for video, most common is libx264',
-            '- Any encoder without a device label is a CPU encoder.',
-            '- Lossy Encoders:',
-            '- libx264 (mkv, mp4, mov, avi)',
-            '- libx265 (mkv, mp4, mov)',
-            '- vp9 (mkv, webm)',
-            '- av1 (mkv, mp4, webm)',
-            '- Lossless Encoders:',
-            '- prores (mkv, mov)',
-            '- ffv1 (mkv, avi)'
+            "ui.settings.encoder.tooltip_encoder_title",
+            "ui.settings.encoder.tooltip_encoder_line_1",
+            "ui.settings.encoder.tooltip_encoder_line_2",
+            "ui.settings.encoder.tooltip_encoder_line_3",
+            "ui.settings.encoder.tooltip_encoder_line_4",
+            "ui.settings.encoder.tooltip_encoder_line_5",
+            "ui.settings.encoder.tooltip_encoder_line_6",
+            "ui.settings.encoder.tooltip_encoder_line_7",
+            "ui.settings.encoder.tooltip_encoder_line_8",
+            "ui.settings.encoder.tooltip_encoder_line_9",
+            "ui.settings.encoder.tooltip_encoder_line_10",
         ))
         self.video_container.setToolTip(i18n.tooltip(
-            'Video Container',
-            '- Changes the video container in the default output file generated container.',
-            '- mkv is recomended due to its extensive support for different formats.',
-            'WARNING: Changing this MAY break encoder compadibility.',
-            'Please look at the audio and video encoder tooltips for compadibility.'
+            "ui.settings.encoder.tooltip_container_title",
+            "ui.settings.encoder.tooltip_container_line_1",
+            "ui.settings.encoder.tooltip_container_line_2",
+            "ui.settings.encoder.tooltip_container_line_warning",
+            "ui.settings.encoder.tooltip_container_line_compat",
         ))
         self.video_pixel_format.setToolTip(i18n.tooltip(
-            'Pixel Format',
-            '- Defines how color information is stored for each pixel in a video frame.',
-            '- yuv420p: Most common, removes the most information. (mkv, mp4, mov, avi, webm)',
-            '- yuv422p: In between 420p and 444p. (mkv, mov, mp4)',
-            '- yuv444p: Keeps the most information. (mkv, mov, mp4)',
-            '- yuv 420/422/444 p10le: 10 bit version of each. (MKV and MP4 containers only) (mkv, mov, mp4)'
+            "ui.settings.encoder.tooltip_pixel_format_title",
+            "ui.settings.encoder.tooltip_pixel_format_line_1",
+            "ui.settings.encoder.tooltip_pixel_format_line_yuv420p",
+            "ui.settings.encoder.tooltip_pixel_format_line_yuv422p",
+            "ui.settings.encoder.tooltip_pixel_format_line_yuv444p",
+            "ui.settings.encoder.tooltip_pixel_format_line_p10le",
         ))
         # The depth warning restates this tooltip with its warning inside it (the overlay helper on
         # the combo), so a language switch hands the helper the new base text instead of losing

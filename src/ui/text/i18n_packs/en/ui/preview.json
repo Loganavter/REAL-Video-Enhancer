@@ -1,0 +1,34 @@
+{
+  "ui": {
+    "preview": {
+      "actions": {
+        "tip_mode_single": "Single picture (1)",
+        "tip_mode_sbs": "Side by side: source | result (2)",
+        "tip_mode_split": "Split: source left of the divider (3)",
+        "tip_zoom_out": "Zoom out (-)",
+        "text_zoom_fit": "Fit",
+        "tip_zoom_fit": "Fit the picture to the pane (0)",
+        "text_zoom_one": "1:1",
+        "tip_zoom_one": "One source pixel per screen pixel (9)",
+        "tip_zoom_in": "Zoom in (+)",
+        "tip_step_back": "One frame back (,)",
+        "tip_play": "Play / pause",
+        "tip_step_forward": "One frame forward (.)"
+      },
+      "controls": {
+        "note_unprocessed": "Video is not processed yet",
+        "note_failed": "The render failed - no output was produced",
+        "description_control": "Preview control. Left/Right or Home/End move along the bar; Enter/Space activate; Up/Down leave the bar.",
+        "description_overflow": "More preview tools. Left/Right or Home/End move along the bar; Enter/Space open; Up/Down leave.",
+        "tooltip_overflow": "More preview tools",
+        "description_pane": "Preview. Space plays or pauses; Left/Right seek one second back or forward, Shift+Left/Right ten; comma and period step one frame; Home and End go to the ends; 1, 2 and 3 choose single, side by side or split; plus and minus zoom, 0 fits, 9 is one to one; F11 toggles full screen."
+      },
+      "timeline": {
+        "description_scrubber": "Scrubber. Space plays or pauses; Left/Right seek one second, Shift ten; comma and period step one frame; Home and End go to the ends. Enter enters edit mode and captures the position; arrows then seek; Enter commits and Esc reverts."
+      },
+      "badge": {
+        "original": "ORIGINAL"
+      }
+    }
+  }
+}

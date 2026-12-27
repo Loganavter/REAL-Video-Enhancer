@@ -158,17 +158,8 @@ def _same_value(stored: str, shown: str) -> bool:
 # What the Best/Fast switch actually does since 2026-11-18: it selects the precision of the sixteen body
 # convolutions (fp16 engine against the int8 body). The wording is the measurement, not a promise - the
 # picture effect depends on the model and the material, which is exactly what the tooltip says.
-def _catalogue_key(text: str) -> str:
-    """Mark an English source string as a catalogue key (translated where the tooltip is built/refreshed)."""
-    return text
-
-
-QUALITY_PRESET_TOOLTIP = _catalogue_key(
-    "Speed or fidelity.\n"
-    "Best quality: full precision, the model's own picture.\n"
-    "Fast: about 1.6x faster - 8-bit inner layers, full precision at the ends. Very close to Best; "
-    "fine line art can differ once the video is encoded."
-)
+#: The pack key carrying the Best/Fast explanation (translated where the tooltip is built/refreshed).
+QUALITY_PRESET_TOOLTIP = "ui.settings.tab.quality_preset_tooltip"
 
 def reuse_mode_tooltip() -> str:
     """The reuse selector's short bullet tooltip, translated on every language switch.
@@ -176,11 +167,10 @@ def reuse_mode_tooltip() -> str:
     No speed number is promised here: measured wins vary with content and are not a guarantee.
     """
     return i18n.tooltip(
-        'Frame Reuse:',
-        '- Reuses the previous upscaled frame if the next one barely changed.',
-        '- Reuse cel compares the drawing rather than grain, dust dots or scan wobble; '
-        'those are not preserved on reused frames.',
-        '- Auto chooses between Reuse and Reuse cel.',
+        "ui.settings.tab.tooltip_reuse_title",
+        "ui.settings.tab.tooltip_reuse_line_1",
+        "ui.settings.tab.tooltip_reuse_line_2",
+        "ui.settings.tab.tooltip_reuse_line_3",
     )
 
 
@@ -203,15 +193,9 @@ def quality_preset_extra_text(card_available: bool, available: bool, reason: str
         return ""
     if not card_available:
         if "Triton" in reason:
-            return i18n.translate(
-                "Not offered: the Fast preset needs Triton in the backend Python. "
-                "Install the PyTorch/CUDA dependencies on the Download page."
-            )
-        return i18n.translate(
-            "Not offered on this card: it needs an NVIDIA card whose int8 tensor cores our kernels can "
-            "target (Ampere / RTX 30-series or newer)."
-        )
-    return i18n.trf("Not offered: {reason}.", reason=i18n.translate(reason))
+            return i18n.tr("ui.settings.tab.note_not_offered_triton")
+        return i18n.tr("ui.settings.tab.note_not_offered_card")
+    return i18n.trf("ui.settings.tab.note_not_offered_reason", reason=i18n.translate(reason))
 
 
 def _quality_preset_card_availability(parent) -> tuple[bool, str]:
@@ -839,14 +823,10 @@ class SettingsTab:
         """The translated three-answer prompt (`ask_unsaved_settings`), as one call the tests can replace."""
         return ask_unsaved_settings(
             self.parent,
-            QCoreApplication.translate(
-                "MainWindow",
-                u"You have unsaved settings changes. Apply them before leaving this tab?",
-                None,
-            ),
-            apply_text=QCoreApplication.translate("MainWindow", u"Apply", None),
-            discard_text=QCoreApplication.translate("MainWindow", u"Discard", None),
-            stay_text=QCoreApplication.translate("MainWindow", u"Stay", None),
+            i18n.tr("ui.settings.tab.unsaved_question"),
+            apply_text=i18n.tr("ui.settings.tab.unsaved_apply"),
+            discard_text=i18n.tr("ui.settings.tab.unsaved_discard"),
+            stay_text=i18n.tr("ui.settings.tab.unsaved_stay"),
         )
 
     def _sync_pixel_format_depth_warning(self) -> None:
@@ -1021,7 +1001,7 @@ class SettingsTab:
 
         `emit_language_changed` selects the language and lets the toolkit fan `retranslate(lang)` out to every bound
         page (`src/ui/text/i18n.py`); the Qt translator reads the same cached value, so each page's
-        `QCoreApplication.translate(...)` calls resolve in the new language during that pass. This is the Apply
+        the semantic pack keys resolve in the new language during that pass. This is the Apply
         effect: the stored value is written by the harvest, not by this method (the row itself does not persist).
         """
         selected = self.page_handles.app_settings.language.currentData()

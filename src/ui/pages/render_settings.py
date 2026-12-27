@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import (QCoreApplication, QSize, Qt)
+from PySide6.QtCore import (QSize, Qt)
 from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout,
     QWidget)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
@@ -66,16 +66,16 @@ def _gpu_tooltip(backend: str, count: int) -> str:
     so the count decides it. Both the build-time pass and `apply_gpu_counts` go through here, which is why a language
     switch keeps whatever reason the row is showing instead of falling back to the "choose an id" text.
     """
-    title = i18n.trf("{backend} GPU ID -", backend=backend)
+    title = i18n.trf("ui.settings.render.tooltip_gpu_title_template", backend=backend)
     if count == 0:
         line = i18n.trf(
-            "This backend reports no GPU: {backend} was not detected, so there is no id to choose.",
+            "ui.settings.render.tooltip_gpu_no_gpu",
             backend=backend,
         )
     elif count == 1:
-        line = i18n.trf("This backend reports one GPU (id 0): there is nothing to choose.")
+        line = i18n.trf("ui.settings.render.tooltip_gpu_one_gpu")
     else:
-        line = i18n.trf("Sets what GPU is used for {backend}", backend=backend)
+        line = i18n.trf("ui.settings.render.tooltip_gpu_choose", backend=backend)
     # Assemble the catalogue-part document `i18n.tooltip` builds: the parts are already translated and
     # filled by `i18n.trf`, so handing them to `tooltip` again would look up the formatted sentence as a key.
     return (
@@ -99,38 +99,24 @@ def _detect_tensorrt_flavors():
 
 
 def _preflight_availability_lines(available_flavors, pinned_flavor=None):
-    """Catalogue lines naming installed stacks, fallback and a hard RVE_TRT_FLAVOR pin."""
+    """Pack keys for the lines naming installed stacks, fallback and a hard RVE_TRT_FLAVOR pin."""
     available = {
         str(flavor).strip().lower()
         for flavor in (available_flavors or ())
         if str(flavor).strip().lower() in ("standard", "rtx")
     }
     if not available:
-        lines = [
-            "- No TensorRT stack is installed yet; install standard TensorRT or TensorRT-RTX on the Download page.",
-        ]
+        lines = ["ui.settings.render.tooltip_preflight_none"]
     elif available == {"standard", "rtx"}:
-        lines = [
-            "- Both TensorRT stacks are installed: standard TensorRT 11.4 and TensorRT-RTX 1.7.1.",
-        ]
+        lines = ["ui.settings.render.tooltip_preflight_both"]
     elif "rtx" in available:
-        lines = [
-            "- Only TensorRT-RTX is installed: Best (standard TensorRT) falls back to TensorRT-RTX.",
-        ]
+        lines = ["ui.settings.render.tooltip_preflight_only_rtx"]
     else:
-        lines = [
-            "- Only standard TensorRT is installed: Fast (RTX) falls back to standard TensorRT.",
-        ]
+        lines = ["ui.settings.render.tooltip_preflight_only_standard"]
     if pinned_flavor == "standard":
-        lines.append(
-            "- RVE_TRT_FLAVOR=standard is pinned: every TensorRT render uses standard TensorRT; "
-            "a pinned flavor is never switched."
-        )
+        lines.append("ui.settings.render.tooltip_preflight_pin_standard")
     elif pinned_flavor == "rtx":
-        lines.append(
-            "- RVE_TRT_FLAVOR=rtx is pinned: every TensorRT render uses TensorRT-RTX; "
-            "a pinned flavor is never switched."
-        )
+        lines.append("ui.settings.render.tooltip_preflight_pin_rtx")
     return lines
 
 
@@ -309,13 +295,13 @@ class RenderSettingsPage:
     def _refresh_preflight_tooltip(self) -> None:
         available, pinned = getattr(self, "_trt_flavors", ((), None))
         lines = [
-            '- Auto: estimates whether the faster per-frame engine pays back its longer build over this video. Short clips build fast; long clips may build the full engine.',
-            '- Auto reuses a compatible cached engine first: a cache hit has no build wait and skips the build estimate.',
-            '- Fast (RTX): builds with TensorRT-RTX in seconds to a minute, with a portable smaller engine. Usually a little slower per frame, but you will not wait tens of minutes or hours for a build.',
-            '- Best (standard TensorRT): builds the full standard TensorRT engine for the fastest per-frame inference. Large models (SCUNet, OmniSR, DAT, ESRGAN) can take minutes to hours to build.',
+            "ui.settings.render.tooltip_preflight_line_auto",
+            "ui.settings.render.tooltip_preflight_line_auto_cache",
+            "ui.settings.render.tooltip_preflight_line_fast_rtx",
+            "ui.settings.render.tooltip_preflight_line_best_standard",
         ]
         lines.extend(_preflight_availability_lines(available, pinned))
-        self.preflight.setToolTip(i18n.tooltip('Preflight:', *lines))
+        self.preflight.setToolTip(i18n.tooltip("ui.settings.render.tooltip_preflight_title", *lines))
 
     @staticmethod
     def _apply_gpu_row(label, stepper, backend: str, count: int) -> None:
@@ -338,44 +324,44 @@ class RenderSettingsPage:
             layout.setSpacing(gap)
 
     def retranslate(self, language: str | None = None) -> None:
-        self.label_3.setText(QCoreApplication.translate("MainWindow", u"Precision", None))
+        self.label_3.setText(i18n.tr("ui.settings.render.label_precision"))
         self.precision.setItemText(0, u"auto")
         self.precision.setItemText(1, u"float16")
         self.precision.setItemText(2, u"float32")
-        self.label_88.setText(QCoreApplication.translate("MainWindow", u"Auto HDR Mode", None))
+        self.label_88.setText(i18n.tr("ui.settings.render.label_auto_hdr_mode"))
         self.auto_hdr_mode.setText("")
-        self.label_84.setText(QCoreApplication.translate("MainWindow", u"TensorRT Dynamic Engine", None))
+        self.label_84.setText(i18n.tr("ui.settings.render.label_dynamic_tensorrt_engine"))
         self.dynamic_tensorrt_engine.setText("")
-        self.label_preflight.setText(QCoreApplication.translate("MainWindow", u"Preflight", None))
-        self.preflight.setItemText(0, QCoreApplication.translate("MainWindow", u"Auto", None))
-        self.preflight.setItemText(1, QCoreApplication.translate("MainWindow", u"Fast (RTX)", None))
-        self.preflight.setItemText(2, QCoreApplication.translate("MainWindow", u"Best (standard TensorRT)", None))
-        self.label_22.setText(QCoreApplication.translate("MainWindow", u"Interpolation UHD Mode", None))
+        self.label_preflight.setText(i18n.tr("ui.settings.render.label_preflight"))
+        self.preflight.setItemText(0, i18n.tr("ui.settings.render.preflight_auto"))
+        self.preflight.setItemText(1, i18n.tr("ui.settings.render.preflight_fast_rtx"))
+        self.preflight.setItemText(2, i18n.tr("ui.settings.render.preflight_best_standard"))
+        self.label_22.setText(i18n.tr("ui.settings.render.label_uhd_mode"))
         self.uhd_mode.setText("")
-        self.label_45.setText(QCoreApplication.translate("MainWindow", u"NCNN GPU ID", None))
-        self.label_43.setText(QCoreApplication.translate("MainWindow", u"PyTorch GPU ID", None))
+        self.label_45.setText(i18n.tr("ui.settings.render.label_ncnn_gpu_id"))
+        self.label_43.setText(i18n.tr("ui.settings.render.label_pytorch_gpu_id"))
         # Tooltips are catalogue documents assembled from parts (`src/ui/text/i18n.py::tooltip`), so they are rebuilt with
         # the labels: a `setToolTip` left in `build()` keeps the language the page was built in. The two GPU rows use
         # the counts the glue last reported, so the switch re-words the reason rather than replacing it.
         self.precision.setToolTip(i18n.tooltip(
-            'Precision:',
-            '- Auto: Defaults to float16 if the GPU is supported (RTX 20 series and up)',
-            '- Float16: Faster inference and less VRAM usage.',
-            '- Float32: Slower inference and more VRAM usage, supported on more GPUS.'
+            "ui.settings.render.tooltip_precision_title",
+            "ui.settings.render.tooltip_precision_line_1",
+            "ui.settings.render.tooltip_precision_line_2",
+            "ui.settings.render.tooltip_precision_line_3",
         ))
         self.auto_hdr_mode.setToolTip(i18n.tooltip(
-            'Auto HDR Mode',
-            '- Auto enables HDR mode if RVE detects that the video that is being rendered is HDR. This will cause slower rendering if the video is HDR.',
-            '- HDR is only color tested on x264 and x265 encoders.',
-            '- The preview colors may be distorted as the preview itself is not HDR.'
+            "ui.settings.render.tooltip_auto_hdr_title",
+            "ui.settings.render.tooltip_auto_hdr_line_1",
+            "ui.settings.render.tooltip_auto_hdr_line_2",
+            "ui.settings.render.tooltip_auto_hdr_line_3",
         ))
         self.dynamic_tensorrt_engine.setToolTip(i18n.tooltip(
-            'TensorRT Dynamic Engine:',
-            '- Enables TensorRT to build for many different resolutions in one engine.'
+            "ui.settings.render.tooltip_dynamic_tensorrt_title",
+            "ui.settings.render.tooltip_dynamic_tensorrt_line_1",
         ))
         self._refresh_preflight_tooltip()
         self.uhd_mode.setToolTip(i18n.tooltip(
-            'Saves VRAM and speeds up inference at resolutions above 1080p by calculating flow at a lower resolution. (GMFSS/GIMM)'
+            "ui.settings.render.tooltip_uhd_mode"
         ))
         ncnn_count, pytorch_count = getattr(self, "_gpu_counts", None) or (2, 2)
         self.ncnn_gpu_id.setToolTip(_gpu_tooltip("NCNN", ncnn_count))
