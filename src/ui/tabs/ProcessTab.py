@@ -2656,7 +2656,7 @@ class ProcessTab:
     def _model_tables(backend: str):
         """The backend's model tables for the file -> display-name mapping; empty when unavailable."""
         try:
-            from ..use_cases.models import getModels
+            from ...app.models import getModels
             return getModels(backend)
         except Exception:
             return ()

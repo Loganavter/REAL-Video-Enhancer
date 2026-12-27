@@ -33,7 +33,7 @@ if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
 from src.ui.pages.render_settings import RenderSettingsPage  # noqa: E402
-from src.ui.use_cases import startup  # noqa: E402
+from src.app import startup  # noqa: E402
 
 #: The two rows as the page builds them: (label attribute, stepper attribute, the backend name the reason names).
 ROWS = (

@@ -1,6 +1,6 @@
 """The window's startup IO: what each use case does, and what it does when its instrument fails.
 
-P3 of the seam plan moved the launch-time work out of `MainWindow.__init__` into `src/ui/use_cases/`. The point of the
+P3 of the seam plan moved the launch-time work out of `MainWindow.__init__` into `src/app/`. The point of the
 move is testability, so these tests are the contract: every function is driven with a fake instrument, and the failure
 path is pinned per function - because the one thing none of them may do is swallow a failure the window used to stop
 on. There is no Qt and no network here.
@@ -17,8 +17,8 @@ import pytest
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
 # `src.*` or `backend.rve_backend.*` does not build its own path any more.
 
-from src.ui.use_cases import startup
-from src.ui.use_cases.models import ensure_models
+from src.app import startup
+from src.app.models import ensure_models
 
 
 # --- the temp directory -----------------------------------------------------------------------------------

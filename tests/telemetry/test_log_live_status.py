@@ -560,7 +560,7 @@ def test_a_flavored_engine_build_line_keeps_its_slot_and_label(tmp_path):
 
 def test_tensorrt_report_lines_stay_compatible_with_startup_parser():
     """Additive per-flavor tokens must not disturb the UI's GPU counts or fp16 flag."""
-    from src.ui.use_cases.startup import parse_backend_report
+    from src.app.startup import parse_backend_report
     lines = [
         "TensorRT Version: 10.15.0",
         "TensorRT Flavor: rtx",

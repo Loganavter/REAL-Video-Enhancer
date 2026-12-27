@@ -45,13 +45,13 @@ from src.integrations.DownloadDeps import Python
 from src.ui.tabs.ProcessTab import ProcessTab
 from src.ui.tabs.DownloadTab import DownloadTab
 from src.ui.tabs.SettingsTab import SettingsTab, Settings
-from src.ui.use_cases import single_instance
-from src.ui.use_cases import startup as startup_io
+from src.app import single_instance
+from src.app import startup as startup_io
 # The output path's one owner: the string the field shows, the string a render writes to, and the directory fallback
 # (`src/ui/output_path.py` holds the rules; this module only wires them to widgets and to the settings file).
 from src.core import output_path as output_path_io
 from src.ui.pages.stage_cards import keep_stage_cards_operable
-from src.ui.use_cases import models as model_io
+from src.app import models as model_io
 from src.ui.tabs.HomeTab import HomeTab
 from src.Backendhandler import BackendHandler
 # No page animation handler: page switches and window startup paint directly.
@@ -430,7 +430,7 @@ class MainWindow(QMainWindow):
     def _home_report_text(self, language: str | None = None) -> str:
         """Rebuild the Home System Information document from the stored backend facts in `language`."""
         from src.ui.text import i18n
-        from src.ui.use_cases import startup as startup_io
+        from src.app import startup as startup_io
 
         pack_keys = startup_io.REPORT_PACK_KEYS
 
@@ -2067,7 +2067,7 @@ def main(file_to_open=None):
     # still healthy, record the exit in the app log, flush the streams, then leave: on Windows through TerminateProcess
     # via `exit_flow.hard_exit` (2026-12-19 close crash: `sys.exit` -> ExitProcess/DLL detach while a Qt helper thread
     # was alive aborted in Qt6Core with 0xc0000409). Logs/settings/geometry are already written.
-    from src.ui.use_cases import exit_flow
+    from src.app import exit_flow
     exit_flow.drain_deferred_deletes(app)
     try:
         log(f"exit: event loop returned {exit_code}")

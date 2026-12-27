@@ -80,7 +80,7 @@ def download_missing_dependencies(dependency_types: Iterable[type] | None = None
         names.append(dependency_type.__name__)
     if batch_jobs:
         if batch_runner is None:
-            from ...ui.dialogs.QTcustom import SetupDownloadPopup as batch_runner
+            from ..ui.dialogs.QTcustom import SetupDownloadPopup as batch_runner
         batch_runner(batch_jobs)
     return names
 
@@ -198,7 +198,7 @@ REPORT_PACK_KEYS: dict[str, str] = {
     _REPORT_NO: "ui.startup.no",
 }
 
-_REPORT_PACK_PATH = Path(__file__).resolve().parents[1] / "text" / "i18n_packs" / "en" / "ui" / "shell.json"
+_REPORT_PACK_PATH = Path(__file__).resolve().parents[1] / "ui" / "text" / "i18n_packs" / "en" / "ui" / "shell.json"
 _REPORT_EN_PACK: dict | None = None
 
 
@@ -416,6 +416,6 @@ def install_sigint_quit(app, *, window=None, interval_ms: int = 200) -> None:
 
 def _dependency_types() -> Sequence[type]:
     """The app's dependency classes, in definition order - the order the window used to iterate."""
-    from ...integrations.DownloadDeps import Dependency
+    from ..integrations.DownloadDeps import Dependency
 
     return tuple(Dependency.__subclasses__())

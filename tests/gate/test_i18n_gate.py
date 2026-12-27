@@ -285,7 +285,7 @@ def test_helper_registry_scans_audit_a4_pools(tmp_path):
                 '    return f"{codes} render processes failed"\n'
                 '_SIGNAL_WHY = {9: "the backend crashed"}\n'
             ),
-            "src/ui/use_cases/startup.py": (
+            "src/app/startup.py": (
                 'def _format_yes_no(value):\n'
                 '    return "Yes" if value else "No"\n'
                 'def format_system_report():\n'
@@ -316,10 +316,10 @@ def test_helper_registry_scans_audit_a4_pools(tmp_path):
         ("src/render/render_failure.py", "the backend exited with code {code}"),
         ("src/render/render_failure.py", "{codes} render processes failed"),
         ("src/render/render_failure.py", "the backend crashed"),
-        ("src/ui/use_cases/startup.py", "Yes"),
-        ("src/ui/use_cases/startup.py", "No"),
-        ("src/ui/use_cases/startup.py", "System Information:"),
-        ("src/ui/use_cases/startup.py", "  OS: {value}"),
+        ("src/app/startup.py", "Yes"),
+        ("src/app/startup.py", "No"),
+        ("src/app/startup.py", "System Information:"),
+        ("src/app/startup.py", "  OS: {value}"),
         ("src/models/ModelHandler.py", "RIFE 4.6 (Fastest Model)"),
         ("src/ui/dialogs/queue_properties.py", "Yes"),
         ("src/ui/dialogs/queue_properties.py", "No"),
