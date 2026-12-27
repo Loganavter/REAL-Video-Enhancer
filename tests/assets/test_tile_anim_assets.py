@@ -1,6 +1,6 @@
 """The fifteen tile loops must stay one format, one loop length and one naming scheme.
 
-Why this exists. The five wide loops (``assets/tiles/<effect>.webp``) are frame captures of the mockup
+Why this exists. The five wide loops (``src/resources/tiles/<effect>.webp``) are frame captures of the mockup
 page (``src/ui/widgets/tile_preview.py`` plays them through a ``QMovie``), and the committed set had
 drifted: measured 2026-12-04 at the base commit they were 66, 66, 66, 72 and 75 frames at 1000/67 fps -
 three different loop lengths from one renderer, and the 72-frame file ended on a black frame. A caption
@@ -30,7 +30,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-ASSETS = ROOT / "assets" / "tiles"
+ASSETS = ROOT / "src" / "resources" / "tiles"
 PREVIEW = ROOT / "src" / "ui" / "widgets" / "tile_preview.py"
 
 #: Measured off the rendered set: every loop is 4.4 s at 15 fps.
@@ -102,7 +102,7 @@ def test_the_fifteen_files_exist_and_are_not_empty():
 def test_wide_names_still_resolve_for_the_app():
     """The wide names are what the app loads; renaming them silently leaves every card on its plate."""
     for effect, name in _app_asset_map().items():
-        assert (ASSETS / name).is_file(), f"{effect} maps to {name}, which is not in assets/tiles"
+        assert (ASSETS / name).is_file(), f"{effect} maps to {name}, which is not in src/resources/tiles"
 
 
 def test_every_wide_loop_is_240x160():

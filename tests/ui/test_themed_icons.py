@@ -26,7 +26,7 @@ from src.ui.theme.icons import themed_icon  # noqa: E402
 
 # A real file, not the `:/icons/...` resource: the suite stubs `resources_rc` (a module stub registers no resources), and
 # the engine's job - vector at any size, tinted - is the same for either source.
-GLYPH = str(Path(__file__).resolve().parents[2] / "icons" / "home.svg")
+GLYPH = str(Path(__file__).resolve().parents[2] / "src" / "resources" / "icons" / "home.svg")
 
 
 def test_a_themed_icon_renders_at_the_requested_size(qapp):
@@ -96,7 +96,7 @@ def test_small_glyphs_get_an_optical_minimum_physical_stroke(qapp):
     assert icon_module.stroke_width_for_size(38) == pytest.approx(1.0), "high-DPI keeps the light host stroke"
     assert icon_module.stroke_width_for_size(None) == pytest.approx(1.0)
 
-    zoom = str(Path(__file__).resolve().parents[2] / "icons" / "zoom-in.svg")
+    zoom = str(Path(__file__).resolve().parents[2] / "src" / "resources" / "icons" / "zoom-in.svg")
     icon_module._ICON_CACHE.clear()
     try:
         image = themed_icon(zoom, QColor("#ffffff")).pixmap(QSize(20, 20)).toImage()
@@ -145,7 +145,7 @@ app = QGuiApplication([])
 assert app.devicePixelRatio() == 2.0, app.devicePixelRatio()
 from src.ui.theme.icons import themed_icon, tinted
 from sli_ui_toolkit.widgets import normalized_icon_pixmap
-glyph = themed_icon({str(repo / 'icons' / 'square.svg')!r}, QColor("#000000"))
+glyph = themed_icon({str(repo / 'src' / 'resources' / 'icons' / 'square.svg')!r}, QColor("#000000"))
 icon = tinted(glyph, QColor("#ff0000"))
 for dpr, expected in ((1.0, 16), (1.25, 20), (2.0, 32)):
     pixmap = normalized_icon_pixmap(icon, 16, dpr=dpr)

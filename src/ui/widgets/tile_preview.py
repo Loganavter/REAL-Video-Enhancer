@@ -12,7 +12,7 @@ Page contract (the wiring lane owns this, this module never creates a timer):
   moment (``STILL_PHASE`` seconds) and holds it forever, byte-identically.
 
 The picture is no longer drawn here: it is the mockup's own canvas animation, rendered to
-``assets/tiles/<file>.webp`` (15 fps). Each effect also ships a genuinely authored square render
+``src/resources/tiles/<file>.webp`` (15 fps). Each effect also ships a genuinely authored square render
 (``<file>_square.webp``, 240x240) and a button-sized one (``<file>_square_small.webp``, 96x96); the tile
 picks the shape its own geometry asks for, so a near-square deck face is not a letterboxed wide loop (owner,
 2026-12-05). A ``QMovie`` decodes those frames with ``CacheNone`` and
@@ -85,11 +85,11 @@ _MIN_WIDTH, _MIN_HEIGHT = 80, 60
 
 
 def _assets_dir() -> Path:
-    """Asset directory next to the source tree, or inside a frozen one-file build."""
+    """Tile loops under the central resource tree, or its mirror inside a frozen bundle."""
     frozen = getattr(sys, "_MEIPASS", None)
     if frozen:
-        return Path(frozen) / "assets" / "tiles"
-    return Path(__file__).resolve().parents[3] / "assets" / "tiles"
+        return Path(frozen) / "src" / "resources" / "tiles"
+    return Path(__file__).resolve().parents[2] / "resources" / "tiles"
 
 
 def _language_code(language) -> str:

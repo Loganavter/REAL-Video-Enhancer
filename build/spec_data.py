@@ -11,7 +11,7 @@ placed under the bundle's ``_internal/`` directory at ``dest_dir/<file name>``
 app resolves its data from ``__file__`` (``src/ui/text/fonts``,
 ``src/ui/text/i18n_packs``, ``src/ui/theme/themes.json``,
 ``src/preview/widgets/shaders``) or from
-``sys._MEIPASS`` (``assets/tiles``), so the destination paths mirror the
+``sys._MEIPASS`` (``src/resources/tiles``), so the destination paths mirror the
 repository layout exactly. ``CHANGELOG.md`` and ``LICENSE`` are *also* copied
 next to the executable by ``build_app.py`` because the frozen app reads
 ``os.path.join(CWD, "CHANGELOG.md")`` where ``CWD`` is the executable's folder.
@@ -37,7 +37,7 @@ FONT_FILES = ("FiraMono-Medium.ttf", "README.md", "OFL.txt")
 #: Source-relative paths the app reads at runtime.
 SHADERS_SOURCE = "src/preview/widgets/shaders"
 FONTS_SOURCE = "src/ui/text/fonts"
-TILES_SOURCE = "assets/tiles"
+TILES_SOURCE = "src/resources/tiles"
 I18N_PACKS_SOURCE = "src/ui/text/i18n_packs"
 #: Declarative theme data read by ``src/ui/theme/theme_data.py`` via ``Path(__file__).with_name("themes.json")``.
 THEMES_SOURCE = "src/ui/theme"
@@ -188,7 +188,7 @@ def collect_app_data(repo_root):
     collected.extend(collect_file(repo / THEMES_SOURCE / THEMES_FILE, THEMES_SOURCE))
     for name in ROOT_FILES:
         collected.extend(collect_file(repo / name, "."))
-    collected.extend(collect_file(repo / "icons" / "logo-v2.ico", "icons"))
+    collected.extend(collect_file(repo / "src" / "resources" / "icons" / "logo-v2.ico", "icons"))
     collected.extend(collect_file(repo / "build" / "qt.conf", "."))
     collected.extend(collect_runtime_data(repo))
     return collected

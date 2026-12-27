@@ -1,6 +1,6 @@
 """One themed-vector icon resolver for the whole app.
 
-The app's SVG set (`icons/*.svg`, 289 files) is drawn for the DARK theme: every glyph strokes white. A single flat
+The app's SVG set (`src/resources/icons/*.svg`, 289 files) is drawn for the DARK theme: every glyph strokes white. A single flat
 directory is fine - the sibling app does the same and lets the toolkit's `IconService` pick `dark/` or `light/` when a set
 ships both - but a white glyph on the light theme's plates is literally invisible on a beige rail, on a white capsule, on
 a white field.
@@ -26,7 +26,7 @@ from PySide6.QtGui import QColor, QIcon, QIconEngine, QPainter, QPixmap
 
 #: The glyph's stroke weight, in the set's own 24-unit viewBox.
 #:
-#: Every file in `icons/` shipped with `stroke-width="2"`; the original 2.4.x set is the same feathers at `1`, which is
+#: Every file in `src/resources/icons/` shipped with `stroke-width="2"`; the original 2.4.x set is the same feathers at `1`, which is
 #: why our glyphs read bolder at every control size (measured 2026-12-09). Qt's SVG
 #: renderer has no knob for it, so the engine rewrites the attribute on the way in - one place, every icon.
 #: `None` keeps whatever the file says.

@@ -68,7 +68,7 @@ def test_bundle_roots_support_macos_app_layout(scratch):
     [
         ("shaders", "src/preview/widgets/shaders/hud.frag.qsb"),
         ("fonts", "src/ui/text/fonts/FiraMono-Medium.ttf"),
-        ("tiles", "assets/tiles/interp.webp"),
+        ("tiles", "src/resources/tiles/interp.webp"),
         ("i18n_packs", "src/ui/text/i18n_packs/en/ui/rve_settings.json"),
         ("themes", "src/ui/theme/themes.json"),
         ("changelog", "CHANGELOG.md"),
@@ -108,5 +108,5 @@ def test_validator_cli_exit_codes(scratch):
         str(toolkit_root),
     ]
     assert validator.main(ok_args) == 0
-    (bundle / "_internal" / "assets" / "tiles" / "interp.webp").unlink()
+    (bundle / "_internal" / "src" / "resources" / "tiles" / "interp.webp").unlink()
     assert validator.main(ok_args) == 1

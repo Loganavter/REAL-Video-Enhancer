@@ -39,7 +39,7 @@ def _env_flag(name: str) -> bool:
 # print a traceback instead of only showing the bootloader dialog.
 BUILD_CONSOLE = _env_flag("BUILD_CONSOLE") or _env_flag("RVE_BUILD_CONSOLE")
 
-ICON_PATH = REPO_ROOT / "icons" / "logo-v2.ico"
+ICON_PATH = REPO_ROOT / "src" / "resources" / "icons" / "logo-v2.ico"
 QT_RUNTIME_HOOK = SPEC_DIR / "pyi_rth_pyside6.py"
 
 TOOLKIT_ROOT = find_toolkit_root()
