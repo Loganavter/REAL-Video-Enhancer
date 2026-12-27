@@ -428,7 +428,7 @@ def start_render_job(window) -> dict:
     # that needs the tab's overwrite half. The sentence and the shape come from the shared refusal
     # (`_start_refusal_payload`), so this path and the dispatch gate cannot drift.
     from ..tabs.ProcessTab import overwrite_prompt_path
-    from ..render.render_jobs import no_pending_job
+    from ..queue.render_jobs import no_pending_job
 
     try:
         nothing_pending = no_pending_job(queue.getQueue() if queue is not None else ())
@@ -1195,8 +1195,8 @@ def install(window) -> None:
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
 
-    from ..layout import layout_dump
-    from . import page_capture
+    from ..devtools import layout_dump
+    from ..devtools import page_capture
 
     channel = mode()
     root = channel.directory or control_root()

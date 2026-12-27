@@ -274,7 +274,7 @@ def test_helper_registry_scans_audit_a4_pools(tmp_path):
                 '    return "Not yet started"\n'
                 '_SIGNAL_HOVER = {"SIGTERM": "stopped from outside the app"}\n'
             ),
-            "src/ui/render/render_jobs.py": (
+            "src/ui/queue/render_jobs.py": (
                 'def missing_input(jobs):\n'
                 '    return "a job has no input file"\n'
             ),
@@ -312,7 +312,7 @@ def test_helper_registry_scans_audit_a4_pools(tmp_path):
         ("src/render_jobs.py", "{error} failed; retry"),
         ("src/render_jobs.py", "Not yet started"),
         ("src/render_jobs.py", "stopped from outside the app"),
-        ("src/ui/render/render_jobs.py", "a job has no input file"),
+        ("src/ui/queue/render_jobs.py", "a job has no input file"),
         ("src/ui/render/render_failure.py", "the backend exited with code {code}"),
         ("src/ui/render/render_failure.py", "{codes} render processes failed"),
         ("src/ui/render/render_failure.py", "the backend crashed"),

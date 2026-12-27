@@ -367,7 +367,7 @@ class ProcPagePage:
         # the strip and its markers, all in one QRhi pass. `RVE_UI_RASTER_PREVIEW=1` keeps the old pixmap label for one
         # A/B - the fallback exists because a first QRhiWidget changes the window's compositing path on this stack.
 
-        from ..render.rhi_surface import gpu_preview_available
+        from ..shell.rhi_surface import gpu_preview_available
 
         # The raster pane is not only an A/B switch any more: when the process has no usable GL/EGL context every
         # QRhiWidget renders nothing (`No QRhi`), so the page falls back on its own instead of showing an empty plate.
@@ -388,7 +388,7 @@ class ProcPagePage:
             self.previewLabel = VideoPreviewSurface(self.previewSubContainer)
             self.previewLabel.setObjectName(u"previewLabel")
             # Ask for the configured backend explicitly and make a failure name itself (`RVE_UI_RHI_BACKEND`).
-            from ..render.rhi_surface import configure_rhi_widget
+            from ..shell.rhi_surface import configure_rhi_widget
 
             configure_rhi_widget(self.previewLabel)
             # The pane is opaque (an RHI widget cannot alpha-blend with its siblings) and shows this colour wherever no

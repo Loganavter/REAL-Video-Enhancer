@@ -32,7 +32,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 
 from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import Button, SurfacePanel
-from ..scrollbar_policy import RVE_SCROLLBAR_POLICY
+from ..theme.scrollbar_policy import RVE_SCROLLBAR_POLICY
 
 from ..theme import toolkit_theme
 from ..text import i18n
@@ -385,7 +385,7 @@ class MainWindowShell:
         try:
             from sli_ui_toolkit.widgets import install_scrollbar_policy, set_scrollbar_policy
 
-            # Local code-level policy object: `src/ui/scrollbar_policy.py` composes the triggers, holds, fade
+            # Local code-level policy object: `src/ui/theme/scrollbar_policy.py` composes the triggers, holds, fade
             # timeout and optional predicate; per-axis/per-bar overrides remain available on the toolkit widgets.
             set_scrollbar_policy(RVE_SCROLLBAR_POLICY)
             install_scrollbar_policy()

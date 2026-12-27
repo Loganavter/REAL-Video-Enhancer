@@ -22,7 +22,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtTest import QSignalSpy  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
 
-from src.ui.files import input_probe
+from src.ui.tasks import input_probe
 
 
 class _FakeLoader:

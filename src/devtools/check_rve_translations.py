@@ -80,7 +80,7 @@ ALL_RULES = frozenset({
 #: Other helpers in the same files return commands, paths, numbers or log text and are deliberately NOT in this table.
 HELPER_FUNCTIONS: dict[str, tuple[str, ...]] = {
     "src/render_jobs.py": ("failure_reason", "state_text"),
-    "src/ui/render/render_jobs.py": ("missing_input", "queue_tooltip"),
+    "src/ui/queue/render_jobs.py": ("missing_input", "queue_tooltip"),
     "src/ui/render/render_failure.py": ("describe_exit", "describe_failure"),
     "src/ui/use_cases/startup.py": ("_format_yes_no", "format_system_report"),
 }
