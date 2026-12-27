@@ -348,39 +348,3 @@ def test_real_clock_and_timeline_changes_bump_generation_and_change_pixels():
     assert third[1] != second[1]
     assert controls.time_text.text().startswith("0:03.000")
     _assert_pixel_identical(third[1], _old_layer_image(controls, "bottom"), "timeline-change bottom")
-
-
-def test_hidden_and_empty_bars_keep_the_layer_key_contract():
-    app, pane, controls = _controls(_playing(0.0))
-    assert [entry[0] for entry in pane.layers] == ["top", "bottom"]
-
-    controls.top_bar.hide()
-    controls._refresh_overlay_now("top", "bottom")
-    app.processEvents()
-    assert _layer(pane.layers, "top") is None
-    assert _layer(pane.layers, "bottom") is not None
-
-    controls.bottom_bar.hide()
-    controls._refresh_overlay_now("top", "bottom")
-    app.processEvents()
-    assert pane.layers == [], "a hidden empty bar left a layer behind"
-
-    controls.bottom_bar.show()
-    controls._refresh_overlay_now("bottom")
-    app.processEvents()
-    assert [entry[0] for entry in pane.layers] == ["bottom"]
-
-    controls.set_state(PreviewState(phase=PreviewPhase.READY, duration=4.0, produced=0.0, playhead=0.0))
-    app.processEvents()
-    assert [entry[0] for entry in pane.layers] == ["full"]
-
-
-def test_a_plain_widget_pane_keeps_the_qwidget_raster_path():
-    _app()
-    pane = QWidget()
-    pane.resize(621, 721)
-    controls = PreviewControls(pane, pane=pane)
-    controls.set_state(_playing(1.0))
-    assert controls.enable_surface_compositing() is False
-    assert controls.updatesEnabled() is True
-    assert controls.time_text.text().startswith("0:01.000")

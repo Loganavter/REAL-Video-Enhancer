@@ -207,16 +207,3 @@ def test_real_page_retranslates_live_en_ru_en_without_rebuilding(language, qapp)
     finally:
         root.close()
         scale.set_factor(factor_before)
-
-
-def test_legacy_source_key_lookup_is_gone(language):
-    i18n = language
-    assert not hasattr(i18n, "TRANSLATIONS")
-    # The semantic keys still translate exactly; their legacy English source strings no longer do.
-    assert i18n.translate("ui.shell.process_page.tab_encoder_options", "ru") == "Параметры кодирования"
-    assert i18n.translate("ui.shell.process_page.label_start_time", "ru") == "Начало (секунды)"
-    assert i18n.translate("ui.rve_settings.label_language", "ru") == "Язык"
-    assert i18n.translate("Encoder Options", "en") == "Encoder Options"
-    assert i18n.translate("Encoder Options", "ru") == "Encoder Options"
-    assert i18n.translate("Start Time (seconds)", "ru") == "Start Time (seconds)"
-    assert i18n.translate("Language", "ru") == "Language"

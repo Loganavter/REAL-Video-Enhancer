@@ -1276,7 +1276,6 @@ def test_repeated_probe_calls_are_identical():
               "budget_s": 2.0, "model_seconds_per_frame": 0.25}
     first = CP.plan_calibration_probes(**kwargs)
     assert [CP.plan_calibration_probes(**kwargs) for _ in range(5)] == [first] * 5
-    assert CP.plan_calibration_probes(**kwargs) == CP.plan_calibration_probes(**kwargs)
 
 
 def test_positions_s_and_bursts_stay_consistent_across_configs():
