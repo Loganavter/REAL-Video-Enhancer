@@ -38,9 +38,7 @@ MODEL = "2x-Custom-Anime(1).pth"
 OUTPUT = "/workspace/clip_1440_20s_2x_general_model(1).pth_24.0fps_2880x2160_(12).mkv"
 
 
-def _settle(qapp, turns: int = 10) -> None:
-    for _ in range(turns):
-        qapp.processEvents()
+from qt_test_helpers import settle_turns_10 as _settle
 
 
 def _shell(qapp, factor: float):

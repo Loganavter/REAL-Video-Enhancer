@@ -24,10 +24,7 @@ TREE = ast.parse(SOURCE)
 # --- static: the knob and the branch that consumes it, no torch needed -------------------------------
 
 
-def _env_gets(tree: ast.Module) -> list[ast.Call]:
-    return [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-            and n.func.attr == "get" and isinstance(n.func.value, ast.Attribute)
-            and n.func.value.attr == "environ"]
+from qt_test_helpers import environ_get_calls as _env_gets
 
 
 def _env_call(name: str) -> ast.Call:

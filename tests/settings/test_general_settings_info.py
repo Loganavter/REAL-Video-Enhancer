@@ -100,9 +100,7 @@ def _page(qapp) -> GeneralSettingsPage:
     return page
 
 
-def _settle(qapp, rounds: int = 8) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_8 as _settle
 
 
 # --- 1. the values, and the placeholder they replace ----------------------------------------------

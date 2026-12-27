@@ -38,25 +38,13 @@ from sli_ui_toolkit.managers import accepts_keyboard_focus
 from src.ui.navigation.page_navigation import decorate_nested
 
 
-def _toolkit(qapp) -> None:
-    from src.ui.text import i18n
-    from src.ui.theme import toolkit_boot
-    from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.managers import UiScale
-
-    UiScale.get_instance().set_factor(1.0)
-    i18n.configure_i18n("en")
-    toolkit_boot.ensure()
-    toolkit_theme.install(qapp)
+from qt_test_helpers import install_toolkit as _toolkit
 
 
-def _settle(qapp, rounds: int = 8) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_8 as _settle
 
 
-def _label(widget) -> str:
-    return "" if widget is None else (widget.objectName() or type(widget).__name__)
+from qt_test_helpers import widget_short_label as _label
 
 
 def _row_index(rows, widget) -> int:

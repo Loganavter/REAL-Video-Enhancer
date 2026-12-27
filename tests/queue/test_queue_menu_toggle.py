@@ -49,9 +49,7 @@ from src.ui.widgets.queue_table import (  # noqa: E402
 )
 
 
-def _settle(qapp, rounds: int = 8) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_8 as _settle
 
 
 class _Pin(QObject):

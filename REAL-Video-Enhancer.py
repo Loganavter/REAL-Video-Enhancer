@@ -1084,9 +1084,9 @@ class MainWindow(QMainWindow):
         # predicate); the QUESTION stays here, because only the page may open a modal. A "No" adds nothing: no row,
         # no file, no write. A "Yes" is recorded on the row and the add is retried with `overwrite=True`.
         from src.ui.queue.service import OverwriteRequired, QueueService
-        from src.ui.tabs.ProcessTab import would_ask_for_overwrite
+        from src.ui.tabs.ProcessTab import OVERWRITE_QUESTION, would_ask_for_overwrite
 
-        service = QueueService(self.renderQueue, exists=would_ask_for_overwrite)
+        service = QueueService(self.renderQueue, exists=would_ask_for_overwrite, message=OVERWRITE_QUESTION)
         result = service.add(input_file, output_path, overwrite=False, renderable=renderOptions)
         if isinstance(result, OverwriteRequired):
             if not ask_overwrite:
@@ -1142,8 +1142,9 @@ class MainWindow(QMainWindow):
         #: The queue's command API: the batch lands through ONE `add_many`, and the service owns the write
         #: (the page has already asked per file, so every row in `pending` carries its answer).
         from src.ui.queue.service import QueueService
+        from src.ui.tabs.ProcessTab import OVERWRITE_QUESTION, would_ask_for_overwrite
 
-        service = QueueService(self.renderQueue)
+        service = QueueService(self.renderQueue, exists=would_ask_for_overwrite, message=OVERWRITE_QUESTION)
 
         def skip(path: str) -> None:
             name = os.path.basename(str(path or "").replace("\\", "/")).strip()
@@ -1212,8 +1213,6 @@ class MainWindow(QMainWindow):
             # file and a "No" skips only that file - the derived `_(n)` name means collisions are the exception, not the
             # rule. The question is modal and runs its own event loop; the pump's re-entry guard is what keeps a second
             # slice out of it.
-            from src.ui.tabs.ProcessTab import would_ask_for_overwrite
-
             if would_ask_for_overwrite(default_output_path):
                 if not ask_overwrite:
                     # No modal from a control verb: stop the pass and hand the colliding path back. The rows

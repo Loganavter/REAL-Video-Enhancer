@@ -113,9 +113,7 @@ def _page(qapp) -> GeneralSettingsPage:
     return page
 
 
-def _settle(qapp, rounds: int = 8) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_8 as _settle
 
 
 def _text(widget) -> str:
@@ -132,11 +130,7 @@ def _rail(page, key: str):
     return page.infoStages[key]["button"].region("accent").override_bg_color
 
 
-def _token(name: str):
-    """The theme colour a token resolves to right now - what the rail must be showing."""
-    from sli_ui_toolkit.theme import ThemeManager
-
-    return ThemeManager.get_instance().try_get_color(name)
+from qt_test_helpers import theme_token as _token
 
 
 def _ribbon(page) -> dict[str, tuple[str, str, str]]:

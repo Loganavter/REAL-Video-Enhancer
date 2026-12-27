@@ -52,9 +52,7 @@ TILES = (
 IDS = [tile_id for tile_id, _effect in TILES]
 
 
-def _settle(qapp, rounds: int = 8) -> None:
-    for _ in range(rounds):
-        qapp.processEvents()
+from qt_test_helpers import settle_rounds_8 as _settle
 
 
 def _build(qapp) -> gs.GeneralSettingsPage:

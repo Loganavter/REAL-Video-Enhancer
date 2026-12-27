@@ -54,7 +54,7 @@ from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
 from sli_ui_toolkit.managers import UiScale, scaled_px  # noqa: E402
 from sli_ui_toolkit.widgets import Button  # noqa: E402
 
-from src.preview.actions import ACTIONS, actions_for, build_button, enabled_for  # noqa: E402
+from src.preview.widgets.actions import ACTIONS, actions_for, build_button, enabled_for  # noqa: E402
 from src.preview.backends import NoBackend, backend_for  # noqa: E402
 from src.preview.controller import PreviewController  # noqa: E402
 from src.preview.widgets.controls import PreviewControls  # noqa: E402
@@ -821,7 +821,7 @@ def test_the_mode_capsule_rests_softer_than_it_answers(controls):
     from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.widgets import ButtonState
 
-    from src.preview.actions import (BAR_MEMBER_VARIANT, BAR_PLATE_TOKEN, SOFT_BAR_MEMBER_VARIANT,
+    from src.preview.widgets.actions import (BAR_MEMBER_VARIANT, BAR_PLATE_TOKEN, SOFT_BAR_MEMBER_VARIANT,
                                         _bar_member_plate, _soft_bar_member_plate, bar_member_palette)
 
     tm = ThemeManager.get_instance()
@@ -868,7 +868,7 @@ def test_the_mode_capsule_glyphs_paint_at_full_ink_like_the_zoom_capsule(control
 
     from PySide6.QtGui import QImage
 
-    from src.preview.actions import BAR_MEMBER_VARIANT, SOFT_BAR_MEMBER_VARIANT
+    from src.preview.widgets.actions import BAR_MEMBER_VARIANT, SOFT_BAR_MEMBER_VARIANT
     from src.preview.widgets.controls import bar_glyph, glyph_ink
     from src.ui.theme.icons import themed_icon
 
@@ -1196,7 +1196,7 @@ def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(contro
         # The member's OWN plate is the page ground (its registered variant), while the BAR behind it is the capsule's
         # fill: the user's pair, restored 2026-12-07 ("верни цвет подложки у групп кнопок, и тогда смени цвет у самих
         # кнопок"). The play control keeps its accent plate over that same ground.
-        from src.preview.actions import BAR_MEMBER_VARIANT
+        from src.preview.widgets.actions import BAR_MEMBER_VARIANT
         from src.preview.widgets.controls import _member_plate
         # The colour the PAINTER resolves for the idle state - the same helper `glyph_ink` reads, so the test cannot
         # disagree with the paint by deriving the palette a second way.
@@ -1223,7 +1223,7 @@ def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(contro
 
         # The play control keeps its own accent plate: it must READ against the member fill it sits beside, and it must
         # differ from that fill (an accent plate that matched the page ground would have stopped being a plate).
-        from src.preview.actions import PLAY_PLATE_VARIANT
+        from src.preview.widgets.actions import PLAY_PLATE_VARIANT
         assert controls.button("play").property("variant") == PLAY_PLATE_VARIANT
 
 
@@ -1356,7 +1356,7 @@ def test_no_transport_control_is_a_ghost(controls):
     `test_a_bar_member_is_a_standard_filled_button_and_wears_no_ring`. The catalog still states the wiring
     (`actions.ACTIONS`); each bar states its presentation, and the play control keeps the accent plate it paints.
     """
-    from src.preview.actions import PLAY_PLATE_VARIANT
+    from src.preview.widgets.actions import PLAY_PLATE_VARIANT
     from src.preview.widgets.controls import TRANSPORT_VARIANT, transport_spec
 
     for spec in actions_for("bottom"):
@@ -1391,7 +1391,7 @@ def test_no_transport_control_is_a_ghost(controls):
         if spec.group == "zoom":
             assert variant == "bare", f"{spec.id} must stay bare on the zoom plate"
         else:
-            from src.preview.actions import MEMBER_VARIANTS
+            from src.preview.widgets.actions import MEMBER_VARIANTS
 
             assert variant in MEMBER_VARIANTS, f"{spec.id} is still a ghost in a filled bar: {variant}"
 

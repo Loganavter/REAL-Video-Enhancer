@@ -32,8 +32,7 @@ SPANPLUS_PATH = (ROOT / "backend" / "rve_backend" / "pytorch" / "spandrel" / "ar
                  / "__arch" / "spanplus.py")
 
 
-def _torch():
-    return pytest.importorskip("torch")
+from qt_test_helpers import require_torch as _torch
 
 
 # --- pure-Python guards (run with or without torch) --------------------------------------------

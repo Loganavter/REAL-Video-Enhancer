@@ -38,7 +38,7 @@ from sli_ui_toolkit.widgets import SurfacePanel
 from sli_ui_toolkit.widgets import ButtonState, outline_width, rounded_rect_path
 from sli_ui_toolkit.widgets import Button, ButtonFamily, Layer, Text
 
-from ..actions import (
+from .actions import (
     ACTIONS,
     ActionSpec,
     actions_for,
@@ -55,8 +55,8 @@ from .timeline import (FrameStepGuard, PreviewTimeline, _clock_only_change, form
 from ..verbs import can_run
 from ...ui.layout.layout_metrics import scale_layout
 from ...ui.text import i18n
-from ..actions import (BAR_MEMBER_VARIANT, BAR_PLATE_BORDER_TOKEN, BAR_PLATE_TOKEN,
-                                    MEMBER_VARIANTS, SOFT_BAR_MEMBER_VARIANT)
+from .actions import (BAR_MEMBER_VARIANT, BAR_PLATE_BORDER_TOKEN, BAR_PLATE_TOKEN,
+                      MEMBER_VARIANTS, SOFT_BAR_MEMBER_VARIANT)
 
 #: Design px: the bars' inset from the pane edge, their gap, and their heights.
 BAR_MARGIN = 12

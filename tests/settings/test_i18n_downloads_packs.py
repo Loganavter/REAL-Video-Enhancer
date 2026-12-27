@@ -32,15 +32,7 @@ PACK_EN = ROOT / "src/ui/text/i18n_packs/en/ui/downloads.json"
 PACK_RU = ROOT / "src/ui/text/i18n_packs/ru/ui/downloads.json"
 
 
-def _flatten(obj: dict, prefix: str = "") -> dict[str, str]:
-    out: dict[str, str] = {}
-    for key, value in obj.items():
-        dotted = f"{prefix}.{key}" if prefix else key
-        if isinstance(value, dict):
-            out.update(_flatten(value, dotted))
-        else:
-            out[dotted] = value
-    return out
+from qt_test_helpers import flatten_dict as _flatten
 
 
 def _placeholders(text: str) -> set[str]:

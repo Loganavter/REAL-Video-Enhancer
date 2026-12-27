@@ -72,10 +72,7 @@ def _writer(*, color_space=None, color_primaries=None, color_transfer=None, colo
     return writer
 
 
-def _output_options(command: list[str]) -> list[str]:
-    """Everything after the LAST input pair; an option there describes the output, not the pipe."""
-    at = max(index for index, token in enumerate(command) if token == "-i")
-    return command[at + 2:]
+from qt_test_helpers import output_options as _output_options
 
 
 def _values(command: list[str], option: str) -> list[str]:

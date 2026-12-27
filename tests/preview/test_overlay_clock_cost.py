@@ -85,11 +85,7 @@ def _playing(playhead: float, *, produced: float = 4.0, duration: float = 4.0,
     )
 
 
-def _layer(layers, key: str):
-    for entry in layers:
-        if entry[0] == key:
-            return entry
-    return None
+from qt_test_helpers import find_layer as _layer
 
 
 def _controls(initial: PreviewState | None = None):

@@ -86,8 +86,7 @@ def _dotted(path: Path) -> str:
     return ".".join(path.relative_to(ROOT).with_suffix("").parts)
 
 
-def _parse(path: Path) -> ast.Module:
-    return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+from qt_test_helpers import parse_python_file as _parse
 
 
 def _is_hostish(node: ast.AST) -> bool:
@@ -644,7 +643,7 @@ VERB_GATE_MODULE = "src.preview.verbs"
 #: The modules the seven sites live in, and the spelling each uses to reach the predicate. A site that stops importing
 #: it (or grows a second gate) has left the wave, and the `setEnabled`/`emit`/`dispatch` checks below say where.
 VERB_GATE_SITES: dict[str, tuple[str, ...]] = {
-    "src.preview.actions": ("can_run(",),
+    "src.preview.widgets.actions": ("can_run(",),
     "src.preview.widgets.controls": ("can_run(",),
     "src.preview.widgets.timeline": ("can_run(",),
     "src.ui.capture.capture_server": ("can_run(", "verdict("),
@@ -687,7 +686,7 @@ def _verb_gate_problems(dotted: str, source: str) -> list[str]:
             problems.append(f"{dotted}:{node.lineno}: defines {node.name} - the gate is {VERB_GATE_MODULE}.can_run")
         elif node.name in ("can_run", "output_missing") and dotted != VERB_GATE_MODULE:
             problems.append(f"{dotted}:{node.lineno}: defines {node.name} outside {VERB_GATE_MODULE}")
-    if dotted == "src.preview.actions" and "enabled_when" in source:
+    if dotted == "src.preview.widgets.actions" and "enabled_when" in source:
         problems.append(f"{dotted}: carries an enabled_when predicate; enablement is verbs.can_run")
     if dotted in _SETENABLED_MODULES:
         for node in ast.walk(tree):
@@ -746,7 +745,7 @@ def test_the_verb_gate_can_be_shown_red():
     assert _verb_gate_problems(other, "def can_run(verb, state):\n    return True\n")
     assert _verb_gate_problems(other, "def output_missing(state):\n    return False\n")
     assert _verb_gate_problems(
-        "src.preview.actions", "spec = ActionSpec(id='x', enabled_when=_picture)\n")
+        "src.preview.widgets.actions", "spec = ActionSpec(id='x', enabled_when=_picture)\n")
     assert _verb_gate_problems(
         "src.preview.widgets.timeline", "def set_state(self, state):\n    self.setEnabled(state.has_picture())\n")
     assert _verb_gate_problems(

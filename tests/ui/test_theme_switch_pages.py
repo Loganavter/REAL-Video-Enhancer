@@ -36,16 +36,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
         sys.modules[_name] = _module
 
 
-def _toolkit(qapp) -> None:
-    from src.ui.text import i18n
-    from src.ui.theme import toolkit_boot
-    from src.ui.theme import toolkit_theme
-    from sli_ui_toolkit.managers import UiScale
-
-    UiScale.get_instance().set_factor(1.0)
-    i18n.configure_i18n("en")
-    toolkit_boot.ensure()
-    toolkit_theme.install(qapp)
+from qt_test_helpers import install_toolkit as _toolkit
 
 
 def _build_tab(console):

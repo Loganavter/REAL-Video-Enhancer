@@ -294,13 +294,10 @@ def test_the_bottom_strip_stays_visible_at_the_minimum_window_height(qapp, proce
         win.close()
 
 
-def _settle(qapp, turns: int = 10) -> None:
-    for _ in range(turns):
-        qapp.processEvents()
+from qt_test_helpers import settle_turns_10 as _settle
 
 
-def _viewport(page):
-    return page.pageScroll.viewport()
+from qt_test_helpers import page_viewport as _viewport
 
 
 @pytest.mark.parametrize("factor,window", sorted(EXPECTED))
