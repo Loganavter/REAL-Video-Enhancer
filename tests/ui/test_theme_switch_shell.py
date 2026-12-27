@@ -23,8 +23,11 @@ this file's - `LIVE-PROOF WANTED:` lines are in `DONE.md`.
 
 from __future__ import annotations
 
+import json
+import re
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -248,3 +251,224 @@ def test_the_border_sweep_runs_once_per_switch_and_never_for_a_polish(shell):
             "a button built after the sweep did not get the light look's hairline")
     finally:
         filter_.apply = original
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Declarative theme data contract (`src/ui/theme/themes.json` + `theme_data.py`)
+# ---------------------------------------------------------------------------------------------------------------
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+THEMES_JSON = REPO_ROOT / "src" / "ui" / "theme" / "themes.json"
+THEME_NAMES = ("dark", "light")
+DISABLED_ROLE_NAMES = ("Base", "Text", "Button", "ButtonText", "Window", "WindowText")
+HEX_COLOUR = re.compile(r"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+
+# Targeted probes only: a token read is a direct string literal passed to one of the toolkit palette getters or a
+# surface/text token keyword. Variable/constant token names (e.g. `get_color(CONSTANT_TOKEN)`) are runtime-resolved
+# and not matched here; `None` and empty literals are intentional unthemed surfaces and are skipped. The facade module
+# itself is excluded because it owns the palette builder, not a consumer probe.
+_TOKEN_CALL = re.compile(
+    r"\b(?:get_color|try_get_color|resolve_theme_color|token_color)\("
+    r"\s*(?P<quote>['\"])(?P<token>[^'\"]*)(?P=quote)"
+)
+_TOKEN_KEYWORD = re.compile(
+    r"\b(?:color_token|background_token|border_token)\s*=\s*"
+    r"(?P<quote>['\"])(?P<token>[^'\"]*)(?P=quote)"
+)
+
+
+def _load_themes_json():
+    def _no_duplicate_keys(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise AssertionError(f"duplicate JSON key in themes.json: {key!r}")
+            result[key] = value
+        return result
+
+    return json.loads(THEMES_JSON.read_text(encoding="utf-8"), object_pairs_hook=_no_duplicate_keys)
+
+
+def _clone_base_document():
+    return json.loads(json.dumps(_load_themes_json()))
+
+
+def _literal_source_tokens():
+    from src.ui.theme import toolkit_theme  # noqa: F401 - ensure the theme package resolves
+
+    facade = (REPO_ROOT / "src" / "ui" / "theme" / "toolkit_theme.py").resolve()
+    found: dict[str, list[str]] = {}
+    for path in sorted((REPO_ROOT / "src").rglob("*.py")):
+        if path.resolve() == facade:
+            continue
+        text = path.read_text(encoding="utf-8")
+        for pattern in (_TOKEN_CALL, _TOKEN_KEYWORD):
+            for match in pattern.finditer(text):
+                token = match.group("token")
+                if not token:
+                    continue
+                line = text.count("\n", 0, match.start()) + 1
+                found.setdefault(token, []).append(
+                    f"{path.relative_to(REPO_ROOT).as_posix()}:{line}"
+                )
+    return found
+
+
+def test_themes_json_parses_without_duplicates_and_covers_both_palettes():
+    """The shipped file is strict JSON, has both looks, equal key sets and complete disabled role maps."""
+    from sli_ui_toolkit.palettes import FLUENT_DARK, FLUENT_LIGHT
+
+    data = _load_themes_json()
+    assert data["schema"] == 1
+    themes = data["themes"]
+    assert set(themes) == set(THEME_NAMES)
+
+    dark_tokens = themes["dark"]["tokens"]
+    light_tokens = themes["light"]["tokens"]
+    assert set(dark_tokens) == set(light_tokens), "dark/light token key sets must be identical"
+    assert set(FLUENT_DARK) <= set(dark_tokens), "dark theme is missing shipped FLUENT_DARK keys"
+    assert set(FLUENT_LIGHT) <= set(light_tokens), "light theme is missing shipped FLUENT_LIGHT keys"
+
+    for name in THEME_NAMES:
+        theme = themes[name]
+        assert set(theme) == {"tokens", "disabled_roles"}
+        assert theme["tokens"], f"{name} tokens are empty"
+        for token, value in theme["tokens"].items():
+            assert isinstance(token, str) and token
+            assert isinstance(value, str) and HEX_COLOUR.fullmatch(value), (
+                f"{name}.tokens[{token!r}] is not a hex colour: {value!r}")
+        roles = theme["disabled_roles"]
+        assert set(roles) == set(DISABLED_ROLE_NAMES), f"{name} disabled roles are incomplete"
+        for role, value in roles.items():
+            assert isinstance(value, str) and HEX_COLOUR.fullmatch(value), (
+                f"{name}.disabled_roles[{role!r}] is not a hex colour: {value!r}")
+
+
+def test_every_literal_source_token_exists_in_both_theme_palettes():
+    """Every literal consumer token probe in ``src/**/*.py`` is present in both themes' token maps.
+
+    Scanned shapes: direct string literals passed to ``get_color``/``try_get_color``/``resolve_theme_color``/
+    ``token_color`` calls and ``color_token=``/``background_token=``/
+    ``border_token=`` keywords. Excluded: the theme facade module itself (it builds the palette rather than consuming
+    it), ``None``/empty literals (intentional unthemed surfaces), and non-literal token names (variable/constant
+    lookups are resolved at runtime by the toolkit). Targeted regexes avoid false positives from prose.
+    """
+    themes = _load_themes_json()["themes"]
+    dark_keys = set(themes["dark"]["tokens"])
+    light_keys = set(themes["light"]["tokens"])
+    found = _literal_source_tokens()
+
+    # Guard the scanner itself: a regex that stops matching would otherwise make the subset check vacuous.
+    assert "dialog.background" in found, "literal token scanner missed a known shell token probe"
+    assert "label.text.muted" in found, "literal token scanner missed a known widget token probe"
+
+    missing = {
+        token: locations
+        for token, locations in sorted(found.items())
+        if token not in dark_keys or token not in light_keys
+    }
+    assert not missing, f"source token probes missing from themes.json dark/light palettes: {missing}"
+
+
+@pytest.mark.parametrize(
+    "kind,match",
+    [
+        ("duplicate_keys", "duplicate JSON key"),
+        ("missing_theme", "missing theme"),
+        ("key_mismatch", "token keys differ"),
+        ("empty_colour", "empty colour"),
+        ("non_hex_colour", "invalid hex colour"),
+        ("non_string_colour", "must be a string"),
+        ("unknown_palette_role", "unknown QPalette role token"),
+        ("missing_disabled_role", "missing disabled role"),
+        ("extra_disabled_role", "unexpected disabled role"),
+        ("bad_schema", "unsupported schema"),
+        ("unknown_theme", "unknown theme name"),
+    ],
+)
+def test_theme_data_loader_rejects_invalid_documents(tmp_path, kind, match):
+    """The loader fails loudly for duplicate keys, missing pieces, bad colours and unknown roles."""
+    from src.ui.theme import theme_data
+
+    path = tmp_path / "themes.json"
+    if kind == "duplicate_keys":
+        path.write_text('{"schema": 1, "schema": 2, "themes": {}}', encoding="utf-8")
+    else:
+        document = _clone_base_document()
+        if kind == "missing_theme":
+            del document["themes"]["light"]
+        elif kind == "key_mismatch":
+            del document["themes"]["dark"]["tokens"]["accent"]
+        elif kind == "empty_colour":
+            document["themes"]["dark"]["tokens"]["accent"] = ""
+        elif kind == "non_hex_colour":
+            document["themes"]["dark"]["tokens"]["accent"] = "not-a-colour"
+        elif kind == "non_string_colour":
+            document["themes"]["dark"]["tokens"]["accent"] = 42
+        elif kind == "unknown_palette_role":
+            document["themes"]["dark"]["tokens"]["BogusRole"] = "#ffffff"
+            document["themes"]["light"]["tokens"]["BogusRole"] = "#ffffff"
+        elif kind == "missing_disabled_role":
+            del document["themes"]["dark"]["disabled_roles"]["Window"]
+        elif kind == "extra_disabled_role":
+            document["themes"]["dark"]["disabled_roles"]["Light"] = "#ffffff"
+        elif kind == "bad_schema":
+            document["schema"] = 2
+        elif kind == "unknown_theme":
+            document["themes"]["auto"] = document["themes"]["light"]
+        else:  # pragma: no cover - parametrization guard
+            raise AssertionError(kind)
+        path.write_text(json.dumps(document), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=match):
+        theme_data.load_theme_data(path)
+
+
+def test_facade_palettes_roles_and_fallback_match_theme_data(monkeypatch):
+    """``palette()``, ``qt_palette()`` and ``disabled_roles()`` come straight from the JSON; unknown tokens raise."""
+    from src.ui.theme import theme_data, toolkit_theme
+
+    data = _load_themes_json()["themes"]
+    assert toolkit_theme.TOKENS == data["dark"]["tokens"]
+    assert toolkit_theme.TOKENS_LIGHT == data["light"]["tokens"]
+    assert theme_data.TOKEN_MAPS == {name: data[name]["tokens"] for name in THEME_NAMES}
+    assert theme_data.DISABLED_ROLE_MAPS == {
+        name: data[name]["disabled_roles"] for name in THEME_NAMES}
+
+    for name in THEME_NAMES:
+        resolved = toolkit_theme.palette(name)
+        tokens = data[name]["tokens"]
+        assert set(resolved) == set(tokens)
+        for token, hex_value in tokens.items():
+            assert resolved[token].name(QColor.NameFormat.HexArgb).lower() == (
+                QColor(hex_value).name(QColor.NameFormat.HexArgb).lower()
+            ), f"{name} token {token!r} differs from themes.json"
+        assert toolkit_theme.disabled_roles(name) == data[name]["disabled_roles"]
+
+    # Unknown theme still falls back to the default dark look.
+    assert set(toolkit_theme.palette("does-not-exist")) == set(toolkit_theme.palette("dark"))
+    assert toolkit_theme.disabled_roles("does-not-exist") == toolkit_theme.disabled_roles("dark")
+    assert toolkit_theme.picture_surface_colour("dark") == toolkit_theme.PICTURE_MATTE
+    assert toolkit_theme.picture_surface_colour("light") == data["light"]["tokens"]["dialog.background"]
+
+    QApplication.instance() or QApplication([])
+    fallback = toolkit_theme.qt_palette()
+    dark_tokens = data["dark"]["tokens"]
+    for role_name, token in theme_data.QT_PALETTE_ROLE_TOKENS:
+        actual = fallback.color(getattr(QPalette.ColorRole, role_name))
+        assert actual.name(QColor.NameFormat.HexArgb).lower() == (
+            QColor(dark_tokens[token]).name(QColor.NameFormat.HexArgb).lower()
+        ), f"qt_palette() enabled role {role_name} does not match dark token {token!r}"
+    for role_name, hex_value in data["dark"]["disabled_roles"].items():
+        actual = fallback.color(QPalette.ColorGroup.Disabled, getattr(QPalette.ColorRole, role_name))
+        assert actual.name(QColor.NameFormat.HexArgb).lower() == (
+            QColor(hex_value).name(QColor.NameFormat.HexArgb).lower()
+        ), f"qt_palette() disabled role {role_name} does not match themes.json"
+
+    # A token outside the shipped toolkit palette is refused, never silently skipped.
+    monkeypatch.setitem(toolkit_theme.TOKENS, "not.a.toolkit.token", "#123456")
+    with pytest.raises(ValueError, match="not in the toolkit palette"):
+        toolkit_theme.palette("dark")
+    monkeypatch.setitem(toolkit_theme.TOKENS_LIGHT, "not.a.toolkit.token", "#123456")
+    with pytest.raises(ValueError, match="not in the toolkit palette"):
+        toolkit_theme.palette("light")

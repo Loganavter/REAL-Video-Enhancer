@@ -49,6 +49,9 @@ def test_app_data_collects_every_required_root():
     assert "pack.json" in grouped["src/ui/text/i18n_packs/en"]
     assert "pack.json" in grouped["src/ui/text/i18n_packs/ru"]
 
+    # Theme data sits next to its loader so Path(__file__).with_name("themes.json") resolves frozen.
+    assert "themes.json" in grouped["src/ui/theme"]
+
     # Root files resolved by HomeTab / licensing.
     assert "CHANGELOG.md" in grouped["."]
     assert "LICENSE" in grouped["."]
@@ -58,12 +61,13 @@ def test_app_data_collects_every_required_root():
 
 def test_required_app_data_categories():
     groups = spec_data.required_app_data(REPO_ROOT)
-    for category in ("shaders", "fonts", "tiles", "i18n_packs", "changelog", "license"):
+    for category in ("shaders", "fonts", "tiles", "i18n_packs", "themes", "changelog", "license"):
         assert category in groups
         assert groups[category], f"{category} has no discovered source files"
     assert "src/ui/text/fonts/FiraMono-Medium.ttf" in groups["fonts"]
     assert "src/ui/text/i18n_packs/en/pack.json" in groups["i18n_packs"]
     assert "src/ui/text/i18n_packs/ru/pack.json" in groups["i18n_packs"]
+    assert groups["themes"] == ("src/ui/theme/themes.json",)
     assert groups["changelog"] == ("CHANGELOG.md",)
     assert groups["license"] == ("LICENSE",)
     assert all(path.endswith(".qsb") for path in groups["shaders"])

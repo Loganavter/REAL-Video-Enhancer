@@ -70,6 +70,7 @@ def test_bundle_roots_support_macos_app_layout(scratch):
         ("fonts", "src/ui/text/fonts/FiraMono-Medium.ttf"),
         ("tiles", "assets/tiles/interp.webp"),
         ("i18n_packs", "src/ui/text/i18n_packs/en/pack.json"),
+        ("themes", "src/ui/theme/themes.json"),
         ("changelog", "CHANGELOG.md"),
         ("toolkit_icons", "sli_ui_toolkit/resources/assets/icons/home.svg"),
         (
