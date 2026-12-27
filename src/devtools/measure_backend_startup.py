@@ -15,10 +15,12 @@ import hashlib
 import json
 import os
 import platform
+import queue
 import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -478,6 +480,40 @@ def compute_missing_marks(
     return [name for name in scenario.required_marks if name not in present]
 
 
+_EOF_SENTINEL = object()
+
+
+def _start_output_reader(stream: Any) -> tuple[threading.Thread, queue.Queue]:
+    """Read child output lines on a daemon thread into a queue.
+
+    ``selectors.DefaultSelector`` uses ``select.select`` on Windows, which only accepts
+    sockets and raises WinError 10038 on a pipe; a plain ``readline`` thread-drain is
+    portable. Each item is ``(arrived_monotonic, line)`` in arrival order and the
+    sentinel marks EOF (or a read interrupted by teardown) so the main loop cannot hang.
+    """
+    output: queue.Queue = queue.Queue()
+
+    def _pump() -> None:
+        try:
+            while True:
+                try:
+                    line = stream.readline()
+                except Exception:
+                    break
+                if line == "":
+                    break
+                output.put((time.monotonic(), line))
+        finally:
+            try:
+                output.put((time.monotonic(), _EOF_SENTINEL))
+            except Exception:
+                pass
+
+    reader = threading.Thread(target=_pump, name="measure-backend-output", daemon=True)
+    reader.start()
+    return reader, output
+
+
 def run_scenario(
     args: argparse.Namespace,
     *,
@@ -525,75 +561,34 @@ def run_scenario(
     timed_out = False
     terminated_by_runner = False
     proc = popen(argv, **runner_kwargs)
+    reader: threading.Thread | None = None
     try:
         deadline = None if timeout_s is None else t0 + timeout_s
         stream = proc.stdout
         assert stream is not None
-        import codecs
-        import selectors
-
-        def _consume(parts: list[str]) -> None:
-            nonlocal startup_t
-            for line in parts:
-                arrived = round(time.monotonic() - t0, 6)
-                lines.append((arrived, line))
-                if startup_t is None and _STARTUP_RE.match(line.strip()):
-                    startup_t = time.monotonic()
-                    break
-
-        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-        selector = selectors.DefaultSelector()
-        selector.register(stream.fileno(), selectors.EVENT_READ)
-        pending = ""
+        reader, output = _start_output_reader(stream)
         eof = False
-        try:
-            while True:
-                remaining = None if deadline is None else deadline - time.monotonic()
-                if remaining is not None and remaining <= 0:
-                    timed_out = True
+        while True:
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                timed_out = True
+                break
+            wait = min(0.05, remaining) if remaining is not None else 0.05
+            try:
+                arrived, line = output.get(timeout=wait)
+            except queue.Empty:
+                if eof and proc.poll() is not None:
                     break
-                ready = selector.select(timeout=min(0.05, remaining) if remaining is not None else 0.05)
-                if not ready:
-                    if proc.poll() is not None:
-                        # Drain anything still buffered before EOF.
-                        try:
-                            chunk = os.read(stream.fileno(), 65536)
-                        except OSError:
-                            chunk = b""
-                        if chunk:
-                            pending += decoder.decode(chunk)
-                            parts = pending.splitlines(keepends=True)
-                            pending = parts.pop() if parts and not parts[-1].endswith(("\n", "\r")) else ""
-                            _consume(parts)
-                        eof = True
-                        if startup_t is not None:
-                            break
-                        continue
-                    continue
-                try:
-                    chunk = os.read(stream.fileno(), 65536)
-                except OSError:
-                    chunk = b""
-                if not chunk:
-                    eof = True
-                    if proc.poll() is not None:
-                        break
-                    continue
-                pending += decoder.decode(chunk)
-                parts = pending.splitlines(keepends=True)
-                if parts and not parts[-1].endswith(("\n", "\r")):
-                    pending = parts.pop()
-                else:
-                    pending = ""
-                _consume(parts)
-                if startup_t is not None:
+                continue
+            if line is _EOF_SENTINEL:
+                eof = True
+                if startup_t is not None or proc.poll() is not None:
                     break
-                if eof and proc.poll() is not None and not pending:
-                    break
-        finally:
-            selector.close()
-        if pending and startup_t is None:
-            lines.append((round(time.monotonic() - t0, 6), pending + decoder.decode(b"", final=True)))
+                continue
+            lines.append((round(arrived - t0, 6), line))
+            if startup_t is None and _STARTUP_RE.match(line.strip()):
+                startup_t = time.monotonic()
+                break
         if startup_t is not None:
             terminated_by_runner = True
             kill_tree(proc, kill_pg=kill_pg)
@@ -608,6 +603,8 @@ def run_scenario(
     finally:
         if proc.poll() is None:
             kill_tree(proc, kill_pg=kill_pg)
+        if reader is not None:
+            reader.join(timeout=2.0)
         if proc.stdout is not None:
             proc.stdout.close()
 
