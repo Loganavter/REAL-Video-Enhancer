@@ -2,8 +2,8 @@
 
 Pins the exact English source and Russian translation for every migrated key, checks that
 every migrated call site resolves a key present in both locales, and proves an offscreen
-en -> ru -> en shell retranslate on unchanged widgets. Legacy source-string lookups for
-un-migrated modules remain untouched until wave I6.
+en -> ru -> en shell retranslate on unchanged widgets. The JSON packs are the single
+catalogue: legacy source-string lookups no longer resolve after I6.
 """
 
 from __future__ import annotations
@@ -398,13 +398,17 @@ def test_real_shell_retranslate_switches_migrated_widgets_without_rebuild(i18n_e
         _settle(qapp)
 
 
-# --- d) legacy source-string lookups for un-migrated modules stay untouched --------------------
+# --- d) the JSON packs are the single catalogue; legacy source-string lookups are gone ----------
 
 
-def test_legacy_source_key_lookup_is_untouched(i18n_env):
+def test_legacy_source_key_lookup_is_gone(i18n_env):
     from src.ui.text import i18n
 
-    assert "Nothing added" in i18n.TRANSLATIONS["ru"]
-    assert i18n.translate("Nothing added", "ru") == "Ничего не добавлено"
-    assert i18n.translate("Exports", "ru") == "Экспорт"
+    assert not hasattr(i18n, "TRANSLATIONS")
+    assert i18n.translate("ui.render.batch_add.nothing_added", "ru") == "Ничего не добавлено"
+    assert i18n.translate("ui.queue.rows.caption_exports", "ru") == "Экспорт"
+    assert i18n.translate("ui.render.batch_add.nothing_added", "en") == "Nothing added"
+    # English source strings no longer resolve through a legacy table.
+    assert i18n.translate("Nothing added", "ru") == "Nothing added"
+    assert i18n.translate("Exports", "ru") == "Exports"
     assert i18n.translate("Nothing added", "en") == "Nothing added"

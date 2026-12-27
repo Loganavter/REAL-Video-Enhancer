@@ -261,7 +261,25 @@
       },
       "jobs": {
         "no_input_file": "a job has no input file",
-        "missing_input": "the input file is missing: {name}"
+        "missing_input": "the input file is missing: {name}",
+        "not_yet_started": "Not yet started",
+        "just_now": "just now",
+        "ago": "{duration} ago",
+        "failed_count": "{failed} of {total} failed; ",
+        "failed_after": "{percent}% failed after {duration}.",
+        "cancelled": "Cancelled at {percent}% after {duration}. Put it back to work from the queue menu.",
+        "end_for": "100% end for {duration}, {ended}. Duration: {source_duration}",
+        "at_fps": " at {fps}",
+        "rendering": "{percent}% {elapsed} of {estimate}{speed}. Duration: {produced_duration} of {source_duration}",
+        "killed_head": "the render process was killed by ",
+        "code_head": "the backend exited with code ",
+        "count_marker": "; first: ",
+        "killed_by": "killed by {name}",
+        "sigterm_hover": "stopped from outside the app",
+        "sigkill_hover": "a forced stop or the memory killer",
+        "sigsegv_hover": "the backend crashed",
+        "renderer_stopped": "renderer stopped after {frames} of {expected} frames",
+        "failure_prefix": "Rendering failed: "
       },
       "batch_add": {
         "added_of_total": "Added {added} of {total} to the queue",

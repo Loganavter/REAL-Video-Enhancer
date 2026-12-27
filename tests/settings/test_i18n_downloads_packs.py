@@ -4,12 +4,11 @@ The migrated call sites in ``download_page``, ``DownloadTab``, ``DownloadDeps``,
 ``ModelHandler`` resolve semantic dotted keys from ``i18n_packs/{en,ru}/ui/downloads.json`` instead of
 English source strings. These tests pin:
 
-* mirrored en/ru key sets, non-empty values, placeholder parity and exact English/Russian equivalence with
-  the previous legacy catalogue for every migrated key;
+* mirrored en/ru key sets, non-empty values and placeholder parity for every migrated key;
 * representative facade lookups (``tr``/``trf``/``tooltip``/``translate``) in both languages;
 * a real offscreen language switch en -> ru -> en on the live Download page without rebuilding widgets,
   including the stateful TensorRT status tooltip and the model display-label/raw-label seam;
-* untouched legacy source-key lookup for an un-migrated string.
+* removal of the legacy English source-string lookup table.
 """
 
 from __future__ import annotations
@@ -75,7 +74,7 @@ def _packs():
     )
 
 
-def test_en_and_ru_downloads_packs_mirror_keys_and_match_legacy_strings():
+def test_en_and_ru_downloads_packs_mirror_keys_and_placeholder_parity():
     from src.ui.text import i18n
 
     en, ru = _packs()
@@ -90,14 +89,13 @@ def test_en_and_ru_downloads_packs_mirror_keys_and_match_legacy_strings():
         "ui.models.label_nomos8k_realistic_high_quality_source_4x_fast",
         "ui.models.label_sudo_maxxvit",
     }
-    legacy = dict(i18n.TRANSLATIONS["ru"])
+    assert all(key.startswith(("ui.downloads.", "ui.models.")) for key in en)
     for key, english in en.items():
         russian = ru[key]
         assert isinstance(english, str) and isinstance(russian, str)
         assert english.strip() and russian.strip(), key
         assert _placeholders(english) == _placeholders(russian), key
-        assert english in legacy, f"migrated key {key} has no previous English source string"
-        assert legacy[english] == russian, f"Russian text drifted for {key}"
+    assert not hasattr(i18n, "TRANSLATIONS")
     # All 51 catalogue model labels are covered under ui.models.* and resolve in both languages.
     assert sum(1 for key in en if key.startswith("ui.models.")) == 51
 
@@ -228,13 +226,17 @@ def test_live_download_page_switch_and_model_labels_use_packs(language, qapp, mo
         scale.set_factor(factor_before)
 
 
-def test_legacy_source_key_lookup_is_untouched(language):
+def test_legacy_source_key_lookup_is_gone(language):
     from src.ui.text import i18n
 
     language.configure_i18n("ru")
-    # Un-migrated strings still resolve through the legacy English-source catalogue.
-    assert i18n.tr("Encoder Options") == "Параметры кодирования"
-    assert i18n.translate("Language", "ru") == "Язык"
-    assert i18n.trf("Loaded {loaded} videos", loaded=3) == "Загружено 3 видео"
+    # Semantic pack keys resolve; the removed English source-string table no longer translates.
+    assert i18n.tr("ui.shell.process_page.tab_encoder_options") == "Параметры кодирования"
+    assert i18n.translate("ui.rve_settings.label_language", "ru") == "Язык"
+    assert i18n.trf("ui.render.batch_add.added_of_total", added=3, total=10) == "Добавлено 3 из 10 в очередь"
+    assert not hasattr(i18n, "TRANSLATIONS")
+    assert i18n.tr("Encoder Options") == "Encoder Options"
+    assert i18n.translate("Language", "ru") == "Language"
+    assert i18n.trf("Loaded {loaded} videos", loaded=3) == "Loaded 3 videos"
     language.configure_i18n("en")
     assert i18n.tr("Encoder Options") == "Encoder Options"

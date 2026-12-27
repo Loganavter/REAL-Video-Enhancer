@@ -11,9 +11,9 @@ The three assertions this file exists for, in the order they cost a developer:
    builder classes, not QObjects, so a bare `install_translator(window, …)` covers nothing at all (measured
    2026-11-24: it returned without touching a page). `i18n.bind_page` puts a relay under each page root; the test
    builds the real shell and reads a translated string back off the real widget tree, not off the table.
-3. **A missing key falls back to English.** The catalogue is filled in slices; an untranslated string must stay its
-   English source on screen, and that is asserted on a real widget (the Render Preview tooltip), not just on the
-   helper.
+3. **A missing key falls back without blanking.** The semantic JSON packs are the catalogue; an untranslated value
+   falls back to the English reference pack and a missing key stays the key itself, and that is asserted on a real
+   widget (the Render Preview tooltip), not just on the helper.
 
 The settings key is here too: `language` must validate to a language the UI can render (unknown -> `en`), because a
 `settings.txt` from another build is not allowed to cost the user their window.
@@ -37,13 +37,13 @@ pytest.importorskip("PySide6")
 
 sys.path.insert(0, str(ROOT))
 
-#: The source strings this file asserts in Russian. Named once so a table edit and a test edit cannot drift apart
-#: silently: an entry removed from the table fails here with the key in the message.
+#: The semantic pack keys this file asserts in Russian. Named once so a pack edit and a test edit cannot drift apart
+#: silently: an entry removed from the packs fails here with the key in the message.
 RU_SAMPLES = {
-    "Start Time (seconds)": "Начало (секунды)",
-    "Encoder Options": "Параметры кодирования",
-    "Output Settings": "Настройки вывода",
-    "Language": "Язык",
+    "ui.shell.process_page.label_start_time": "Начало (секунды)",
+    "ui.shell.process_page.tab_encoder_options": "Параметры кодирования",
+    "ui.shell.settings_page.tab_output": "Настройки вывода",
+    "ui.rve_settings.label_language": "Язык",
 }
 
 
@@ -267,13 +267,14 @@ def test_a_single_page_built_alone_follows_the_switch(i18n_state, qapp):
 # --- the table and the helper --------------------------------------------------------------------
 
 
-def test_the_table_covers_the_strings_this_file_asserts(i18n_state):
-    """A translation removed from the table fails here with the key, not as a mysteriously English label."""
-    table = i18n_state.TRANSLATIONS["ru"]
-    missing = [key for key in RU_SAMPLES if key not in table]
-    assert not missing, f"missing from the ru table: {missing}"
+def test_the_packs_cover_the_keys_this_file_asserts(i18n_state):
+    """A translation removed from the JSON packs fails here with the key, not as a mysteriously English label."""
+    from sli_ui_toolkit.i18n import _manager
+
+    ru_pack = _manager.ensure_loaded("ru")
     for key, russian in RU_SAMPLES.items():
         assert i18n_state.translate(key, "ru") == russian
+        assert _manager.get_from(ru_pack, key) == russian
 
 
 def test_an_unknown_key_and_an_unknown_language_fall_back(i18n_state):
@@ -281,17 +282,19 @@ def test_an_unknown_key_and_an_unknown_language_fall_back(i18n_state):
     assert i18n_state.translate(key, "ru") == key
     assert i18n_state.translate(key, "en") == key
     assert i18n_state.translate(key, "de") == key  # an unsupported language is English, not a crash
-    assert i18n_state.tr("Language") in ("Language", "Язык")
+    assert i18n_state.translate("ui.rve_settings.label_language", "ru") == "Язык"
+    # A legacy English source string is not a catalogue key any more: it falls through unchanged.
+    assert i18n_state.tr("Language") == "Language"
 
 
-def test_the_toolkit_sees_the_same_table(i18n_state, qapp):
+def test_the_toolkit_sees_the_same_packs(i18n_state, qapp):
     """`configure_i18n` is the single backend: the toolkit's own `tr()` resolves through it."""
     from sli_ui_toolkit.i18n import tr as toolkit_tr
 
     i18n_state.configure_i18n("ru")
-    assert toolkit_tr("Encoder Options") == "Параметры кодирования"
+    assert toolkit_tr("ui.shell.process_page.tab_encoder_options") == "Параметры кодирования"
     i18n_state.configure_i18n("en")
-    assert toolkit_tr("Encoder Options") == "Encoder Options"
+    assert toolkit_tr("ui.shell.process_page.tab_encoder_options") == "Encoder Options"
 
 
 # --- the settings key ----------------------------------------------------------------------------
@@ -367,7 +370,7 @@ def test_the_window_owner_configures_the_language_without_main(qapp, monkeypatch
     try:
         assert i18n.current_language() == "ru", (
             "building the window must read `settings.txt` itself - `main()` is not the only entry point")
-        assert toolkit_tr("Language") == "Язык", (
+        assert toolkit_tr("ui.rve_settings.label_language") == "Язык", (
             "the toolkit backend must be registered by the window, not left unconfigured (the live warning)")
         assert shell.procPage_page.processSettingsContainer.tabText(0) == "Общие", (
             "the first paint must already be translated: the hook runs before the pages are built")
@@ -482,8 +485,8 @@ def test_rve_settings_pilot_reads_json_pack_and_switches_live(i18n_state, qapp):
         assert _rve_settings_snapshot(page) == _EXPECTED_EN
         assert toolkit_tr("ui.rve_settings.label_language") == "Language"
 
-        # Prove the label is read from the toolkit JSON pack rather than the legacy source table: mutate one cached
-        # entry, rebuild a fresh page, then restore the entry and verify the real value comes back.
+        # Prove the label is read from the toolkit JSON pack: mutate one cached entry, rebuild a fresh page, then
+        # restore the entry and verify the real value comes back.
         i18n_state.configure_i18n("en")
         assert i18n_state.translate("ui.rve_settings.label_preview_enabled", "en") == "Preview Enabled"
         en_pack = _manager.ensure_loaded("en")
@@ -507,8 +510,8 @@ def test_rve_settings_pilot_reads_json_pack_and_switches_live(i18n_state, qapp):
         i18n_state.configure_i18n("en")
 
 
-def test_toolkit_json_loader_dotted_keys_and_legacy_source_fallback(i18n_state, qapp):
-    """The toolkit's TranslationManager resolves dotted pack keys; legacy source keys still fall back."""
+def test_toolkit_json_loader_dotted_keys_without_legacy_source_fallback(i18n_state, qapp):
+    """The toolkit's TranslationManager resolves dotted pack keys; legacy source keys no longer translate."""
     from sli_ui_toolkit.i18n import _manager
     from sli_ui_toolkit.i18n import tr as toolkit_tr
 
@@ -520,10 +523,11 @@ def test_toolkit_json_loader_dotted_keys_and_legacy_source_fallback(i18n_state, 
     # Dotted keys through the public toolkit helper resolve through the same configured backend.
     assert toolkit_tr("ui.rve_settings.label_preview_enabled") == "Предпросмотр включён"
     assert toolkit_tr("ui.rve_settings.button_open_rve_folder") == "Открыть папку RVE"
-    # Legacy English source strings keep resolving through the old table.
-    assert toolkit_tr("Language") == "Язык"
-    assert toolkit_tr("Encoder Options") == "Параметры кодирования"
-    assert i18n_state.translate("Language", "ru") == "Язык"
+    # Legacy English source strings are not catalogue keys any more.
+    assert not hasattr(i18n_state, "TRANSLATIONS")
+    assert toolkit_tr("Language") == "Language"
+    assert toolkit_tr("Encoder Options") == "Encoder Options"
+    assert i18n_state.translate("Language", "ru") == "Language"
     # Unknown keys (both dotted and source) fall back to the key/source; an en request uses the en pack.
     assert i18n_state.translate("ui.rve_settings.not_a_real_key", "ru") == "ui.rve_settings.not_a_real_key"
     assert toolkit_tr("ui.rve_settings.not_a_real_key") == "ui.rve_settings.not_a_real_key"

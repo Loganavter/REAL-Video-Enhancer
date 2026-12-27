@@ -344,7 +344,7 @@ def test_settings_tooltips_translate_and_refresh_in_place(language, qapp, settin
 
 
 def test_general_settings_queue_tooltip_and_retranslate_models_hook(language, qapp):
-    from src.ui.pages.general_settings import INFO_QUEUE_PIN_TOOLTIP, GeneralSettingsPage
+    from src.ui.pages.general_settings import INFO_QUEUE_PIN_TOOLTIP_KEY, GeneralSettingsPage
 
     page = GeneralSettingsPage()
     root = page.build()
@@ -367,7 +367,8 @@ def test_general_settings_queue_tooltip_and_retranslate_models_hook(language, qa
     _settle(qapp)
     assert calls, "the hook must fire on the return switch too"
     assert "Open the Render Queue tab" in page.infoQueuePin.toolTip()
-    assert i18n.TRANSLATIONS["ru"].get(INFO_QUEUE_PIN_TOOLTIP), "the base catalogue lost its queue-pin key"
+    assert language.translate(INFO_QUEUE_PIN_TOOLTIP_KEY, "ru") == "Открыть вкладку очереди рендера"
+    assert not hasattr(i18n, "TRANSLATIONS")
 
 
 # --- Preview actions / controls / timeline -------------------------------------------------------------------
@@ -393,11 +394,14 @@ def _controls(qapp):
 def test_preview_action_labels_descriptions_and_tooltips_refresh_in_place(language, qapp):
     from src.preview.controls import (
         CONTROL_DESCRIPTION,
+        CONTROL_DESCRIPTION_KEY,
         OVERFLOW_DESCRIPTION,
-        OVERFLOW_TOOLTIP_KEY,
+        OVERFLOW_DESCRIPTION_KEY,
+        OVERFLOW_TOOLTIP_PACK_KEY,
         PANE_DESCRIPTION,
+        PANE_DESCRIPTION_KEY,
     )
-    from src.preview.timeline import SCRUBBER_DESCRIPTION
+    from src.preview.timeline import SCRUBBER_DESCRIPTION, SCRUBBER_DESCRIPTION_KEY
 
     pane, controls = _controls(qapp)
     fit = controls.button("zoom_fit")
@@ -414,10 +418,14 @@ def test_preview_action_labels_descriptions_and_tooltips_refresh_in_place(langua
     assert sbs.toolTip() == "Side by side: source | result (2)"
     assert fit.isChecked() is True
     assert overflow.toolTip() == "More preview tools"
-    assert controls.button("zoom_in").accessibleDescription() == i18n.translate(CONTROL_DESCRIPTION, "en")
-    assert overflow.accessibleDescription() == i18n.translate(OVERFLOW_DESCRIPTION, "en")
-    assert pane.accessibleDescription() == i18n.translate(PANE_DESCRIPTION, "en")
-    assert timeline.accessibleDescription() == i18n.translate(SCRUBBER_DESCRIPTION, "en")
+    assert i18n.translate(CONTROL_DESCRIPTION_KEY, "en") == CONTROL_DESCRIPTION
+    assert i18n.translate(OVERFLOW_DESCRIPTION_KEY, "en") == OVERFLOW_DESCRIPTION
+    assert i18n.translate(PANE_DESCRIPTION_KEY, "en") == PANE_DESCRIPTION
+    assert i18n.translate(SCRUBBER_DESCRIPTION_KEY, "en") == SCRUBBER_DESCRIPTION
+    assert controls.button("zoom_in").accessibleDescription() == i18n.translate(CONTROL_DESCRIPTION_KEY, "en")
+    assert overflow.accessibleDescription() == i18n.translate(OVERFLOW_DESCRIPTION_KEY, "en")
+    assert pane.accessibleDescription() == i18n.translate(PANE_DESCRIPTION_KEY, "en")
+    assert timeline.accessibleDescription() == i18n.translate(SCRUBBER_DESCRIPTION_KEY, "en")
 
     language.emit_language_changed("ru")
     _settle(qapp)
@@ -429,11 +437,11 @@ def test_preview_action_labels_descriptions_and_tooltips_refresh_in_place(langua
     assert play.toolTip() == "Воспроизведение / пауза"
     assert sbs.toolTip() == "Рядом: исходник | результат (2)"
     assert fit.isChecked() is True, "the language pass reset the button's state"
-    assert overflow.toolTip() == i18n.translate(OVERFLOW_TOOLTIP_KEY, "ru")
-    assert controls.button("zoom_in").accessibleDescription() == i18n.translate(CONTROL_DESCRIPTION, "ru")
-    assert overflow.accessibleDescription() == i18n.translate(OVERFLOW_DESCRIPTION, "ru")
-    assert pane.accessibleDescription() == i18n.translate(PANE_DESCRIPTION, "ru")
-    assert timeline.accessibleDescription() == i18n.translate(SCRUBBER_DESCRIPTION, "ru")
+    assert overflow.toolTip() == i18n.translate(OVERFLOW_TOOLTIP_PACK_KEY, "ru")
+    assert controls.button("zoom_in").accessibleDescription() == i18n.translate(CONTROL_DESCRIPTION_KEY, "ru")
+    assert overflow.accessibleDescription() == i18n.translate(OVERFLOW_DESCRIPTION_KEY, "ru")
+    assert pane.accessibleDescription() == i18n.translate(PANE_DESCRIPTION_KEY, "ru")
+    assert timeline.accessibleDescription() == i18n.translate(SCRUBBER_DESCRIPTION_KEY, "ru")
 
     language.emit_language_changed("en")
     _settle(qapp)
@@ -441,12 +449,17 @@ def test_preview_action_labels_descriptions_and_tooltips_refresh_in_place(langua
     assert fit.toolTip() == "Fit the picture to the pane (0)"
     assert play.toolTip() == "Play / pause"
     assert overflow.toolTip() == "More preview tools"
-    assert timeline.accessibleDescription() == i18n.translate(SCRUBBER_DESCRIPTION, "en")
-    assert pane.accessibleDescription() == i18n.translate(PANE_DESCRIPTION, "en")
+    assert timeline.accessibleDescription() == i18n.translate(SCRUBBER_DESCRIPTION_KEY, "en")
+    assert pane.accessibleDescription() == i18n.translate(PANE_DESCRIPTION_KEY, "en")
 
 
 def test_preview_unprocessed_and_failed_notes_follow_the_switch(language, qapp):
-    from src.preview.controls import FAILED_NOTE, UNPROCESSED_NOTE
+    from src.preview.controls import (
+        FAILED_NOTE,
+        FAILED_NOTE_KEY,
+        UNPROCESSED_NOTE,
+        UNPROCESSED_NOTE_KEY,
+    )
     from src.preview.state import PreviewPhase, PreviewState
 
     _pane, controls = _controls(qapp)
@@ -457,10 +470,10 @@ def test_preview_unprocessed_and_failed_notes_follow_the_switch(language, qapp):
 
     language.emit_language_changed("ru")
     _settle(qapp)
-    assert controls.unprocessed_text.text() == i18n.translate(UNPROCESSED_NOTE, "ru")
+    assert controls.unprocessed_text.text() == i18n.translate(UNPROCESSED_NOTE_KEY, "ru")
     assert controls.unprocessed_text.text() != UNPROCESSED_NOTE
     controls.set_state(failed)
-    assert controls.unprocessed_text.text() == i18n.translate(FAILED_NOTE, "ru")
+    assert controls.unprocessed_text.text() == i18n.translate(FAILED_NOTE_KEY, "ru")
     assert controls.unprocessed_note.isVisibleTo(controls)
 
     language.emit_language_changed("en")
@@ -492,7 +505,7 @@ def test_original_badge_updates_on_language_switch(language, qapp):
     _settle(qapp)
     assert pane._original_badge is badge, "the language pass rebuilt the badge"
     assert badge.isHidden() is False
-    assert badge.text() == i18n.translate("ORIGINAL", "ru")
+    assert badge.text() == i18n.translate("ui.preview.badge.original", "ru")
     assert "ORIGINAL" not in badge.text()
 
     language.emit_language_changed("en")

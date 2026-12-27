@@ -1,9 +1,10 @@
-"""The static i18n gate: semantic AST sink scanner, catalogue checks and baseline ratchet.
+"""The static i18n gate: semantic AST sink scanner, JSON-pack catalogue checks and baseline ratchet.
 
-The scanner is the gate for RVE's English-source-key adapter: raw prose reaching a widget/dialog/toast/painter sink
-must be either translated through a recognized seam or accepted as current debt with a reason. These tests prove the
-scanner on small synthetic corpora (each false-negative class named explicitly) and then run it on the real tree,
-where the checked-in baseline must hold and must not be silently empty.
+The scanner is the gate for RVE's semantic dotted-key JSON packs: raw prose reaching a widget/dialog/toast/painter sink
+must be either translated through a recognized seam or accepted as current debt with a reason, and every translation
+call must use a dotted key present in the packs (a legacy English source-string key or ``QCoreApplication.translate``
+call is a finding). These tests prove the scanner on small synthetic corpora (each false-negative class named
+explicitly) and then run it on the real tree, where the checked-in baseline must hold and must not be silently empty.
 """
 
 from __future__ import annotations
@@ -32,31 +33,47 @@ def _load_scanner():
 scanner = _load_scanner()
 
 
-def _ru_source(table: dict[str, str] | None = None) -> str:
-    entries = "\n".join(f"        {key!r}: {value!r}," for key, value in (table or {}).items())
-    return (
-        "TRANSLATIONS: dict[str, dict[str, str]] = {\n"
-        "    'ru': {\n"
-        f"{entries}\n"
-        "    },\n"
-        "}\n"
-    )
+def _nested(flat: dict[str, str]) -> dict:
+    root: dict = {}
+    for dotted, value in flat.items():
+        node = root
+        parts = dotted.split(".")
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = value
+    return root
+
+
+def _packs_from_flat(en: dict[str, str], ru: dict[str, str]) -> dict[str, str]:
+    return {
+        "en/ui/sample.json": json.dumps(_nested(en), ensure_ascii=False),
+        "ru/ui/sample.json": json.dumps(_nested(ru), ensure_ascii=False),
+    }
+
+
+def _default_packs() -> dict[str, str]:
+    return _packs_from_flat({"ui.sample.known": "Known"}, {"ui.sample.known": "Известно"})
+
+
+def _write_packs(root: Path, packs: dict[str, str]) -> None:
+    for rel, text in packs.items():
+        pack = root / "src" / "ui" / "text" / "i18n_packs" / rel
+        pack.parent.mkdir(parents=True, exist_ok=True)
+        pack.write_text(text, encoding="utf-8")
 
 
 def _make_repo(
     tmp_path: Path,
     source: str,
     *,
-    ru: dict[str, str] | None = None,
     filename: str = "src/ui/fixture.py",
     allowlist: str | None = None,
-    raw_ru_source: str | None = None,
     extra_files: dict[str, str] | None = None,
     packs: dict[str, str] | None = None,
 ) -> Path:
     catalogue = tmp_path / "src" / "ui" / "text" / "i18n.py"
     catalogue.parent.mkdir(parents=True, exist_ok=True)
-    catalogue.write_text(raw_ru_source if raw_ru_source is not None else _ru_source(ru), encoding="utf-8")
+    catalogue.write_text('"""i18n facade; JSON packs are the catalogue."""\n', encoding="utf-8")
     target = tmp_path / filename
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(source, encoding="utf-8")
@@ -64,10 +81,7 @@ def _make_repo(
         extra = tmp_path / rel
         extra.parent.mkdir(parents=True, exist_ok=True)
         extra.write_text(text, encoding="utf-8")
-    for rel, text in (packs or {}).items():
-        pack = tmp_path / "src" / "ui" / "text" / "i18n_packs" / rel
-        pack.parent.mkdir(parents=True, exist_ok=True)
-        pack.write_text(text, encoding="utf-8")
+    _write_packs(tmp_path, _default_packs() if packs is None else packs)
     allow_path = tmp_path / "src" / "devtools" / "i18n_allowlist.txt"
     allow_path.parent.mkdir(parents=True, exist_ok=True)
     allow_path.write_text(
@@ -221,14 +235,14 @@ def test_variable_bindings_constants_tuples_and_subscripts_are_resolved(tmp_path
         '    table = {"k": "Dict Hello"}\n'
         '    widget.setPlaceholderText(table["k"])\n'
         '    widget.setText(module_msg)\n'
-        '    translated = i18n.translate("Known")\n'
+        '    translated = i18n.translate("ui.sample.known")\n'
         '    widget.setText(translated)\n'
     )
-    root = _make_repo(tmp_path, source, ru={"Known": "Известно"})
+    root = _make_repo(tmp_path, source)
     report = _scan(root)
     raw = {f.subject for f in report.findings if f.rule == scanner.RULE_RAW_SINK}
     assert {"Hello", "World", "Tuple World", "Dict Hello", "Module Hello"} <= raw, raw
-    assert "Known" not in raw, "a variable bound to a translated call must not be flagged raw"
+    assert "ui.sample.known" not in raw, "a variable bound to a translated call must not be flagged raw"
 
 
 def test_format_and_percent_arguments_are_checked(tmp_path):
@@ -239,20 +253,19 @@ def test_format_and_percent_arguments_are_checked(tmp_path):
         'widget.setText("%s %s" % ("First", "Second"))\n'
         'msg = "Bound"\n'
         'widget.setText("{}".format(msg))\n'
-        'widget.setText("{}".format(i18n.translate("Known")))\n'
+        'widget.setText("{}".format(i18n.translate("ui.sample.known")))\n'
     )
-    root = _make_repo(tmp_path, source, ru={"Known": "Известно"})
+    root = _make_repo(tmp_path, source)
     report = _scan(root)
     raw = {f.subject for f in report.findings if f.rule == scanner.RULE_RAW_SINK}
     assert {"Hello", "Hello {}", "World", "First", "Second", "Bound"} <= raw, raw
-    assert "Known" not in raw
+    assert "ui.sample.known" not in raw
 
 
 def test_helper_registry_scans_audit_a4_pools(tmp_path):
     root = _make_repo(
         tmp_path,
-        'widget.setText(i18n.translate("Known"))\n',
-        ru={"Known": "Известно"},
+        'widget.setText(i18n.translate("ui.sample.known"))\n',
         extra_files={
             "src/render_jobs.py": (
                 'def failure_reason(error):\n'
@@ -319,8 +332,7 @@ def test_helper_registry_scans_audit_a4_pools(tmp_path):
 def test_unregistered_helper_return_is_documented_boundary(tmp_path):
     root = _make_repo(
         tmp_path,
-        'widget.setText(i18n.translate("Known"))\n',
-        ru={"Known": "Известно"},
+        'widget.setText(i18n.translate("ui.sample.known"))\n',
         extra_files={"src/ui/other_helper.py": 'def other():\n    return "Raw prose"\n'},
     )
     report = _scan(root)
@@ -354,42 +366,74 @@ def test_data_shapes_logs_and_non_text_setters_are_not_flagged(tmp_path):
 
 
 def test_translation_wrappers_are_accepted(tmp_path):
-    ru = {
-        "Hello": "Привет",
-        "Loaded {n} videos": "Загружено {n} видео",
-        "Tooltip title": "Заголовок",
-        "Tooltip line": "Строка",
-        "Finish": "Готово",
-    }
+    packs = _packs_from_flat(
+        {
+            "ui.sample.hello": "Hello",
+            "ui.sample.loaded": "Loaded {n} videos",
+            "ui.sample.tooltip_title": "Tooltip title",
+            "ui.sample.tooltip_line": "Tooltip line",
+            "ui.sample.finish": "Finish",
+        },
+        {
+            "ui.sample.hello": "Привет",
+            "ui.sample.loaded": "Загружено {n} видео",
+            "ui.sample.tooltip_title": "Заголовок",
+            "ui.sample.tooltip_line": "Строка",
+            "ui.sample.finish": "Готово",
+        },
+    )
     source = (
-        'from PySide6.QtCore import QCoreApplication\n'
         'from src.ui.text import i18n\n'
         'from src.ui.text.i18n import tr\n'
-        'widget.setText(QCoreApplication.translate("MainWindow", "Hello", None))\n'
-        'widget.setToolTip(i18n.translate("Hello"))\n'
-        'widget.setText(i18n.tr("Hello"))\n'
-        'NotificationOverlay(i18n.trf("Loaded {n} videos", n=n), self)\n'
-        'widget.setToolTip(i18n.tooltip("Tooltip title", "Tooltip line"))\n'
-        'widget.setText(tr("Hello"))\n'
+        'widget.setToolTip(i18n.translate("ui.sample.hello"))\n'
+        'widget.setText(i18n.tr("ui.sample.hello"))\n'
+        'NotificationOverlay(i18n.trf("ui.sample.loaded", n=n), self)\n'
+        'widget.setToolTip(i18n.tooltip("ui.sample.tooltip_title", "ui.sample.tooltip_line"))\n'
+        'widget.setText(tr("ui.sample.hello"))\n'
         'def run(translate=None):\n'
         '    tr_cb = translate or (lambda text: text)\n'
         '    widget.setText(tr_cb("Finish"))\n'
     )
-    root = _make_repo(tmp_path, source, ru=ru)
+    root = _make_repo(tmp_path, source, packs=packs)
     report = _scan(root)
     assert not report.findings, report.findings
     assert report.ok(), report.violations
 
 
+def test_legacy_source_string_calls_and_qca_translate_are_rejected(tmp_path):
+    packs = _packs_from_flat(
+        {"ui.sample.hello": "Hello"}, {"ui.sample.hello": "Привет"}
+    )
+    source = (
+        'from PySide6.QtCore import QCoreApplication\n'
+        'from src.ui.text import i18n\n'
+        'widget.setText(QCoreApplication.translate("MainWindow", "ui.sample.hello", None))\n'
+        'widget.setToolTip(i18n.translate("Hello"))\n'
+        'widget.setText(i18n.tr("Hello"))\n'
+        'NotificationOverlay(i18n.trf("Loaded {n} videos", n=n), self)\n'
+    )
+    root = _make_repo(tmp_path, source, packs=packs)
+    report = _scan(root)
+    qca = [f for f in report.findings if f.rule == scanner.RULE_QCA_TRANSLATE]
+    assert [f.subject for f in qca] == ["ui.sample.hello"], qca
+    legacy = [f for f in report.findings if f.rule == scanner.RULE_LEGACY_SOURCE_KEY]
+    assert {f.subject for f in legacy} == {"Hello", "Loaded {n} videos"}, legacy
+    assert not report.ok()
+    assert scanner.main(["--check", "--root", str(root)]) == 1
+
+
 def test_tooltip_parts_are_checked_individually(tmp_path):
+    packs = _packs_from_flat(
+        {"ui.sample.known_title": "Known title"}, {"ui.sample.known_title": "Заголовок"}
+    )
     root = _make_repo(
         tmp_path,
-        'widget.setToolTip(i18n.tooltip("Known title", "Missing line"))\n',
-        ru={"Known title": "Заголовок"},
+        'widget.setToolTip(i18n.tooltip("ui.sample.known_title", "ui.sample.missing_line"))\n',
+        packs=packs,
     )
     report = _scan(root)
     missing = [f for f in report.findings if f.rule == scanner.RULE_MISSING_KEY]
-    assert [f.subject for f in missing] == ["Missing line"], missing
+    assert [f.subject for f in missing] == ["ui.sample.missing_line"], missing
     assert not report.ok(), "a missing tooltip part must fail the gate"
 
 
@@ -414,36 +458,33 @@ def test_self_comment_without_reason_is_rejected(tmp_path):
 
 
 def test_missing_ru_key_fails(tmp_path):
-    root = _make_repo(tmp_path, 'widget.setText(i18n.translate("Not in table"))\n', ru={})
+    root = _make_repo(tmp_path, 'widget.setText(i18n.translate("ui.sample.absent"))\n')
     report = _scan(root)
     missing = [f for f in report.findings if f.rule == scanner.RULE_MISSING_KEY]
-    assert [f.subject for f in missing] == ["Not in table"]
+    assert [f.subject for f in missing] == ["ui.sample.absent"]
     assert not report.ok()
 
 
 def test_placeholder_mismatch_empty_translation_markup_and_duplicate_keys(tmp_path):
-    raw = (
-        "TRANSLATIONS: dict[str, dict[str, str]] = {\n"
-        "    'ru': {\n"
-        "        'Hello {name}': 'Привет',\n"
-        "        'Blank': '',\n"
-        "        'Markup': '<b>Привет</b>',\n"
-        "        'Reuse': 'Переиспользование',\n"
-        "        'Reuse': 'Переиспользование',\n"
-        "    },\n"
-        "}\n"
+    en = (
+        '{"ui": {"sample": {"hello": "Hello {name}", "blank": "Blank", '
+        '"markup": "Markup", "dupe": "One", "dupe": "Two"}}}'
+    )
+    ru = (
+        '{"ui": {"sample": {"hello": "Привет", "blank": "", '
+        '"markup": "<b>Привет</b>", "dupe": "Один", "dupe": "Два"}}}'
     )
     root = _make_repo(
         tmp_path,
-        'widget.setText(i18n.translate("Hello {name}"))\n',
-        raw_ru_source=raw,
+        'widget.setText(i18n.translate("ui.sample.hello"))\n',
+        packs={"en/ui/sample.json": en, "ru/ui/sample.json": ru},
     )
     report = _scan(root)
     rules = {f.rule for f in report.findings}
     assert scanner.RULE_PLACEHOLDER_MISMATCH in rules
-    assert scanner.RULE_EMPTY_TRANSLATION in rules
+    assert scanner.RULE_PACK_EMPTY_VALUE in rules
     assert scanner.RULE_MARKUP in rules
-    assert scanner.RULE_DUPLICATE_KEY in rules
+    assert scanner.RULE_PACK_DUPLICATE_KEY in rules
     assert not report.ok()
 
 
@@ -458,50 +499,53 @@ def test_dynamic_encoder_domains_check_speed_rungs_and_tune_labels_as_catalogue_
         '                        tune_option="-tune", tunes=("film", "grain")),\n'
         '}\n'
     )
-    source = 'widget.setText(i18n.translate("Known"))\n'
-    all_ru = {
-        "Known": "Известно",
-        "ultrafast": "предельно быстрая",
-        "default": "по умолчанию",
-        "film": "кино",
-        "grain": "зерно",
+    source = 'widget.setText(i18n.translate("ui.sample.known"))\n'
+    en_flat = {
+        "ui.sample.known": "Known",
+        "ui.settings.encoder.speed.ultrafast": "ultrafast",
+        "ui.settings.encoder.tune.default": "default",
+        "ui.settings.encoder.tune.film": "film",
+        "ui.settings.encoder.tune.grain": "grain",
+    }
+    ru_flat = {
+        "ui.sample.known": "Известно",
+        "ui.settings.encoder.speed.ultrafast": "предельно быстрая",
+        "ui.settings.encoder.tune.default": "по умолчанию",
+        "ui.settings.encoder.tune.film": "кино",
+        "ui.settings.encoder.tune.grain": "зерно",
     }
 
+    def _repo(sub: str, omit: str | None = None) -> Path:
+        en = {k: v for k, v in en_flat.items() if k != omit}
+        ru = {k: v for k, v in ru_flat.items() if k != omit}
+        return _make_repo(
+            tmp_path / sub,
+            source,
+            packs=_packs_from_flat(en, ru),
+            extra_files={"src/models/VideoEncoderCatalog.py": catalogue_src},
+        )
+
     # A missing tune label is a catalogue domain-key finding, never the removed domain-raw rule.
-    missing_grain = _make_repo(
-        tmp_path / "missing-tune",
-        source,
-        ru={k: v for k, v in all_ru.items() if k != "grain"},
-        extra_files={"src/models/VideoEncoderCatalog.py": catalogue_src},
-    )
-    report = _scan(missing_grain)
+    report = _scan(_repo("missing-tune", "ui.settings.encoder.tune.grain"))
     domain = [f for f in report.findings if f.rule == scanner.RULE_DOMAIN_KEY]
-    assert [(f.subject, f.detail) for f in domain] == [("grain", "encoder-tune")], domain
+    assert [(f.subject, f.detail) for f in domain] == [
+        ("ui.settings.encoder.tune.grain", "encoder-tune")
+    ], domain
     assert all(f.rule != "domain-raw" for f in report.findings)
     assert not report.ok()
 
     # With every speed rung and tune label in the merged catalogue, the fixture is clean.
-    present = _make_repo(
-        tmp_path / "present",
-        source,
-        ru=all_ru,
-        extra_files={"src/models/VideoEncoderCatalog.py": catalogue_src},
-    )
-    report = _scan(present)
+    report = _scan(_repo("present"))
     assert not [f for f in report.findings if f.rule == scanner.RULE_DOMAIN_KEY], report.findings
     assert not [f for f in report.findings if f.rule == "domain-raw"], report.findings
     assert report.ok(), report.violations
 
     # Speed rungs keep their unchanged domain-key behaviour.
-    missing_speed = _make_repo(
-        tmp_path / "missing-speed",
-        source,
-        ru={k: v for k, v in all_ru.items() if k != "ultrafast"},
-        extra_files={"src/models/VideoEncoderCatalog.py": catalogue_src},
-    )
-    report = _scan(missing_speed)
+    report = _scan(_repo("missing-speed", "ui.settings.encoder.speed.ultrafast"))
     speed = [f for f in report.findings if f.rule == scanner.RULE_DOMAIN_KEY]
-    assert [(f.subject, f.detail) for f in speed] == [("ultrafast", "_X26X_RUNGS")], speed
+    assert [(f.subject, f.detail) for f in speed] == [
+        ("ui.settings.encoder.speed.ultrafast", "_X26X_RUNGS")
+    ], speed
     assert all(f.rule != "domain-raw" for f in report.findings)
     assert not report.ok()
 
@@ -591,7 +635,8 @@ def test_zero_files_or_zero_sinks_is_an_error_not_a_pass(tmp_path):
     # Catalogue only, no scan file.
     catalogue = tmp_path / "src" / "ui" / "text" / "i18n.py"
     catalogue.parent.mkdir(parents=True, exist_ok=True)
-    catalogue.write_text(_ru_source({}), encoding="utf-8")
+    catalogue.write_text('"""i18n facade; JSON packs are the catalogue."""\n', encoding="utf-8")
+    _write_packs(tmp_path, _default_packs())
     allow_path = tmp_path / "src" / "devtools" / "i18n_allowlist.txt"
     allow_path.parent.mkdir(parents=True, exist_ok=True)
     allow_path.write_text("[baseline]\n\n[allow]\n", encoding="utf-8")
@@ -680,7 +725,6 @@ def test_pack_validator_reports_missing_extra_and_empty_keys(tmp_path):
     root = _make_repo(
         tmp_path,
         'widget.setText(i18n.tr("ui.sample.shared"))\n',
-        ru={"Known": "Известно"},
         packs={"en/ui/sample.json": en, "ru/ui/sample.json": ru},
     )
     report = _scan(root)
@@ -706,7 +750,6 @@ def test_pack_validator_reports_duplicate_keys_within_and_across_files(tmp_path)
     root = _make_repo(
         tmp_path,
         'widget.setText(i18n.tr("ui.sample.ok"))\n',
-        ru={"Known": "Известно"},
         packs={
             "en/ui/one.json": en_one,
             "en/ui/two.json": en_two,
@@ -732,7 +775,6 @@ def test_pack_validator_fails_closed_on_malformed_json(tmp_path):
     root = _make_repo(
         tmp_path,
         'widget.setText(i18n.tr("ui.sample.ok"))\n',
-        ru={"Known": "Известно"},
         packs={"en/ui/broken.json": "{not json", "ru/ui/broken.json": "{}"},
     )
     with pytest.raises(scanner.ScanError, match="malformed JSON pack"):
@@ -756,7 +798,6 @@ def test_dotted_pack_keys_resolve_and_missing_dotted_keys_fail(tmp_path):
         'widget.setText(tr("ui.sample.known"))\n'
         'widget.setText(sli_ui_toolkit.i18n.tr("ui.sample.known"))\n'
         'widget.setToolTip(i18n.tooltip("ui.sample.title", "ui.sample.line"))\n',
-        ru={"Known": "Известно"},
         packs={"en/ui/sample.json": en, "ru/ui/sample.json": ru},
     )
     report = _scan(good)
@@ -770,7 +811,6 @@ def test_dotted_pack_keys_resolve_and_missing_dotted_keys_fail(tmp_path):
         tmp_path / "bad",
         'widget.setText(i18n.tr("ui.sample.absent"))\n'
         'widget.setText(i18n.tooltip("ui.sample.known"))\n',
-        ru={"Known": "Известно"},
         packs={"en/ui/sample.json": en, "ru/ui/sample.json": ru},
     )
     report = _scan(bad)

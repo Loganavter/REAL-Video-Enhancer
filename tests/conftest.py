@@ -430,6 +430,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_home_text_face.py": "ui",
     "test_i18n_catalogue_modules.py": "settings",
     "test_i18n_downloads_models_surfaces.py": "settings",
+    "test_i18n_downloads_packs.py": "settings",
     "test_i18n_gate.py": "gate",
     "test_i18n_options_preview_surfaces.py": "settings",
     "test_i18n_queue_packs.py": "settings",

@@ -128,7 +128,7 @@ def test_toolkit_dialog_chrome_is_russian_in_ru_and_restores_in_en(i18n_env, qap
         command.setProgress("Installing collected packages: demo")
         assert command.statusLabel.text() == "Установка пакетов..."
 
-        output = TextOutputPopup(message="", title="FATAL ERROR", blocking=False)
+        output = TextOutputPopup(message="", title="ui.background.backend.fatal_error", blocking=False)
         dialogs.append(output)
         assert output.windowTitle() == "КРИТИЧЕСКАЯ ОШИБКА"
         default_output = TextOutputPopup(message="", blocking=False)
@@ -232,10 +232,10 @@ def test_startup_report_default_is_byte_identical_english_and_uses_injected_seam
 
     marked = startup.format_system_report(**kwargs, tr=marker_tr)
     assert seen, "format_system_report ignored the injected tr callable"
-    assert "System Information:" in seen
-    assert "  Local backend: {value}" in seen
-    assert "Software Information:" in seen
-    assert marked.splitlines()[0] == "<System Information:>"
+    assert "ui.startup.system_heading" in seen
+    assert "ui.startup.line_local_backend" in seen
+    assert "ui.startup.software_heading" in seen
+    assert marked.splitlines()[0] == "<ui.startup.system_heading>"
 
 
 def test_startup_report_round_trips_en_ru_en(i18n_env):
@@ -385,25 +385,33 @@ def test_batch_and_toast_templates_translate_with_canonical_keys(i18n_env):
     i18n = i18n_env
     i18n.emit_language_changed("ru")
 
-    assert i18n.trf("{name} Added to queue!", name="clip.mp4") == "clip.mp4 добавлен в очередь!"
-    assert i18n.trf("Adding videos: {current} / {total}", current=25, total=100) == "Добавление видео: 25 / 100"
-    assert i18n.trf("Reading videos: {current} / {total}", current=10, total=100) == "Чтение видео: 10 / 100"
-    assert i18n.trf("Cannot start: {why}", why="no input") == "Невозможно запустить: no input"
-    assert i18n.trf("Could not read the folder: {message}", message="denied") == (
-        "Не удалось прочитать папку: denied"
+    assert i18n.trf("ui.background.main_window.added_to_queue", name="clip.mp4") == (
+        "clip.mp4 добавлен в очередь!"
     )
     assert i18n.trf(
-        "Loaded {loaded} of {total} videos - {count} could not be read: {names}",
+        "ui.background.main_window.adding_videos", current=25, total=100
+    ) == "Добавление видео: 25 / 100"
+    assert i18n.trf(
+        "ui.background.main_window.reading_videos", current=10, total=100
+    ) == "Чтение видео: 10 / 100"
+    assert i18n.trf(
+        "ui.background.main_window.cannot_start", why="no input"
+    ) == "Невозможно запустить: no input"
+    assert i18n.trf(
+        "ui.background.main_window.could_not_read_folder", message="denied"
+    ) == "Не удалось прочитать папку: denied"
+    assert i18n.trf(
+        "ui.background.main_window.loaded_of_videos",
         loaded=3, total=4, count=1, names="bad.mkv",
     ) == "Загружено 3 из 4 видео — 1 не удалось прочитать: bad.mkv"
     assert i18n.trf(
-        "No videos could be read - {count} refused: {names}",
+        "ui.background.main_window.no_videos_read",
         count=2, names="a.mkv, b.mkv",
     ) == "Не удалось прочитать ни одного видео — отклонено 2: a.mkv, b.mkv"
-    assert i18n.translate("Still reading the folder - adding every file when it finishes.") == (
+    assert i18n.translate("ui.background.main_window.still_reading_folder") == (
         "Чтение папки ещё идёт — все файлы будут добавлены по завершении."
     )
-    assert i18n.translate("Please select a video file!") == "Выберите видеофайл!"
+    assert i18n.translate("ui.background.main_window.select_video_file") == "Выберите видеофайл!"
 
 
 def test_shipped_progress_toast_call_site_uses_ru_template(i18n_env, qapp):

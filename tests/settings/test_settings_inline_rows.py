@@ -55,7 +55,6 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
-from PySide6.QtCore import QCoreApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from src.ui.text import i18n
@@ -209,7 +208,7 @@ def test_the_custom_model_label_owns_its_line(factor, language, qapp):
     buttons = [page.selectPytorchCustomModel, page.selectNCNNCustomModel]
 
     assert label.isVisible(), "the custom-model label is not on screen"
-    assert label.text() == QCoreApplication.translate("MainWindow", "Import Custom Upscale Model", None), (
+    assert label.text() == i18n.translate("ui.process.general_settings.label_import_custom_model", "en"), (
         "the label lost its caption")
     assert label.wordWrap(), (
         "the label does not wrap: in a card narrower than its words it would be silently elided with an ellipsis")
@@ -233,7 +232,10 @@ def test_the_custom_model_pair_states_the_inline_pair_rule(factor, language, qap
 
     for button, caption in ((first, CUSTOM_CAPTIONS["selectPytorchCustomModel"]),
                             (second, CUSTOM_CAPTIONS["selectNCNNCustomModel"])):
-        assert button._text == QCoreApplication.translate("MainWindow", caption, None), (
+        key = ("ui.process.general_settings.button_select_model_pytorch"
+               if button is first else "ui.process.general_settings.button_select_model_ncnn")
+        assert i18n.translate(key, "en") == caption
+        assert button._text == i18n.translate(key, "en"), (
             f"{button.objectName()} does not carry its full caption - it shows {button._text!r}")
 
     line_width = layout.geometry().width()

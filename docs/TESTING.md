@@ -45,7 +45,7 @@ in this change* (the gate test below re-counts from the tree on every run).
 | seek | seek routes, press tickets, profiles and frame readers | `pytest tests -m seek -q` | 9 |
 | nav | keyboard focus walk, navigation rail and page order | `pytest tests -m nav -q` | 8 |
 | app | app-wide startup, shutdown and model rescan wiring | `pytest tests -m app -q` | 3 |
-| settings | settings store, settings pages, language and scale rows | `pytest tests -m settings -q` | 17 |
+| settings | settings store, settings pages, language and scale rows | `pytest tests -m settings -q` | 21 |
 | ui | toolkit widgets, dialogs, themes, typography and icons | `pytest tests -m ui -q` | 18 |
 | window | window shell geometry, policies and typography | `pytest tests -m window -q` | 4 |
 | layout | page and pane geometry pins across scale factors | `pytest tests -m layout -q` | 15 |

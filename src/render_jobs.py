@@ -8,54 +8,77 @@
 Kept Qt-free so `tests/test_render_jobs.py` can run on the portable interpreter; the painting half lives in
 `src/ui/queue/queue_rows.py`.
 
-Every user-visible sentence is an English catalogue key passed through an injected `tr`/`trf` callable (the UI passes
-`i18n.translate`/`i18n.trf`); the defaults are the identity so portable callers and English output stay byte-identical.
+Every user-visible sentence is a semantic JSON-pack key passed through an injected `tr`/`trf` callable (the UI passes
+`i18n.translate`/`i18n.trf`); the Qt-free defaults resolve the English reference pack so portable callers and English
+output stay byte-identical.
 """
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 
 #: A hover is read at a glance: the failure reason is bounded to this many characters, ellipsis included.
 FAILURE_REASON_LIMIT = 90
 
-# Module-level catalogue keys for the helper body: the scanner resolves names and checks them against the RU table,
-# while the bodies themselves contain no raw prose literal.
-_KEY_SIGTERM_HOVER = "stopped from outside the app"
-_KEY_SIGKILL_HOVER = "a forced stop or the memory killer"
-_KEY_SIGSEGV_HOVER = "the backend crashed"
-_KEY_KILLED_HEAD = "the render process was killed by "
-_KEY_CODE_HEAD = "the backend exited with code "
-_KEY_COUNT_MARKER = "; first: "
-_KEY_FAILED_COUNT = "{failed} of {total} failed; "
-_KEY_FAILED_AFTER = "{percent}% failed after {duration}."
-_KEY_CANCELLED = "Cancelled at {percent}% after {duration}. Put it back to work from the queue menu."
-_KEY_NOT_YET_STARTED = "Not yet started"
-_KEY_JUST_NOW = "just now"
-_KEY_AGO = "{duration} ago"
-_KEY_END_FOR = "100% end for {duration}, {ended}. Duration: {source_duration}"
-_KEY_AT_FPS = " at {fps}"
-_KEY_RENDERING = ("{percent}% {elapsed} of {estimate}{speed}. "
-                  "Duration: {produced_duration} of {source_duration}")
-_KEY_KILLED_BY = "killed by {name}"
+#: Semantic JSON-pack keys for the helper bodies/tables (injected translators resolve them at call time).
+_KEY_SIGTERM_HOVER = "ui.render.jobs.sigterm_hover"
+_KEY_SIGKILL_HOVER = "ui.render.jobs.sigkill_hover"
+_KEY_SIGSEGV_HOVER = "ui.render.jobs.sigsegv_hover"
+_KEY_KILLED_HEAD = "ui.render.jobs.killed_head"
+_KEY_CODE_HEAD = "ui.render.jobs.code_head"
+_KEY_COUNT_MARKER = "ui.render.jobs.count_marker"
+_KEY_FAILED_COUNT = "ui.render.jobs.failed_count"
+_KEY_FAILED_AFTER = "ui.render.jobs.failed_after"
+_KEY_CANCELLED = "ui.render.jobs.cancelled"
+_KEY_NOT_YET_STARTED = "ui.render.jobs.not_yet_started"
+_KEY_JUST_NOW = "ui.render.jobs.just_now"
+_KEY_AGO = "ui.render.jobs.ago"
+_KEY_END_FOR = "ui.render.jobs.end_for"
+_KEY_AT_FPS = "ui.render.jobs.at_fps"
+_KEY_RENDERING = "ui.render.jobs.rendering"
+_KEY_KILLED_BY = "ui.render.jobs.killed_by"
+
+_PACK_PATH = Path(__file__).resolve().parent / "ui" / "text" / "i18n_packs" / "en" / "ui" / "queue.json"
+_EN_PACK: dict | None = None
+
+
+def _english_text(key: str) -> str:
+    """Resolve a semantic key through the English JSON pack without importing Qt."""
+    global _EN_PACK
+    if _EN_PACK is None:
+        try:
+            parsed = json.loads(_PACK_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            parsed = {}
+        _EN_PACK = parsed if isinstance(parsed, dict) else {}
+    current = _EN_PACK
+    for part in str(key).split("."):
+        if not isinstance(current, dict) or part not in current:
+            return key
+        current = current[part]
+    return current if isinstance(current, str) else key
 
 
 def tr(text: str, **fields) -> str:
-    """The key table's identity seam: module-level tables hold English source keys, injected at call time."""
-    return text.format(**fields) if fields else text
+    """The key table's Qt-free default seam: resolves a semantic key through the English pack."""
+    translated = _english_text(text)
+    return translated.format(**fields) if fields else translated
 
 
 def _identity(text: str, **fields) -> str:
-    """Default translator: English source in, English source out (templates are filled with their fields)."""
-    return text.format(**fields) if fields else text
+    """Default translator: semantic key in, English pack text out (templates are filled with their fields)."""
+    translated = _english_text(text)
+    return translated.format(**fields) if fields else translated
 
 
 #: What a killed render means in the few words a hover has room for - the long form lives in `render_failure._SIGNAL_WHY`
-#: (and in the record), where a popup and the log can afford it.
+#: (and in the record), where a popup and the log can afford it. Values are semantic pack keys translated at use time.
 _SIGNAL_HOVER = {
-    "SIGTERM": tr(_KEY_SIGTERM_HOVER),
-    "SIGKILL": tr(_KEY_SIGKILL_HOVER),
-    "SIGSEGV": tr(_KEY_SIGSEGV_HOVER),
+    "SIGTERM": _KEY_SIGTERM_HOVER,
+    "SIGKILL": _KEY_SIGKILL_HOVER,
+    "SIGSEGV": _KEY_SIGSEGV_HOVER,
 }
 
 #: The app's OWN composed sentences (`render_failure.describe_exit`): the part after their first ": " is the backend's
@@ -86,7 +109,7 @@ def failure_reason(error: str, *, limit: int = FAILURE_REASON_LIMIT,
         return ""
     # "2 of 3 render processes failed (codes: 1, 15); first: <reason>" - the reason is what a hover is for.
     count = ""
-    marker = _KEY_COUNT_MARKER
+    marker = _english_text(_KEY_COUNT_MARKER)
     translated_marker = tr(_KEY_COUNT_MARKER)
     if translated_marker and translated_marker != marker:
         for candidate in (marker, translated_marker):
@@ -99,7 +122,7 @@ def failure_reason(error: str, *, limit: int = FAILURE_REASON_LIMIT,
         if numbers:
             count = trf(_KEY_FAILED_COUNT, failed=numbers.group(1), total=numbers.group(2))
     heads = (_KILLED_HEAD, _CODE_HEAD)
-    translated_heads = tuple(tr(head) for head in heads)
+    translated_heads = (tr(_KEY_KILLED_HEAD), tr(_KEY_CODE_HEAD))
     for head in heads + translated_heads:
         if head and text.startswith(head):
             text = text.split(": ", 1)[0]
@@ -107,14 +130,14 @@ def failure_reason(error: str, *, limit: int = FAILURE_REASON_LIMIT,
     text = _POINTER_TAG.sub("", text).strip()
     # The signal's long parenthetical ("outside the app - on this machine usually ... (earlyoom)") becomes the phrase
     # that says the same thing in a tooltip's width.
-    killed_heads = (_KILLED_HEAD, tr(_KILLED_HEAD))
+    killed_heads = (_KILLED_HEAD, tr(_KEY_KILLED_HEAD))
     for head in killed_heads:
         if head and text.startswith(head):
             name = text[len(head):].split(" ", 1)[0].strip(" ,;:()")
-            phrase = _SIGNAL_HOVER.get(name)
+            phrase_key = _SIGNAL_HOVER.get(name)
             text = trf(_KEY_KILLED_BY, name=name)
-            if phrase:
-                text += f" ({tr(phrase)})"
+            if phrase_key:
+                text += f" ({tr(phrase_key)})"
             break
     text = count + text
     if len(text) > limit:

@@ -2,7 +2,7 @@
 
 These tests pin the translated queue/process surfaces with no GPU, no media and no window on a display:
 
-* the static RU table carries the run-state words and every canonical template the helper seams use;
+* the RU JSON pack carries the run-state words and every canonical template the helper seams use;
 * queue properties builds its labels, sections, tabs, subtitle, probe/report captions, formatters, reasons and chart
   cursor from the catalogue at build time;
 * the queue menu and the overwrite confirm translate while the API constant/control verbs keep the English source;
@@ -15,6 +15,7 @@ These tests pin the translated queue/process surfaces with no GPU, no media and 
 from __future__ import annotations
 
 import dataclasses
+import json
 import sys
 import types
 from pathlib import Path
@@ -80,6 +81,27 @@ def _ru_translators(lang: str = "ru"):
     return tr, trf
 
 
+_QUEUE_PACK_FILES = {
+    "en": Path(__file__).resolve().parents[2] / "src/ui/text/i18n_packs/en/ui/queue.json",
+    "ru": Path(__file__).resolve().parents[2] / "src/ui/text/i18n_packs/ru/ui/queue.json",
+}
+
+
+def _queue_pack(lang: str) -> dict[str, str]:
+    flat: dict[str, str] = {}
+
+    def walk(node: dict, prefix: str = "") -> None:
+        for key, value in node.items():
+            dotted = f"{prefix}.{key}" if prefix else key
+            if isinstance(value, dict):
+                walk(value, dotted)
+            else:
+                flat[dotted] = value
+
+    walk(json.loads(_QUEUE_PACK_FILES[lang].read_text(encoding="utf-8")))
+    return flat
+
+
 def _state(status: str, **overrides):
     fields = dict(
         status=status,
@@ -104,42 +126,44 @@ def _state(status: str, **overrides):
 # --------------------------------------------------------------------------------------------------------------------
 
 
-def test_run_state_keys_are_in_the_ru_table(language):
-    table = language.TRANSLATIONS["ru"]
+def test_run_state_keys_are_in_the_ru_pack(language):
+    ru = _queue_pack("ru")
     expected = {
-        "Idle": "Ожидание",
-        "Preparing": "Подготовка",
-        "Building engine…": "Сборка движка…",
-        "Rendering": "Рендеринг",
-        "Finalising": "Финализация",
-        "Paused": "Пауза",
-        "Not yet started": "Ещё не начато",
-        "just now": "только что",
+        "ui.process.general_settings.state_idle": "Ожидание",
+        "ui.process.general_settings.state_preparing": "Подготовка",
+        "ui.process.general_settings.state_building_engine": "Сборка движка…",
+        "ui.process.general_settings.state_rendering": "Рендеринг",
+        "ui.process.general_settings.state_finalising": "Финализация",
+        "ui.process.general_settings.state_paused": "Пауза",
+        "ui.process.general_settings.state_not_yet_started": "Ещё не начато",
+        "ui.render.jobs.just_now": "только что",
     }
     for key, value in expected.items():
-        assert key in table, f"missing run-state key {key!r}"
+        assert key in ru, f"missing run-state key {key!r}"
+        assert ru[key] == value
         assert language.translate(key, "ru") == value
 
 
 def test_canonical_templates_are_catalogued_with_placeholders(language):
-    table = language.TRANSLATIONS["ru"]
+    ru = _queue_pack("ru")
     for key in (
-        "{failed} of {total} failed; ",
-        "{percent}% failed after {duration}.",
-        "Cancelled at {percent}% after {duration}. Put it back to work from the queue menu.",
-        "{duration} ago",
-        "100% end for {duration}, {ended}. Duration: {source_duration}",
-        " at {fps}",
-        "{percent}% {elapsed} of {estimate}{speed}. Duration: {produced_duration} of {source_duration}",
-        "{failed} of {total} render processes failed (codes: {codes}); first: {first}",
-        "the input file is missing: {name}",
-        "From the run report — {report}",
-        "Render Queue row {row} of {rows}",
-        " · {selected} rows selected — showing row {row}",
-        "probe: {source}",
+        "ui.render.jobs.failed_count",
+        "ui.render.jobs.failed_after",
+        "ui.render.jobs.cancelled",
+        "ui.render.jobs.ago",
+        "ui.render.jobs.end_for",
+        "ui.render.jobs.at_fps",
+        "ui.render.jobs.rendering",
+        "ui.render.failure.multi_template",
+        "ui.render.jobs.missing_input",
+        "ui.queue.properties.from_run_report_named",
+        "ui.queue.properties.subtitle_row_of",
+        "ui.queue.properties.subtitle_selected",
+        "ui.queue.properties.probe_caption",
     ):
-        assert key in table, f"canonical template missing: {key!r}"
-        assert table[key] and table[key] != key
+        assert key in ru, f"canonical template missing: {key!r}"
+        assert ru[key] and ru[key] != key
+        assert language.translate(key, "ru") == ru[key]
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -276,7 +300,7 @@ def _probe_factory():
     def probe(_path: str):
         return qp.ProbeResult(
             fields={"codec": "h264", "pixel_format": "yuv420p", "fps": 25.0, "frames": 50},
-            reasons={"color_range": "the file does not declare a colour range"},
+            reasons={"color_range": "ui.queue.properties.reason_color_range"},
             source="ffprobe 7.0",
             audio=(),
             text=(),
@@ -295,7 +319,6 @@ def test_queue_properties_labels_layout_and_reasons_translate(language, tmp_path
 
     toolkit_boot.ensure()
     toolkit_theme.install(qapp)
-    table = language.TRANSLATIONS["ru"]
     job = _job(tmp_path)
     probe = _probe_factory()
 
@@ -391,13 +414,13 @@ def test_render_job_translation_seam_uses_the_installed_catalogue(language):
     from src.jobs import render_job
 
     language.configure_i18n("ru")
-    assert render_job._tr("Rendering failed: ") == "Ошибка рендера: "
-    assert render_job._trf("renderer stopped after {frames} of {expected} frames",
+    assert render_job._tr("ui.render.jobs.failure_prefix") == "Ошибка рендера: "
+    assert render_job._trf("ui.render.jobs.renderer_stopped",
                            frames=6377, expected=9752) == (
         "рендерер остановился на 6377 из 9752 кадров")
     language.emit_language_changed("en")
-    assert render_job._tr("Rendering failed: ") == "Rendering failed: "
-    assert render_job._trf("renderer stopped after {frames} of {expected} frames",
+    assert render_job._tr("ui.render.jobs.failure_prefix") == "Rendering failed: "
+    assert render_job._trf("ui.render.jobs.renderer_stopped",
                            frames=6377, expected=9752) == (
         "renderer stopped after 6377 of 9752 frames")
 
@@ -464,11 +487,13 @@ def test_overwrite_question_translates_at_confirm_and_constant_stays_english(lan
     from src.ui.dialogs import toolkit_dialogs
     from src.ui.tabs.ProcessTab import OVERWRITE_QUESTION, ProcessTab
 
-    table = language.TRANSLATIONS["ru"]
+    ru_question = "Выходные файлы в очереди рендера уже существуют, перезаписать их?"
+    question_key = "ui.queue.overwrite_question"
     assert OVERWRITE_QUESTION == (
         "Output files in render queue already exist, do you want to overwrite?")
-    assert table[OVERWRITE_QUESTION] == (
-        "Выходные файлы в очереди рендера уже существуют, перезаписать их?")
+    assert _queue_pack("ru")[question_key] == ru_question
+    assert language.translate(question_key, "ru") == ru_question
+    assert not hasattr(language, "TRANSLATIONS")
 
     shown: list[str] = []
     monkeypatch.setattr(toolkit_dialogs, "confirm", lambda parent, message: shown.append(str(message)) or True)
@@ -480,7 +505,7 @@ def test_overwrite_question_translates_at_confirm_and_constant_stays_english(lan
 
     language.configure_i18n("ru")
     assert tab.questionToOverride() is True
-    assert shown[-1] == table[OVERWRITE_QUESTION]
+    assert shown[-1] == ru_question
     assert shown[-1] != OVERWRITE_QUESTION
 
     language.emit_language_changed("en")

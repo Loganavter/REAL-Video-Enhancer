@@ -24,7 +24,7 @@ import subprocess
 import time
 from dataclasses import dataclass
 
-from PySide6.QtCore import QCoreApplication, QObject
+from PySide6.QtCore import QObject
 
 from ..preview.diagnostics import log
 from ..constants import PLATFORM
@@ -570,7 +570,7 @@ class RenderJobController(QObject):
                     frames = self._host_field("currentFrame", None)
                 if isinstance(frames, int) and frames < int(expected_frames):
                     ok = False
-                    render_failure = _trf("renderer stopped after {frames} of {expected} frames", frames=frames, expected=int(expected_frames))
+                    render_failure = _trf("ui.render.jobs.renderer_stopped", frames=frames, expected=int(expected_frames))
                     host.setStatus("Failed")
             if not ok and not stopped and not render_failure:
                 # The MEANING of the code, not the number: `-15` is "killed by SIGTERM (stopped from outside - on this
@@ -640,7 +640,7 @@ class RenderJobController(QObject):
             # WHAT, not "check the logs": the sentence names the exit code's meaning (a signal death says which signal
             # and the usual cause) and carries the backend's own last error line. Measured on the user's own failure
             # (2026-11-27): `-15` was the system's memory killer, and nothing on screen said so.
-            host.notify_failure(_tr("Rendering failed: ") + describe_failure(
+            host.notify_failure(_tr("ui.render.jobs.failure_prefix") + describe_failure(
                 self.return_codes, self._host_field("_render_failures", ()),
                 self._host_field("_backend_reason", "") or self._host_field("_backend_last_error", ""), tr=_tr, trf=_trf))
         # The row goes back to its idle state: start usable, the cancel pair visible but disabled.
@@ -799,8 +799,15 @@ class RenderJobController(QObject):
 
 
 def _tr(key: str) -> str:
-    """Translate one catalogue key through the installed Qt translator (no upward import from src.ui)."""
-    return QCoreApplication.translate("MainWindow", key)
+    """Translate one semantic catalogue key through the configured toolkit backend, else the English pack."""
+    from sli_ui_toolkit.i18n import tr as toolkit_tr
+
+    translated = toolkit_tr(key)
+    if translated != key:
+        return translated
+    from ..render_jobs import tr as english_tr
+
+    return english_tr(key)
 
 
 def _trf(template: str, **fields) -> str:

@@ -76,7 +76,7 @@ from src.ui.render.RenderQueue import RenderQueue  # noqa: E402
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_QUEUE_EMPTY,
     INFO_QUEUE_PIN_LABEL,
-    INFO_QUEUE_PIN_TOOLTIP,
+    INFO_QUEUE_PIN_TOOLTIP_KEY,
     INFO_QUEUE_ROWS,
     GeneralSettingsPage,
 )
@@ -356,7 +356,7 @@ def test_the_card_text_follows_the_language_and_keeps_its_rows(qapp, language):
 
     # the catalogue really carries two different texts (a missing key would fall back to English)
     assert i18n.translate(INFO_QUEUE_EMPTY, "ru") != i18n.translate(INFO_QUEUE_EMPTY, "en")
-    assert i18n.translate(INFO_QUEUE_PIN_TOOLTIP, "ru") != i18n.translate(INFO_QUEUE_PIN_TOOLTIP, "en")
+    assert i18n.translate(INFO_QUEUE_PIN_TOOLTIP_KEY, "ru") != i18n.translate(INFO_QUEUE_PIN_TOOLTIP_KEY, "en")
 
     queue.add(_option("/videos/one.mkv"))
     queue.add(_option("/videos/two.mkv"))
@@ -371,7 +371,7 @@ def test_the_card_text_follows_the_language_and_keeps_its_rows(qapp, language):
     language.emit_language_changed("ru")
     _settle(qapp)
 
-    assert i18n.translate(INFO_QUEUE_PIN_TOOLTIP, "ru") in page.infoQueuePin.toolTip()
+    assert i18n.translate(INFO_QUEUE_PIN_TOOLTIP_KEY, "ru") in page.infoQueuePin.toolTip()
     assert [row.row_text() for row in _rows(page)] == rows_before, "a language switch rebuilt the rows"
     assert i18n.translate(QUEUE_CAPTION_EXPORTS, "ru") != "Exports"
     assert page.infoQueueStrip.caption_labels()[QUEUE_CAPTION_EXPORTS].text() == i18n.translate(
@@ -424,7 +424,7 @@ def test_the_all_button_uses_the_shared_control_height(qapp, language, factor_st
         f"{pin.height()} px at factor {factor}, the shared control height is {scaled_px(COMBO_HEIGHT_PX)} px")
     # `size=(0, ...)` takes the width from the content: the word is never elided at any factor
     assert pin.width() >= pin.sizeHint().width()
-    assert i18n.translate(INFO_QUEUE_PIN_TOOLTIP, "en") in pin.toolTip()
+    assert i18n.translate(INFO_QUEUE_PIN_TOOLTIP_KEY, "en") in pin.toolTip()
     # the band is the pin's parent now: the captions and the rows read ONE width answer, so the action cannot float
     assert pin.parentWidget() is page.infoQueueStrip
 
@@ -440,7 +440,7 @@ def test_the_all_button_follows_language_and_still_opens_the_tab(qapp, language)
     _settle(qapp)
     assert _button_label(pin) == i18n.translate(INFO_QUEUE_PIN_LABEL, "ru")
     assert _button_label(pin) != "all", "the Russian locale must not leave the English word on screen"
-    assert i18n.translate(INFO_QUEUE_PIN_TOOLTIP, "ru") in pin.toolTip()
+    assert i18n.translate(INFO_QUEUE_PIN_TOOLTIP_KEY, "ru") in pin.toolTip()
 
     language.emit_language_changed("en")
     _settle(qapp)

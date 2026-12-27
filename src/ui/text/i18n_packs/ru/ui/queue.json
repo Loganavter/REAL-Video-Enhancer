@@ -261,7 +261,25 @@
       },
       "jobs": {
         "no_input_file": "у задачи нет входного файла",
-        "missing_input": "входной файл отсутствует: {name}"
+        "missing_input": "входной файл отсутствует: {name}",
+        "not_yet_started": "Ещё не начато",
+        "just_now": "только что",
+        "ago": "{duration} назад",
+        "failed_count": "{failed} из {total} не удалось; ",
+        "failed_after": "{percent}% — ошибка через {duration}.",
+        "cancelled": "Отменено на {percent}% через {duration}. Верните задачу в работу через меню очереди.",
+        "end_for": "100% завершено за {duration}, {ended}. Длительность: {source_duration}",
+        "at_fps": " при {fps}",
+        "rendering": "{percent}%: {elapsed} из {estimate}{speed}. Длительность: {produced_duration} из {source_duration}",
+        "killed_head": "процесс рендера убит сигналом ",
+        "code_head": "бэкенд завершился с кодом ",
+        "count_marker": "; первым: ",
+        "killed_by": "убит сигналом {name}",
+        "sigterm_hover": "остановлен извне приложения",
+        "sigkill_hover": "принудительная остановка или убийца памяти",
+        "sigsegv_hover": "бэкенд упал",
+        "renderer_stopped": "рендерер остановился на {frames} из {expected} кадров",
+        "failure_prefix": "Ошибка рендера: "
       },
       "batch_add": {
         "added_of_total": "Добавлено {added} из {total} в очередь",

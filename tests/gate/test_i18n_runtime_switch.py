@@ -5,10 +5,10 @@ build the real shell in English, snapshot every visible text channel (Text/Butto
 combo items, accessible names/descriptions, titles, tab texts, actions), switch the real i18n module to Russian, and
 compare. It flags:
 
-* **stale strings** - an English source key that is in the RU catalogue (or a catalogue-document tooltip containing
-  one) but stayed English after the switch;
+* **stale strings** - an English catalogue text whose RU value differs in the JSON packs (or a catalogue-document
+  tooltip containing one) but stayed English after the switch;
 * **lookup misses** - a non-empty key passed through ``i18n.translate`` during the switch that is missing from RU;
-* **content identity** - empty RU values, RU equal to the source key (unless explicit ``IDENTICAL_BY_DESIGN``),
+* **content identity** - empty RU values, RU equal to the English catalogue text (unless explicit ``IDENTICAL_BY_DESIGN``),
   markup in prose values, placeholder-name mismatches, or a non-empty widget channel that went blank;
 * **untranslated prose** - a prose string unchanged across the switch that is neither a catalogue key nor an explicit
   known-debt/data allowance.
@@ -20,6 +20,7 @@ runs offscreen (``QT_QPA_PLATFORM=offscreen``); no live display, no network, no 
 
 from __future__ import annotations
 
+import json
 import re
 import string
 import sys
@@ -43,6 +44,32 @@ from PySide6.QtWidgets import QCheckBox, QLabel, QMainWindow, QPushButton, QWidg
 
 from sli_ui_toolkit.widgets import Button, ComboBox, Text  # noqa: E402
 
+
+def _flatten_pack(language: str) -> dict[str, str]:
+    flat: dict[str, str] = {}
+    base = Path(_ROOT) / "src" / "ui" / "text" / "i18n_packs" / language
+    for path in sorted(base.rglob("*.json")):
+        node = json.loads(path.read_text(encoding="utf-8"))
+
+        def walk(value, prefix: str = "") -> None:
+            for key, item in value.items():
+                dotted = f"{prefix}.{key}" if prefix else key
+                if isinstance(item, dict):
+                    walk(item, dotted)
+                else:
+                    flat[dotted] = item
+
+        walk(node)
+    return flat
+
+
+def _ru_value_table() -> dict[str, str]:
+    """English catalogue text -> Russian catalogue text, the shape the channel analyser compares."""
+    en = _flatten_pack("en")
+    ru = _flatten_pack("ru")
+    return {en[key]: ru[key] for key in en}
+
+
 # --------------------------------------------------------------------------------------------------------------------
 # Explicit current-debt allowlists (audit A3). Narrow: exact channel/text, each with a reason.
 # --------------------------------------------------------------------------------------------------------------------
@@ -61,9 +88,13 @@ KNOWN_UNTRANSLATED_TEXTS: dict[str, str] = {
 #: Known missing keys looked up through ``i18n.translate`` during a switch. Closed state: none.
 KNOWN_MISSING_KEYS: dict[str, str] = {}
 
-#: Catalogue values that intentionally equal their English key (units and codec/container names; audit A4).
+#: Catalogue values that intentionally equal their English text (units, ratios, tile sizes and encoder
+#: identifiers; audit A4). These are data tokens, not prose to translate.
 IDENTICAL_BY_DESIGN: frozenset[str] = frozenset({
-    "5 %", "10 %", "20 %",
+    "5 %", "10 %", "20 %", "1:1",
+    "64", "128", "256", "384", "512",
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13",
+    "p1", "p2", "p3", "p4", "p5", "p6", "p7",
     "- av1 (mkv, mp4, webm)", "- ffv1 (mkv, avi)", "- libx264 (mkv, mp4, mov, avi)",
     "- libx265 (mkv, mp4, mov)", "- prores (mkv, mov)", "- vp9 (mkv, webm)",
 })
@@ -489,13 +520,14 @@ def _switch_and_log_misses(i18n, qapp, language: str, table: dict[str, str]) -> 
 
 def test_real_shell_language_switch_scans_channels_with_known_debt_only(i18n_env, qapp):
     i18n = i18n_env
-    table = i18n.TRANSLATIONS["ru"]
+    table = _ru_value_table()
     shell, window = _build_shell(qapp)
     try:
         # Wire the real ProcessTab model methods onto a minimal glue (the shell alone builds pages, not the app's
         # ProcessTab glue), populate the backend/models, and register Q's retranslation hook on the live General page.
         from types import SimpleNamespace
 
+        from src.models import ModelHandler
         from src.ui.tabs.ProcessTab import ProcessTab
 
         class _ModelGlue:
@@ -574,7 +606,7 @@ def test_real_shell_language_switch_scans_channels_with_known_debt_only(i18n_env
         # the real combos carry Russian display labels, keep their selected indices and widget identity.
         for name, combo in model_combos.items():
             english_items = english_model_items[name]
-            expected_ru = [i18n.translate(label, "ru") for label in english_items]
+            expected_ru = [ModelHandler.display_model_label(label) for label in english_items]
             ru_items = [combo.itemText(index) for index in range(combo.count())]
             assert ru_items == expected_ru, (
                 f"{name} did not refresh its translated display labels after en->ru: "
@@ -635,7 +667,7 @@ def test_toolkit_dialog_chrome_raw_strings_are_known_debt_and_new_ones_fail(i18n
     )
 
     i18n = i18n_env
-    table = i18n.TRANSLATIONS["ru"]
+    table = _ru_value_table()
     i18n.emit_language_changed("ru")
     _settle(qapp)
 
@@ -683,7 +715,7 @@ def test_toolkit_dialog_chrome_raw_strings_are_known_debt_and_new_ones_fail(i18n
 
 def test_synthetic_widgets_prove_new_stale_and_raw_strings_fail(i18n_env, qapp):
     i18n = i18n_env
-    table = i18n.TRANSLATIONS["ru"]
+    table = _ru_value_table()
     host = QWidget()
     stale_label = Text("Encoder Options", host)
     stale_label.setObjectName("staleLabel")
@@ -707,14 +739,14 @@ def test_synthetic_widgets_prove_new_stale_and_raw_strings_fail(i18n_env, qapp):
 def test_synthetic_bound_page_translates_and_is_not_flagged(i18n_env, qapp):
     from src.ui.text import i18n
 
-    table = i18n.TRANSLATIONS["ru"]
+    table = _ru_value_table()
     host = QWidget()
     label = Text("Encoder Options", host)
     label.setObjectName("boundLabel")
 
     class _Page:
         def retranslate(self, language=None):
-            label.setText(i18n.translate("Encoder Options", language))
+            label.setText(i18n.translate("ui.shell.process_page.tab_encoder_options", language))
 
     i18n.bind_page(_Page(), host)
     i18n.install(host)
