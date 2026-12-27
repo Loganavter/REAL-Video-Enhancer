@@ -18,8 +18,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # paints through the widget style (so the page QSS styled them) while these paint themselves and read theme tokens.
 # `Button` is the toolkit's `QPushButton`; the page imports no compatibility adapter.
 from sli_ui_toolkit.widgets import Button, SurfacePanel, SurfaceScrollArea, TopTabHost
-from src.ui.pages.proc_page import TabStripHost, overflow_style
-from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_style
+from ..widgets.tab_strip import TAB_HEIGHT, TabStripHost, overflow_style, tab_style
 from src.ui.pages.handles import SettingsPageHandles
 from ..text import i18n
 from src.ui.pages.advanced_settings import AdvancedSettingsPage
@@ -113,8 +112,8 @@ class SettingsPagePage:
         # box (`QTabWidget::pane { background: transparent }`, no radius), so `pane_radius=0` instead of the toolkit's
         # rounded 10 px pane (which would also inset the content by 10 px a side).
         # The same painted strip as the process page: one style lives in `src/ui/widgets/tab_strip.py`, so the two
-        # cannot drift into two looks again. The overflow row's policy and the strip's host half live with the process
-        # page's strip (`overflow_style`, `TabStripHost`) for the same reason - one answer for both.
+        # cannot drift into two looks again. The overflow row's policy and the strip's host half live there too
+        # (`overflow_style`, `TabStripHost`) for the same reason - one answer for both.
         strip_style = overflow_style(tab_style())
         self.tabWidget = TopTabHost(self.scrollAreaWidgetContents, tab_height=TAB_HEIGHT, pane_radius=0,
                                    pane_inset=(10, 5, 10, 5), chrome_inset=0, tab_radius=8,

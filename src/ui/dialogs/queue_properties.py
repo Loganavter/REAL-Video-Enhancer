@@ -1466,7 +1466,7 @@ class QueuePropertiesDialog(ToolkitDialog):
         # The MAIN WINDOW's strip, not the toolkit default (measured 2026-11-24): `tab_style()` + `TabButtonFactory` are the one look the process and settings pages already share, and
         # a dialog with the stock folder tabs would be the third strip look in one app - the exact drift
         # `src/ui/widgets/tab_strip.py` exists to prevent.
-        from ..pages.proc_page import TabButtonFactory
+        from ..widgets.tab_strip import TabButtonFactory
         from ..widgets.tab_strip import TAB_HEIGHT, tab_style
 
         self.tabs = TopTabHost(
