@@ -592,11 +592,12 @@ def test_the_queue_panes_decoder_names_content_time_like_the_compare_source(monk
 # --- row 5: the plate that makes an invisible flash visible ------------------------------------------
 
 
-def test_the_hold_shows_a_plate_that_names_the_original_and_the_moment(qapp):
+def test_the_hold_shows_a_plate_that_names_the_original(qapp):
     """The flash is REAL and, on a faithful upscale, invisible: measured 2026-12-04 at the user's pane size,
     2.59 % of pixels above 8 levels (0.00 % on a small pane). A state the eye cannot verify reads as "it did not
-    switch", so the pane states it - a plate in the corner while the button is down, naming the moment compared.
+    switch", so the pane states it - a plate in the corner while the button is down.
 
+    The plate is the pure translated ORIGINAL word (2026-12-27): no moment suffix in any mode or language.
     Breaks it: a flash that paints but says nothing (the user's report: "абсолютно всегда заедает на апскейльнутом
     варианте"), or a plate that outlives the release.
     """
@@ -622,10 +623,10 @@ def test_the_hold_shows_a_plate_that_names_the_original_and_the_moment(qapp):
         assert badge.isHidden() is True, "no plate until the original is the picture in hand"
         pane.set_original(_picture("#402060"), media_time=0.083)
         assert badge.isHidden() is False, "the source landed: the pane says so"
-        assert tr("ORIGINAL") in badge.text(), f"the plate names what is shown: {badge.text()!r}"
-        assert "0.08" in badge.text(), f"and the moment being compared: {badge.text()!r}"
+        assert badge.text() == tr("ORIGINAL"), f"the plate is the pure identity word: {badge.text()!r}"
         # A label over the picture must never take the press that owns the flash.
         assert badge.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents) is True
+        assert badge.focusPolicy() == Qt.FocusPolicy.NoFocus
     finally:
         QTest.mouseRelease(pane, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(160, 120))
 
@@ -651,6 +652,92 @@ def test_a_lost_leave_ends_the_plate_with_the_flash(qapp):
     pane._update_original_badge()
 
     assert pane._original_badge.isHidden() is True
+
+
+def test_the_original_plate_is_the_pure_translated_word_in_every_mode(qapp):
+    """Measured 2026-12-27: the plate names the ORIGINAL identity, never the moment being compared.
+
+    No time suffix in any mode or language; restyling on theme/scale/language keeps the word in force.
+    """
+    from src.ui.text import i18n
+    from src.ui.text.i18n import tr
+
+    pane = VideoPreviewSurface()
+    pane.resize(800, 600)
+    pane.set_result(ResultPicture(moment=0.083, picture=_picture("#204060"), generation=0))
+    badge = pane._original_badge
+
+    for mode in ("single", "sbs", "split"):
+        pane.set_view_mode(mode)
+        if mode == "single":
+            pane._showing_original = True
+        pane.set_original(_picture("#402060"), media_time=0.083)
+        assert badge.isHidden() is False, f"{mode}: the original is on screen"
+        assert badge.text() == tr("ORIGINAL"), f"{mode}: {badge.text()!r}"
+        assert "0.08" not in badge.text() and "s" not in badge.text()
+
+    previous = i18n.current_language()
+    try:
+        i18n.emit_language_changed("ru")
+        assert badge.text() == "ОРИГИНАЛ", badge.text()
+        assert badge.isHidden() is False, "retranslation keeps the plate visible"
+        i18n.emit_language_changed("en")
+        assert badge.text() == "ORIGINAL", badge.text()
+    finally:
+        i18n.emit_language_changed(previous)
+
+
+def test_the_original_plate_follows_the_original_region_and_never_blocks_the_pane(qapp):
+    """The plate appears only where the original is painted, and moves with mode, divider and resize (2026-12-27)."""
+    from PySide6.QtCore import Qt
+
+    pane = VideoPreviewSurface()
+    pane.resize(800, 600)
+    badge = pane._original_badge
+    pane.set_result(ResultPicture(moment=1.0, picture=_picture("#204060"), generation=0))
+
+    # No source: no plate in any mode.
+    for mode in ("single", "sbs", "split"):
+        pane.set_view_mode(mode)
+        assert badge.isHidden() is True, f"{mode}: no source means no plate"
+
+    # single: only with the LMB hold and the landed source.
+    pane.set_view_mode("single")
+    pane.set_original(_picture("#402060"), media_time=1.0)
+    assert badge.isHidden() is True, "a source in hand without the hold is not on screen in single"
+    pane._showing_original = True
+    pane._update_original_badge()
+    assert badge.isHidden() is False
+    assert badge.x() >= 0 and badge.geometry().right() <= pane.width()
+
+    # sbs: standing left half; the plate stays inside that half.
+    pane.set_view_mode("sbs")
+    assert badge.isHidden() is False
+    assert badge.geometry().right() <= pane.width() / 2.0, f"sbs left half: {badge.geometry()}"
+
+    # split: follows the divider, clamped inside the original (left) side.
+    pane.set_view_mode("split")
+    assert badge.isHidden() is False
+    clip = pane._original_clip_rect()
+    assert badge.x() >= clip.left() and badge.geometry().right() <= clip.right() + 0.5
+    pane.set_split_fraction(0.30)
+    narrow_clip = pane._original_clip_rect()
+    assert badge.isHidden() is True or badge.geometry().right() <= narrow_clip.right() + 0.5
+    pane.set_split_fraction(0.5)
+    assert badge.isHidden() is False
+
+    # A resize repositions: the badge stays inside the pane and the original region.
+    pane.resize(400, 300)
+    pane._resettle_view()
+    assert badge.isHidden() is False
+    assert badge.geometry().right() <= pane._original_clip_rect().right() + 0.5
+
+    # Click-through, no focus, raised over the pane; also on the source leaving (a cleared pane).
+    assert badge.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents) is True
+    assert badge.focusPolicy() == Qt.FocusPolicy.NoFocus
+    pane.set_result(None)
+    pane.set_original(None)
+    assert badge.isHidden() is True, "no original on screen: no plate"
 
 
 def test_each_hold_re_hands_the_renderers_texture(qapp):

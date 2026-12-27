@@ -6,10 +6,10 @@ re-derived the fit or re-clamped `_pan` (`_clamp_pan` ran only on a wheel or a d
 NEW fit therefore stayed off-centre with a gutter: sbs at 2x, panned 150, then `single` drew the picture 150 px in
 from the left although it was exactly pane-sized.
 
-Pinned here:
+Pinned here (2026-12-27: absolute source-pixel zoom, so mode/pair timing cannot rescale the factor):
 
-* a fitted view stays fitted (and the scale plate says ``Fit``) across sbs -> single -> split -> sbs;
-* a zoomed view keeps its factor across a mode switch and only its pan is clamped to the new view rect;
+* a fitted view stays fitted across sbs -> single -> split -> sbs;
+* a zoomed view keeps its absolute factor across a mode switch and only its pan is clamped to the new view rect;
 * the pair appearing/leaving re-clamps the pan the same way;
 * both over-picture plates wear ``typography``'s face/size, and the zoom plate states the drawn scale
   (``Fit`` / ``100%`` / ``2.0x``).
@@ -28,6 +28,7 @@ from PySide6.QtGui import QColor, QFontInfo, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from src.ui.text import typography
+from src.preview.source_register import ResultPicture, SourcePicture  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
 PANE_SIZE = (800, 600)
@@ -53,19 +54,20 @@ def surface():
     return widget
 
 
-def test_a_zoomed_view_keeps_its_relative_zoom_and_pan_across_a_mode_switch(surface):
-    """The factor is kept RELATIVE to the view rect's fit; sbs -> single doubles the absolute source-pixel scale.
+def test_a_zoomed_view_keeps_its_absolute_zoom_and_clamps_pan_across_a_mode_switch(surface):
+    """Zoom is an ABSOLUTE source-pixel scale (2026-12-27); sbs -> single keeps 1:1 and clamps the pan.
 
-    Measured 2026-12-14: the same number shared by single (whole-pane fit) and sbs (half-pane fit) made 1:1 in sbs
-    read as half the relative magnification in single. The mode switch rescales zoom by new_fit / old_fit and scales
-    the pan with it, so the same region stays framed; the picture still covers the pane (no gutter).
+    The earlier relative-to-fit ratio (new_fit / old_fit) keyed on `_pair_on_screen()` made the view depend on
+    whether the SBS pair was already present at the mode switch or arrived right after it, and left `_zoom_target`
+    stale. Keeping the absolute factor makes 1:1 mean native pixels in every mode and makes the final view
+    independent of pair-arrival timing; the pan is clamped to the new view rect so there is no gutter.
     """
     surface.set_original(_picture("#804020"))
     surface.set_view_mode("sbs")
     surface.reset_view()
     assert surface.zoom() == pytest.approx(surface._fit_scale())
     sbs_fit = surface._fit_scale()
-    surface.set_zoom(1.0)                            # relative = 1.0 / sbs_fit (4x here)
+    surface.set_zoom(1.0)
     factor = surface.zoom()
     surface.pan_by(500.0, 0.0)
     assert surface._pan[0] == pytest.approx(500.0), "the half-sized view allowed this pan"
@@ -74,9 +76,9 @@ def test_a_zoomed_view_keeps_its_relative_zoom_and_pan_across_a_mode_switch(surf
 
     single_fit = surface._fit_scale()
     assert single_fit == pytest.approx(sbs_fit * 2.0)
-    assert surface.zoom() == pytest.approx(factor * (single_fit / sbs_fit)), (
-        "the relative zoom survives the mode switch")
-    assert surface._pan[0] == pytest.approx(1000.0, abs=0.5), "the pan scales with the drawn picture"
+    assert surface.zoom() == pytest.approx(factor), "the absolute source-pixel zoom survives the mode switch"
+    assert surface._zoom_target == pytest.approx(factor), "the target stays in sync"
+    assert surface._pan[0] == pytest.approx(400.0, abs=0.5), "the pan is clamped to the whole-pane bounds"
     rect = surface._frame_rect()
     assert rect.width() == pytest.approx(1600.0 * surface.zoom(), abs=1.0)
     assert rect.left() <= 0.0 and rect.right() >= surface.width(), f"no gutter: {rect}"
@@ -119,6 +121,82 @@ def test_a_fitted_view_stays_fitted_across_single_split_and_sbs(surface):
         assert surface.zoom_is_fit() is True, f"{mode} left the fit flag behind"
         assert surface.zoom() == pytest.approx(surface._fit_scale()), f"{mode} did not re-derive the fit"
         assert surface._pan == [0.0, 0.0], f"{mode} kept a pan from the previous view rect: {surface._pan}"
+
+
+def test_the_final_view_is_independent_of_pair_arrival_timing(surface):
+    """The same start `single` manual 1:1+pan and end `sbs` with a pair must reach the same zoom/pan (2026-12-27).
+
+    The SBS pair flips `_view_rect` from the whole pane to the right half and halves `_fit_scale`. Applying the mode
+    ratio at `set_view_mode` but not on pair arrival made those two paths end in different views and left
+    `_zoom_target` stale. With absolute source-pixel zoom and pan clamping at both writers, the final view matches.
+    """
+    pair = SourcePicture(moment=1.0, picture=_picture("#804020"), origin="decoder", generation=0)
+
+    def start():
+        widget = VideoPreviewSurface()
+        widget.resize(*PANE_SIZE)
+        widget.set_result(ResultPicture(moment=1.0, picture=_picture(), generation=0))
+        widget.set_zoom(1.0)
+        widget.pan_by(200.0, 0.0)
+        return widget
+
+    early = start()
+    early.set_source(pair)                      # pair present BEFORE the mode switch
+    early.set_view_mode("sbs")
+
+    late = start()
+    late.set_view_mode("sbs")                   # pair arrives AFTER the mode switch
+    late.set_source(pair)
+
+    for widget in (early, late):
+        assert widget.zoom() == pytest.approx(1.0), "1:1 is real source-pixel scale in sbs too"
+        assert widget._zoom_target == pytest.approx(1.0), "no stale fit in the wheel target"
+        assert widget._zoom_is_fit is False
+        assert widget._pan == pytest.approx(late._pan), (
+            f"pair timing must not change the final pan: early={early._pan}, late={late._pan}")
+        assert widget._frame_rect() == late._frame_rect()
+
+    # Repeated toggles across all three modes never rescale the factor or emit a spurious zoomChanged.
+    events: list[float] = []
+    late.zoomChanged.connect(events.append)
+    for mode in ("single", "split", "sbs", "single", "split"):
+        late.set_view_mode(mode)
+        assert late.zoom() == pytest.approx(1.0), f"{mode} changed the absolute zoom"
+        assert late._zoom_target == pytest.approx(1.0), f"{mode} left a stale wheel target"
+    assert events == [], f"a manual mode switch must not emit zoomChanged: {events}"
+
+
+def test_mode_switches_and_pair_changes_keep_the_wheel_target_and_pan_bounds(surface):
+    """Fitted views stay fitted with target derived from the fit; manual views keep target == zoom and a legal pan."""
+    events: list[float] = []
+    surface.zoomChanged.connect(events.append)
+    surface.set_result(ResultPicture(moment=1.0, picture=_picture(), generation=0))
+    pair = SourcePicture(moment=1.0, picture=_picture("#804020"), origin="decoder", generation=0)
+
+    surface.set_zoom(2.0)
+    surface.pan_by(100.0, 0.0)
+    assert surface._zoom_target == pytest.approx(2.0)
+    events.clear()
+
+    for mode in ("sbs", "split", "single"):
+        surface.set_view_mode(mode)
+        assert surface.zoom() == pytest.approx(2.0)
+        assert surface._zoom_target == pytest.approx(2.0)
+        max_x, _ = surface._pan_limits()
+        assert abs(surface._pan[0]) <= max_x + 0.5, f"{mode}: pan outside its bounds"
+    assert events == [], f"manual switches emitted zoomChanged: {events}"
+
+    surface.set_source(pair)
+    surface.set_view_mode("sbs")
+    surface.reset_view()
+    assert surface.zoom_is_fit() is True
+    assert surface._zoom_target == pytest.approx(surface._fit_scale())
+    assert surface._pan == [0.0, 0.0]
+    for mode in ("single", "split", "sbs"):
+        surface.set_view_mode(mode)
+        assert surface.zoom_is_fit() is True
+        assert surface._zoom_target == pytest.approx(surface._fit_scale())
+        assert surface._pan == [0.0, 0.0], f"{mode}: a fitted view keeps no pan"
 
 
 def test_the_pane_paints_no_fit_or_one_to_one_notice(surface) -> None:

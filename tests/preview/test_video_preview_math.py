@@ -546,12 +546,12 @@ class _Clock:
         return self.now
 
 
-def test_switching_between_single_and_sbs_keeps_zoom_relative_to_fit(surface):
-    """Zoom is kept relative to the view rect's fit, never as one number shared across modes.
+def test_switching_between_single_and_sbs_keeps_absolute_source_pixel_zoom(surface):
+    """Zoom is an absolute source-pixel scale in every mode (2026-12-27); the fitted view still follows the fit.
 
-    The single view fits the whole pane and sbs fits the right HALF, so the same absolute source-pixel factor is twice
-    the magnification relative to fit in sbs. Measured 2026-12-14: 1:1 in sbs then single left the picture at half
-    the relative magnification. A mode switch now rescales the factor by new_fit / old_fit; a fitted view stays fitted.
+    The single view fits the whole pane and sbs fits the right HALF, so their fit scales differ by 2, but a manual
+    1:1 zoom must stay 1:1 (one frame pixel per pane pixel) across both modes and pair arrival/departure. That
+    removes the order-dependent SBS zoom glitch the relative-to-fit rescale caused (2026-12-27).
     """
     image = QImage(1600, 900, QImage.Format.Format_RGBA8888)
     image.fill(QColor("#204060"))
@@ -566,8 +566,7 @@ def test_switching_between_single_and_sbs_keeps_zoom_relative_to_fit(surface):
     surface.set_zoom(1.0)
     assert surface.zoom() == pytest.approx(1.0)
     surface.set_view_mode("single")
-    assert surface.zoom() == pytest.approx(single_fit / sbs_fit), (
-        "the relative zoom survives the mode switch")
+    assert surface.zoom() == pytest.approx(1.0), "the absolute source-pixel zoom survives the mode switch"
     assert surface._frame_rect().width() == pytest.approx(1600 * surface.zoom())
     surface.set_view_mode("sbs")
     assert surface.zoom() == pytest.approx(1.0)

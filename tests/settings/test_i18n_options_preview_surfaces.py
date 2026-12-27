@@ -486,18 +486,18 @@ def test_original_badge_updates_on_language_switch(language, qapp):
     pane._update_original_badge(1.25)
     badge = pane._original_badge
     assert badge.isHidden() is False
-    assert badge.text().startswith("ORIGINAL  ") and "1.25" in badge.text()
+    assert badge.text() == "ORIGINAL"
 
     language.emit_language_changed("ru")
     _settle(qapp)
     assert pane._original_badge is badge, "the language pass rebuilt the badge"
     assert badge.isHidden() is False
-    assert badge.text() == f"{i18n.translate('ORIGINAL', 'ru')}  1.25 s"
+    assert badge.text() == i18n.translate("ORIGINAL", "ru")
     assert "ORIGINAL" not in badge.text()
 
     language.emit_language_changed("en")
     _settle(qapp)
-    assert badge.text() == "ORIGINAL  1.25 s"
+    assert badge.text() == "ORIGINAL"
 
     # A hidden badge stays hidden across the switch (no plate without a held source).
     pane._showing_original = False
