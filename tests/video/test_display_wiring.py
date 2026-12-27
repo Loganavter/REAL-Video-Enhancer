@@ -213,10 +213,11 @@ def _write_frame(block, *, seq: int, width: int, height: int, pixels: bytes) -> 
     counter's slot and only then bumps it (`DisplayChannel.publish`).
     """
     slot = (seq - 1) & 1
-    slot_size = width * height * 3
+    picture = width * height * 3
+    slot_size = (len(block.buf) - DISPLAY_HEADER_SIZE) // 2   # the block is the authority, as in the reader
     start = DISPLAY_HEADER_SIZE + slot * slot_size
-    assert len(pixels) == slot_size
-    block.buf[start:start + slot_size] = pixels
+    assert len(pixels) == picture
+    block.buf[start:start + picture] = pixels
     # the 8th field is the picture's media time and the 9th the original's source frame: the stand-ins here
     # publish a single picture, so the time is the sentinel and the pair word is 0 (no original)
     DISPLAY_HEADER.pack_into(block.buf, 0, seq, width, height, DISPLAY_FMT_RGB888, 0, 0, 0,

@@ -26,11 +26,12 @@ def test_an_empty_path_is_answered_not_ignored():
     assert resolved is None
 
 
-def test_a_missing_file_is_answered_with_its_resolved_path():
-    error, resolved = capture_server.validate_input_path("/nope/definitely-not-a-clip.mkv")
+def test_a_missing_file_is_answered_with_its_resolved_path(tmp_path):
+    missing = tmp_path / "definitely-not-a-clip.mkv"
+    error, resolved = capture_server.validate_input_path(str(missing))
     assert resolved is None
     assert error and error.startswith("no such file:")
-    assert "/nope/definitely-not-a-clip.mkv" in error, "the answer must name the path the probe actually looked at"
+    assert str(missing) in error, "the answer must name the path the probe actually looked at"
 
 
 def test_an_existing_file_resolves_relative_to_the_process(tmp_path, monkeypatch):
@@ -46,6 +47,7 @@ def test_an_existing_file_resolves_relative_to_the_process(tmp_path, monkeypatch
 
 def test_a_tilde_path_is_expanded(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     (tmp_path / "clip.mp4").write_bytes(b"")
     error, resolved = capture_server.validate_input_path("~/clip.mp4")
     assert error is None

@@ -38,6 +38,7 @@ def test_no_undefined_name_in_the_backend():
 
     offenders = [
         line for line in result.stdout.splitlines()
-        if "undefined name" in line and not any(f"/{vendor}/" in line for vendor in VENDORED)
+        if "undefined name" in line
+        and not any(f"/{vendor}/" in line.replace("\\", "/") for vendor in VENDORED)
     ]
     assert not offenders, "a name used before it exists is a dead render, not a lint nit:\n" + "\n".join(offenders)

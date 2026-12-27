@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import platform
 import subprocess
 import sys
 import threading
@@ -26,16 +27,18 @@ sys.path.insert(0, _ROOT)
 sys.modules.pop("src.constants", None)
 
 from src import Backendhandler  # noqa: E402
-from src.runtime.manifest import load_manifest, manifest_digest  # noqa: E402
+from src.runtime.manifest import load_manifest, manifest_digest, normalize_arch, normalize_platform  # noqa: E402
 
-TARGET = "linux-x86_64-py312"
+HOST_PLATFORM = normalize_platform(sys.platform)
+HOST_ARCH = normalize_arch(platform.machine())
+TARGET = f"{HOST_PLATFORM}-{HOST_ARCH}-py312"
 STAMP_TIME = "2026-12-22T00:00:00+00:00"
 
 
 def _when(**overrides):
     data = {
-        "platforms": ["linux"],
-        "arches": ["x86_64"],
+        "platforms": [HOST_PLATFORM],
+        "arches": [HOST_ARCH],
         "python": "3.12",
         "gpu_vendors": ["nvidia"],
         "priority": 10,
@@ -96,12 +99,16 @@ class AppEnv:
         self.backend = self.app / "backend"
         self.backend.mkdir(parents=True)
         (self.backend / "rve-backend.py").write_text("# backend\n", encoding="utf-8")
-        self.python = self.app / "python" / "python" / "bin" / "python3"
+        if sys.platform == "win32":
+            self.python = self.app / "python" / "python" / "python.exe"
+            self.site_packages = self.app / "python" / "python" / "Lib" / "site-packages"
+        else:
+            self.python = self.app / "python" / "python" / "bin" / "python3"
+            self.site_packages = (
+                self.app / "python" / "python" / "lib" / "python3.12" / "site-packages"
+            )
         self.python.parent.mkdir(parents=True)
         self.python.write_text("", encoding="utf-8")
-        self.site_packages = (
-            self.app / "python" / "python" / "lib" / "python3.12" / "site-packages"
-        )
         self.site_packages.mkdir(parents=True)
         self.cache_path = tmp_path / "cache" / "backends.json"
 
@@ -624,6 +631,7 @@ def test_backends_cache_writes_to_service_root_and_reads_legacy_without_deleting
 
     _popup_and_exit(monkeypatch)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
     monkeypatch.delenv("RVE_CACHE_ROOT", raising=False)
     new_path = Path(app_paths.backends_file())
@@ -690,6 +698,7 @@ def test_changelog_cache_uses_service_root_and_reads_legacy_without_deleting_it(
     from src.ui.tabs import HomeTab
 
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
     monkeypatch.delenv("RVE_CACHE_ROOT", raising=False)
     monkeypatch.setattr(HomeTab, "CHANGELOG_CACHE", "")

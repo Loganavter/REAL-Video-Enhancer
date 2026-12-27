@@ -16,6 +16,8 @@ Qt-free on purpose - the harness interpreter can exercise the lifecycle without 
 
 from __future__ import annotations
 
+import mmap
+import sys
 from multiprocessing import shared_memory
 
 
@@ -52,6 +54,20 @@ def register(getter) -> None:
 _TRACKED = True
 
 
+def _allocation_size(size: int) -> int:
+    """Round a requested size up to Windows' allocation granularity.
+
+    On Windows, `SharedMemory` reports the requested size to its creator but `VirtualQuerySize` (page/granularity
+    rounded) to an attacher, so a caller deriving a layout from `len(shm.buf)` saw two different sizes for the same
+    block. Allocating a whole granularity makes the creator and every attacher agree; POSIX keeps the exact size.
+    """
+    size = max(1, int(size))
+    if sys.platform == "win32":
+        granularity = int(mmap.ALLOCATIONGRANULARITY)
+        size = ((size + granularity - 1) // granularity) * granularity
+    return size
+
+
 def _open(name: str, create: bool, size: int = 1):
     """`SharedMemory` without the resource tracker where the interpreter supports it.
 
@@ -59,7 +75,7 @@ def _open(name: str, create: bool, size: int = 1):
     this module, so the fallback keeps the old signature working there (`release` then drops the registration itself).
     """
     global _TRACKED
-    kwargs = {"create": True, "size": int(size)} if create else {}
+    kwargs = {"create": True, "size": _allocation_size(size)} if create else {}
     try:
         segment = shared_memory.SharedMemory(name=name, track=False, **kwargs)
     except TypeError:  # Python < 3.13: no `track` parameter

@@ -6,6 +6,7 @@ import errno
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ sys.path.insert(0, _ROOT)
 sys.modules.pop("src.constants", None)
 
 from src.runtime import manager as manager_module  # noqa: E402
-from src.runtime.manifest import load_manifest  # noqa: E402
+from src.runtime.manifest import load_manifest, normalize_arch, normalize_platform  # noqa: E402
 from src.runtime.manager import (  # noqa: E402
     ALLOWED_SOURCE_DISTRIBUTIONS,
     InstalledChannel,
@@ -44,7 +45,10 @@ from src.runtime.verify import (  # noqa: E402
     verify_staging_root,
 )
 
-TARGET = "linux-x86_64-py312"
+HOST_PLATFORM = normalize_platform(sys.platform)
+HOST_ARCH = normalize_arch(platform.machine())
+TARGET = f"{HOST_PLATFORM}-{HOST_ARCH}-py312"
+OTHER_LOCK_TARGET = "win32-aarch64-py312" if HOST_PLATFORM != "win32" else "linux-aarch64-py312"
 CLOCK_1 = "2026-12-22T00:00:00+00:00"
 CLOCK_2 = "2026-12-22T01:00:00+00:00"
 
@@ -78,8 +82,8 @@ def _lock_text(pins, sources=()) -> str:
 
 def _when(**overrides):
     data = {
-        "platforms": ["linux"],
-        "arches": ["x86_64"],
+        "platforms": [HOST_PLATFORM],
+        "arches": [HOST_ARCH],
         "python": "3.12",
         "gpu_vendors": ["nvidia"],
         "priority": 10,
@@ -493,7 +497,9 @@ def test_install_stack_auto_installs_channel_and_adds_source_flags(tmp_path):
         assert stack_argv.index(flag) > only_binary_index
     assert "--no-build-isolation" in stack_argv
     assert stack_argv.index("--no-build-isolation") > only_binary_index
-    assert stack_argv[stack_argv.index("-r") + 1].endswith("trt-demo/linux-x86_64-py312.txt")
+    assert Path(stack_argv[stack_argv.index("-r") + 1]) == (
+        tmp_path / "runtime" / "locks" / "trt-demo" / f"{TARGET}.txt"
+    )
     assert not any(part == "uninstall" for part in stack_argv)
 
     stages = [event.stage for event in events]
@@ -1049,7 +1055,7 @@ def test_marker_lock_target_must_be_declared_by_manifest_entry(tmp_path):
     assert cell.manager.install_channel("demo-channel").ok is True
     marker_path = cell.channel_root / MARKER_NAME
     data = json.loads(marker_path.read_text(encoding="utf-8"))
-    data["lock_target"] = "linux-aarch64-py312"
+    data["lock_target"] = OTHER_LOCK_TARGET
     marker_path.write_text(json.dumps(data), encoding="utf-8")
     status = cell.manager.status()
     assert status.installed_channels == ()
