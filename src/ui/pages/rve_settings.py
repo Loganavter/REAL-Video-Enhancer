@@ -9,7 +9,7 @@ counts that gate records.
 
 from __future__ import annotations
 
-from PySide6.QtCore import (QCoreApplication, Qt)
+from PySide6.QtCore import (Qt)
 from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout,
     QWidget)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
@@ -169,8 +169,8 @@ class RveSettingsPage:
         from ..text import bundled_fonts
         from ..settings.settings_store import SYSTEM_FONT_FAMILY
 
-        self.font_family.addItem(QCoreApplication.translate("MainWindow", u"Default", None), "")
-        self.font_family.addItem(QCoreApplication.translate("MainWindow", u"System", None), SYSTEM_FONT_FAMILY)
+        self.font_family.addItem(i18n.tr("ui.rve_settings.font_default"), "")
+        self.font_family.addItem(i18n.tr("ui.rve_settings.font_system"), SYSTEM_FONT_FAMILY)
         for _family in available_families():
             if _family == bundled_fonts.FAMILY:
                 continue
@@ -223,8 +223,11 @@ class RveSettingsPage:
         self.theme = ComboBox()
         self.theme.setObjectName(u"theme")
         self.theme.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        for _name in ("dark", "light"):
-            self.theme.addItem(_name.capitalize(), _name)
+        for _name, _key in (
+            ("dark", "ui.rve_settings.theme_dark"),
+            ("light", "ui.rve_settings.theme_light"),
+        ):
+            self.theme.addItem(i18n.tr(_key), _name)
         self.themeLayout.addWidget(self.theme)
         self.verticalLayout_20.addLayout(self.themeLayout)
         self.widget_29 = QWidget(self.GUIOptionsContainer)
@@ -264,33 +267,30 @@ class RveSettingsPage:
         return self.rveSettings
 
     def retranslate(self, language: str | None = None) -> None:
-        self.label_19.setText(QCoreApplication.translate("MainWindow", u"Preview Enabled", None))
+        self.label_19.setText(i18n.tr("ui.rve_settings.label_preview_enabled"))
         self.preview_enabled.setText("")
-        self.label_23.setText(QCoreApplication.translate("MainWindow", u"Discord Rich Presence", None))
+        self.label_23.setText(i18n.tr("ui.rve_settings.label_discord_rich_presence"))
         self.discord_rich_presence.setText("")
-        self.pixelFormatDepthWarningLabel.setText(QCoreApplication.translate(
-            "MainWindow", u"Warn If Pixel Depth Is Below Source", None))
+        self.pixelFormatDepthWarningLabel.setText(i18n.tr("ui.rve_settings.label_pixel_format_depth_warning"))
         self.pixel_format_depth_warning.setText("")
-        self.showReuseSelectorLabel.setText(QCoreApplication.translate(
-            "MainWindow", u"Show Frame Reuse Mode Selector", None))
+        self.showReuseSelectorLabel.setText(i18n.tr("ui.rve_settings.label_show_reuse_selector"))
         self.show_reuse_selector.setText("")
-        self.languageLabel.setText(QCoreApplication.translate("MainWindow", u"Language", None))
-        self.fontFamilyLabel.setText(QCoreApplication.translate("MainWindow", u"Font Family", None))
-        self.uiScaleLabel.setText(QCoreApplication.translate("MainWindow", u"Interface Scale", None))
-        self.themeLabel.setText(QCoreApplication.translate("MainWindow", u"Appearance", None))
-        self.theme.setItemText(0, QCoreApplication.translate("MainWindow", u"Dark", None))
-        self.theme.setItemText(1, QCoreApplication.translate("MainWindow", u"Light", None))
-        self.font_family.setItemText(0, QCoreApplication.translate("MainWindow", u"Default", None))
-        self.font_family.setItemText(1, QCoreApplication.translate("MainWindow", u"System", None))
-        self.openRVEFolderBtn.setText(QCoreApplication.translate("MainWindow", u"Open RVE Folder", None))
+        self.languageLabel.setText(i18n.tr("ui.rve_settings.label_language"))
+        self.fontFamilyLabel.setText(i18n.tr("ui.rve_settings.label_font_family"))
+        self.uiScaleLabel.setText(i18n.tr("ui.rve_settings.label_ui_scale"))
+        self.themeLabel.setText(i18n.tr("ui.rve_settings.label_appearance"))
+        self.theme.setItemText(0, i18n.tr("ui.rve_settings.theme_dark"))
+        self.theme.setItemText(1, i18n.tr("ui.rve_settings.theme_light"))
+        self.font_family.setItemText(0, i18n.tr("ui.rve_settings.font_default"))
+        self.font_family.setItemText(1, i18n.tr("ui.rve_settings.font_system"))
+        self.openRVEFolderBtn.setText(i18n.tr("ui.rve_settings.button_open_rve_folder"))
         # A tooltip is a catalogue document assembled from parts (`src/ui/text/i18n.py::tooltip`): it is rebuilt here with
         # the labels, not left at the language the page was built in.
         self.discord_rich_presence.setToolTip(i18n.tooltip(
-            'Show REAL Video Enhancer in discord.'
+            'ui.rve_settings.tooltip_discord'
         ))
         self.pixel_format_depth_warning.setToolTip(i18n.tooltip(
-            'Pixel Format Depth Warning:',
-            '- When the chosen format is shallower than the source video, the Video Pixel Format '
-            'field gets a red border and the format matching the source is highlighted in its list.',
-            '- Turn this off if you deliberately encode at a lower bit depth.'
+            'ui.rve_settings.tooltip_pixel_format_depth_title',
+            'ui.rve_settings.tooltip_pixel_format_depth_line_1',
+            'ui.rve_settings.tooltip_pixel_format_depth_line_2',
         ))

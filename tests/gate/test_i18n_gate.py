@@ -52,6 +52,7 @@ def _make_repo(
     allowlist: str | None = None,
     raw_ru_source: str | None = None,
     extra_files: dict[str, str] | None = None,
+    packs: dict[str, str] | None = None,
 ) -> Path:
     catalogue = tmp_path / "src" / "ui" / "text" / "i18n.py"
     catalogue.parent.mkdir(parents=True, exist_ok=True)
@@ -63,6 +64,10 @@ def _make_repo(
         extra = tmp_path / rel
         extra.parent.mkdir(parents=True, exist_ok=True)
         extra.write_text(text, encoding="utf-8")
+    for rel, text in (packs or {}).items():
+        pack = tmp_path / "src" / "ui" / "text" / "i18n_packs" / rel
+        pack.parent.mkdir(parents=True, exist_ok=True)
+        pack.write_text(text, encoding="utf-8")
     allow_path = tmp_path / "src" / "devtools" / "i18n_allowlist.txt"
     allow_path.parent.mkdir(parents=True, exist_ok=True)
     allow_path.write_text(
@@ -647,3 +652,125 @@ def test_repository_cli_check_and_json_report():
     assert payload["files_scanned"] == report.files_scanned
     assert payload["suppressed_count"] == 2
     json.dumps(payload)
+
+
+# --- nested toolkit JSON packs: parity, duplicates, emptiness, malformed JSON and dotted keys ----------------
+
+
+def test_pack_validator_reports_missing_extra_and_empty_keys(tmp_path):
+    en = json.dumps(
+        {"ui": {"sample": {"shared": "Shared", "only_en": "Only English", "empty": "Filled"}}},
+        ensure_ascii=False,
+    )
+    ru = json.dumps(
+        {"ui": {"sample": {"shared": "Общее", "only_ru": "Только русский", "empty": ""}}},
+        ensure_ascii=False,
+    )
+    root = _make_repo(
+        tmp_path,
+        'widget.setText(i18n.tr("ui.sample.shared"))\n',
+        ru={"Known": "Известно"},
+        packs={"en/ui/sample.json": en, "ru/ui/sample.json": ru},
+    )
+    report = _scan(root)
+    by_rule = {f.rule: f for f in report.findings}
+    assert set(by_rule) == {
+        scanner.RULE_PACK_MISSING_KEY,
+        scanner.RULE_PACK_EXTRA_KEY,
+        scanner.RULE_PACK_EMPTY_VALUE,
+    }, report.findings
+    assert by_rule[scanner.RULE_PACK_MISSING_KEY].subject == "ui.sample.only_en"
+    assert by_rule[scanner.RULE_PACK_EXTRA_KEY].subject == "ui.sample.only_ru"
+    assert by_rule[scanner.RULE_PACK_EMPTY_VALUE].subject == "ui.sample.empty"
+    assert not report.ok()
+    assert scanner.main(["--check", "--root", str(root)]) == 1
+
+
+def test_pack_validator_reports_duplicate_keys_within_and_across_files(tmp_path):
+    en_one = json.dumps({"ui": {"sample": {"same": "Same", "ok": "Okay"}}})
+    en_two = json.dumps({"ui": {"sample": {"same": "Other"}}})
+    ru_one = json.dumps({"ui": {"sample": {"same": "Один", "ok": "Ок"}}}, ensure_ascii=False)
+    ru_two = json.dumps({"ui": {"sample": {"same": "Два"}}}, ensure_ascii=False)
+    raw_duplicate = '{"ui": {"sample": {"clash": "a", "clash": "b"}}}'
+    root = _make_repo(
+        tmp_path,
+        'widget.setText(i18n.tr("ui.sample.ok"))\n',
+        ru={"Known": "Известно"},
+        packs={
+            "en/ui/one.json": en_one,
+            "en/ui/two.json": en_two,
+            "ru/ui/one.json": ru_one,
+            "ru/ui/two.json": ru_two,
+            "en/ui/raw.json": raw_duplicate,
+            "ru/ui/raw.json": '{"ui": {"sample": {"clash": "x"}}}',
+        },
+    )
+    report = _scan(root)
+    duplicates = [f for f in report.findings if f.rule == scanner.RULE_PACK_DUPLICATE_KEY]
+    assert duplicates, report.findings
+    subjects = {f.subject for f in duplicates}
+    assert "ui.sample.same" in subjects, duplicates
+    assert "ui.sample.clash" in subjects, duplicates
+    paths = {f.path for f in duplicates if f.subject == "ui.sample.same"}
+    assert "src/ui/text/i18n_packs/en/ui/two.json" in paths
+    assert "src/ui/text/i18n_packs/ru/ui/two.json" in paths
+    assert not report.ok()
+
+
+def test_pack_validator_fails_closed_on_malformed_json(tmp_path):
+    root = _make_repo(
+        tmp_path,
+        'widget.setText(i18n.tr("ui.sample.ok"))\n',
+        ru={"Known": "Известно"},
+        packs={"en/ui/broken.json": "{not json", "ru/ui/broken.json": "{}"},
+    )
+    with pytest.raises(scanner.ScanError, match="malformed JSON pack"):
+        scanner.load_catalogue(root)
+    assert scanner.main(["--check", "--root", str(root)]) == 3
+
+
+def test_dotted_pack_keys_resolve_and_missing_dotted_keys_fail(tmp_path):
+    en = json.dumps(
+        {"ui": {"sample": {"known": "Known label", "title": "Title", "line": "Line"}}},
+        ensure_ascii=False,
+    )
+    ru = json.dumps(
+        {"ui": {"sample": {"known": "Известная метка", "title": "Заголовок", "line": "Строка"}}},
+        ensure_ascii=False,
+    )
+    good = _make_repo(
+        tmp_path / "good",
+        'from sli_ui_toolkit.i18n import tr\n'
+        'widget.setText(i18n.tr("ui.sample.known"))\n'
+        'widget.setText(tr("ui.sample.known"))\n'
+        'widget.setText(sli_ui_toolkit.i18n.tr("ui.sample.known"))\n'
+        'widget.setToolTip(i18n.tooltip("ui.sample.title", "ui.sample.line"))\n',
+        ru={"Known": "Известно"},
+        packs={"en/ui/sample.json": en, "ru/ui/sample.json": ru},
+    )
+    report = _scan(good)
+    assert not report.findings, report.findings
+    assert report.ok(), report.violations
+    catalogue = scanner.load_catalogue(good)
+    assert "ui.sample.known" in catalogue.pack_keys
+    assert "ui.sample.known" in catalogue.keys
+
+    bad = _make_repo(
+        tmp_path / "bad",
+        'widget.setText(i18n.tr("ui.sample.absent"))\n'
+        'widget.setText(i18n.tooltip("ui.sample.known"))\n',
+        ru={"Known": "Известно"},
+        packs={"en/ui/sample.json": en, "ru/ui/sample.json": ru},
+    )
+    report = _scan(bad)
+    missing = [f for f in report.findings if f.rule == scanner.RULE_MISSING_KEY]
+    assert [f.subject for f in missing] == ["ui.sample.absent"], report.findings
+    assert not report.ok()
+
+
+def test_real_tree_packs_are_clean_and_pilot_keys_are_in_catalogue():
+    catalogue = scanner.load_catalogue(ROOT)
+    assert catalogue.pack_findings == []
+    assert "ui.rve_settings.label_language" in catalogue.pack_keys
+    assert "ui.rve_settings.label_language" in catalogue.keys
+    assert scanner.main(["--check", "--root", str(ROOT)]) == 0

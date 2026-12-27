@@ -8,6 +8,8 @@ table maps it, and a missing key falls back to English. This module is the stati
 * a catalogue pass over ``TRANSLATIONS["ru"]`` (missing static keys, placeholder parity, empty values, duplicate
   source keys, markup in translated prose) plus a few known dynamic translation domains (run-state words, encoder
   speed rungs and tune labels as catalogue keys);
+* a nested toolkit JSON pack pass over ``src/ui/text/i18n_packs/{en,ru}/**.json`` (dotted keys, en/ru parity,
+  empty values, duplicates within a locale, fail-closed malformed JSON) whose keys join missing-key resolution;
 * a baseline ratchet stored in ``src/devtools/i18n_allowlist.txt``. Current debt is accepted by per-rule/per-file
   counts; missing keys and other catalogue findings are accepted only as explicit entries with a reason. New raw
   sites, new missing keys or a baseline count increase fail.
@@ -59,12 +61,17 @@ RULE_EMPTY_TRANSLATION = "empty-translation"
 RULE_DUPLICATE_KEY = "duplicate-key"
 RULE_MARKUP = "markup"
 RULE_SUPPRESSION_NO_REASON = "suppression-no-reason"
+RULE_PACK_MISSING_KEY = "pack-missing-key"
+RULE_PACK_EXTRA_KEY = "pack-extra-key"
+RULE_PACK_EMPTY_VALUE = "pack-empty-value"
+RULE_PACK_DUPLICATE_KEY = "pack-duplicate-key"
 
 BASELINE_RULES = frozenset({RULE_RAW_SINK, RULE_RAW_BINDING, RULE_RAW_HELPER})
 ALL_RULES = frozenset({
     RULE_RAW_SINK, RULE_RAW_BINDING, RULE_RAW_HELPER, RULE_MISSING_KEY, RULE_DOMAIN_KEY,
     RULE_PLACEHOLDER_MISMATCH, RULE_EMPTY_TRANSLATION, RULE_DUPLICATE_KEY, RULE_MARKUP,
-    RULE_SUPPRESSION_NO_REASON,
+    RULE_SUPPRESSION_NO_REASON, RULE_PACK_MISSING_KEY, RULE_PACK_EXTRA_KEY,
+    RULE_PACK_EMPTY_VALUE, RULE_PACK_DUPLICATE_KEY,
 })
 
 #: Semantic annotation for user-visible string helpers (audit A4): these functions build UI sentences/return values
@@ -236,10 +243,163 @@ class Catalogue:
     keys: dict[str, str] = field(default_factory=dict)
     key_lines: dict[str, int] = field(default_factory=dict)
     duplicates: list[tuple[str, int, int]] = field(default_factory=list)
+    legacy_keys: dict[str, str] = field(default_factory=dict)
+    pack_keys: dict[str, str] = field(default_factory=dict)
+    pack_findings: list[Finding] = field(default_factory=list)
+
+    def has_key(self, key: str) -> bool:
+        """True when *key* resolves in either the legacy RU table or the JSON packs."""
+        return key in self.keys or key in self.pack_keys
 
 
 def _catalogue_path(root: Path) -> Path:
     return root / "src" / "ui" / "text" / "i18n.py"
+
+
+#: Toolkit JSON pack root relative to the repo root, mirrored by `src/ui/text/i18n.py::PACK_ROOT`.
+_PACK_ROOT_REL = "src/ui/text/i18n_packs"
+_PACK_LOCALES = ("en", "ru")
+
+
+class _JsonObject(list):
+    """Marker list of ``(key, value)`` pairs so JSON objects are distinguishable from JSON arrays."""
+
+
+@dataclass(frozen=True)
+class _PackEntry:
+    value: str
+    rel: str
+    line: int
+
+
+def _json_key_line(text: str, key: str) -> int:
+    needle = json.dumps(key, ensure_ascii=False)
+    for index, line in enumerate(text.splitlines(), 1):
+        if needle in line:
+            return index
+    return 1
+
+
+def _flatten_pack_object(
+    obj: _JsonObject,
+    prefix: str,
+    rel: str,
+    text: str,
+    entries: list[tuple[str, _PackEntry]],
+    local_duplicates: list[tuple[str, str]],
+) -> None:
+    seen: set[str] = set()
+    for key, value in obj:
+        path = f"{prefix}.{key}" if prefix else key
+        if key in seen:
+            local_duplicates.append((path, f"duplicate key {path!r} inside {rel}"))
+        seen.add(key)
+        if isinstance(value, _JsonObject):
+            _flatten_pack_object(value, path, rel, text, entries, local_duplicates)
+        elif isinstance(value, str):
+            entries.append((path, _PackEntry(value, rel, _json_key_line(text, key))))
+        else:
+            raise ScanError(
+                f"malformed JSON pack {rel}: value for {path!r} must be a string or nested object"
+            )
+
+
+def _read_pack_file(path: Path, rel: str) -> tuple[list[tuple[str, _PackEntry]], list[tuple[str, str]]]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ScanError(f"cannot read JSON pack {rel}: {exc}") from exc
+    try:
+        parsed = json.loads(text, object_pairs_hook=_JsonObject)
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise ScanError(f"malformed JSON pack {rel}: {exc}") from exc
+    if not isinstance(parsed, _JsonObject):
+        raise ScanError(f"malformed JSON pack {rel}: root must be a JSON object")
+    entries: list[tuple[str, _PackEntry]] = []
+    duplicates: list[tuple[str, str]] = []
+    _flatten_pack_object(parsed, "", rel, text, entries, duplicates)
+    return entries, duplicates
+
+
+def load_packs(root: Path) -> tuple[dict[str, str], list[Finding]]:
+    """Load and validate the nested toolkit JSON packs under ``i18n_packs/{en,ru}``.
+
+    Returns ``(pack_keys, findings)`` where ``pack_keys`` is the union of dotted keys (RU values preferred for the
+    runtime catalogue view) and findings cover en/ru key parity, empty values and duplicate dotted keys within a
+    locale (same file or across files). Missing pack directories are tolerated for synthetic scanner fixtures; any
+    existing pack file that is malformed fails closed with ``ScanError``.
+    """
+    base = root / _PACK_ROOT_REL
+    if not base.is_dir():
+        return {}, []
+
+    findings: list[Finding] = []
+    seen_findings: set[tuple[str, str, str]] = set()
+
+    def emit(rule: str, rel: str, line: int, subject: str, snippet: str, detail: str = "") -> None:
+        key = (rule, rel, subject)
+        if key in seen_findings:
+            return
+        seen_findings.add(key)
+        findings.append(Finding(rule, rel, line, 0, subject, snippet, detail=detail))
+
+    locale_entries: dict[str, dict[str, _PackEntry]] = {locale: {} for locale in _PACK_LOCALES}
+    for locale in _PACK_LOCALES:
+        lang_dir = base / locale
+        if not lang_dir.is_dir():
+            continue
+        for file_path in sorted(lang_dir.rglob("*.json")):
+            rel = file_path.relative_to(root).as_posix()
+            entries, local_duplicates = _read_pack_file(file_path, rel)
+            for subject_key, detail in local_duplicates:
+                emit(
+                    RULE_PACK_DUPLICATE_KEY, rel, 1, subject_key,
+                    f'duplicate pack key "{subject_key}" in {rel}', detail=detail,
+                )
+            for dotted_key, entry in entries:
+                previous = locale_entries[locale].get(dotted_key)
+                if previous is not None:
+                    emit(
+                        RULE_PACK_DUPLICATE_KEY, entry.rel, entry.line, dotted_key,
+                        f'duplicate {locale} pack key "{dotted_key}" (first in {previous.rel}:{previous.line})',
+                        detail=f"first in {previous.rel}:{previous.line}",
+                    )
+                    continue
+                locale_entries[locale][dotted_key] = entry
+
+    en_entries = locale_entries["en"]
+    ru_entries = locale_entries["ru"]
+
+    for dotted_key in sorted(set(en_entries) - set(ru_entries)):
+        entry = en_entries[dotted_key]
+        emit(
+            RULE_PACK_MISSING_KEY, entry.rel, entry.line, dotted_key,
+            f'en pack key "{dotted_key}" is missing from ru pack',
+            detail="en -> ru",
+        )
+    for dotted_key in sorted(set(ru_entries) - set(en_entries)):
+        entry = ru_entries[dotted_key]
+        emit(
+            RULE_PACK_EXTRA_KEY, entry.rel, entry.line, dotted_key,
+            f'ru pack key "{dotted_key}" is not present in en pack',
+            detail="ru not in en",
+        )
+    for locale, entries in (("en", en_entries), ("ru", ru_entries)):
+        for dotted_key, entry in sorted(entries.items()):
+            if not entry.value.strip():
+                emit(
+                    RULE_PACK_EMPTY_VALUE, entry.rel, entry.line, dotted_key,
+                    f'empty {locale} pack value for "{dotted_key}"',
+                    detail=locale,
+                )
+
+    pack_keys: dict[str, str] = {}
+    for dotted_key in sorted(set(en_entries) | set(ru_entries)):
+        if dotted_key in ru_entries:
+            pack_keys[dotted_key] = ru_entries[dotted_key].value
+        else:
+            pack_keys[dotted_key] = en_entries[dotted_key].value
+    return pack_keys, findings
 
 
 #: Static RU catalogue domain modules merged after the base literal, in deterministic order. Missing files are
@@ -331,6 +491,13 @@ def load_catalogue(root: Path) -> Catalogue:
             catalogue.keys[key] = value
     for rel_path in _RU_DOMAIN_MODULES:
         _merge_ru_module(root, rel_path, catalogue)
+    catalogue.legacy_keys = dict(catalogue.keys)
+    pack_keys, pack_findings = load_packs(root)
+    catalogue.pack_keys = pack_keys
+    catalogue.pack_findings = pack_findings
+    for key, value in pack_keys.items():
+        if key not in catalogue.keys:
+            catalogue.keys[key] = value
     return catalogue
 
 
@@ -500,9 +667,17 @@ def _translation_wrapper_kind(call: ast.Call, chain: Sequence[str], i18n_names: 
     name = chain[-1]
     if _is_qca_translate(chain):
         return "qca"
-    if len(chain) >= 2 and _is_i18n_base(chain[-2], i18n_names) and name in _TRANSLATION_METHODS:
+    if len(chain) >= 2 and _is_i18n_base(chain[-2], i18n_names):
+        if name in _TRANSLATION_METHODS:
+            return name
+        if name in _TRANSLATABLE_FUNCS:
+            return "translatable"
+    if len(chain) >= 2 and name in ("tr", "trf") and "i18n" in chain[:-1]:
+        # `sli_ui_toolkit.i18n.tr(...)` / `toolkit.i18n.tr(...)` without an alias import.
         return name
-    if len(chain) == 1 and name in ("tr", "trf"):
+    if len(chain) >= 2 and name in _TRANSLATABLE_FUNCS:
+        return "translatable"
+    if len(chain) == 1 and name in _TRANSLATION_METHODS:
         return name
     if len(chain) == 1 and name in _TRANSLATABLE_FUNCS:
         return "translatable"
@@ -986,9 +1161,9 @@ class _FileScanner:
         template_text = template.template
         if allow_data and not template.is_fstring and not _has_prose(template_text) and not _is_key_candidate(template_text):
             return
-        if template_text in self.catalogue.keys:
+        if self.catalogue.has_key(template_text):
             return
-        if not template.is_fstring and not _is_key_candidate(template_text):
+        if not template.is_fstring and not _is_key_candidate(template_text) and not _looks_like_pack_key(template_text):
             return
         self._add(rule, node, template_text, call_line)
 
@@ -1271,6 +1446,11 @@ class _FileScanner:
                 self._analyze_raw_expression(expr, expr.lineno, rule=RULE_RAW_HELPER, detail=detail)
 
 
+def _looks_like_pack_key(text: str) -> bool:
+    """True for semantic dotted JSON-pack keys such as ``ui.rve_settings.label_language``."""
+    return bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)+", text))
+
+
 def _is_key_candidate(text: str) -> bool:
     """True for strings that are plausibly catalogue keys (prose, fragments, symbols/units with letters)."""
     if not text or not text.strip():
@@ -1300,7 +1480,8 @@ def _catalogue_findings(catalogue: Catalogue) -> list[Finding]:
             f'duplicate source key "{key}" (first defined at line {first_line})',
             detail=f"first at line {first_line}",
         ))
-    for key, value in catalogue.keys.items():
+    findings.extend(catalogue.pack_findings)
+    for key, value in catalogue.legacy_keys.items():
         line = catalogue.key_lines.get(key, 1)
         if not value.strip():
             findings.append(Finding(RULE_EMPTY_TRANSLATION, path, line, 0, key, f'empty translation for "{key}"'))

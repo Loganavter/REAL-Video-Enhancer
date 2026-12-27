@@ -375,6 +375,166 @@ def test_the_window_owner_configures_the_language_without_main(qapp, monkeypatch
         window.close()
 
 
+# --- JSON pack pilot: rve_settings + toolkit loader -------------------------------------------------
+
+
+_EXPECTED_EN = {
+    "labels": [
+        "Preview Enabled",
+        "Discord Rich Presence",
+        "Warn If Pixel Depth Is Below Source",
+        "Show Frame Reuse Mode Selector",
+        "Language",
+        "Font Family",
+        "Interface Scale",
+        "Appearance",
+    ],
+    "theme": ["Dark", "Light"],
+    "font": ["Default", "System"],
+    "button": "Open RVE Folder",
+    "discord": (
+        '<html><head/><body><p><span style=" font-weight:700;">'
+        'Show REAL Video Enhancer in discord.</span></p></body></html>'
+    ),
+    "pixel": (
+        '<html><head/><body><p><span style=" font-weight:700;">'
+        'Pixel Format Depth Warning:</span></p>'
+        '<p>- When the chosen format is shallower than the source video, the Video Pixel Format field '
+        'gets a red border and the format matching the source is highlighted in its list.</p>'
+        '<p>- Turn this off if you deliberately encode at a lower bit depth.</p></body></html>'
+    ),
+}
+
+_EXPECTED_RU = {
+    "labels": [
+        "Предпросмотр включён",
+        "Активность в Discord",
+        "Предупреждать при битности ниже исходной",
+        "Показывать выбор режима переиспользования кадров",
+        "Язык",
+        "Шрифт",
+        "Масштаб интерфейса",
+        "Оформление",
+    ],
+    "theme": ["Тёмное", "Светлое"],
+    "font": ["По умолчанию", "Системный"],
+    "button": "Открыть папку RVE",
+    "discord": (
+        '<html><head/><body><p><span style=" font-weight:700;">'
+        'Показывать REAL Video Enhancer в Discord.</span></p></body></html>'
+    ),
+    "pixel": (
+        '<html><head/><body><p><span style=" font-weight:700;">'
+        'Предупреждение о глубине формата пикселей:</span></p>'
+        '<p>- Если выбранный формат мельче исходного видео, поле «Формат пикселей» получит красную рамку, '
+        'а формат, соответствующий исходнику, будет подсвечен в списке.</p>'
+        '<p>- Отключите, если сознательно кодируете в меньшей битности.</p></body></html>'
+    ),
+}
+
+
+def _rve_settings_snapshot(page):
+    return {
+        "labels": [
+            page.label_19.text(),
+            page.label_23.text(),
+            page.pixelFormatDepthWarningLabel.text(),
+            page.showReuseSelectorLabel.text(),
+            page.languageLabel.text(),
+            page.fontFamilyLabel.text(),
+            page.uiScaleLabel.text(),
+            page.themeLabel.text(),
+        ],
+        "theme": [page.theme.itemText(0), page.theme.itemText(1)],
+        "font": [page.font_family.itemText(0), page.font_family.itemText(1)],
+        "button": str(getattr(page.openRVEFolderBtn, "_text", "")),
+        "discord": page.discord_rich_presence.toolTip(),
+        "pixel": page.pixel_format_depth_warning.toolTip(),
+    }
+
+
+def test_rve_settings_pilot_reads_json_pack_and_switches_live(i18n_state, qapp):
+    """The pilot page's labels/tooltips come from the JSON pack, switch live, and restore byte for byte."""
+    if "resources_rc" not in sys.modules:
+        sys.modules["resources_rc"] = types.ModuleType("resources_rc")
+    from sli_ui_toolkit.i18n import _manager
+    from src.ui.pages.rve_settings import RveSettingsPage
+    from src.ui.theme import toolkit_boot
+
+    toolkit_boot.ensure()
+    i18n_state.configure_i18n("en")
+    page = RveSettingsPage()
+    root = page.build()
+    i18n_state.install(root)
+    try:
+        assert _rve_settings_snapshot(page) == _EXPECTED_EN
+
+        i18n_state.emit_language_changed("ru")
+        assert _rve_settings_snapshot(page) == _EXPECTED_RU
+        # The toolkit's own tr() follows the same emit for dotted pack keys.
+        from sli_ui_toolkit.i18n import tr as toolkit_tr
+        assert toolkit_tr("ui.rve_settings.label_language") == "Язык"
+        # Tooltip behaviour stays live, not just the initial build text.
+        page.retranslate()
+        assert _rve_settings_snapshot(page) == _EXPECTED_RU
+
+        i18n_state.emit_language_changed("en")
+        assert _rve_settings_snapshot(page) == _EXPECTED_EN
+        assert toolkit_tr("ui.rve_settings.label_language") == "Language"
+
+        # Prove the label is read from the toolkit JSON pack rather than the legacy source table: mutate one cached
+        # entry, rebuild a fresh page, then restore the entry and verify the real value comes back.
+        i18n_state.configure_i18n("en")
+        assert i18n_state.translate("ui.rve_settings.label_preview_enabled", "en") == "Preview Enabled"
+        en_pack = _manager.ensure_loaded("en")
+        node = en_pack["ui"]["rve_settings"]
+        original = node["label_preview_enabled"]
+        node["label_preview_enabled"] = "Pack-Proven Preview"
+        try:
+            fresh = RveSettingsPage()
+            fresh_root = fresh.build()
+            i18n_state.install(fresh_root)
+            try:
+                assert fresh.label_19.text() == "Pack-Proven Preview"
+            finally:
+                fresh_root.deleteLater()
+        finally:
+            node["label_preview_enabled"] = original
+        page.retranslate()
+        assert page.label_19.text() == "Preview Enabled"
+    finally:
+        i18n_state.emit_language_changed("en")
+        i18n_state.configure_i18n("en")
+
+
+def test_toolkit_json_loader_dotted_keys_and_legacy_source_fallback(i18n_state, qapp):
+    """The toolkit's TranslationManager resolves dotted pack keys; legacy source keys still fall back."""
+    from sli_ui_toolkit.i18n import _manager
+    from sli_ui_toolkit.i18n import tr as toolkit_tr
+
+    i18n_state.configure_i18n("ru")
+    # The toolkit's native loader reads the nested JSON pack directly.
+    ru_pack = _manager.ensure_loaded("ru")
+    assert _manager.get_from(ru_pack, "ui.rve_settings.label_preview_enabled") == "Предпросмотр включён"
+    assert _manager.get_from(ru_pack, "ui.rve_settings.label_language") == "Язык"
+    # Dotted keys through the public toolkit helper resolve through the same configured backend.
+    assert toolkit_tr("ui.rve_settings.label_preview_enabled") == "Предпросмотр включён"
+    assert toolkit_tr("ui.rve_settings.button_open_rve_folder") == "Открыть папку RVE"
+    # Legacy English source strings keep resolving through the old table.
+    assert toolkit_tr("Language") == "Язык"
+    assert toolkit_tr("Encoder Options") == "Параметры кодирования"
+    assert i18n_state.translate("Language", "ru") == "Язык"
+    # Unknown keys (both dotted and source) fall back to the key/source; an en request uses the en pack.
+    assert i18n_state.translate("ui.rve_settings.not_a_real_key", "ru") == "ui.rve_settings.not_a_real_key"
+    assert toolkit_tr("ui.rve_settings.not_a_real_key") == "ui.rve_settings.not_a_real_key"
+    assert i18n_state.translate("Not in any catalogue", "ru") == "Not in any catalogue"
+    assert i18n_state.translate("ui.rve_settings.label_preview_enabled", "en") == "Preview Enabled"
+
+    i18n_state.configure_i18n("en")
+    assert toolkit_tr("ui.rve_settings.label_language") == "Language"
+    assert toolkit_tr("Language") == "Language"
+
+
 def test_a_language_switch_does_not_wipe_a_runtime_pane(i18n_state, qapp):
     """The changelog pane holds RUNTIME text, not a label - and `retranslate()` used to erase it.
 

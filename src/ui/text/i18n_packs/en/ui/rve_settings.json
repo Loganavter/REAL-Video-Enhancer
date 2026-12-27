@@ -1,0 +1,23 @@
+{
+  "ui": {
+    "rve_settings": {
+      "label_preview_enabled": "Preview Enabled",
+      "label_discord_rich_presence": "Discord Rich Presence",
+      "label_pixel_format_depth_warning": "Warn If Pixel Depth Is Below Source",
+      "label_show_reuse_selector": "Show Frame Reuse Mode Selector",
+      "label_language": "Language",
+      "label_font_family": "Font Family",
+      "label_ui_scale": "Interface Scale",
+      "label_appearance": "Appearance",
+      "theme_dark": "Dark",
+      "theme_light": "Light",
+      "font_default": "Default",
+      "font_system": "System",
+      "button_open_rve_folder": "Open RVE Folder",
+      "tooltip_discord": "Show REAL Video Enhancer in discord.",
+      "tooltip_pixel_format_depth_title": "Pixel Format Depth Warning:",
+      "tooltip_pixel_format_depth_line_1": "- When the chosen format is shallower than the source video, the Video Pixel Format field gets a red border and the format matching the source is highlighted in its list.",
+      "tooltip_pixel_format_depth_line_2": "- Turn this off if you deliberately encode at a lower bit depth."
+    }
+  }
+}
