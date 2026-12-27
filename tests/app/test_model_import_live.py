@@ -271,7 +271,7 @@ def _render_window(page) -> SimpleNamespace:
              if isinstance(node, ast.FunctionDef) and node.name in wanted]
     assert {node.name for node in found} == wanted
 
-    from src.ui.render.RenderQueue import RenderOptions
+    from src.render.RenderQueue import RenderOptions
     from src.ui.use_cases import models as model_io
     # The extracted method reads the module-level HDR rule (`src.media.video_probe.hdr_mode_wanted`); the fake namespace below
     # is this test's stand-in for the module's globals, so every helper the method calls is provided here.

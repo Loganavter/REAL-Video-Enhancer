@@ -32,7 +32,7 @@ from pathlib import Path
 
 import pytest
 
-from src.ui.render.RenderQueue import RenderQueue
+from src.render.RenderQueue import RenderQueue
 
 
 class _Job:

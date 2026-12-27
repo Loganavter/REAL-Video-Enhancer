@@ -360,7 +360,7 @@ def _queue_card_page(qapp):
     """The page plus a real `RenderQueue` mirrored into the card - no `ProcessTab` needed for geometry."""
     from sli_ui_toolkit.widgets import TextListWidget
 
-    from src.ui.render.RenderQueue import RenderQueue
+    from src.render.RenderQueue import RenderQueue
     from src.ui.widgets.queue_table import QueueRowSource
 
     page = _page(qapp)

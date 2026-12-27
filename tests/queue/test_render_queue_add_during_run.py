@@ -36,7 +36,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.ui.render.RenderQueue import RenderQueue, batch_add_message
+from src.render.RenderQueue import RenderQueue, batch_add_message
 
 if "resources_rc" not in sys.modules:          # `ProcessTab` (the overwrite predicate) imports the compiled resources
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")

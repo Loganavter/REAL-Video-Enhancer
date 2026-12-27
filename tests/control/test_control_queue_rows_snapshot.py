@@ -46,7 +46,7 @@ from src.ui.capture import capture_server
 from src.ui.widgets.queue_table import queue_row_text
 from src.ui.widgets.queue_table.text import _estimate
 from src.ui.queue.service import QueueService
-from src.ui.render.RenderQueue import RenderQueue
+from src.render.RenderQueue import RenderQueue
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src" / "ui" / "capture" / "capture_server.py"

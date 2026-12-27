@@ -62,7 +62,7 @@ from src.jobs.render_job import RenderJobController, pane_keeps_its_frame  # noq
 from src.preview.engine import EngineState, JobFinished, Source, step  # noqa: E402
 from src.preview.state import PreviewBackendKind, PreviewPhase, PreviewState  # noqa: E402
 from src.preview.widgets.timeline import position_unprocessed  # noqa: E402
-from src.ui.render.render_log import LEVEL_STATUS, LogLine  # noqa: E402
+from src.render.render_log import LEVEL_STATUS, LogLine  # noqa: E402
 
 CLIP = 20.0
 FPS = 24.0
@@ -181,7 +181,7 @@ def test_a_stopped_row_is_cancelled_never_done_and_never_failed():
     stop: `mark_cancelled` is its own terminal state, with the numbers it reached kept and `requeue_selected` to put it
     back.
     """
-    from src.ui.render.RenderQueue import RenderQueue
+    from src.render.RenderQueue import RenderQueue
 
     class _Options:
         def __init__(self) -> None:

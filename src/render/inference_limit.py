@@ -3,7 +3,7 @@
 (measured 2026-12-07) and "нужно
 что-то что будет работать и на винде и на линухе".
 
-The backend is a separate process (`python backend/rve-backend.py ...`, spawned by `preview/render_job.py`), so the
+The backend is a separate process (`python backend/rve-backend.py ...`, spawned by `src/jobs/render_job.py`), so the
 throttle is applied to that process and inherited by everything it spawns (ffmpeg included). Three independent levers,
 all cross-platform:
 
@@ -127,7 +127,7 @@ def backend_environment(base: Mapping[str, str] | None = None, cap: int | None =
     In a frozen PyInstaller build the library path is sanitized first (see `frozen_child_environment`) so the
     external backend never inherits the app's bundled library directory; non-frozen output is unchanged.
     """
-    from ...runtime.runner import frozen_child_environment
+    from ..runtime.runner import frozen_child_environment
 
     env = frozen_child_environment(base)
     if env is None:

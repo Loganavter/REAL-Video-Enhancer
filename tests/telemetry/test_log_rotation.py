@@ -57,7 +57,7 @@ def test_the_terminal_log_resets_once_per_run_not_once_per_job(tmp_path, monkeyp
     Four jobs used to rotate the first job's stream out of the old two-generation buffer. The erasure is per run:
     the first construction wipes the previous session, and later jobs append to the run's own file.
     """
-    from src.ui.render import terminal_log as module
+    from src.render import terminal_log as module
 
     monkeypatch.setattr(module, "_RESET", set())
     path = tmp_path / "logs-terminal.txt"

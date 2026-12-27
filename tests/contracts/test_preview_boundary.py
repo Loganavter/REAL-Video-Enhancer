@@ -45,17 +45,10 @@ QT_ROOTS = ("PySide6", "sli_ui_toolkit")
 #: only where someone remembered to look is the class this wave exists to end.
 AUX_ROOTS = (ROOT / "src" / "jobs", ROOT / "src" / "ipc")
 
-#: The upward imports the moves left open, named one by one with the follow-up that closes each. A stale entry (the
-#: import is gone) fails the gate, and so does an unlisted one, so the edge stays visible instead of hiding in a
-#: module the old scope no longer reached.
-ALLOWED_UPWARD_IMPORTS = {
-    "src.jobs.render_job": {
-        "src.ui.render.inference_limit",
-        "src.ui.render.render_failure",
-        "src.ui.render.render_log",
-        "src.ui.render.terminal_log",
-    },
-}
+#: The upward imports the moves left open, named one by one with the follow-up that closes each. The render domain
+#: moved to `src/render/`, so `render_job` imports render/core only and no scanned aux module imports `src.ui*` any
+#: more. The empty table stays shrink-only: a stale entry fails the gate, and a new unlisted upward import fails too.
+ALLOWED_UPWARD_IMPORTS: dict[str, set[str]] = {}
 
 #: The page-attribute reads the package still makes with `getattr`, per module: 171 reads over 87 distinct fields at
 #: the merge point plus W3 and W4b (measured 2026-12-11 by this module's own `_page_reads`, from 166/84 before W3).
@@ -381,9 +374,9 @@ def test_nothing_under_src_preview_imports_a_tab_module():
 def test_modules_that_left_the_package_keep_their_upward_edges_named():
     """A module may leave `src/preview`; its upward imports may not leave the gate.
 
-    The wave moved `render_job` (and the shared-memory helper) out of the package. Those modules still name the app:
-    the five imports below are the open edges, listed here with the follow-up that closes them. An unlisted import
-    fails, and so does an entry whose import is gone - so the list can only shrink.
+    The wave moved `render_job` (and the shared-memory helper) out of the package. `render_job` now imports only the
+    Qt-free render/core packages, so the upward list is empty. An unlisted `src.ui` import fails, and so does an entry
+    whose import is gone - so the list can only shrink.
     """
     offenders: list[str] = []
     stale: list[str] = []

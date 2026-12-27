@@ -50,7 +50,7 @@ ROOT = str(Path(__file__).resolve().parents[2])
 from PySide6.QtCore import QRect, QRectF, Qt  # noqa: E402
 
 from src.ui.text import i18n
-from src.ui.render.RenderQueue import RenderQueue  # noqa: E402
+from src.render.RenderQueue import RenderQueue  # noqa: E402
 from src.ui.widgets.queue_table import (  # noqa: E402
     QUEUE_REGION_BADGE,
     QUEUE_REGION_MENU,

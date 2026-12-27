@@ -96,7 +96,7 @@ def _toolkit(qapp):
 
 def _tab_table(qapp):
     """The REAL Render Queue page's table, shown, wired to a real queue with `count` jobs."""
-    from src.ui.render.RenderQueue import RenderQueue
+    from src.render.RenderQueue import RenderQueue
     from src.ui.pages.render_queue_tab import RenderQueueTabPage
 
     _toolkit(qapp)
@@ -129,7 +129,7 @@ def _card_page(qapp):
 
 def _fill_card(page, qapp, count: int = 3):
     """Mirror `count` jobs into the card through the glue's own two calls (painter, then names)."""
-    from src.ui.render.RenderQueue import RenderQueue
+    from src.render.RenderQueue import RenderQueue
     from src.ui.widgets.queue_table import queue_row_painter as painter_for
 
     table = page.infoQueueRows

@@ -58,7 +58,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
         sys.modules[_name] = _module
 
 from src.render_jobs import fps_number, fps_text, state_text, task_rate  # noqa: E402
-from src.ui.render.RenderQueue import JobState, RenderQueue  # noqa: E402
+from src.render.RenderQueue import JobState, RenderQueue  # noqa: E402
 from src.ui.widgets.queue_table import (  # noqa: E402
     QueueRowMetrics,
     QueueRowSource,
@@ -67,7 +67,7 @@ from src.ui.widgets.queue_table import (  # noqa: E402
     render_queue,
 )
 from src.ui.pages.general_settings import INFO_QUEUE_ROWS  # noqa: E402
-from src.ui.render.render_log import status_text  # noqa: E402
+from src.render.render_log import status_text  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 

@@ -56,7 +56,7 @@ from src.ui.tabs.HomeTab import HomeTab
 from src.Backendhandler import BackendHandler
 from src.ui.animation.AnimationHandler import AnimationHandler
 from src.ui.dialogs.QTcustom import RegularQTPopup, NotificationOverlay, TextOutputPopup
-from src.ui.render.RenderQueue import RenderQueue, RenderOptions, batch_add_message
+from src.render.RenderQueue import RenderQueue, RenderOptions, batch_add_message
 from src.media.VideoInfo import VideoLoader
 
 svg = (

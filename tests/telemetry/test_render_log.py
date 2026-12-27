@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 
 from src import app_paths
-from src.ui.render.render_log import (
+from src.render.render_log import (
     LEVEL_ERROR,
     LEVEL_INFO,
     LEVEL_PHASE,

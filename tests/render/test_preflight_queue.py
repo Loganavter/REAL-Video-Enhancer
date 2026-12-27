@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from src.ui.render.preflight_queue import shared_engine_pending_frames
+from src.render.preflight_queue import shared_engine_pending_frames
 
 
 def _job(frames: int, status: str = "pending", *, model: str = "model.pth", w: int = 854, h: int = 480,

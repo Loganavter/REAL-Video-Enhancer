@@ -29,9 +29,9 @@ from PySide6.QtCore import QObject
 from ..preview.diagnostics import log
 from ..constants import PLATFORM
 from ..core import output_path as output_path_io
-from ..ui.render.inference_limit import backend_environment, limit_process
-from ..ui.render.render_failure import describe_exit, describe_failure
-from ..ui.render.render_log import LiveStatus, RenderLogFilter
+from ..render.inference_limit import backend_environment, limit_process
+from ..render.render_failure import describe_exit, describe_failure
+from ..render.render_log import LiveStatus, RenderLogFilter
 from ..preview.transport.channel import format_eta
 from ..preview.engine import JobFinished, JobStarted, SerialMinted
 from ..preview.inputs import inputs_of
@@ -473,7 +473,7 @@ class RenderJobController(QObject):
             # what the backend actually printed (measured 2026-11-25).
             terminal_log = None
             try:
-                from ..ui.render.terminal_log import TerminalLog
+                from ..render.terminal_log import TerminalLog
 
                 terminal_log = TerminalLog()
             except Exception as exc:
@@ -531,7 +531,7 @@ class RenderJobController(QObject):
                     # every event, and the status lines are still printed for the log file a person reads.
                     #
                     # The pane gets the EVENTS, not the telemetry: per-frame timings, the live progress line it already
-                    # shows as FPS/ETA, and the setup chatter repeats are dropped here (src/ui/render/render_log.py explains
+                    # shows as FPS/ETA, and the setup chatter repeats are dropped here (src/render/render_log.py explains
                     # each class and the numbers behind them).
                     for entry in host._log_filter.feed(host._annotate_build_line(line)):
                         textOutput.append(entry.text)

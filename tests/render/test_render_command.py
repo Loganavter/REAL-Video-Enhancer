@@ -1,6 +1,6 @@
 """The render command line is a function of the options - pinned byte for byte against the pre-move method.
 
-P3 of the seam plan moved `ProcessTab.build_command` into `src/ui/render/render_command.py`. The risk is not that the move
+P3 of the seam plan moved `ProcessTab.build_command` into `src/render/render_command.py`. The risk is not that the move
 fails loudly; it is that the order of a flag or one of the fifteen settings it reads drifts while the render still
 starts. So the two lists below are a capture of the OLD method's output, taken before the first edit, by executing
 the source at commit eb966ae1 (`git show HEAD:src/ui/tabs/ProcessTab.py`, the `build_command` function body) against fixed
@@ -11,7 +11,7 @@ the command gained the `--srcpts` flag beside `--report`. W3 appends four servic
 (`--gpu_profile_path`, `--ffmpeg_log_file`, `--mpv_log_file`, `--int8_calib_cache`) so the backend never writes
 service files beside settings.txt.
 
-No Qt and no display: `RenderOptions` is the real dataclass (`src/ui/render/RenderQueue.py` imports Qt only for typing), the
+No Qt and no display: `RenderOptions` is the real dataclass (`src/render/RenderQueue.py` imports Qt only for typing), the
 paths are a `RenderPaths` and the settings are a mapping with the two attributes the builder reads.
 """
 
@@ -28,9 +28,9 @@ import pytest
 
 from src import app_paths
 from src.sidecar_paths import report_path_for_output, srcpts_path_for_output
-from src.ui.render.RenderQueue import RenderOptions
+from src.render.RenderQueue import RenderOptions
 from src.runtime.runner import frozen_child_environment
-from src.ui.render.render_command import (
+from src.render.render_command import (
     RenderPaths,
     build_command,
     with_pending,

@@ -21,9 +21,9 @@ from PySide6.QtCore import (
     Slot,
 )
 
-from ..render.RenderQueue import RenderQueue
+from ...render.RenderQueue import RenderQueue
 from ...render_jobs import fps_number
-from ..render.render_log import (
+from ...render.render_log import (
     BuildHistory,
     LiveStatus,
     LogLine,
@@ -95,10 +95,10 @@ from ...preview import diagnostics as _preview_diagnostics
 
 _preview_diagnostics.install(sink=log, level_enabled=lambda level: log_policy().level_enabled(level))
 from .SettingsTab import Settings
-from ..render.render_command import build_command as build_render_command
+from ...render.render_command import build_command as build_render_command
 from ...integrations.DiscordRPC import DiscordRPC
 from ...models.ModelHandler import getModels
-from ..render.RenderQueue import RenderOptions
+from ...render.RenderQueue import RenderOptions
 from ..pages.handles import WindowHandles
 from ..dialogs.queue_properties import QueuePropertiesDialog
 
@@ -6898,7 +6898,7 @@ class ProcessTab:
     def build_command(self, renderOptions: RenderOptions, preflight_extra_frames: int = 0):
         """The backend command for one job.
 
-        The assembly lives in `src/ui/render/render_command.py` (P3 of the seam plan): it is a function of the options and the
+        The assembly lives in `src/render/render_command.py` (P3 of the seam plan): it is a function of the options and the
         settings, so the command can be asked for without a window. This method only supplies this tab's two pieces of
         state - the settings store and the overwrite answer - plus the queue's extra frames sharing this engine.
 
@@ -6906,7 +6906,7 @@ class ProcessTab:
         store for this command, so selecting Fast / changing a render setting in the Process page is what the job
         runs even before the Settings page's Apply. The store/file are not written by this path.
         """
-        from ..render.render_command import with_pending
+        from ...render.render_command import with_pending
 
         return build_render_command(
             renderOptions,
@@ -6925,7 +6925,7 @@ class ProcessTab:
         """
         from dataclasses import replace
 
-        from ..render.render_command import app_paths
+        from ...render.render_command import app_paths
 
         box = getattr(self, "_display_box", None) or DEFAULT_DISPLAY_BOX
         width, height = int(box[0]), int(box[1])

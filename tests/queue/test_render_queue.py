@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.ui.render.RenderQueue import RenderQueue, batch_add_message
+from src.render.RenderQueue import RenderQueue, batch_add_message
 
 
 class _Rows:
