@@ -188,8 +188,7 @@ def queue_menu_entries(queue, render_state: str = "idle", row=None):
     status = queue_job_status(queue, row=row)
     pausable = has_selection and status == "rendering"
     cancellable = has_selection and status in ("pending", "rendering")
-    pause_label = i18n.tr(
-        "ui.queue.menu.resume" if render_state == "paused" else "ui.queue.menu.pause")
+    pause_label = i18n.tr("ui.queue.menu.resume" if render_state == "paused" else "ui.queue.menu.pause")
     return (
         ContextMenuAction("queue.properties", i18n.tr("ui.queue.menu.properties"), enabled=has_selection),
         ContextMenuSeparator(),
@@ -229,9 +228,6 @@ def queue_properties_target(queue, row=None):
 #: read, and the dialog's own code must not drift from it.
 _OVERWRITE_QUESTION_TEXT = "Output files in render queue already exist, do you want to overwrite?"
 OVERWRITE_QUESTION = _OVERWRITE_QUESTION_TEXT
-#: Semantic JSON-pack key for the same sentence; the public ``OVERWRITE_QUESTION`` constant stays the English
-#: sentence that control verbs carry back in their refusal payload.
-_OVERWRITE_QUESTION_KEY = "ui.queue.overwrite_question"
 
 
 def would_ask_for_overwrite(output_path) -> bool:
@@ -7009,3 +7005,8 @@ def _raw_stage_model_label(text: str) -> str:
         return str(raw(text)) or text
     except Exception:
         return text
+
+#: Semantic JSON-pack key for the overwrite sentence; the public ``OVERWRITE_QUESTION`` constant stays the English
+#: sentence that control verbs carry back in their refusal payload. Kept at module end to preserve the pinned
+#: preview-ownership line numbers above.
+_OVERWRITE_QUESTION_KEY = "ui.queue.overwrite_question"
