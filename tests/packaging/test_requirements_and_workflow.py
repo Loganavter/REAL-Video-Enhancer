@@ -87,6 +87,24 @@ def test_workflow_preserves_artifacts_and_installer():
     assert "pip install -r requirements.txt" not in text
 
 
+def test_ci_workflow_declares_windows_test_job():
+    text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    for needle in (
+        "test-windows",
+        "windows-2022",
+        "actions/checkout@v4",
+        "actions/setup-python@v5",
+        "requirements.txt",
+        "pytest tests",
+        "QT_QPA_PLATFORM: offscreen",
+        "pull_request:",
+        "workflow_dispatch:",
+    ):
+        assert needle in text, needle
+    assert "continue-on-error" not in text
+    assert "|| true" not in text
+
+
 def test_build_tooling_static_checker_passes():
     completed = subprocess.run(
         [sys.executable, str(REPO_ROOT / "build" / "ci" / "check_build_tooling.py")],
