@@ -1,51 +1,10 @@
 {
   "qt_free_core": [],
   "core_ui": [],
-  "jobs_ui": [
-    {
-      "source": "src/jobs/render_job.py",
-      "target": "src.ui.render.inference_limit",
-      "reason": "render worker process policy (backend_environment, limit_process); planned move to src/render/policy.py (arch recon Option B4)"
-    },
-    {
-      "source": "src/jobs/render_job.py",
-      "target": "src.ui.render.render_failure",
-      "reason": "render failure interpretation (describe_exit, describe_failure); planned move to src/render/logs.py (arch recon Option B4)"
-    },
-    {
-      "source": "src/jobs/render_job.py",
-      "target": "src.ui.render.render_log",
-      "reason": "render log stream types (LiveStatus, RenderLogFilter); planned move to src/render/logs.py (arch recon Option B4)"
-    },
-    {
-      "source": "src/jobs/render_job.py",
-      "target": "src.ui.render.terminal_log",
-      "reason": "lazy TerminalLog construction in the worker loop; planned move to src/render/logs.py or inject from the host (arch recon Option B4)"
-    }
-  ],
+  "jobs_ui": [],
+  "preview_jobs": [],
   "pages_tabs": [],
   "widgets_forbidden": [],
   "preview_ui": [],
-  "backend_import": [
-    {
-      "source": "src/media/video_probe.py",
-      "target": "backend.rve_backend.utils.pixel_depth",
-      "reason": "shared pixel-depth parser borrowed from backend utils across the namespace boundary; planned shared core rule (arch recon Option B2/B5)"
-    },
-    {
-      "source": "src/media/video_probe.py",
-      "target": "backend.rve_backend.utils.color_signal",
-      "reason": "shared color-signal parser borrowed from backend utils across the namespace boundary; planned shared core rule (arch recon Option B2/B5)"
-    },
-    {
-      "source": "src/ui/dialogs/queue_properties.py",
-      "target": "backend.rve_backend.utils.ffprobe",
-      "reason": "top-level ffprobe parser import in the queue properties dialog; planned shared core rule (arch recon Option B5)"
-    },
-    {
-      "source": "src/ui/pages/render_settings.py",
-      "target": "backend.rve_backend.pytorch.trt_flavor",
-      "reason": "lazy TensorRT flavor capability probe from the settings page; planned shared core rule (arch recon Option B5)"
-    }
-  ]
+  "backend_import": []
 }

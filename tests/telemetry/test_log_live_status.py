@@ -22,7 +22,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.ui.render.render_log import (
+from src.render.render_log import (
     LEVEL_ERROR,
     LEVEL_INFO,
     LEVEL_PHASE,
@@ -269,7 +269,7 @@ def test_the_tick_writes_a_status_row_per_second_instead_of_replacing_it(monkeyp
 
     now = {"t": 0.0}
     monkeypatch.setattr(process_tab_module.time, "monotonic", lambda: now["t"])
-    from src.ui.render.render_log import LogLine
+    from src.render.render_log import LogLine
 
     stub_tab.renderLogLines.append(LogLine("BACKEND: Rendering"))
     stub_tab._append_status_line()
@@ -295,7 +295,7 @@ def test_the_console_shows_the_kept_status_rows_above_the_events(qapp, monkeypat
     from sli_ui_toolkit.widgets import ConsoleView
 
     from src.ui.tabs import ProcessTab as process_tab_module
-    from src.ui.render.render_log import LogLine
+    from src.render.render_log import LogLine
 
     console = ConsoleView()
     console.set_max_lines(4000)
@@ -494,7 +494,7 @@ def test_the_log_model_keeps_the_newest_lines_and_answers_the_trim():
     """The model does not grow with the run: past `LOG_LINES_KEPT` the OLDEST lines leave, and the sent cache is dropped
     with them (a trim breaks the prefix the incremental path checks, so it must cost ONE rebuild per window)."""
     from src.ui.tabs.ProcessTab import ProcessTab
-    from src.ui.render.render_log import LogLine
+    from src.render.render_log import LogLine
 
     cap = ProcessTab.LOG_LINES_KEPT
     assert isinstance(cap, int) and cap >= 1000, f"a log keeps hours, not a screenful: {cap}"
@@ -512,7 +512,7 @@ def test_the_log_model_keeps_the_newest_lines_and_answers_the_trim():
 
 def test_a_model_under_the_cap_is_left_alone():
     from src.ui.tabs.ProcessTab import ProcessTab
-    from src.ui.render.render_log import LogLine
+    from src.render.render_log import LogLine
 
     tab = ProcessTab.__new__(ProcessTab)
     tab.renderLogLines = [LogLine("row 0", "info"), LogLine("row 1", "info")]
@@ -560,7 +560,7 @@ def test_a_flavored_engine_build_line_keeps_its_slot_and_label(tmp_path):
 
 def test_tensorrt_report_lines_stay_compatible_with_startup_parser():
     """Additive per-flavor tokens must not disturb the UI's GPU counts or fp16 flag."""
-    from src.ui.use_cases.startup import parse_backend_report
+    from src.app.startup import parse_backend_report
     lines = [
         "TensorRT Version: 10.15.0",
         "TensorRT Flavor: rtx",

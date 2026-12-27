@@ -571,7 +571,7 @@ def test_showing_a_queue_item_re_asserts_the_request_byte(decoder):
 def test_a_one_shot_still_lands_where_a_decoded_frame_lands():
     """The paused press's still is a PICTURE like the decoder's - it must move the same playhead and close the press.
 
-    `show_still` exists so the one-shot (`video/fast_seek.py`) paints through the queue pane's own bookkeeping
+    `show_still` exists so the one-shot (`src/preview/transport/fast_seek.py`) paints through the queue pane's own bookkeeping
     instead of a second publication point: the frame gate, the per-path playhead, `observe_painted` and the state
     push. Without that, a still would paint while the bar stayed on the previous moment.
     """

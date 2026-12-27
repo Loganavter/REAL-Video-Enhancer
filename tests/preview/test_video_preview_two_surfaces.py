@@ -152,7 +152,7 @@ def test_sbs_shows_the_original_without_a_held_button(surface):
 
 
 def test_the_pane_has_no_seek_surface_and_the_picture_takes_every_press(surface):
-    """ONE seek semantics: the transport bar's scrubber (`preview/timeline.py`) is the window's only seek.
+    """ONE seek semantics: the transport bar's scrubber (`src/preview/widgets/timeline.py`) is the window's only seek.
 
     The pane used to paint a second strip and emit a fraction-valued `seekRequested` straight into
     `ProcessTab._on_preview_seek` - a route that never got the session's clamp, epoch or deadline, while the visible

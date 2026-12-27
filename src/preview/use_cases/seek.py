@@ -40,34 +40,13 @@ from ..owner import owner_of
 from ..sink import FILE, QUEUE
 from ..state import PreviewBackendKind
 
-__all__ = ["arm_display_wanted", "close_press", "on_preview_seek", "open_press", "request_display_seek",
+__all__ = ["close_press", "on_preview_seek", "open_press", "request_display_seek",
            "set_display_ask", "settle_display_answer"]
 
 
 #: "the generation is not part of this write": `None` is a VALUE (an ask the block could not name), so the writer needs
 #: a sentinel of its own.
 _UNSET = object()
-
-#: Retired on-demand display seek: `request_display_seek` is a documented no-op below; a seek reads the frame
-#: the renderer wrote to the output file (live tail or finished-file decoder), never a model pass.
-#: The former on-demand availability flag is gone with the backend's on-demand render path.
-#: Nothing in the tree writes a display ask, a one-frame loan or a seek-slot generation for a seek.
-#: Keeping these lines pinned leaves the ask's write site in `set_display_ask` at its REPORT.md line.
-def arm_display_wanted(tab, wanted: bool) -> None:
-    """Arm the renderer's request byte through the page's ONE writer (wave W4c2, B.6).
-
-    A press on a held pane is the one case where the byte must go ON before the ask is written: the renderer publishes
-    an on-demand frame only while it is set. The page's writer answers through the engine, so the byte and the pane's
-    state cannot disagree. A hand-built harness tab (`SimpleNamespace`) predates the writer and keeps the chain write it
-    always had - its fields are the whole contract, and the chain is the object the byte belongs to.
-    """
-    writer = getattr(tab, "_write_display_wanted", None)
-    if callable(writer):
-        writer(bool(wanted))
-        return
-    chain = tab._display_chain()
-    if chain is not None:
-        chain.set_wanted(bool(wanted))
 
 
 def set_display_ask(tab, *, pending: bool | None, generation=_UNSET, fraction: float | None = None,

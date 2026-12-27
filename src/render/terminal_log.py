@@ -18,8 +18,8 @@ import datetime
 import os
 import pathlib
 
-from ... import app_paths
-from ...log_rotation import reset
+from .. import app_paths
+from ..log_rotation import reset
 
 #: Paths already reset by THIS process. A `TerminalLog` is constructed once per render job; erasing on every
 #: construction would destroy the first job's stream when the second one starts. The erasure is about SESSIONS (one

@@ -47,7 +47,7 @@ _KEY_MULTI_TEMPLATE = "ui.render.failure.multi_template"
 
 
 def _english(text: str, **fields) -> str:
-    from ..text import i18n
+    from ..ui.text import i18n
 
     translated = i18n.translate(text, "en")
     return translated.format(**fields) if fields else translated

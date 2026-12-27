@@ -22,16 +22,15 @@ from __future__ import annotations
 
 import subprocess
 import time
-from dataclasses import dataclass
 
 from PySide6.QtCore import QObject
 
 from ..preview.diagnostics import log
 from ..constants import PLATFORM
 from ..core import output_path as output_path_io
-from ..ui.render.inference_limit import backend_environment, limit_process
-from ..ui.render.render_failure import describe_exit, describe_failure
-from ..ui.render.render_log import LiveStatus, RenderLogFilter
+from ..render.inference_limit import backend_environment, limit_process
+from ..render.render_failure import describe_exit, describe_failure
+from ..render.render_log import LiveStatus, RenderLogFilter
 from ..preview.transport.channel import format_eta
 from ..preview.engine import JobFinished, JobStarted, SerialMinted
 from ..preview.inputs import inputs_of
@@ -40,71 +39,9 @@ from ..preview.port import PreviewHostPort
 from ..preview.shadow import MismatchView, ShadowEngine
 from ..preview.state import PreviewBackendKind
 from ..preview.use_cases import job
-from ..render_jobs import fps_number
+from ..render_jobs import fps_number, job_ok, pass_verdict
 
-__all__ = ["PassVerdict", "RenderJobController", "job_ok", "pane_keeps_its_frame", "pass_verdict"]
-
-
-#: The exit codes a completed pass may carry: a clean 0, and the Windows ncnn code the backend reports as success.
-COMPLETED_EXIT_CODES = (0, 3221225477)
-
-
-def job_ok(code, failure: str = "") -> bool:
-    """Whether ONE job of a pass exited cleanly: an accepted code AND no failure line of its own.
-
-    The worker's own answer (`render_job`'s reader loop): a backend that printed `Error ...`/`Traceback` and then
-    exited 0 did not process the clip, and the row must say so.
-    """
-    return code in COMPLETED_EXIT_CODES and not failure
-
-
-@dataclass(frozen=True)
-class PassVerdict:
-    """THE one verdict of a finished pass: what the log says, what the card says, what the pane keeps.
-
-    Three consumers used to answer "did this pass succeed" independently - the worker (`job_ok`, which knew the
-    backend's own failure line), the log/card (`all(codes) or userKilled`, which knew neither the failure nor that an
-    empty code list is not a success), and the pane (`pane_keeps_its_frame`, codes only). Measured 2026-12-12 on the
-    user's log: a SIGTERM at 4.5 s printed `render failed: ... SIGTERM`, then `All render processes completed
-    successfully`, and the pane kept a frame of a clip that was never produced - three answers to one question.
-
-    * `completed` - every job exited with an accepted code AND the pass recorded no failure line;
-    * `stopped` - the person stopped it (the ✕). NOT a failure, but NOT "completed successfully" either;
-    * `failed` - neither: the pass stopped before its clip, and the person must be told;
-    * `keep_frame` - may the pane keep its last picture: a completed pass may, and a pass with NO job at all may too
-      (there is no picture of this pass to clear).
-    """
-
-    completed: bool
-    failed: bool
-    stopped: bool
-    keep_frame: bool
-
-
-def pass_verdict(return_codes, *, failures=(), user_killed: bool = False) -> PassVerdict:
-    """By the pass's own facts, the verdict above - one reading for the log, the card, the popup and the pane."""
-    codes = [int(code) for code in (return_codes or ())]
-    recorded = bool(failures)
-    completed = bool(codes) and all(job_ok(code) for code in codes) and not recorded
-    stopped = bool(user_killed) and not completed
-    return PassVerdict(
-        completed=completed,
-        # `[]` (no job ran) is neither a success nor a failure: there is no pass to judge.
-        failed=bool(codes) and not completed and not stopped,
-        stopped=stopped,
-        # `[]` keeps: no job ran, so there is no result of this pass to take off the pane.
-        keep_frame=completed or not codes,
-    )
-
-
-def pane_keeps_its_frame(return_codes, *, failures=()) -> bool:
-    """Whether a finished pass may leave its last picture on the pane: only a COMPLETED clip may.
-
-    Anything else - a kill from outside (`-15`, the memory killer or the transport's cross), a cancel, a crash, a
-    backend error line - stopped before the clip was complete, so the pane has no result to keep. The rule is
-    `pass_verdict`'s (`keep_frame`), not a second spelling of the code check.
-    """
-    return pass_verdict(return_codes, failures=failures).keep_frame
+__all__ = ["RenderJobController"]
 
 
 class RenderJobController(QObject):
@@ -408,7 +345,7 @@ class RenderJobController(QObject):
                 "errors": "replace",
                 # The backend may infer on every thread the math libraries can open, which starves the UI. The
                 # environment caps the pools (torch reads OMP_NUM_THREADS at import) and `limit_process` puts the
-                # child below normal on all but one CPU; ffmpeg inherits both. See `ui/inference_limit`.
+                # child below normal on all but one CPU; ffmpeg inherits both. See `src/render/inference_limit.py`.
                 "env": backend_environment(),
             }
 
@@ -473,7 +410,7 @@ class RenderJobController(QObject):
             # what the backend actually printed (measured 2026-11-25).
             terminal_log = None
             try:
-                from ..ui.render.terminal_log import TerminalLog
+                from ..render.terminal_log import TerminalLog
 
                 terminal_log = TerminalLog()
             except Exception as exc:
@@ -526,12 +463,12 @@ class RenderJobController(QObject):
                     if "it/s" in line:
                         textOutput = textOutput[:-1]
                     # FPS, ETA, the frame count and the status words are NOT parsed out of this stream any
-                    # more: the backend writes them to its status block (`video/channel.py: STATUS`) and
+                    # more: the backend writes them to its status block (`src/preview/transport/channel.py: STATUS`) and
                     # `_sync_render_status` reads them on the 100 ms tick. The render log below still gets
                     # every event, and the status lines are still printed for the log file a person reads.
                     #
                     # The pane gets the EVENTS, not the telemetry: per-frame timings, the live progress line it already
-                    # shows as FPS/ETA, and the setup chatter repeats are dropped here (src/ui/render/render_log.py explains
+                    # shows as FPS/ETA, and the setup chatter repeats are dropped here (src/render/render_log.py explains
                     # each class and the numbers behind them).
                     for entry in host._log_filter.feed(host._annotate_build_line(line)):
                         textOutput.append(entry.text)

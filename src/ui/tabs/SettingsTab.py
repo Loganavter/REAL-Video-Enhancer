@@ -389,7 +389,7 @@ class SettingsTab:
         self.color_transfer = None
         self.in_pix_fmt = ""
         self.hdr_mode = False
-        #: What the probe found and what will therefore be encoded (`src/encode_plan.py`). Empty before a
+        #: What the probe found and what will therefore be encoded (`src/media/encode_plan.py`). Empty before a
         #: clip is read, so every reader starts from a plan rather than a half-set of attributes.
         self._source_facts = SourceFacts()
         self.encode_plan: EncodePlan | None = None

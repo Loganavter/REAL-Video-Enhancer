@@ -87,9 +87,9 @@ def test_the_plan_the_line_and_the_backend_argv_declare_one_format(monkeypatch) 
     assert facts.bit_depth == plan.bit_depth == 8, (facts.bit_depth, plan.bit_depth)
 
     # 2. the backend argv carries that same name in its encoder string
-    from src.ui.render import render_command
+    from src.render import render_command
 
-    from src.ui.render.RenderQueue import RenderOptions
+    from src.render.RenderQueue import RenderOptions
 
     options = RenderOptions(
         inputFile="clip.mkv", outputPath="out.mkv", videoWidth=1920, videoHeight=1080, videoFps=24.0,
@@ -168,3 +168,238 @@ def test_the_two_depth_rules_agree_on_one_name(name, expected) -> None:
 
     assert source_bit_depth(name) == expected
     assert probe.get_bit_depth() == expected, f"the probe answered {probe.get_bit_depth()} for {name}"
+
+
+# --- shared pure rules: app `src/core` copies and frozen backend twins agree -----------------------------
+# The frontend must not import the backend package (frozen backend cannot import app src either), so the pure
+# rules exist once per tree and these tests pin the copies to the same answers.
+
+
+def test_pixel_depth_copies_agree_on_representative_formats() -> None:
+    from backend.rve_backend.utils.pixel_depth import source_bit_depth as backend_depth
+    from src.core.pixel_depth import source_bit_depth as core_depth
+
+    cases = [
+        ("yuv420p", 8),
+        ("yuv420p10le", 10),
+        ("p010le", 10),
+        ("yuv420p12le", 12),
+        ("rgb48le", 16),
+        ("rgb48be", 16),
+        ("yuv420p16le", 16),
+        ("p016le", 16),
+        ("nv12", 8),
+        ("NV12", 8),
+        ("P010LE", 10),
+        ("yuv420p10be", 10),
+        ("", 8),
+        (None, 8),
+    ]
+    for name, expected in cases:
+        assert core_depth(name) == backend_depth(name) == expected, name
+
+
+def test_color_signal_copies_agree_on_hdr_transfers_and_primaries() -> None:
+    from backend.rve_backend.utils import color_signal as backend_signal
+    from src.core import color_signal as core_signal
+
+    assert core_signal.HDR_TRANSFERS == backend_signal.HDR_TRANSFERS
+    transfers = (
+        "smpte2084", "arib-std-b67", "bt709", "bt2020-10", "smpte170m",
+        "iec61966-2-1", "PQ", " SMPTE2084 ", "ARIB-STD-B67", "", None,
+    )
+    primaries = ("bt2020", "bt2020nc", "bt709", "smpte432", " BT2020NC ", "", None)
+    for transfer in transfers:
+        for primary in primaries:
+            assert core_signal.is_hdr_signal(transfer, primary) == backend_signal.is_hdr_signal(
+                transfer, primary
+            ), (transfer, primary)
+
+
+def test_ffprobe_copies_agree_on_public_constants_and_pure_parsers() -> None:
+    from backend.rve_backend.utils import ffprobe as backend_probe
+    from src.core import ffprobe as core_probe
+
+    for name in (
+        "FFPROBE_TIMEOUT_S",
+        "FFMPEG_COLORSPACES",
+        "FFMPEG_COLOR_PRIMARIES",
+        "FFMPEG_COLOR_TRC",
+        "MEASURED_NB_FRAMES",
+        "MEASURED_PACKETS",
+        "MEASURED_DURATION_X_FPS",
+        "MEASURED_CONTAINER",
+        "MEASURED_FRAMES_OVER_FPS",
+        "MEASURED_SEGMENT",
+    ):
+        assert getattr(core_probe, name) == getattr(backend_probe, name), name
+
+    for value in ("24000/1001", "25/1", "0/1", "30", None, "", "abc", "-1/2"):
+        assert core_probe.parse_rate_rational(value) == backend_probe.parse_rate_rational(value), value
+
+    streams = (
+        {"r_frame_rate": "24000/1001", "avg_frame_rate": "30/1"},
+        {"r_frame_rate": "0/0", "avg_frame_rate": "25/1"},
+        {"avg_frame_rate": "29.97"},
+        {"r_frame_rate": "bad", "avg_frame_rate": "bad"},
+        {},
+        None,
+    )
+    for stream in streams:
+        assert core_probe.parse_stream_rate(stream) == backend_probe.parse_stream_rate(stream), stream
+
+    for value in ("tv", "limited", "pc", "full", "jpeg", "unknown", "", None, "TV"):
+        assert core_probe.normalize_color_range(value) == backend_probe.normalize_color_range(value), value
+
+    for pix_fmt in (
+        "yuv420p", "yuv420p10le", "yuv444p", "yuv422p", "nv12", "nv24", "gray10",
+        "p010le", "p416le", "rgb24", "gbrp", None, "",
+    ):
+        assert core_probe.chroma_subsampling_from_pix_fmt(pix_fmt) == (
+            backend_probe.chroma_subsampling_from_pix_fmt(pix_fmt)
+        ), pix_fmt
+
+    for args in (
+        dict(fps=24.0, duration=10.0, declared_reader=lambda: 240, packet_reader=lambda: 239),
+        dict(fps=24.0, duration=10.0, declared_reader=lambda: None, packet_reader=lambda: 239),
+        dict(fps=24000 / 1001, fps_rational=(24000, 1001), duration=10.0),
+        dict(fps=24.0, duration=10.0, start_time=1.0, declared_reader=lambda: 240, packet_reader=lambda: 239),
+    ):
+        core_reading = core_probe.frame_count_reading(**args)
+        backend_reading = backend_probe.frame_count_reading(**args)
+        assert (core_reading.value, core_reading.measured) == (
+            backend_reading.value,
+            backend_reading.measured,
+        ), args
+
+    for fps_rational in ((24000, 1001), (25, 1), None, (0, 1)):
+        assert core_probe.seconds_from_frames(240, 24.0, fps_rational) == (
+            backend_probe.seconds_from_frames(240, 24.0, fps_rational)
+        )
+        assert core_probe.slots_from_duration(10.0, 24.0, fps_rational) == (
+            backend_probe.slots_from_duration(10.0, 24.0, fps_rational)
+        )
+
+    unsorted_pts = "0.000\n0.125\n0.042\n0.000\n0.250\n"
+    assert core_probe.gaps_from_pts_text(unsorted_pts) == backend_probe.gaps_from_pts_text(unsorted_pts)
+    assert core_probe.declared_frame_count("10\n240,\n") == backend_probe.declared_frame_count("10\n240,\n")
+
+
+def test_ffprobe_copies_agree_on_document_snapshots() -> None:
+    from backend.rve_backend.utils import ffprobe as backend_probe
+    from src.core import ffprobe as core_probe
+
+    documents = (
+        {
+            "format": {"format_name": "matroska,webm", "duration": "2.500000", "bit_rate": "400000"},
+            "streams": [
+                {
+                    "codec_type": "video", "codec_name": "hevc", "width": 1920, "height": 1080,
+                    "pix_fmt": "yuv420p10le", "r_frame_rate": "24000/1001",
+                    "avg_frame_rate": "24000/1001", "nb_frames": "59", "duration": "2.500000",
+                    "bit_rate": "350000", "color_range": "limited", "color_space": "bt2020nc",
+                    "color_primaries": "bt2020", "color_transfer": "smpte2084",
+                },
+                {
+                    "codec_type": "audio", "codec_name": "aac", "channels": 2, "sample_rate": "48000",
+                    "bits_per_sample": 16, "duration": "2.500000", "bit_rate": "128000",
+                    "tags": {"language": "eng"},
+                },
+                {
+                    "codec_type": "subtitle", "codec_name": "subrip", "duration": "2.500000",
+                    "tags": {"language": "ru"},
+                },
+            ],
+        },
+        {
+            "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "2.000000"},
+            "streams": [
+                {
+                    "codec_type": "video", "codec_name": "h264", "width": 320, "height": 240,
+                    "pix_fmt": "p010le", "r_frame_rate": "25/1", "avg_frame_rate": "25/1",
+                    "duration": "2.000000", "color_primaries": "unknown",
+                    "color_transfer": "bt709",
+                },
+                {
+                    "codec_type": "video", "codec_name": "png", "width": 300, "height": 300,
+                    "disposition": {"attached_pic": 1},
+                },
+            ],
+        },
+    )
+    for document in documents:
+        core_snapshot = core_probe.parse_probe_document(document, probe_version="test")
+        backend_snapshot = backend_probe.parse_probe_document(document, probe_version="test")
+        assert core_snapshot is not None and backend_snapshot is not None
+        assert core_snapshot.fields == backend_snapshot.fields
+        assert core_snapshot.audio == backend_snapshot.audio
+        assert core_snapshot.text == backend_snapshot.text
+        assert core_snapshot.video_stream == backend_snapshot.video_stream
+        assert core_snapshot.format == backend_snapshot.format
+        assert core_snapshot.probe_version == backend_snapshot.probe_version
+    assert core_probe.parse_probe_document(None) is None
+    assert backend_probe.parse_probe_document(None) is None
+
+
+def test_trt_flavor_copies_agree_on_constants_normalize_and_availability(tmp_path) -> None:
+    from backend.rve_backend.pytorch import trt_flavor as backend_flavor
+    from src.core import trt_flavor as core_flavor
+
+    for name in (
+        "FLAVOR_AUTO", "FLAVOR_STANDARD", "FLAVOR_RTX", "FLAVORS", "ENV_VAR", "VENDOR_DIR",
+        "VENDOR_DIR_NAMES", "RUNTIME_PACKAGES", "_TRT_DISTRIBUTIONS", "_TT_DISTRIBUTIONS",
+    ):
+        assert getattr(core_flavor, name) == getattr(backend_flavor, name), name
+
+    for value in (None, "", " ", "AUTO", "auto", "standard", "Standard", " RTX ", "rtx"):
+        assert core_flavor.normalize_flavor(value) == backend_flavor.normalize_flavor(value), value
+    for bad in ("turbo", "tensorrt", "standard,rtx"):
+        for module in (core_flavor, backend_flavor):
+            with pytest.raises(ValueError):
+                module.normalize_flavor(bad)
+
+    for flavor, expected in (("standard", "tensorrt"), ("rtx", "tensorrt_rtx")):
+        assert core_flavor.runtime_package_for(flavor) == backend_flavor.runtime_package_for(flavor) == expected
+        assert core_flavor.vendor_root(flavor, tmp_path) == backend_flavor.vendor_root(flavor, tmp_path)
+    assert core_flavor.vendor_root("standard") == backend_flavor.vendor_root("standard")
+    assert core_flavor.vendor_root("rtx") == backend_flavor.vendor_root("rtx")
+    for module in (core_flavor, backend_flavor):
+        with pytest.raises(ValueError):
+            module.vendor_root("auto", tmp_path)
+
+    layouts = (
+        ("both", ("standard", "rtx"), ("standard", "rtx")),
+        ("std", ("standard",), ("standard",)),
+        ("rtx", ("rtx",), ("rtx",)),
+        ("none", (), ()),
+    )
+    for label, installed, expected in layouts:
+        root = tmp_path / label
+        for flavor in installed:
+            (root / "vendor" / core_flavor.VENDOR_DIR_NAMES[flavor]).mkdir(parents=True, exist_ok=True)
+        assert core_flavor.available_flavors(root) == expected == backend_flavor.available_flavors(root)
+
+    both = tmp_path / "both"
+    assert core_flavor.flavor_deferred("auto", app_root=both, env={}) is True
+    assert core_flavor.flavor_deferred("auto", app_root=both, env={}) == backend_flavor.flavor_deferred(
+        "auto", app_root=both, env={}
+    )
+    for preflight in ("fast", "best", "auto"):
+        for env in ({}, {"RVE_TRT_FLAVOR": "standard"}, {"RVE_TRT_FLAVOR": "rtx"}):
+            assert core_flavor.flavor_deferred(preflight, app_root=both, env=env) == (
+                backend_flavor.flavor_deferred(preflight, app_root=both, env=env)
+            )
+            core_decision = core_flavor.resolve_flavor(preflight, app_root=both, env=env)
+            backend_decision = backend_flavor.resolve_flavor(preflight, app_root=both, env=env)
+            assert (
+                core_decision.requested, core_decision.resolved, core_decision.runtime_package,
+                core_decision.fallback,
+            ) == (
+                backend_decision.requested, backend_decision.resolved, backend_decision.runtime_package,
+                backend_decision.fallback,
+            )
+    with pytest.raises(core_flavor.FlavorUnavailableError) as core_error:
+        core_flavor.resolve_flavor("auto", app_root=tmp_path / "none", env={})
+    with pytest.raises(backend_flavor.FlavorUnavailableError) as backend_error:
+        backend_flavor.resolve_flavor("auto", app_root=tmp_path / "none", env={})
+    assert str(core_error.value) == str(backend_error.value)

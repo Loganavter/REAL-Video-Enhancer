@@ -648,7 +648,7 @@ class PreviewTimeline(Slider):
 
     def event(self, event):
         # Claim bare Space before Qt's shortcut map: a window/host QShortcut for playback must not swallow the press
-        # while the timeline itself holds focus (same rule as the the sibling app timeline). Modified Space is declined so
+        # while the timeline itself holds focus (same rule as the sibling app's timeline). Modified Space is declined so
         # host chords keep working.
         if event.type() == QEvent.Type.ShortcutOverride:
             key = event.key()

@@ -15,7 +15,7 @@ What this pins:
    `generalUpscaleContainer`), with their object names, their texts and their size policy;
 3. no stage flag hides or disables them;
 4. their click path is still the window's one import dialog, followed by the catalogue refresh (the wiring is pinned
-   in the glue's source; `tests/test_model_import_live.py` runs the handler itself).
+   in the glue's source; `tests/app/test_model_import_live.py` runs the handler itself).
 
 Runs offscreen only. The card's look at 1.5/2.0 is `LIVE-PROOF WANTED`.
 """
@@ -159,7 +159,7 @@ def test_the_glue_wires_both_buttons_to_the_one_import_and_refresh():
     """The click path is not re-implemented per page: `_importCustomModel` calls the window's dialog, then refresh.
 
     Read from the shipped glue source (the method bodies are exercised for real in
-    `tests/test_model_import_live.py`): both handles are connected, and the handler is the two calls below.
+    `tests/app/test_model_import_live.py`): both handles are connected, and the handler is the two calls below.
     """
     source = (ROOT / "src" / "ui" / "tabs" / "ProcessTab.py").read_text(encoding="utf-8")
     tree = ast.parse(source)

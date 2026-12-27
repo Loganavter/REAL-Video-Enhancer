@@ -1,6 +1,6 @@
 """The render command line is a function of the options - pinned byte for byte against the pre-move method.
 
-P3 of the seam plan moved `ProcessTab.build_command` into `src/ui/render/render_command.py`. The risk is not that the move
+P3 of the seam plan moved `ProcessTab.build_command` into `src/render/render_command.py`. The risk is not that the move
 fails loudly; it is that the order of a flag or one of the fifteen settings it reads drifts while the render still
 starts. So the two lists below are a capture of the OLD method's output, taken before the first edit, by executing
 the source at commit eb966ae1 (`git show HEAD:src/ui/tabs/ProcessTab.py`, the `build_command` function body) against fixed
@@ -11,7 +11,7 @@ the command gained the `--srcpts` flag beside `--report`. W3 appends four servic
 (`--gpu_profile_path`, `--ffmpeg_log_file`, `--mpv_log_file`, `--int8_calib_cache`) so the backend never writes
 service files beside settings.txt.
 
-No Qt and no display: `RenderOptions` is the real dataclass (`src/ui/render/RenderQueue.py` imports Qt only for typing), the
+No Qt and no display: `RenderOptions` is the real dataclass (`src/render/RenderQueue.py` imports Qt only for typing), the
 paths are a `RenderPaths` and the settings are a mapping with the two attributes the builder reads.
 """
 
@@ -28,9 +28,9 @@ import pytest
 
 from src import app_paths
 from src.sidecar_paths import report_path_for_output, srcpts_path_for_output
-from src.ui.render.RenderQueue import RenderOptions
+from src.render.RenderQueue import RenderOptions
 from src.runtime.runner import frozen_child_environment
-from src.ui.render.render_command import (
+from src.render.render_command import (
     RenderPaths,
     build_command,
     with_pending,
@@ -94,10 +94,12 @@ def _service_flags():
     ]
 
 
+BACKEND_SCRIPT = os.path.join('/opt/rve/backend', 'rve-backend.py')
+
 MINIMAL = ['/opt/rve/python/bin/python',
  '-W',
  'ignore',
- '/opt/rve/backend/rve-backend.py',
+ BACKEND_SCRIPT,
  '-i',
  '/in/clip.mkv',
  '-o',
@@ -136,7 +138,7 @@ MINIMAL = ['/opt/rve/python/bin/python',
 EVERYTHING = ['/opt/rve/python/bin/python',
  '-W',
  'ignore',
- '/opt/rve/backend/rve-backend.py',
+ BACKEND_SCRIPT,
  '-i',
  '/in/clip.mkv',
  '-o',
@@ -164,24 +166,24 @@ EVERYTHING = ['/opt/rve/python/bin/python',
  '--ffmpeg_path',
  '/opt/rve/bin/ffmpeg',
  '--upscale_model',
- '/opt/rve/models/custom/upscale.pth',
+ os.path.join('/opt/rve/models/custom', 'upscale.pth'),
  '--override_upscale_scale',
  '2',
  '--tilesize',
  '256',
  '--interpolate_model',
- '/opt/rve/models/interp.pth',
+ os.path.join('/opt/rve/models', 'interp.pth'),
  '--interpolate_factor',
  '2',
  '--slomo_mode',
  '--dynamic_scaled_optical_flow',
  '--ensemble',
  '--extra_restoration_models',
- '/opt/rve/models/deblur.pth',
+ os.path.join('/opt/rve/models', 'deblur.pth'),
  '--extra_restoration_models',
- '/opt/rve/models/denoise.pth',
+ os.path.join('/opt/rve/models', 'denoise.pth'),
  '--extra_restoration_models',
- '/opt/rve/models/decompress.pth',
+ os.path.join('/opt/rve/models', 'decompress.pth'),
  '--preview_render',
  '--border_detect',
  '--tensorrt_dynamic_shapes',
@@ -193,7 +195,7 @@ EVERYTHING = ['/opt/rve/python/bin/python',
  '--scene_detect_threshold',
  '3.5',
  '--scene_detect_model',
- '/opt/rve/models/scene.pth',
+ os.path.join('/opt/rve/models', 'scene.pth'),
  '--benchmark',
  '--UHD_mode',
  '--overwrite',
@@ -267,7 +269,7 @@ def test_a_custom_upscale_arch_reads_the_custom_model_folder():
         options(upscaleModelFile="mine.pth", upscaleModelArch="custom", overrideUpscaleScale=4),
         FakeSettings(), paths=PATHS, notice=lambda _m: None,
     )
-    assert command[command.index("--upscale_model") + 1] == "/opt/rve/models/custom/mine.pth"
+    assert command[command.index("--upscale_model") + 1] == os.path.join("/opt/rve/models/custom", "mine.pth")
 
 
 def test_a_registered_upscale_arch_reads_the_shipped_model_folder():
@@ -275,7 +277,7 @@ def test_a_registered_upscale_arch_reads_the_shipped_model_folder():
         options(upscaleModelFile="shipped.pth", upscaleModelArch="swinir", overrideUpscaleScale=2),
         FakeSettings(), paths=PATHS, notice=lambda _m: None,
     )
-    assert command[command.index("--upscale_model") + 1] == "/opt/rve/models/shipped.pth"
+    assert command[command.index("--upscale_model") + 1] == os.path.join("/opt/rve/models", "shipped.pth")
 
 
 def test_preflight_fast_and_best_add_the_flag():
@@ -373,7 +375,7 @@ def test_uhd_mode_is_noticed_exactly_once_and_only_over_1080p():
 CHANNEL_MINIMAL = ['/opt/rve/python/bin/python',
  '-W',
  'ignore',
- '/opt/rve/backend/rve-backend.py',
+ BACKEND_SCRIPT,
  '-i',
  '/in/clip.mkv',
  '-o',
@@ -438,13 +440,19 @@ def _runtime_lock_text(pins):
     return "\n".join(lines) + "\n", sorted(packages, key=lambda item: item["name"])
 
 
-def _write_runtime_app(root, *, install_channels=(), install_stacks=()):
+def _write_runtime_app(root, *, install_channels=(), install_stacks=(), manifest_python="3.12.9"):
     """Create a minimal valid manifest/locks/runtime markers tree for render command tests."""
     import hashlib
     import json
 
+    import platform
+    from src.runtime.manifest import normalize_arch, normalize_platform
+
     app = Path(root)
-    target = "linux-x86_64-py312"
+    target = (
+        f"{normalize_platform(sys.platform)}-{normalize_arch(platform.machine())}-"
+        f"py{int(manifest_python.split('.')[0])}{int(manifest_python.split('.')[1])}"
+    )
     channels = [
         {
             "id": "pytorch-cuda",
@@ -488,7 +496,7 @@ def _write_runtime_app(root, *, install_channels=(), install_stacks=()):
     ]
     data = {
         "schema": 1,
-        "python": "3.12.9",
+        "python": manifest_python,
         "channels": channels,
         "stacks": stacks,
         "legacy_cleanup": ["tensorrt"],
@@ -499,7 +507,9 @@ def _write_runtime_app(root, *, install_channels=(), install_stacks=()):
         relative = entry["locks"][target]
         full = app / relative
         full.parent.mkdir(parents=True, exist_ok=True)
-        full.write_text(text, encoding="utf-8")
+        # Write exact bytes: text-mode write on Windows turns LF into CRLF, which would make the marker's
+        # lock_sha256 (computed over the LF text) disagree with the lock file on disk.
+        full.write_bytes(text.encode("utf-8"))
         packages_by_id[entry["id"]] = (relative, hashlib.sha256(text.encode("utf-8")).hexdigest(), packages)
     manifest_path = app / "runtime" / "manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -721,10 +731,11 @@ def test_frozen_child_environment_empty_original_deletes_library_path(monkeypatc
 def test_frozen_child_environment_without_orig_strips_bundle_entries(monkeypatch):
     _set_frozen(monkeypatch)
     env = frozen_child_environment({
-        "LD_LIBRARY_PATH": "/usr/lib:/opt/rve/_internal:/opt/rve/_internal/lib:/opt/local/lib",
+        "LD_LIBRARY_PATH": os.pathsep.join([
+            "/usr/lib", "/opt/rve/_internal", "/opt/rve/_internal/lib", "/opt/local/lib"]),
         "KEEP": "yes",
     })
-    assert env["LD_LIBRARY_PATH"] == f"/usr/lib{os.pathsep}/opt/local/lib"
+    assert env["LD_LIBRARY_PATH"] == os.pathsep.join(["/usr/lib", "/opt/local/lib"])
     only_bundle = frozen_child_environment({"LD_LIBRARY_PATH": "/opt/rve/_internal"})
     assert "LD_LIBRARY_PATH" not in only_bundle
 
@@ -732,13 +743,14 @@ def test_frozen_child_environment_without_orig_strips_bundle_entries(monkeypatch
 def test_frozen_child_environment_covers_libpath_orig_and_bundle_stripping(monkeypatch):
     _set_frozen(monkeypatch)
     restored = frozen_child_environment({
-        "LIBPATH": "/opt/rve/_internal:/usr/lib",
+        "LIBPATH": os.pathsep.join(["/opt/rve/_internal", "/usr/lib"]),
         "LIBPATH_ORIG": "/usr/original/lib",
     })
     assert restored["LIBPATH"] == "/usr/original/lib"
     assert "LIBPATH_ORIG" not in restored
 
-    stripped = frozen_child_environment({"LIBPATH": "/opt/rve/_internal:/usr/lib"})
+    stripped = frozen_child_environment(
+        {"LIBPATH": os.pathsep.join(["/opt/rve/_internal", "/usr/lib"])})
     assert stripped["LIBPATH"] == "/usr/lib"
 
 

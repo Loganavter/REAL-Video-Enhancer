@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QLockFile
 
-from src.ui.use_cases import single_instance
+from src.app import single_instance
 
 ROOT = Path(__file__).resolve().parents[2]
 

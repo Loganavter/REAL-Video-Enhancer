@@ -163,7 +163,7 @@ def test_the_control_channel_ignores_an_approved_row():
 
 
 def test_the_row_carries_the_flag():
-    from src.ui.render.RenderQueue import RenderOptions
+    from src.render.RenderQueue import RenderOptions
 
     assert RenderOptions.__init__.__defaults__ is not None
     options = RenderOptions(

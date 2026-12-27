@@ -28,9 +28,10 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
-from PySide6.QtCore import QObject, QRunnable, QThread, QThreadPool, Signal
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
 from . import queue_trace
+from .gui_thread import on_gui_thread
 
 #: How many decoded frames are kept. A screen of rows is ~20; the rest is scroll-back headroom. Bounded on purpose:
 #: a 300-file folder must not hold 300 decoded frames in memory.
@@ -234,11 +235,8 @@ class QueuePreviewCache(QObject):
 
     # -- the window ---------------------------------------------------------------------------------
 
-    def _gui_thread(self) -> bool:
-        try:
-            return QThread.currentThread() is self.thread()
-        except Exception:  # pragma: no cover - a torn-down cache
-            return False
+    #: The method name stays the cache's protocol; the check lives in `gui_thread.on_gui_thread`.
+    _gui_thread = on_gui_thread
 
     def begin_window(self, paths: Iterable[Any], *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> None:
         """Declare the rows on screen: decodes queued for anything else are abandoned before they run.

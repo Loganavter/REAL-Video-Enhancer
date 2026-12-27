@@ -56,7 +56,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 
 from src.ui.text import i18n
-from src.ui.render.RenderQueue import RenderQueue  # noqa: E402
+from src.render.RenderQueue import RenderQueue  # noqa: E402
 from src.ui.widgets.queue_table import (  # noqa: E402
     QUEUE_REGION_MENU,
     QueueRowButton,
@@ -1050,7 +1050,7 @@ def _badge_region(row):
 
 def _running_job(name: str, percent: float = 0.4):
     """A job whose state ALREADY states `percent` before any row is built for it (the user's 40 % case)."""
-    from src.ui.render.RenderQueue import JobState
+    from src.render.RenderQueue import JobState
 
     job = _job(name)
     job.state = JobState(status="rendering", progress=percent, started_mono=time.monotonic() - 10.0)

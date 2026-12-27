@@ -18,6 +18,11 @@ import sys
 
 import pytest
 
+pytestmark = pytest.mark.skipif(
+    not hasattr(signal, "SIGUSR1"),
+    reason="fault_stack.install is a POSIX SIGUSR1 stack-dump instrument; Windows has no SIGUSR1",
+)
+
 
 def _fresh(tmp_path):
     from src.ui.devtools import fault_stack

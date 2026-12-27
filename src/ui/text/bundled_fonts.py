@@ -67,8 +67,12 @@ def ensure() -> tuple[str, ...]:
                     _LOG.warning("bundled fonts: Qt refused to load %s", path)
                     continue
                 for family in QFontDatabase.applicationFontFamilies(font_id):
-                    if family and family not in ALIASES and family not in found:
-                        found.append(family)
+                    # Windows/Qt reports the font's typographic family ("Fira Mono") while Linux/fontconfig
+                    # reports the full family name ("Fira Mono Medium"). Canonicalise both to FAMILY so the
+                    # bundle is one face on every host and the selector/mono role resolve it.
+                    canonical = FAMILY if family in ALIASES else family
+                    if canonical and canonical not in found:
+                        found.append(canonical)
         except Exception as exc:  # never let a font file cost the application its window
             _LOG.warning("bundled fonts: registration failed: %s", exc)
             return ()

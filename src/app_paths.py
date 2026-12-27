@@ -11,7 +11,7 @@ Pure stdlib on purpose: `src/Util.py`, the preview transport, the terminal write
 devtools modules all use it, and none of them may pull Qt or torch in just to find a path.
 This is the only module that builds service/cache paths or reads the service env overrides.
 
-W3 backend wiring: `src/ui/render/render_command.py` resolves the four backend service paths
+W3 backend wiring: `src/render/render_command.py` resolves the four backend service paths
 here and passes them on `--gpu_profile_path`, `--ffmpeg_log_file`, `--mpv_log_file` and
 `--int8_calib_cache`. The backend never imports this module and never constructs a cache root:
 an empty `int8_calib_dir()` (i.e. `RVE_INT8_CALIB_CACHE=0`/`off`) is passed as `0`, and an
@@ -53,7 +53,7 @@ def _platform_cache_root() -> str:
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser(
             os.path.join("~", "AppData", "Local"))
     else:
-        base = os.path.expanduser("~/.cache")
+        base = os.path.expanduser(os.path.join("~", ".cache"))
     return os.path.join(base, APP_DIRNAME)
 
 

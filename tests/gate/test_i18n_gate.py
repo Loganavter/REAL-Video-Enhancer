@@ -124,7 +124,7 @@ def _scan(root: Path):
         ("RegularQTPopup", 'RegularQTPopup("Hello")\n', "Hello"),
         ("ConfirmPopup", 'ConfirmPopup("Hello?")\n', "Hello?"),
         ("confirm", 'confirm(self, "Hello?")\n', "Hello?"),
-        ("warn", 'warn(self, "Hello!")\n', "Hello!"),
+        ("TextOutputPopup title", 'TextOutputPopup("Hello", title="Title")\n', "Title"),
         ("TextOutputPopup", 'TextOutputPopup("Hello", title="Title")\n', "Hello"),
         ("DownloadProgressPopup title", 'DownloadProgressPopup(link=u, downloadLocation=d, title="Downloading X")\n', "Downloading X"),
         ("SetupDownloadPopup title", 'SetupDownloadPopup(jobs, title="Setting up X")\n', "Setting up X"),
@@ -168,7 +168,7 @@ def test_dialog_titles_and_confirmation_labels_are_all_sinks(tmp_path):
         'TextOutputPopup("Text", title="FATAL ERROR")\n'
         'ConfirmPopup("Sure?", title="Confirm Title", yes_text="Yep", no_text="Nope")\n'
         'confirm(self, "Again?", title="Confirm Title 2", yes_text="Yes!", no_text="No!")\n'
-        'warn(self, "Careful", title="Warn Title")\n'
+        'confirm(self, "Careful", title="Warn Title")\n'
         'title = "Bound Title"\n'
         'RegularQTPopup("Bound body", title=title)\n'
     )
@@ -278,14 +278,14 @@ def test_helper_registry_scans_audit_a4_pools(tmp_path):
                 'def missing_input(jobs):\n'
                 '    return "a job has no input file"\n'
             ),
-            "src/ui/render/render_failure.py": (
+            "src/render/render_failure.py": (
                 'def describe_exit(code):\n'
                 '    return f"the backend exited with code {code}"\n'
                 'def describe_failure(codes):\n'
                 '    return f"{codes} render processes failed"\n'
                 '_SIGNAL_WHY = {9: "the backend crashed"}\n'
             ),
-            "src/ui/use_cases/startup.py": (
+            "src/app/startup.py": (
                 'def _format_yes_no(value):\n'
                 '    return "Yes" if value else "No"\n'
                 'def format_system_report():\n'
@@ -313,13 +313,13 @@ def test_helper_registry_scans_audit_a4_pools(tmp_path):
         ("src/render_jobs.py", "Not yet started"),
         ("src/render_jobs.py", "stopped from outside the app"),
         ("src/ui/queue/render_jobs.py", "a job has no input file"),
-        ("src/ui/render/render_failure.py", "the backend exited with code {code}"),
-        ("src/ui/render/render_failure.py", "{codes} render processes failed"),
-        ("src/ui/render/render_failure.py", "the backend crashed"),
-        ("src/ui/use_cases/startup.py", "Yes"),
-        ("src/ui/use_cases/startup.py", "No"),
-        ("src/ui/use_cases/startup.py", "System Information:"),
-        ("src/ui/use_cases/startup.py", "  OS: {value}"),
+        ("src/render/render_failure.py", "the backend exited with code {code}"),
+        ("src/render/render_failure.py", "{codes} render processes failed"),
+        ("src/render/render_failure.py", "the backend crashed"),
+        ("src/app/startup.py", "Yes"),
+        ("src/app/startup.py", "No"),
+        ("src/app/startup.py", "System Information:"),
+        ("src/app/startup.py", "  OS: {value}"),
         ("src/models/ModelHandler.py", "RIFE 4.6 (Fastest Model)"),
         ("src/ui/dialogs/queue_properties.py", "Yes"),
         ("src/ui/dialogs/queue_properties.py", "No"),

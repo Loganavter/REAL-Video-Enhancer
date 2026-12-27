@@ -2,7 +2,7 @@
 
 User report (2026-12-04): *whoever is on the model work should also make adding a model not require an app restart.*
 
-Measured shape at this base: the model lists are filled ONCE, from `src/ModelHandler.py` (`getModels` hands out the
+Measured shape at this base: the model lists are filled ONCE, from `src/models/ModelHandler.py` (`getModels` hands out the
 module-level tables), so an import wrote the file and the entry only appeared after the next launch. The row itself
 even said so ("Please restart the app for the changes to take effect").
 
@@ -271,8 +271,8 @@ def _render_window(page) -> SimpleNamespace:
              if isinstance(node, ast.FunctionDef) and node.name in wanted]
     assert {node.name for node in found} == wanted
 
-    from src.ui.render.RenderQueue import RenderOptions
-    from src.ui.use_cases import models as model_io
+    from src.render.RenderQueue import RenderOptions
+    from src.app import models as model_io
     # The extracted method reads the module-level HDR rule (`src.media.video_probe.hdr_mode_wanted`); the fake namespace below
     # is this test's stand-in for the module's globals, so every helper the method calls is provided here.
     from src.media.video_probe import hdr_mode_wanted
@@ -434,7 +434,7 @@ def test_a_custom_model_scale_is_probed_once_and_cached(models_tree, monkeypatch
     assert len(probes) == 2, "a changed model was answered from a stale cache entry"
 
 
-def test_a_model_nothing_can_read_claims_no_scale(models_tree, monkeypatch):
+def test_a_probed_model_with_no_scale_claims_no_scale(models_tree, monkeypatch):
     """A probe that cannot name a scale leaves the entry at `0` (unknown), never at the historical 4."""
     import os
 

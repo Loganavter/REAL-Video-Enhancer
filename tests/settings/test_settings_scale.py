@@ -16,7 +16,7 @@ The pins below are the wave's contract:
   are stated through ``scaled_px`` at apply time.
 
 The pane used to be one `RichTextView` document whose ``_markup``/``label.height()`` this file pinned. Variant A
-replaced it with toolkit `Text`/`SurfacePanel`/`ProgressBar` blocks (`tests/test_general_settings_info.py`
+replaced it with toolkit `Text`/`SurfacePanel`/`ProgressBar` blocks (`tests/settings/test_general_settings_info.py`
 owns their content contract), so the rich-body pins here became the block-scale pins at the bottom of the file.
 
 Everything is offscreen and builds the real pages; the compiled resource blob is stubbed because a test tree has no

@@ -84,8 +84,6 @@ STATUS_OFFSET_RESERVED = 22
 STATUS_OFFSET_PROCESSED = 24
 STATUS_OFFSET_REUSED = 28
 
-UINT32_MAX = 0xFFFFFFFF
-
 #: `eta_seconds` meaning "the renderer cannot estimate it (yet)".
 ETA_UNSET = -1.0
 
@@ -233,7 +231,7 @@ class DisplayBoxWriter:
 def format_eta(seconds: float | None) -> str:
     """An ETA in seconds as the string the backend prints (`h:mm:ss`, minutes and seconds zero-padded).
 
-    The same arithmetic as `backend/rve_backend/FFmpeg.py: convertTime`, so the pane's `ETA:` reads the value
+    The same arithmetic as `backend/rve_backend/ffmpeg.py: convertTime`, so the pane's `ETA:` reads the value
     the log line reads, not a rounded-off twin of it.
     """
     total = int(max(0.0, float(seconds if seconds is not None else 0.0)))

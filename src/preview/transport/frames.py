@@ -688,3 +688,31 @@ class FrameQueue:
 
     def __len__(self) -> int:
         return len(self._frames)
+
+
+def frame_stream(demux):
+    """Decoded frames from the current demux position, one packet at a time.
+
+    One generator across polls/ticks on purpose: dropping it between them would throw away the frames of a packet
+    that is already in the decoder (`TailReader` and `VideoDecoder` both reset to this on a stream change).
+    """
+    while True:
+        try:
+            packet = next(demux)
+        except StopIteration:
+            return
+        for frame in packet.decode():
+            yield frame
+
+
+def _media_origin_getter(owner) -> float | None:
+    """The file's own first timestamp, seconds; None until the container is open.
+
+    It is SUBTRACTED from every published media time and index (the pane's clock is content time) and added back
+    to every container seek; it stays readable for the log line and for tests that pin the shift.
+    """
+    return owner._media_origin
+
+
+#: Read-only `media_origin` property shared by `VideoDecoder` and `TailReader` (both keep the value in `_media_origin`).
+MEDIA_ORIGIN = property(_media_origin_getter)

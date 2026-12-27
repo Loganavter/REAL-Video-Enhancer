@@ -10,9 +10,9 @@ Three things are deliberately injected instead of imported:
 * **the paths** - the app's interpreters, backend script, model directories, shared-memory names and preview size come
   from `src.constants`, which imports PySide6. `RenderPaths` lets a test state them, and `app_paths()` reads the real
   ones, lazily, for the app. Without that indirection this module could not be exercised on the portable interpreter
-  (`tests/test_render_command.py` pins the list against a capture of the pre-move method).
+  (`tests/render/test_render_command.py` pins the list against a capture of the pre-move method).
 * **the settings** - anything with a `settings` mapping and an `allowedSettings` mapping (the real `Settings` from
-  `src/ui/settings/settings_store.py` is one). The command reads fifteen values from it and writes none.
+  `src/core/settings_store.py` is one). The command reads fifteen values from it and writes none.
 * **the one notice** - UHD mode logs "UHD mode enabled" when it turns on. That is the only side effect the old method
   had besides mutating the options, so it is a callable: the app passes `src.Util.log`, a test passes a list append,
   and the assembly itself touches nothing.
@@ -26,18 +26,10 @@ service-path flags from `src.app_paths` (`--gpu_profile_path`, `--ffmpeg_log_fil
 from __future__ import annotations
 
 import os
-import sys
 from dataclasses import dataclass
 
-from ... import app_paths as service_paths
-from ...runtime.runner import (
-    _FROZEN_LIBRARY_VARS,
-    _bundle_library_roots,
-    _is_frozen,
-    _under_any_root,
-    frozen_child_environment,
-)
-from ...sidecar_paths import report_path_for_output, srcpts_path_for_output
+from .. import app_paths as service_paths
+from ..sidecar_paths import report_path_for_output, srcpts_path_for_output
 
 
 @dataclass(frozen=True)
@@ -71,7 +63,7 @@ class RenderPaths:
 
 def app_paths() -> RenderPaths:
     """The real installation's paths. Imports `src.constants` here, not at module scope: it needs PySide6."""
-    from ...constants import (
+    from ..constants import (
         BACKEND_PATH,
         CWD,
         FFMPEG_PATH,
@@ -94,7 +86,7 @@ def app_paths() -> RenderPaths:
 
 def _app_notice(message: str) -> None:
     """The app's log line, resolved lazily (`src.Util` is not importable without the app's dependencies)."""
-    from ...Util import log
+    from ..Util import log
 
     log(message)
 
@@ -120,7 +112,7 @@ def with_pending(settings, changes: dict[str, str] | None):
 
 
 def _manifest_path_for(app_root: str | None, explicit: str | None = None) -> str:
-    from ...runtime.manifest import resolve_manifest_path
+    from ..runtime.manifest import resolve_manifest_path
 
     if explicit:
         return os.fspath(explicit)
@@ -176,8 +168,8 @@ def resolve_runtime_channel(backend: str, app_root: str | None = None, *,
     stack overlays under `vendor/`).  Missing manifest, malformed state or no installed channel matching the
     backend returns ``None`` so legacy runs keep the byte-identical command.
     """
-    from ...runtime.manifest import ManifestError, load_manifest
-    from ...runtime.manager import RuntimeManager
+    from ..runtime.manifest import ManifestError, load_manifest
+    from ..runtime.manager import RuntimeManager
 
     if not backend or not str(backend).strip():
         return None

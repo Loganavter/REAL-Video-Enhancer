@@ -1,6 +1,6 @@
 """The ONE rule that reads a bit depth out of a pixel-format NAME.
 
-Why the rule lives in the backend and not in the app's `src/video_probe.py`: the renderer's pipe
+Why the rule lives in the backend and not in the app's `src/media/video_probe.py`: the renderer's pipe
 decision runs here (`backend/rve_backend/render_video.py` keeps the pipeline at 16 bit for a 10-bit source),
 and this tree is launched with `backend/` as `rve_backend`, so it cannot import the app's `src.video_probe`.
 The direction is therefore app -> backend: `src/media/video_probe.py` imports `source_bit_depth` from this

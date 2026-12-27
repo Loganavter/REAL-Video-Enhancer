@@ -136,7 +136,7 @@ def test_the_exit_paths_drain_deferred_deletes_and_end_without_qt_teardown(qapp)
     """
     from PySide6.QtCore import QObject
 
-    from src.ui.use_cases.exit_flow import drain_deferred_deletes
+    from src.app.exit_flow import drain_deferred_deletes
 
     obj = QObject()
     destroyed: list[bool] = []
@@ -147,7 +147,7 @@ def test_the_exit_paths_drain_deferred_deletes_and_end_without_qt_teardown(qapp)
 
     probe = (
         "from PySide6.QtCore import QThread\n"
-        "from src.ui.use_cases.exit_flow import hard_exit\n"
+        "from src.app.exit_flow import hard_exit\n"
         "t = QThread()\n"
         "t.start()\n"
         "hard_exit(0)\n"
@@ -226,7 +226,7 @@ def test_ctrl_c_quits_the_qt_event_loop_without_keyboard_interrupt():
         "import os, signal, sys\n"
         "from PySide6.QtCore import QTimer\n"
         "from PySide6.QtWidgets import QApplication, QWidget\n"
-        "from src.ui.use_cases.startup import install_sigint_quit\n"
+        "from src.app.startup import install_sigint_quit\n"
         "app = QApplication([])\n"
         "seen = []\n"
         "class Window(QWidget):\n"
@@ -239,7 +239,13 @@ def test_ctrl_c_quits_the_qt_event_loop_without_keyboard_interrupt():
         "window.show()\n"
         "app.aboutToQuit.connect(lambda: seen.append('quit'))\n"
         "install_sigint_quit(app, window=window)\n"
-        "QTimer.singleShot(100, lambda: os.kill(os.getpid(), signal.SIGINT))\n"
+        "def send_sigint():\n"
+        "    if os.name == 'nt':\n"
+        "        # os.kill(pid, SIGINT) on Windows calls TerminateProcess instead of delivering SIGINT.\n"
+        "        signal.raise_signal(signal.SIGINT)\n"
+        "    else:\n"
+        "        os.kill(os.getpid(), signal.SIGINT)\n"
+        "QTimer.singleShot(100, send_sigint)\n"
         "QTimer.singleShot(3000, lambda: (print('TIMEOUT', flush=True), app.exit(99)))\n"
         "code = app.exec()\n"
         "print('code=%d quit=%s close=%s' % (code, 'quit' in seen, 'close' in seen), flush=True)\n"

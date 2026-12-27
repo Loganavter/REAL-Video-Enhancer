@@ -2,7 +2,7 @@
 
 Hand-maintained since 2026-11-23: the tree is the Designer's, the controls are the toolkit's. The Designer is no longer
 a reference in this tree - the fixture, the splitter that emitted these pages and every "matches the Designer" gate
-were removed - so this page answers to `tests/test_toolkit_native.py`: the toolkit's controls and type scale,
+were removed - so this page answers to `tests/contracts/test_toolkit_native.py`: the toolkit's controls and type scale,
 `layout.addStretch()` instead of a `QSpacerItem`, and no new `name_<N>` object name or wrapper `QWidget` beyond the
 counts that gate records.
 """
@@ -16,12 +16,13 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `CheckBox` where it had a
 # `QCheckBox`, `ComboBox` where it had a `QComboBox`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.managers import scaled_px
-from sli_ui_toolkit.widgets import CheckBox, ComboBox, SurfacePanel, SurfaceScrollArea, Text
+from sli_ui_toolkit.widgets import ComboBox, SurfacePanel, SurfaceScrollArea, Text
 from ..layout.scale_follower import ScaleFollower
 from src.ui.layout.combo_policy import apply_combo_height
 from src.ui.layout.combo_policy import cap_combo_to_row
 from ..text.typography import apply, BODY_PT, GROUP_TITLE_PT
 from src.ui.pages.handles import AdvancedSettingsHandles
+from src.ui.pages.row_controls import row_checkbox
 from ..text import i18n
 from ..layout.layout_metrics import scale_layout
 
@@ -60,29 +61,6 @@ def _apply_gaps(page) -> None:
     page.horizontalLayout_16.setContentsMargins(group, 0, group, group)
     page.horizontalLayout_18.setSpacing(row)
     page.horizontalLayout_18.setContentsMargins(group, 0, group, 0)
-
-
-def _row_checkbox(parent) -> CheckBox:
-    """A toolkit `CheckBox` shaped for an RVE settings row.
-
-    Two statements the row needs and the toolkit control does not carry as constructor arguments:
-
-    * **the row size.** `CheckBox` builds on `Button`'s standalone control size, so an empty box is a fixed 36x36
-      square (measured offscreen: `minimumSize() == maximumSize() == 36x36`, hint 24x30). RVE's row box is the
-      indicator plus its label - the row's own height decides - so the square is released here.
-    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/tabs/ProcessTab.py` writes the tiling switch
-      from it). The toolkit declares `stateChanged`, but emits it from `setCheckState` only: a plain two-state click
-      or `setChecked` emits `toggled(bool)` alone (measured), so without this line a click would never be persisted.
-
-    Both belong in the toolkit's `CheckBox` (a `size=` for a row shape, `stateChanged` on every state change); until
-    it grows them they are stated once here instead of once per widget.
-    """
-    box = CheckBox(parent=parent)
-    box.setMinimumSize(0, 0)
-    box.setMaximumSize(16777215, 16777215)
-    box.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-    box.toggled.connect(lambda checked: box.stateChanged.emit(2 if checked else 0))
-    return box
 
 
 class AdvancedSettingsPage:
@@ -156,7 +134,7 @@ class AdvancedSettingsPage:
         self.horizontalLayout_42.addWidget(self.label_18)
         self.horizontalSpacer = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_42.addItem(self.horizontalSpacer)
-        self.benchmarkModeCheckBox = _row_checkbox(self.benchmarkModeContainer)
+        self.benchmarkModeCheckBox = row_checkbox(self.benchmarkModeContainer)
         self.benchmarkModeCheckBox.setObjectName(u"benchmarkModeCheckBox")
         # The Designer's `setStyleSheet(u"")` states no rule; a toolkit check box paints itself, so it is dropped
         # rather than kept as dead text.
@@ -187,7 +165,7 @@ class AdvancedSettingsPage:
         self.upscaleContainer.setSizePolicy(sizePolicy2)
         # The section follows its column and its content: no floor. The Designer stated 351x128 px, and a width floor
         # is exactly what a section inside a page-wide scroll area may not state - below it the section is wider than
-        # the box it is given (`tests/test_page_overflow.py`). The height had no separate job: the layout's own
+        # the box it is given (`tests/layout/test_page_overflow.py`). The height had no separate job: the layout's own
         # minimum keeps the section at its content's height.
         self.verticalLayout_16 = QVBoxLayout(self.upscaleContainer)
         scale_layout(self.verticalLayout_16, spacing=0)
@@ -207,7 +185,7 @@ class AdvancedSettingsPage:
         self.horizontalLayout_16.addWidget(self.label_33)
         self.horizontalSpacer_8 = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_16.addItem(self.horizontalSpacer_8)
-        self.tilingCheckBox = _row_checkbox(self.tilingContainer)
+        self.tilingCheckBox = row_checkbox(self.tilingContainer)
         self.tilingCheckBox.setObjectName(u"tilingCheckBox")
         self.horizontalLayout_16.addWidget(self.tilingCheckBox)
         self.verticalLayout_16.addWidget(self.tilingContainer)
@@ -263,7 +241,7 @@ class AdvancedSettingsPage:
         self.horizontalLayout_53.addWidget(self.label_70)
         self.horizontalSpacer_26 = QSpacerItem(226, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_53.addItem(self.horizontalSpacer_26)
-        self.dynamicScaledOpticalFlowCheckBox = _row_checkbox(self.sloMoModeContainer_5)
+        self.dynamicScaledOpticalFlowCheckBox = row_checkbox(self.sloMoModeContainer_5)
         self.dynamicScaledOpticalFlowCheckBox.setObjectName(u"dynamicScaledOpticalFlowCheckBox")
         self.horizontalLayout_53.addWidget(self.dynamicScaledOpticalFlowCheckBox)
         self.interpolateContainer.addWidget(self.sloMoModeContainer_5)
@@ -277,7 +255,7 @@ class AdvancedSettingsPage:
         self.horizontalLayout_52.addWidget(self.label_68)
         self.horizontalSpacer_25 = QSpacerItem(226, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_52.addItem(self.horizontalSpacer_25)
-        self.ensembleCheckBox = _row_checkbox(self.sloMoModeContainer_4)
+        self.ensembleCheckBox = row_checkbox(self.sloMoModeContainer_4)
         self.ensembleCheckBox.setObjectName(u"ensembleCheckBox")
         self.horizontalLayout_52.addWidget(self.ensembleCheckBox)
         self.interpolateContainer.addWidget(self.sloMoModeContainer_4)

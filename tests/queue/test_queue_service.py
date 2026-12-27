@@ -36,7 +36,7 @@ from pathlib import Path
 import pytest
 
 from src.ui.queue.service import Added, OverwriteRequired, QueueService, RowSnapshot
-from src.ui.render.RenderQueue import RenderQueue
+from src.render.RenderQueue import RenderQueue
 
 ROOT = Path(__file__).resolve().parents[2]
 MESSAGE = "the dialog's sentence, injected"
@@ -241,7 +241,7 @@ def test_the_selection_commands_and_the_render_pass_go_through_the_service(tmp_p
 #: The dialog's entry points. A module named below may name one in a docstring/string, but may not import
 #: it or call it: importing this file under a window-less interpreter must be enough to know.
 FORBIDDEN_CALLS = {"askForOverwrite", "questionToOverride"}
-MODULES = (ROOT / "src/ui/render/RenderQueue.py",
+MODULES = (ROOT / "src/render/RenderQueue.py",
            ROOT / "src/ui/queue/service.py",
            ROOT / "src/ui/capture/capture_server.py")
 

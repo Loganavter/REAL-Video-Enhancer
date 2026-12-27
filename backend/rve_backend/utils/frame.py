@@ -125,7 +125,7 @@ def _init_pytorch(device, gpu_id, dtype, width, height, hdr_mode, high_bitdepth=
 # already cover a writer that keeps up; 4-6 cover a slow encoder without stalling the render
 # thread. More slots do not make it faster, they only absorb jitter.
 #
-# The pool lives here, not in pytorch/TorchUtils.py, because this module is importable (and
+# The pool lives here, not in pytorch/torch_utils.py, because this module is importable (and
 # the whole mechanism testable) without torch: the allocator is injected.
 # ---------------------------------------------------------------------------------------
 

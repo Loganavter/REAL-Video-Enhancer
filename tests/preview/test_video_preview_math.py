@@ -7,7 +7,7 @@ live display through `grabFramebuffer()` (harness/docs/LIVE-TESTING.md); this fi
 interpreter with PySide6.
 
 The pane's own painted strip - its fraction mapping, produced/playhead markers, hover cursor and seek reach - is
-DELETED with the second bar implementation (audit 2026-11-27 §6.6): that arithmetic belongs to `preview/timeline.py`
+DELETED with the second bar implementation (audit 2026-11-27 §6.6): that arithmetic belongs to `src/preview/widgets/timeline.py`
 now, and the tests that pinned it moved there (`test_preview_controls.py`) or went with the organ.
 """
 
@@ -254,7 +254,7 @@ def test_the_pane_paints_no_strip_and_the_visibility_hook_is_inert(surface):
     """RETIRED organ: the pane's own painted strip is gone (audit 2026-11-27 §6.6), so `set_strip_visible` is the one
     named survivor - the shipped page and two RHI pixel tests still call it - and it must change NOTHING.
 
-    The surviving seek lives in the transport bar (`preview/timeline.py`); this test is what fails if a second strip
+    The surviving seek lives in the transport bar (`src/preview/widgets/timeline.py`); this test is what fails if a second strip
     ever comes back through the old entry point.
     """
     before = surface._hud_vertices()

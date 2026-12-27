@@ -324,7 +324,9 @@ def test_a_drag_whose_release_never_arrives_ends_and_the_ask_still_owns_the_thum
 
     # ... and an ask nobody answers cannot stand on the thumb for ever either: past the window the state wins, and
     # the snap-back is what records the refusal.
-    monkeypatch.setattr(timeline_module, "ASK_HOLD_WINDOW_S", 0.0)
+    # A negative window simulates an age past zero even where time.monotonic() has coarse tick resolution (Windows)
+    # and two calls can return the same timestamp.
+    monkeypatch.setattr(timeline_module, "ASK_HOLD_WINDOW_S", -1.0)
     timeline.set_state(_state(playhead=CLIP * 0.80))
     assert _thumb(timeline) == pytest.approx(0.80, abs=THUMB_TOLERANCE)
     assert any(entry["kind"] == "snapback" for entry in timeline.scrub_report()["recent"]), (

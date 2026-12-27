@@ -54,7 +54,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 #: `src` first (the seam `test_queue_preview_card.py` resolves).
 _ROOT = str(Path(__file__).resolve().parents[2])
 
-from src.ui.render.RenderQueue import RenderQueue  # noqa: E402
+from src.render.RenderQueue import RenderQueue  # noqa: E402
 
 
 def _process_tab_module():

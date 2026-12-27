@@ -18,7 +18,7 @@ What is pinned here, with no media, no ffmpeg decode, no GPU and no window:
 (h) ``RenderQueue.add``/``addToStart`` record when an item entered the queue (``added_wall``/``added_mono``).
 
 The probes are injected in (a)-(g); the probe rules are pinned on ffprobe JSON documents (parsed by the shared
-`backend.rve_backend.utils.ffprobe.parse_probe_document`) and on the injectable `VideoProbe` seam.
+`src.core.ffprobe.parse_probe_document`) and on the injectable `VideoProbe` seam.
 """
 
 from __future__ import annotations
@@ -58,10 +58,10 @@ except ModuleNotFoundError:  # pragma: no cover
 pytest.importorskip("PySide6")
 
 from src.ui.tabs.ProcessTab import queue_menu_entries, queue_properties_target  # noqa: E402
-from src.ui.render.RenderQueue import JobState, RenderQueue  # noqa: E402
+from src.render.RenderQueue import JobState, RenderQueue  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402
 from src.sidecar_paths import report_path_for_output  # noqa: E402
-from backend.rve_backend.utils.ffprobe import parse_probe_document, VideoProbeSnapshot  # noqa: E402
+from src.core.ffprobe import parse_probe_document, VideoProbeSnapshot  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).
 sys.path[:] = _ORIGINAL_SYS_PATH
@@ -970,7 +970,7 @@ def test_ffprobe_snapshot_drops_unknown_colour_placeholders():
 def test_probe_without_ffprobe_fails_open_with_em_dashes_and_a_reason(tmp_path, monkeypatch):
     path = tmp_path / "clip.mp4"
     path.write_bytes(b"x" * 10)
-    import backend.rve_backend.utils.ffprobe as ffprobe_module
+    import src.core.ffprobe as ffprobe_module
 
     monkeypatch.setattr(ffprobe_module, "resolve_ffprobe", lambda *_args, **_kwargs: None)
     result = properties_module.probe_video_file(str(path))

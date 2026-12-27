@@ -14,7 +14,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.ui.render.terminal_log import TerminalLog  # noqa: E402
+from src.render.terminal_log import TerminalLog  # noqa: E402
 
 
 def test_the_stream_is_mirrored_verbatim_with_one_header(tmp_path):
@@ -53,7 +53,7 @@ def test_a_new_run_erases_the_previous_stream(tmp_path, monkeypatch):
 
     A test that simulates two runs resets the per-process state, which is what a process boundary does.
     """
-    from src.ui.render import terminal_log as module
+    from src.render import terminal_log as module
 
     path = tmp_path / "logs-terminal.txt"
     for index in (1, 2):

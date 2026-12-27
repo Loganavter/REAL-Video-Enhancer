@@ -6,7 +6,7 @@ namespace packages cannot shadow each other. Before this file existed each invoc
 ``PYTHONPATH``, which is why the same suite was green in one shell and an ImportError in another.
 
 It also owns the two guards that would otherwise need plugins this interpreter does not have
-(plan-rve-transfer-the sibling app-2026-11-21 §3, correction 1):
+(plan-rve-transfer-the-sibling-app-2026-11-21 §3, correction 1):
 
 * **process-wide Qt state** - ``QT_QPA_PLATFORM`` is pinned to ``offscreen`` before any test imports
   Qt, a session ``qapp`` fixture hands out the one ``QApplication``, and every test's teardown sweeps
@@ -237,6 +237,38 @@ def _qt_toplevel_sweep():
 
 
 @pytest.fixture(autouse=True)
+def _reset_navigation_input_modality():
+    """Start every test from the toolkit's fresh-process input modality (no input yet).
+
+    `NavigationManager._last_input_keyboard` is a process-wide singleton flag: it flips to True on any `KeyPress`
+    (caught by the manager's application event filter) and back to False only on a `MouseButtonPress`. A test that
+    drives a widget with `QTest.keyClick` therefore leaves it True for every later test in the process. The next
+    window shown then grants its automatically focused control keyboard-focus modality (`Button.focusInEvent` ->
+    `resolve_keyboard_focus`), so the widget path paints a focus ring while the painted path's hidden renderer does
+    not - the measured order-dependent pixel failure between `tests/nav/test_preview_column_rows.py` and
+    `tests/queue/test_queue_virtualisation.py` (2026-12-27: 2104 of 21296 row pixels differed in dark mode only
+    when a keyboard-driven nav test ran first; each file alone was green).
+
+    Nothing else pins the screen: the manager is reset to the state a fresh process has (no input, no tracked
+    keyboard focus). Imported lazily and guarded so a toolkit-free interpreter still collects the suite.
+    """
+    def reset() -> None:
+        try:
+            from sli_ui_toolkit.ui.managers.navigation_manager import NavigationManager
+        except Exception:  # no PySide6 / no toolkit: nothing to reset
+            return
+        manager = getattr(NavigationManager, "_instance", None)
+        if manager is None:
+            return
+        manager._last_input_keyboard = False
+        manager._last_keyboard_focus = None
+
+    reset()
+    yield
+    reset()
+
+
+@pytest.fixture(autouse=True)
 def _hang_guard(request):
     """Print the stack of every thread when a test overruns; never fail it.
 
@@ -263,10 +295,10 @@ def _hang_guard(request):
 #
 # * `TYPE_MARKERS` - exactly ONE subject per file (`-m preview`, `-m render`, `-m queue`, ...), derived from what the
 #   first test in each file actually imports and asserts, not from the basename alone;
-# * `SLOW_FILES` - the orthogonal wall-time shelf from the junit of the full run (2681 tests / 350 s), opt out with
+# * `SLOW_FILES` - the orthogonal wall-time shelf from the junit of the full run, opt out with
 #   `-m "not slow"`. A slow file keeps its subject marker as well. The marker is spelled exactly `slow`: a second name
 #   (`tier-slow`) would sit outside `-m "not slow"` and silently never be excluded (measured while writing this:
-#   11 marked files, 7 tests deselected).
+#   8 marked files; docs/TESTING.md's slow shelf table is the authoritative list).
 #
 # Both tables are keyed by BASENAME, and `test_*` files are grouped into their type's directory under `tests/`.
 # A test file inherits its type ONLY by being listed

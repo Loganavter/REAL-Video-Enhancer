@@ -21,9 +21,9 @@ from PySide6.QtCore import (
     Slot,
 )
 
-from ..render.RenderQueue import RenderQueue
+from ...render.RenderQueue import RenderQueue
 from ...render_jobs import fps_number
-from ..render.render_log import (
+from ...render.render_log import (
     BuildHistory,
     LiveStatus,
     LogLine,
@@ -34,7 +34,7 @@ from ..render.render_log import (
 from ...preview.transport import telemetry
 from ...ipc import shared_flag
 
-from ..animation.AnimationHandler import AnimationHandler
+# No page animation handler: page switches and tile visibility are instant (see onTilingSwitch).
 from ..dialogs.QTcustom import (
     RegularQTPopup,
     UpdateGUIThread,
@@ -95,17 +95,17 @@ from ...preview import diagnostics as _preview_diagnostics
 
 _preview_diagnostics.install(sink=log, level_enabled=lambda level: log_policy().level_enabled(level))
 from .SettingsTab import Settings
-from ..render.render_command import build_command as build_render_command
+from ...render.render_command import build_command as build_render_command
 from ...integrations.DiscordRPC import DiscordRPC
 from ...models.ModelHandler import getModels
-from ..render.RenderQueue import RenderOptions
+from ...render.RenderQueue import RenderOptions
 from ..pages.handles import WindowHandles
 from ..dialogs.queue_properties import QueuePropertiesDialog
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only; the toolkit stays a runtime import
     from ..dialogs.toolkit_dialogs import ConsoleLine
 
-#: The read side of the backend's one crop record (`backend/rve_backend/RenderVideo.py: format_borders_line`).
+#: The read side of the backend's one crop record (`backend/rve_backend/render_video.py: format_borders_line`).
 #: The pattern lives inside the parser so the shipped function is exactly what the harness executes: no
 #: module-level regex to re-create in a test, and no second copy of the format to drift.
 def parse_borders_line(line: object) -> tuple[int, int, int, int] | None:
@@ -125,15 +125,7 @@ def parse_borders_line(line: object) -> tuple[int, int, int, int] | None:
 
 #: The compare's two frame constants (`COMPARE_LEAD_FRAMES`, `COMPARE_POOL_FRAMES`) live with the object that reads
 #: them now (`preview/compare.py`, phase 5b-5), and are re-exported here because the harness and the page's own code
-#: import them from this module by name. `COMPARE_FILL_WINDOW_S` below is likewise the same number as
-#: `use_cases.supply.COMPARE_FILL_WINDOW_S` (one fact, one owner: the fill's).
-
-#: How long one source ask counts as "in flight". A span of `COMPARE_LEAD_FRAMES` costs ~40 ms of decode, so this is a
-#: retry deadline, not a throttle: an ask nothing answers is re-sent on the next tick after it, which keeps a paused
-#: pane's first frame arriving as quickly as the retry itself. It must stay BELOW the picture interval of a live tail
-#: (~60 ms at 16 fps): at 250 ms a pending blocked two to three fills per frame, the pool fell 1-3 frames behind the
-#: result and every pair timed out (measured 2026-11-26, split during inference).
-COMPARE_FILL_WINDOW_S = 0.08
+#: import them from this module by name.
 
 def queue_job_status(queue, row=None):
     """The status of the row the menu acts on (the explicit "..." row, else the first selected one), or None."""
@@ -235,7 +227,7 @@ def would_ask_for_overwrite(output_path) -> bool:
 
     Module level and widget-free so a control verb can ask it without building the tab (`capture_server.
     start_render_job`). `askForOverwrite` asks THIS, so the two answers cannot disagree; that agreement is pinned by
-    `tests/test_control_start_refusal.py`.
+    `tests/control/test_control_start_refusal.py`.
 
     The rule it exists for: a control verb runs on the GUI thread, so it may never open a modal - it asks this instead,
     refuses, and lets the caller decide.
@@ -1445,7 +1437,7 @@ class ProcessTab:
         #: The curated lines (`LogLine`: text + level) behind `renderTextOutputList`; the console paints these.
         self.renderLogLines: list[LogLine] | None = None
         self._log_filter = RenderLogFilter()
-        #: The once-a-second status row is the JOB's clock (`LiveStatus`, moved to `preview/render_job.py` in phase
+        #: The once-a-second status row is the JOB's clock (`LiveStatus`, moved to `src/jobs/render_job.py` in phase
         #: 5b-4); the entry the tick appends is remembered here, so the next second REPLACES it instead of stacking
         #: another one (a 30-minute render leaves one row, not 1800).
         self._log_status_entry: LogLine | None = None
@@ -1486,7 +1478,7 @@ class ProcessTab:
         #: properties below.
         self.status = ""
         #: The run card's repaint gate (`_run_card_state`) and the FINISHED job's frozen snapshot (`_run_card_final`)
-        #: are the job controller's fields now; their comments moved with them, into `preview/render_job.py`. The page
+        #: are the job controller's fields now; their comments moved with them, into `src/jobs/render_job.py`. The page
         #: reaches them through the properties below, and `_update_run_card` stays the card's one painter.
         #: The pipeline facts last handed to the video-info ribbon, and whether a coalesced repaint is already queued
         #: (see `_install_pipeline_feed`). Same gate as the run card: one repaint per actual change.
@@ -1573,9 +1565,9 @@ class ProcessTab:
         #: the queue and the job; it reaches those facts only through the properties above.
         #: monotonic stamp of the current render, for the "elapsed" half of the progress line
         self._render_started_mono = None
-        self.animationHandler = AnimationHandler()
-        self.tileUpAnimationHandler = AnimationHandler()
-        self.tileDownAnimationHandler = AnimationHandler()
+        # No animation handlers: tile visibility changes are applied directly in onTilingSwitch.
+        #
+        #
         self.settings = settings
 
         self.qualityToCRF = {
@@ -1781,7 +1773,7 @@ class ProcessTab:
         """Start the render pass on its own plain thread - the ONE place `Thread` is constructed.
 
         `Thread` resolves in THIS module, so a harness that fakes `ProcessTab.Thread` still controls the pass
-        (`tests/test_process_tab_queue_start.py`); the job controller only supplies the target.
+        (`tests/queue/test_process_tab_queue_start.py`); the job controller only supplies the target.
         """
         Thread(target=target).start()
 
@@ -1797,7 +1789,7 @@ class ProcessTab:
         """
         RegularQTPopup(str(text))
 
-    # -- the render job's thin delegators: the old method names, the bodies in `preview/render_job.py` -------------
+    # -- the render job's thin delegators: the old method names, the bodies in `src/jobs/render_job.py` -------------
 
     def _start_run_card(self) -> None:
         """A new render starts: the job replaces the finished card with this pass's own numbers. Logic: `job`."""
@@ -2664,7 +2656,7 @@ class ProcessTab:
     def _model_tables(backend: str):
         """The backend's model tables for the file -> display-name mapping; empty when unavailable."""
         try:
-            from ..use_cases.models import getModels
+            from ...app.models import getModels
             return getModels(backend)
         except Exception:
             return ()
@@ -2955,11 +2947,8 @@ class ProcessTab:
     def onTilingSwitch(self):
         if self.page_handles.advanced.tilingCheckBox.isChecked():
             self.page_handles.advanced.tileSizeContainer.setVisible(True)
-            self.tileDownAnimationHandler.dropDownAnimation(
-                self.page_handles.advanced.tileSizeContainer
-            )
+            # No drop-down animation: the container is shown and hidden directly.
         else:
-            self.tileUpAnimationHandler.moveUpAnimation(self.page_handles.advanced.tileSizeContainer)
             self.page_handles.advanced.tileSizeContainer.setVisible(False)
 
     def openOutputFolderInExplorer(self):
@@ -3590,7 +3579,7 @@ class ProcessTab:
         tick starves the GUI event loop rather than the tick thread (that is the 2026-11-22 freeze `syncRenderConsole`
         was written for).
 
-        The contract is pinned by `tests/test_preview_state_tick.py::test_the_tick_body_runs_on_the_gui_thread`
+        The contract is pinned by `tests/preview/test_preview_state_tick.py::test_the_tick_body_runs_on_the_gui_thread`
         (real thread, real `updateProcessTab`, both hooks recording `threading.get_ident()`). It is why the page may touch
         widgets from `updateProcessTab` at all; re-measure it before moving the tick, since P6 lands last behind it.
         """
@@ -3677,7 +3666,7 @@ class ProcessTab:
         """Run the queue. `confirm_overwrite=False` means the caller already asked the person.
 
         The body - and the ORDER of its calls, the question first, then the tab, then the card, the block, the hold
-        and the worker - moved to `preview/render_job.py::RenderJobController.start` (phase 5b-4). The page keeps the
+        and the worker - moved to `src/jobs/render_job.py::RenderJobController.start` (phase 5b-4). The page keeps the
         name because `renderPreview`, the window and the tests call it here.
 
         The preview stops the start performs (`_stop_preview_playback`, `_stop_live_tail`) run in their non-blocking
@@ -4197,7 +4186,7 @@ class ProcessTab:
         # already paid, which reads as `engine=refuse page=admit why=paused` for a frame that just painted.
 
     def _seek_fast_frame(self, path: str, seconds: float, source: str) -> bool:
-        """Answer a PAUSED press from ffmpeg's own seek, off the GUI thread (see `video/fast_seek.py`).
+        """Answer a PAUSED press from ffmpeg's own seek, off the GUI thread (see `src/preview/transport/fast_seek.py`).
 
         A decoder's seek walks from the nearest keyframe; on the user's own 4K output that is 2.4-3.2 s per press,
         against 0.3-0.75 s for ffmpeg's `-ss` on the same moments. The picture is painted through the page's ONE
@@ -4459,7 +4448,7 @@ class ProcessTab:
         self,
         renderQueue: RenderQueue,
     ):
-        """The render pass's thread body. Logic: `preview/render_job.py::RenderJobController.worker`.
+        """The render pass's thread body. Logic: `src/jobs/render_job.py::RenderJobController.worker`.
 
         The body - the queue loop, the `Popen`, the stream read to EOF, the failure sentences and the hand-over - moved
         to the job controller (phase 5b-4), with every call in the page's order. The name stays: the worker target
@@ -4480,7 +4469,7 @@ class ProcessTab:
             queue.add(job)
 
     def guiChangesOnRenderCompletion(self):
-        """The pass is over: the last numbers, the hand-over and the popups. Logic: `preview/render_job.py`.
+        """The pass is over: the last numbers, the hand-over and the popups. Logic: `src/jobs/render_job.py`.
 
         Wired to `UpdateGUIThread.finished` (see `startGUIUpdate`), so this lands on the GUI thread right after the
         worker stopped - the last tick a job gets. The whole body moved to the job controller (phase 5b-4): the frozen
@@ -4503,7 +4492,7 @@ class ProcessTab:
     def _end_job_painters(self) -> None:
         """Stop whoever followed the finished job's file, then release the block the renderer published into.
 
-        Logic: `preview/render_job.py::RenderJobController.end_painters` (phase 5b-4). The order is the point of the
+        Logic: `src/jobs/render_job.py::RenderJobController.end_painters` (phase 5b-4). The order is the point of the
         moved body and is kept there: the tail goes first, the display block next, the one-frame loan last.
         """
         self._ensure_job().end_painters()
@@ -4511,7 +4500,7 @@ class ProcessTab:
     def _request_start_hold(self, *, display_fed: bool) -> None:
         """Apply the job's start hold ON THE GUI THREAD (called from the render's worker).
 
-        Logic: `preview/render_job.py::RenderJobController.request_start_hold` (phase 5b-4): the pane widget is the
+        Logic: `src/jobs/render_job.py::RenderJobController.request_start_hold` (phase 5b-4): the pane widget is the
         `QTimer.singleShot` context, so the retry lands on the widget's own thread - never written from the worker.
         """
         self._ensure_job().request_start_hold(display_fed=display_fed)
@@ -4519,7 +4508,7 @@ class ProcessTab:
     def _hold_pane_at_the_start(self, *, display_fed: bool = False) -> None:
         """A render START leaves the pane a STILL picture at 0 s: no autoplay (measured 2026-12-02).
 
-        Logic: `preview/render_job.py::RenderJobController.hold_at_start` (phase 5b-4), body and comments unchanged:
+        Logic: `src/jobs/render_job.py::RenderJobController.hold_at_start` (phase 5b-4), body and comments unchanged:
         the transport paused, the playhead at 0, this job's one-frame loan recorded before it is asked, a fresh shadow
         engine, and - for a display-fed export - the ask for frame 0.
         """
@@ -6813,7 +6802,7 @@ class ProcessTab:
 
         It runs ON THE GUI THREAD: the tick is a plain-callable connection (the page is not a `QObject`), and PySide
         queues such a delivery to the thread that owns the `QApplication` - measured, and pinned by
-        `tests/test_preview_state_tick.py::test_the_tick_body_runs_on_the_gui_thread`. That is the licence for
+        `tests/preview/test_preview_state_tick.py::test_the_tick_body_runs_on_the_gui_thread`. That is the licence for
         the widget writes below, and `_tick_press_deadline` (plan P4) rides the same clock.
 
         It used to be called with a 640x360 thumbnail from shared memory. The picture now has two routes, both starting
@@ -6898,7 +6887,7 @@ class ProcessTab:
     def build_command(self, renderOptions: RenderOptions, preflight_extra_frames: int = 0):
         """The backend command for one job.
 
-        The assembly lives in `src/ui/render/render_command.py` (P3 of the seam plan): it is a function of the options and the
+        The assembly lives in `src/render/render_command.py` (P3 of the seam plan): it is a function of the options and the
         settings, so the command can be asked for without a window. This method only supplies this tab's two pieces of
         state - the settings store and the overwrite answer - plus the queue's extra frames sharing this engine.
 
@@ -6906,7 +6895,7 @@ class ProcessTab:
         store for this command, so selecting Fast / changing a render setting in the Process page is what the job
         runs even before the Settings page's Apply. The store/file are not written by this path.
         """
-        from ..render.render_command import with_pending
+        from ...render.render_command import with_pending
 
         return build_render_command(
             renderOptions,
@@ -6925,7 +6914,7 @@ class ProcessTab:
         """
         from dataclasses import replace
 
-        from ..render.render_command import app_paths
+        from ...render.render_command import app_paths
 
         box = getattr(self, "_display_box", None) or DEFAULT_DISPLAY_BOX
         width, height = int(box[0]), int(box[1])

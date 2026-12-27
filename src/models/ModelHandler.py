@@ -769,7 +769,7 @@ def _custom_model_scale(model: str, path: str | None = None) -> int:
     either; a name is a label the user may have edited.
 
     The scale belongs to the LOADER: chaiNNer's model loading is spandrel's `ModelLoader` and its "Get Model Info"
-    answers `ModelDescriptor.scale` (`backend/rve_backend/packages/chaiNNer_pytorch/pytorch/utility/get_model_info.py`); this
+    answers `ModelDescriptor.scale` (in chaiNNer's `packages/chaiNNer_pytorch/pytorch/utility/get_model_info.py`); this
     app's backend loads models the same way (`backend/rve_backend/pytorch/upscale_model_wrapper.py:load_model` ->
     `ModelLoader().load_from_file(...)` -> `model.scale` -> `_resolve_scale`). The GUI cannot repeat it in-process -
     spandrel needs torch and the GUI's interpreter has none - so it asks the app's BUNDLED interpreter, which does, and

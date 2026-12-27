@@ -29,7 +29,7 @@ Three more rules make the pane read like a status report rather than a profiler 
   timed in that GPU/precision/model slot, and says so plainly when there is no history.
 
 The filter is a pure function of the line stream (no Qt, no state outside the instance), so the rules are asserted
-directly in `tests/test_render_log.py` and `tests/test_log_live_status.py` against lines captured from
+directly in `tests/telemetry/test_render_log.py` and `tests/telemetry/test_log_live_status.py` against lines captured from
 a real backend run.
 """
 
@@ -43,8 +43,8 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Sequence
 
-from ... import app_paths
-from ...render_jobs import task_rate
+from .. import app_paths
+from ..render_jobs import task_rate
 
 #: Levels a line can carry; the host maps them to theme colours.
 LEVEL_INFO = "info"

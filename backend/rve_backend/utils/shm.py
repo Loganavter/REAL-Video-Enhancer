@@ -12,12 +12,28 @@ has already unlinked it, or the backend is killed mid-render, the tracker prints
 
 and, worse than the noise, a surviving backend would unlink the GUI's segments on its way out. Attach through this
 module instead: `track=False` on 3.13+, and an explicit `unregister` on the 3.12 backend interpreter (which has no
-`track=` parameter). The user (`src/ui/shared_flag.py`) does the same from the other side.
+`track=` parameter). The user (`src/ipc/shared_flag.py`) does the same from the other side.
 """
 
 from __future__ import annotations
 
+import mmap
+import sys
 from multiprocessing import resource_tracker, shared_memory
+
+
+def _allocation_size(size: int) -> int:
+    """Round a requested size up to Windows' allocation granularity (see `src/ipc/shared_flag.py`).
+
+    A Windows SharedMemory attacher observes a granularity-rounded `len(buf)` while its creator sees the requested
+    size; allocating whole granularity segments makes both sides compute the same display-slot layout. POSIX keeps
+    the exact requested size.
+    """
+    size = max(1, int(size))
+    if sys.platform == "win32":
+        granularity = int(mmap.ALLOCATIONGRANULARITY)
+        size = ((size + granularity - 1) // granularity) * granularity
+    return size
 
 
 def _untrack(segment) -> None:
@@ -40,13 +56,14 @@ def attach(name: str):
 
 def create(name: str, size: int = 1):
     """Create or attach (`create=True` semantics), still without taking ownership of someone else's name."""
+    alloc = _allocation_size(size)
     try:
-        return shared_memory.SharedMemory(name=name, create=True, size=int(size), track=False)
+        return shared_memory.SharedMemory(name=name, create=True, size=alloc, track=False)
     except FileExistsError:
         return attach(name)
     except TypeError:                      # Python < 3.13
         try:
-            segment = shared_memory.SharedMemory(name=name, create=True, size=int(size))
+            segment = shared_memory.SharedMemory(name=name, create=True, size=alloc)
         except FileExistsError:
             return attach(name)
         _untrack(segment)

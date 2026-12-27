@@ -315,7 +315,7 @@ def test_clicking_the_kebab_on_an_unselected_row_leaves_selection_and_current_al
     and an action from that menu must act on row 2 (here: remove removes row 2, not the selected row 0).
     """
     from PySide6.QtWidgets import QWidget
-    from src.ui.render.RenderQueue import RenderQueue
+    from src.render.RenderQueue import RenderQueue
     from src.ui.widgets.queue_table import RenderQueueTable, QueueRowMetrics
     from src.ui.tabs.ProcessTab import ProcessTab
 

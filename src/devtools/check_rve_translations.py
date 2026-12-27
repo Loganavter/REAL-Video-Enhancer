@@ -81,8 +81,8 @@ ALL_RULES = frozenset({
 HELPER_FUNCTIONS: dict[str, tuple[str, ...]] = {
     "src/render_jobs.py": ("failure_reason", "state_text"),
     "src/ui/queue/render_jobs.py": ("missing_input", "queue_tooltip"),
-    "src/ui/render/render_failure.py": ("describe_exit", "describe_failure"),
-    "src/ui/use_cases/startup.py": ("_format_yes_no", "format_system_report"),
+    "src/render/render_failure.py": ("describe_exit", "describe_failure"),
+    "src/app/startup.py": ("_format_yes_no", "format_system_report"),
 }
 #: Prefix-matched helper families in a file (queue_properties' format_* helpers return UI row values; the numeric/unit
 #: ones are filtered by the same prose shape classifier, e.g. format_boolean's Yes/No is prose while "bit"/"Hz" is not).
@@ -92,7 +92,7 @@ HELPER_FUNCTION_PREFIXES: dict[str, tuple[str, ...]] = {
 #: Module-level text tables whose string values are rendered in the UI (signal explanations, hover phrases, headings).
 HELPER_TEXT_TABLES: dict[str, tuple[str, ...]] = {
     "src/render_jobs.py": ("_SIGNAL_HOVER", "_KILLED_HEAD", "_CODE_HEAD"),
-    "src/ui/render/render_failure.py": ("_SIGNAL_WHY",),
+    "src/render/render_failure.py": ("_SIGNAL_WHY",),
 }
 #: Model display-name catalogue dicts: their KEYS are the combo labels shown to the user (audit A2/A4 ModelHandler).
 MODEL_LABEL_TABLE_SUFFIXES: dict[str, tuple[str, ...]] = {
@@ -563,9 +563,9 @@ _SETTER_ARG0 = {
     "setAccessibleName",
 }
 _SETTER_ARG1 = {"setTabText", "setItemText"}
-_DIALOG_ARG0 = {"NotificationOverlay", "RegularQTPopup", "ConfirmPopup", "TextOutputPopup", "IndependentQTPopup"}
+_DIALOG_ARG0 = {"NotificationOverlay", "RegularQTPopup", "ConfirmPopup", "TextOutputPopup"}
 _DIALOG_TITLE_KW = {
-    "RegularQTPopup", "ConfirmPopup", "confirm", "warn", "TextOutputPopup", "DownloadProgressPopup",
+    "RegularQTPopup", "ConfirmPopup", "confirm", "TextOutputPopup", "DownloadProgressPopup",
     "SetupDownloadPopup", "SettingUpBackendPopup", "DisplayCommandOutputPopup",
 }
 _QFILEDIALOG_METHODS = {"getOpenFileName", "getSaveFileName", "getExistingDirectory", "getOpenFileNames"}
@@ -826,11 +826,9 @@ def _sink_nodes(call: ast.Call, chain: Sequence[str]) -> list[ast.AST]:
         add(_arg_or_kw(call, 0, "message"))
     if name == "confirm":
         add(_arg_or_kw(call, 1, "message"))
-    if name == "warn":
-        add(_arg_or_kw(call, 1, "message"))
     if name in _DIALOG_TITLE_KW:
         add(_keyword(call, "title"))
-    if name in ("ConfirmPopup", "confirm", "warn"):
+    if name in ("ConfirmPopup", "confirm"):
         for kw_name in ("yes_text", "no_text"):
             add(_keyword(call, kw_name))
     # QFileDialog captions/filters: keywords and PySide6 positional indices
@@ -867,7 +865,9 @@ def discover_files(root: Path) -> list[Path]:
     single = [root / "REAL-Video-Enhancer.py", root / "src" / "Backendhandler.py", root / "src" / "render_jobs.py"]
     files.extend(p for p in single if p.is_file())
     for pattern in (
+        "src/app/**/*.py",
         "src/ui/**/*.py",
+        "src/render/*.py",
         "src/preview/**/*.py",
         "src/models/*.py",
         "src/integrations/*.py",
@@ -935,7 +935,7 @@ def _collect_local_sink_params(tree: ast.AST) -> dict[str, dict[int, str]]:
     sink_names = (
         _SETTER_ARG0 | _SETTER_ARG1 | _DIALOG_ARG0 | _DIALOG_TITLE_KW | {"Text", "Button", "ButtonRow", "QLabel",
         "QPushButton", "QCheckBox", "QAction", "ContextMenuAction", "HeadingBlock", "InlineSpan", "PropertyRow",
-        "PropertySection", "PropertiesTab", "QueueProperties", "ActionSpec", "confirm", "warn", "_tk_button"}
+        "PropertySection", "PropertiesTab", "QueueProperties", "ActionSpec", "confirm", "_tk_button"}
     )
     found: dict[str, dict[int, str]] = {}
     for func in ast.walk(tree):

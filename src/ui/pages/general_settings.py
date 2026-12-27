@@ -2,7 +2,7 @@
 
 Hand-maintained since 2026-11-23: the tree is the Designer's, the controls are the toolkit's. The Designer is no longer
 a reference in this tree - the fixture, the splitter that emitted these pages and every "matches the Designer" gate
-were removed - so this page answers to `tests/test_toolkit_native.py`: the toolkit's controls and type scale,
+were removed - so this page answers to `tests/contracts/test_toolkit_native.py`: the toolkit's controls and type scale,
 `layout.addStretch()` instead of a `QSpacerItem`, and no new `name_<N>` object name or wrapper `QWidget` beyond the
 counts that gate records.
 """
@@ -25,7 +25,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # `DoubleSpinBox` for a `QDoubleSpinBox`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import RowsContent
-from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, CheckBox, ComboBox, CustomLineEdit, DoubleSpinBox,
+from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, ComboBox, CustomLineEdit, DoubleSpinBox,
     OverlayScrollArea, ProgressBar, SurfacePanel, SurfaceScrollArea, Text)
 from src.ui.layout.combo_policy import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.layout.combo_policy import cap_combo_to_row
@@ -34,6 +34,7 @@ from ..text.typography import apply, apply_control_fonts, BODY_PT, CAPTION_PT, G
 from ..widgets.queue_table import (QueueRowMetrics, queue_row_colors, render_queue)
 from ..queue.render_jobs import fps_number, task_rate
 from src.ui.pages.handles import GeneralSettingsHandles
+from src.ui.pages.row_controls import row_checkbox
 from ..layout.scale_follower import ScaleFollower
 from ..text import i18n
 from ..theme.toolkit_boot import MONO_ROLE
@@ -147,8 +148,6 @@ INFO_RUN_GAP_PX = 7
 INFO_RUN_ITEM_GAP_PX = 10
 #: The gap between the fps label and its number inside the pill (design px).
 INFO_FPS_LABEL_GAP_PX = 6
-#: Digits the fps number's column always reserves: a render that climbs 9 -> 10 -> 100 must not move the plate.
-INFO_FPS_DIGITS = 4
 #: The widest the run card's fps number can be (capped at 99.9 and always one decimal); the plate reserves THIS.
 INFO_FPS_RESERVE = "99.9"
 INFO_ACTION_GAP_PX = 6
@@ -164,15 +163,8 @@ INFO_BAR_HEIGHT_PX = 6
 #: `INFO_QUEUE_ROWS * row_height` and the fifth row scrolls inside it.
 INFO_QUEUE_ROWS = 4
 
-def _catalogue_key(text: str) -> str:
-    """Mark an English source string as a catalogue key (translated where the tooltip/text is built)."""
-    return text
-
-
 #: The card's two sentences, as semantic JSON-pack keys (translated at build/retranslate time, never stored translated).
 INFO_QUEUE_EMPTY = "ui.process.general_settings.queue_empty"
-#: Legacy English sentence kept as the public constant's compatibility alias; the call site uses the dotted key.
-INFO_QUEUE_PIN_TOOLTIP = _catalogue_key("Open the Render Queue tab")
 INFO_QUEUE_PIN_TOOLTIP_KEY = "ui.process.general_settings.tooltip_queue_pin"
 
 #: The card's action is a normal text button ("all"), not a 16 px map-pin icon (measured 2026-12-01). Its height is the
@@ -428,29 +420,6 @@ class _DeckWiringRelay(QObject):
         return False
 
 
-def _row_checkbox(parent) -> CheckBox:
-    """A toolkit `CheckBox` shaped for an RVE settings row.
-
-    Two statements the row needs and the toolkit control does not carry as constructor arguments:
-
-    * **the row size.** `CheckBox` builds on `Button`'s standalone control size, so an empty box is a fixed 36x36
-      square (measured offscreen: `minimumSize() == maximumSize() == 36x36`, hint 24x30). RVE's row box is the
-      indicator plus its label - the row's own height decides - so the square is released here.
-    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/tabs/SettingsTab.py` writes the setting from
-      it). The toolkit declares `stateChanged`, but emits it from `setCheckState` only: a plain two-state click or
-      `setChecked` emits `toggled(bool)` alone (measured), so without this line a click would never be persisted.
-
-    Both belong in the toolkit's `CheckBox` (a `size=` for a row shape, `stateChanged` on every state change); until
-    it grows them they are stated once here instead of once per widget.
-    """
-    box = CheckBox(parent=parent)
-    box.setMinimumSize(0, 0)
-    box.setMaximumSize(16777215, 16777215)
-    box.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-    box.toggled.connect(lambda checked: box.stateChanged.emit(2 if checked else 0))
-    return box
-
-
 def _as_int(text: str) -> int:
     """``text`` as a frame count, or 0 when it is not one (the pane never trusts a formatted string to be a number)."""
     try:
@@ -494,7 +463,7 @@ class PipelineFacts:
     backend: str = ""
     preset: str = ""
     #: `reuse`/`by_cel` are a DISPLAY of the stored pair for the ribbon's hover. They are not the gate:
-    #: nothing is enabled, disabled or executed from them - the render obeys `src/ui/render/render_command.py`,
+    #: nothing is enabled, disabled or executed from them - the render obeys `src/render/render_command.py`,
     #: and the four-state selector maps onto that pair in `SettingsTab`.
     reuse: bool = False
     by_cel: bool = False
@@ -992,7 +961,7 @@ class GeneralSettingsPage:
         self.horizontalSpacer_21 = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_56.addItem(self.horizontalSpacer_21)
         # A two-state box: the Designer's `setTristate(False)` below states exactly what the toolkit box is.
-        self.interpolateCheckBox = _row_checkbox(self.widget_37)
+        self.interpolateCheckBox = row_checkbox(self.widget_37)
         self.interpolateCheckBox.setObjectName(u"interpolateCheckBox")
         self.interpolateCheckBox.setTristate(False)
         self.horizontalLayout_56.addWidget(self.interpolateCheckBox)
@@ -1066,7 +1035,7 @@ class GeneralSettingsPage:
         self.horizontalLayout_31.addWidget(self.label_36)
         self.horizontalSpacer_16 = QSpacerItem(226, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_31.addItem(self.horizontalSpacer_16)
-        self.sloMoModeCheckBox = _row_checkbox(self.sloMoModeContainer)
+        self.sloMoModeCheckBox = row_checkbox(self.sloMoModeContainer)
         self.sloMoModeCheckBox.setObjectName(u"sloMoModeCheckBox")
         self.horizontalLayout_31.addWidget(self.sloMoModeCheckBox)
         self.verticalLayout_38.addWidget(self.sloMoModeContainer)
@@ -1081,7 +1050,7 @@ class GeneralSettingsPage:
         self.horizontalLayout_65.addWidget(self.label_86)
         self.horizontalSpacer_33 = QSpacerItem(324, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_65.addItem(self.horizontalSpacer_33)
-        self.decompressCheckBox = _row_checkbox(self.decompressModelContainer_2)
+        self.decompressCheckBox = row_checkbox(self.decompressModelContainer_2)
         self.decompressCheckBox.setObjectName(u"decompressCheckBox")
         self.horizontalLayout_65.addWidget(self.decompressCheckBox)
         self.decompressContainer = QWidget(self.scrollAreaWidgetContents_4)
@@ -1111,7 +1080,7 @@ class GeneralSettingsPage:
         self.horizontalLayout_62.addWidget(self.label_82)
         self.horizontalSpacer_32 = QSpacerItem(337, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_62.addItem(self.horizontalSpacer_32)
-        self.denoiseCheckBox = _row_checkbox(self.denoiseCheckBoxContainer)
+        self.denoiseCheckBox = row_checkbox(self.denoiseCheckBoxContainer)
         self.denoiseCheckBox.setObjectName(u"denoiseCheckBox")
         self.horizontalLayout_62.addWidget(self.denoiseCheckBox)
         self.denoiseContainer = QWidget(self.scrollAreaWidgetContents_4)
@@ -1147,7 +1116,7 @@ class GeneralSettingsPage:
         self.horizontalLayout_59.addWidget(self.label_78)
         self.horizontalSpacer_28 = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_59.addItem(self.horizontalSpacer_28)
-        self.deblurCheckBox = _row_checkbox(self.deblurCheckBoxContainer)
+        self.deblurCheckBox = row_checkbox(self.deblurCheckBoxContainer)
         self.deblurCheckBox.setObjectName(u"deblurCheckBox")
         self.horizontalLayout_59.addWidget(self.deblurCheckBox)
         self.deblurContainer = QWidget(self.scrollAreaWidgetContents_4)
@@ -1189,7 +1158,7 @@ class GeneralSettingsPage:
         self.horizontalLayout_57.addWidget(self.label_77)
         self.horizontalSpacer_27 = QSpacerItem(40, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_57.addItem(self.horizontalSpacer_27)
-        self.upscaleCheckBox = _row_checkbox(self.widget_39)
+        self.upscaleCheckBox = row_checkbox(self.widget_39)
         self.upscaleCheckBox.setObjectName(u"upscaleCheckBox")
         self.horizontalLayout_57.addWidget(self.upscaleCheckBox)
         self.horizontalLayout_58.addWidget(self.widget_39)
@@ -1792,7 +1761,7 @@ class GeneralSettingsPage:
         # A GRID with ONE cell per stage: a band is the stage's Button and the gutter under it. Everything INSIDE the
         # cell - the 16 px track band with its line/node/active underline, the 4 px gap, and the three rows - is a
         # REGION of that one Button, so the plate the pointer lights is the cell and not the three rows (`QSpacerItem`
-        # may not come back to this page - `tests/test_toolkit_native.py::test_no_new_spacer_items`). Every stage
+        # may not come back to this page - `tests/contracts/test_toolkit_native.py::test_no_new_spacer_items`). Every stage
         # shares the same rows, so two stage names can never sit at different heights.
         self.infoRibbonLayout = QGridLayout(ribbon_host)
         scale_layout(self.infoRibbonLayout, margins=(0, 0, 0, 0))
@@ -3271,7 +3240,7 @@ class GeneralSettingsPage:
         return format_eta(max(0.0, float(state.elapsed())))
 
     def _fps_number_width_px(self) -> int:
-        """The width `INFO_FPS_DIGITS` digits take in the face the fps number is painted in at the live factor.
+        """The width the reserved digits take in the face the fps number is painted in at the live factor.
 
         Measured on the widget's own font, not on a design constant: the number is mono and scaled, and a plate sized to
         "19" jumps when the render reaches three digits. The floor is reserved on the value's column, so the label and the

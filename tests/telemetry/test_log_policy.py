@@ -224,7 +224,10 @@ def test_platform_cache_root_defaults(monkeypatch, tmp_path, platform, localappd
     from src import app_paths
 
     home = tmp_path / "home"
+    # POSIX `expanduser("~")` reads HOME; Windows `ntpath.expanduser` reads USERPROFILE. Stage both so the
+    # simulated platform branches resolve to tmp_path/home on every host.
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setattr(app_paths.sys, "platform", platform)
     monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
     monkeypatch.delenv("RVE_CACHE_ROOT", raising=False)
@@ -305,7 +308,7 @@ def test_default_app_log_and_session_reset_never_touch_the_app_root(tmp_path):
 
 
 def test_default_terminal_log_uses_the_service_root_and_resets_per_process(monkeypatch, tmp_path):
-    from src.ui.render import terminal_log as module
+    from src.render import terminal_log as module
 
     monkeypatch.setattr(module, "_RESET", set())
     monkeypatch.chdir(tmp_path)
@@ -348,7 +351,7 @@ def test_default_preview_log_uses_the_service_root_and_resets_per_session(monkey
 def test_all_three_writers_honour_their_env_overrides(monkeypatch, tmp_path):
     from src import Util
     from src.preview.transport import telemetry
-    from src.ui.render import terminal_log as terminal
+    from src.render import terminal_log as terminal
 
     custom = tmp_path / "overrides"
     monkeypatch.setenv("RVE_CACHE_ROOT", str(tmp_path / "service"))

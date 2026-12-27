@@ -71,7 +71,7 @@ from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QFontMetricsF, QMouseEvent  # noqa: E402
 
 from src.sidecar_paths import report_path_for_output  # noqa: E402
-from src.ui.render.RenderQueue import JobState  # noqa: E402
+from src.render.RenderQueue import JobState  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).

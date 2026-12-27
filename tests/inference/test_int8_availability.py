@@ -13,9 +13,6 @@ may fall back to float16.
 """
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pytest
 
 pytest.importorskip("PySide6")

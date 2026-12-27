@@ -31,6 +31,10 @@ from src.runtime.runner import (  # noqa: E402
 from src.runtime.verify import _run_probe_with_tick, build_verify_argv, verify_staging_root  # noqa: E402
 
 
+def _path_join(*parts: str) -> str:
+    return os.pathsep.join(parts)
+
+
 def test_progress_parser_aggregates_bytes_across_downloads():
     parser = ProgressParser()
     first = parser.feed("Downloading artifact-one.whl\n")
@@ -395,7 +399,7 @@ def _set_frozen(monkeypatch, meipass="/opt/rve/_internal"):
 def test_default_and_build_env_sanitize_frozen_library_path(monkeypatch):
     _set_frozen(monkeypatch)
     monkeypatch.setattr(os, "environ", {
-        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH": _path_join("/opt/rve/_internal", "/usr/lib"),
         "LD_LIBRARY_PATH_ORIG": "/usr/local/lib",
         "KEEP": "yes",
     })
@@ -410,7 +414,7 @@ def test_default_and_build_env_sanitize_frozen_library_path(monkeypatch):
     assert env["PIP_DISABLE_PIP_VERSION_CHECK"] == "1"
 
     explicit = SubprocessRunner.default_env({
-        "LD_LIBRARY_PATH": "/usr/lib:/opt/rve/_internal",
+        "LD_LIBRARY_PATH": _path_join("/usr/lib", "/opt/rve/_internal"),
         "KEEP": "yes",
     })
     assert explicit["LD_LIBRARY_PATH"] == "/usr/lib"
@@ -426,13 +430,13 @@ def test_default_and_build_env_sanitize_frozen_library_path(monkeypatch):
 def test_default_and_build_env_keep_non_frozen_semantics(monkeypatch):
     _clear_frozen(monkeypatch)
     monkeypatch.setattr(os, "environ", {
-        "LD_LIBRARY_PATH": "/usr/lib:/opt/rve/_internal",
+        "LD_LIBRARY_PATH": _path_join("/usr/lib", "/opt/rve/_internal"),
         "LD_LIBRARY_PATH_ORIG": "/untouched/lib",
         "KEEP": "yes",
     })
 
     env = SubprocessRunner.default_env()
-    assert env["LD_LIBRARY_PATH"] == "/usr/lib:/opt/rve/_internal"
+    assert env["LD_LIBRARY_PATH"] == _path_join("/usr/lib", "/opt/rve/_internal")
     assert env["LD_LIBRARY_PATH_ORIG"] == "/untouched/lib"
     assert env["KEEP"] == "yes"
     assert env["PIP_NO_INPUT"] == "1"
@@ -449,7 +453,7 @@ def test_default_and_build_env_keep_non_frozen_semantics(monkeypatch):
 def test_runner_run_hands_sanitized_env_to_fake_child_when_frozen(monkeypatch):
     _set_frozen(monkeypatch)
     monkeypatch.setattr(os, "environ", {
-        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH": _path_join("/opt/rve/_internal", "/usr/lib"),
         "LD_LIBRARY_PATH_ORIG": "/usr/local/lib",
         "KEEP": "yes",
     })
@@ -487,7 +491,7 @@ def _verify_frozen_env(monkeypatch, staging, *, with_orig=True):
     """Run verify_staging_root with frozen state and a fake subprocess.run, returning captured env."""
     _set_frozen(monkeypatch)
     env_values = {
-        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH": _path_join("/opt/rve/_internal", "/usr/lib"),
         "KEEP": "yes",
     }
     if with_orig:
@@ -541,7 +545,7 @@ def test_verify_staging_root_sanitizes_frozen_env_for_explicit_mapping(monkeypat
 
     monkeypatch.setattr("src.runtime.verify.subprocess.run", fake_run)
     explicit = {
-        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH": _path_join("/opt/rve/_internal", "/usr/lib"),
         "LD_LIBRARY_PATH_ORIG": "/explicit/lib",
         "CUSTOM": "1",
     }
@@ -559,7 +563,7 @@ def test_verify_staging_root_sanitizes_frozen_env_for_tick_popen(monkeypatch, tm
     staging.mkdir()
     _set_frozen(monkeypatch)
     monkeypatch.setattr(os, "environ", {
-        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH": _path_join("/opt/rve/_internal", "/usr/lib"),
         "LD_LIBRARY_PATH_ORIG": "/usr/local/lib",
         "KEEP": "yes",
     })
@@ -637,7 +641,7 @@ def test_verify_staging_root_sanitizes_frozen_env_for_subprocess_runner(monkeypa
 
     _set_frozen(monkeypatch)
     monkeypatch.setattr(os, "environ", {
-        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH": _path_join("/opt/rve/_internal", "/usr/lib"),
         "LD_LIBRARY_PATH_ORIG": "/usr/local/lib",
         "KEEP": "yes",
     })
@@ -655,7 +659,7 @@ def test_verify_staging_root_non_frozen_env_semantics(monkeypatch, tmp_path):
     staging.mkdir()
     _clear_frozen(monkeypatch)
     parent_env = {
-        "LD_LIBRARY_PATH": "/usr/lib:/opt/rve/_internal",
+        "LD_LIBRARY_PATH": _path_join("/usr/lib", "/opt/rve/_internal"),
         "LD_LIBRARY_PATH_ORIG": "/untouched/lib",
         "KEEP": "yes",
     }
@@ -675,7 +679,7 @@ def test_verify_staging_root_non_frozen_env_semantics(monkeypatch, tmp_path):
     result = verify_staging_root(sys.executable, staging, ("demo",), timeout=5)
     assert result.ok is True
     env = calls[0]["env"]
-    assert env["LD_LIBRARY_PATH"] == "/usr/lib:/opt/rve/_internal"
+    assert env["LD_LIBRARY_PATH"] == _path_join("/usr/lib", "/opt/rve/_internal")
     assert env["LD_LIBRARY_PATH_ORIG"] == "/untouched/lib"
     assert env["KEEP"] == "yes"
     assert env["PYTHONDONTWRITEBYTECODE"] == "1"
@@ -697,7 +701,7 @@ def test_verify_staging_root_frozen_bundle_strip_without_orig(monkeypatch, tmp_p
     staging.mkdir()
     _set_frozen(monkeypatch)
     monkeypatch.setattr(os, "environ", {
-        "LD_LIBRARY_PATH": "/opt/rve/_internal:/usr/lib",
+        "LD_LIBRARY_PATH": _path_join("/opt/rve/_internal", "/usr/lib"),
         "KEEP": "yes",
     })
     env = _verify_frozen_env(monkeypatch, staging, with_orig=False)
