@@ -1086,10 +1086,21 @@ def test_english_captions_use_one_line_of_the_same_reserved_height(language, qap
 
     language.emit_language_changed("ru")
     _settle(qapp)
-    assert page._stage_cell_height() == english_height, "the Russian captions changed the shared cell height"
-    for key, _share in INFO_STAGE_ORDER:
-        assert page.infoStages[key]["button"].height() == english_height
-        assert _value_row_y(page, key) == english_ys[0], f"{key}'s value row moved on the language switch"
+    russian_natural = _natural_name_lines(page)
+    if max(russian_natural.values()) <= INFO_STAGE_NAME_RESERVE_LINES:
+        assert page._stage_cell_height() == english_height, "the Russian captions changed the shared cell height"
+        for key, _share in INFO_STAGE_ORDER:
+            assert page.infoStages[key]["button"].height() == english_height
+            assert _value_row_y(page, key) == english_ys[0], f"{key}'s value row moved on the language switch"
+    else:
+        # Narrower host metrics (measured on Windows at 560 px: a Russian caption needs 3 natural lines) grow the
+        # shared reservation for all five cells. The contract is unchanged - one shared reserve, no clipping, all
+        # value rows aligned - and the height follows that shared reserve rather than the Linux 2-line metric.
+        _assert_caption_fit(page, qapp)
+        shared_reserve = max(INFO_STAGE_NAME_RESERVE_LINES, max(russian_natural.values()))
+        assert page._stage_cell_height() == _reserved_layout_height(page, shared_reserve)
+        assert page._stage_cell_height() > english_height, (
+            "a >2-line Russian caption kept the two-line English height")
 
 
 # --- 10. dynamic caption capacity: >2 natural lines get the height they need ------------------------
@@ -1121,14 +1132,13 @@ def _caption_page(qapp, factor: float, width: int, language: str = "ru") -> Gene
     return page
 
 
-def _two_line_baseline(page) -> int:
-    """The cell height when every name fits the two reserved line boxes, from the toolkit's own arithmetic."""
+def _reserved_layout_height(page, reserve_lines: int) -> int:
+    """The cell height when every name reserves ``reserve_lines`` line boxes, from the toolkit's arithmetic."""
     from PySide6.QtGui import QFontMetrics
 
     from sli_ui_toolkit.managers import ui_font
     from src.ui.pages.general_settings import (
         INFO_STAGE_FONT_PX,
-        INFO_STAGE_NAME_RESERVE_LINES,
         INFO_TRACK_GAP_PX,
         MONO_ROLE,
         stage_track_height_px,
@@ -1137,10 +1147,16 @@ def _two_line_baseline(page) -> int:
 
     name_line = QFontMetrics(ui_font(pixel_size=INFO_STAGE_FONT_PX)).lineSpacing()
     mono_line = QFontMetrics(ui_font(pixel_size=INFO_STAGE_FONT_PX, family=MONO_ROLE)).lineSpacing()
-    rows_height = (INFO_STAGE_NAME_RESERVE_LINES * name_line + 2 * mono_line
-                   + 2 * RowsContent.row_gap)
+    rows_height = reserve_lines * name_line + 2 * mono_line + 2 * RowsContent.row_gap
     return (stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX))
             + rows_height + stage_underline_band_height_px())
+
+
+def _two_line_baseline(page) -> int:
+    """The cell height when every name fits the two reserved line boxes, from the toolkit's own arithmetic."""
+    from src.ui.pages.general_settings import INFO_STAGE_NAME_RESERVE_LINES
+
+    return _reserved_layout_height(page, INFO_STAGE_NAME_RESERVE_LINES)
 
 
 def _assert_caption_fit(page, qapp, *, expect_three_line: bool = False) -> list[int]:
