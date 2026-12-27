@@ -353,3 +353,113 @@ def test_the_advanced_page_gaps_follow_the_factor(qapp, factor_state, factor):
         assert page.horizontalLayout_18.contentsMargins().right() == group
     finally:
         window.close()
+
+
+def test_scale_cycle_round_trips_page_stack_rail_and_hit_regions(qapp, factor_state):
+    """0.75 -> 1.0 -> 1.5 -> 2.0 -> 1.0 on the real shell: every page stays at the stack contents rect, the stack
+    insets and rail buttons follow the factor (and come back at 1.0), and the rail's hit region answers at each size."""
+    from PySide6.QtWidgets import QWidget
+    from sli_ui_toolkit.managers import scaled_px
+
+    builder, window = _shell(qapp, 1.0)
+    try:
+        stack = builder.stackedWidget
+        for factor in (0.75, 1.0, 1.5, 2.0, 1.0):
+            factor_state.set_factor(factor)
+            _settle(qapp)
+
+            assert _margins(stack) == (scaled_px(shell_window.PAGE_INSET_H), scaled_px(shell_window.PAGE_INSET_V)), (
+                f"stack insets at {factor}: {_margins(stack)}")
+            box = stack.contentsRect()
+            for index in range(stack.count()):
+                page = stack.widget(index)
+                assert page.geometry() == box, (
+                    f"page {index} at {factor} is {page.geometry().getRect()}, box is {box.getRect()}")
+
+            assert builder.homeBtn.maximumWidth() == scaled_px(shell_window.NAV_RAIL_PX), (
+                f"rail button cap at {factor}: {builder.homeBtn.maximumWidth()}")
+            assert builder.homeBtn.property("iconSizePx") == shell_window.NAV_ICON_PX
+            assert builder.leftMenuSubContainer.width() == builder.homeBtn.width() + 18, (
+                f"rail width at {factor} does not wrap the button plus its 9px margins: "
+                f"{builder.leftMenuSubContainer.width()} vs button {builder.homeBtn.width()}")
+            point = builder.homeBtn.mapTo(window, builder.homeBtn.rect().center())
+            assert window.childAt(point) is builder.homeBtn, (
+                f"rail button hit region at {factor} missed its centre {point.x()},{point.y()}")
+            for page_index in range(stack.count()):
+                page = stack.widget(page_index)
+                assert isinstance(page, QWidget)
+        _assert_no_stale_page_children(qapp, stack)
+    finally:
+        window.close()
+
+
+def _page_children_geometry(page):
+    from PySide6.QtWidgets import QWidget
+
+    return [(type(child).__name__, child.objectName(), child.geometry().getRect())
+            for child in page.findChildren(QWidget)]
+
+
+def _assert_no_stale_page_children(qapp, stack):
+    for index in range(stack.count()):
+        stack.setCurrentIndex(index)
+        page = stack.widget(index)
+        before = _page_children_geometry(page)
+        for _ in range(4):
+            qapp.processEvents()
+        after = _page_children_geometry(page)
+        assert before == after, f"page {index} changed its children after the scale cycle settled"
+
+
+def test_scale_while_a_page_is_hidden_keeps_it_fitted_and_settles_on_switch(qapp, factor_state):
+    """The process page is hidden across a full factor cycle; its geometry must stay the stack box, and switching
+    back must settle its children in the same turn (no one-frame jump)."""
+    builder, window = _shell(qapp, 1.0)
+    try:
+        stack = builder.stackedWidget
+        proc_index = stack.indexOf(builder.procPage)
+        other_index = 0 if proc_index != 0 else 1
+        stack.setCurrentIndex(other_index)
+        _settle(qapp)
+        for factor in (1.5, 2.0, 0.75, 1.0):
+            factor_state.set_factor(factor)
+            _settle(qapp)
+            box = stack.contentsRect()
+            for index in range(stack.count()):
+                assert stack.widget(index).geometry() == box, (
+                    f"hidden page {index} left {stack.widget(index).geometry().getRect()} at {factor}, box {box.getRect()}")
+
+        stack.setCurrentIndex(proc_index)
+        page = stack.widget(proc_index)
+        before = _page_children_geometry(page)
+        for _ in range(4):
+            qapp.processEvents()
+        after = _page_children_geometry(page)
+        assert before == after, "switching back to the page hidden across the scale cycle shifted its children"
+        assert page.geometry() == stack.contentsRect()
+    finally:
+        window.close()
+
+
+
+def test_a_scale_change_settles_the_visible_page_from_the_window_follower(qapp, factor_state, monkeypatch):
+    """The scale follower must actually reach the page-stack fit pass: before 2026-12-27 it read
+    `_page_stack_fit` off the builder object (never set), so the explicit refit after the stack inset changed was a
+    silent no-op and hidden sub-layouts of the visible page stayed at the previous factor's gutters."""
+    from sli_ui_toolkit.managers import settle_layout as real_settle
+
+    builder, window = _shell(qapp, 1.0)
+    settled = []
+
+    def spy(*args, **kwargs):
+        if len(args) == 1 and kwargs.get("deep") is True:
+            settled.append(args[0])
+        return real_settle(*args, **kwargs)
+
+    monkeypatch.setattr("sli_ui_toolkit.managers.settle_layout", spy)
+    try:
+        factor_state.set_factor(1.5)
+        assert builder.stackedWidget.currentWidget() in settled, (
+            "the scale change did not settle the visible page through the window follower's fit pass")
+    finally:
+        window.close()

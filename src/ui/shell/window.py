@@ -360,7 +360,8 @@ class MainWindowShell:
         rect = stack.rect().adjusted(margin, margin, -margin, -margin)
         if rect.width() <= 0 or rect.height() <= 0:
             return
-        plate.setGeometry(rect)
+        if plate.geometry() != rect:
+            plate.setGeometry(rect)
         plate.lower()
 
     def build(self, window, available=None):
@@ -715,19 +716,28 @@ class MainWindowShell:
 
             def eventFilter(self, watched, event):
                 if event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
-                    self.fit()
+                    self.fit(force_settle=event.type() == QEvent.Type.Show)
                     self._shell._place_page_plate()
                 return False
 
-            def fit(self, only=None) -> None:
-                """Give every page the box it gets and lay it out for that box, synchronously.
+            def fit(self, only=None, force_settle=False) -> None:
+                """Give every page the box it gets and settle only the page that needs it, synchronously.
 
-                ``only`` limits the settle pass to one page (the one a switch just showed): its geometry was set by the
-                stacked layout, but the LayoutRequest pass that would lay its children out for that geometry is still
-                queued - one frame with children sized for the box the page had *before* the switch. Measured on the
-                settings page before this hook: its top tab host sat at 1000x766 for one turn and became 1008x777 only
-                on the next event-loop pass. The settle is ``deep`` because the scroll area's content widget was already
-                the final size, so nothing resized it and its own layout never re-ran (2026-11-23).
+                ``only`` is the page a switch just showed: its geometry may already be the final box, but the
+                LayoutRequest pass that would lay its children out for that box is still queued - one frame with
+                children sized for the box the page had *before* the switch. Measured on the settings page before this
+                hook: its top tab host sat at 1000x766 for one turn and became 1008x777 only on the next event-loop
+                pass. The settle is ``deep`` because the scroll area's content widget was already the final size, so
+                nothing resized it and its own layout never re-ran (2026-11-23).
+
+                A resize of the visible stack has already activated the current page's layout through Qt's own
+                window-layout pass (its geometry is the box before this filter runs), so re-settling it on every
+                resize was a redundant deep walk that only queued another LayoutRequest storm (measured 2026-12-27:
+                24 resizes, 24 extra deep settles, 3273 -> 257 LayoutRequest events and ~23 -> ~12 ms per resize when
+                skipped). This pass therefore settles the current page only when it had to give that page its
+                geometry itself, on Show (Qt's first presentation still needs the page's hidden sub-layouts activated
+                for its layout floors) or when `force_settle=True` is passed by a layout-metric change, and it always
+                settles the page a switch shows. All pages always end at the stack contents rect.
                 """
                 if _FIT_DISABLED:
                     return
@@ -743,25 +753,34 @@ class MainWindowShell:
                 box = stack.contentsRect()
                 if box.isEmpty():
                     return
+                current = stack.currentWidget()
+                current_moved = False
                 for index in range(stack.count()):
                     page = stack.widget(index)
-                    if page is None:
+                    if page is None or page.geometry() == box:
                         continue
-                    if page.geometry() != box:
-                        page.setGeometry(box)
-                    if _SETTLE_DISABLED or page is not (only if only is not None else stack.currentWidget()):
-                        continue
-                    try:
-                        from sli_ui_toolkit.managers import settle_layout
-                    except Exception:
-                        continue
-                    try:
-                        settle_layout(page, deep=True)
-                    except Exception:
-                        pass
+                    page.setGeometry(box)
+                    if page is current:
+                        current_moved = True
+                if only is not None:
+                    target = only
+                    settle = target is not None
+                else:
+                    target = current
+                    settle = current_moved or force_settle
+                if _SETTLE_DISABLED or not settle or target is None:
+                    return
+                try:
+                    from sli_ui_toolkit.managers import settle_layout
+                except Exception:
+                    return
+                try:
+                    settle_layout(target, deep=True)
+                except Exception:
+                    pass
 
         _page_fit = _PageStackFit(window, self)
-        _page_fit.fit()
+        _page_fit.fit(force_settle=True)
         self._place_page_plate()
         _stack.installEventFilter(_page_fit)
         # A page switch is not a Resize/Show of the stack, so the filter above never sees it: the newly current page
@@ -799,9 +818,11 @@ class MainWindowShell:
             self.homeBtn.setMinimumSize(QSize(scaled_px(NAV_BUTTON_MIN_PX), 0))
             # A page's box is the stack MINUS its inset, and the pages were laid out for the old one. Re-fit them in the
             # same turn instead of leaving every page's children at the previous gutter until the next window resize.
-            fit = getattr(self, "_page_stack_fit", None)
-            if fit is not None:
-                fit.fit()
+            # The invisible build pass is already covered by build's own `_page_fit.fit()`; settling here while hidden
+            # ran before the page was shown and changed the 2.0 stacked splitter's layout floor (measured 2026-12-27).
+            fit = getattr(window, "_page_stack_fit", None)
+            if fit is not None and window.isVisible():
+                fit.fit(force_settle=True)
             self._place_page_plate()
 
         # The follower calls the statement once now and again on `UiScale.scale_changed`; parented to the window, so Qt
