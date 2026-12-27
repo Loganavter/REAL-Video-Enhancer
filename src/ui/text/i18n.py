@@ -19,7 +19,7 @@ keys (`ui.rve_settings.label_language`), with `en` as the reference pack and `ru
   `MainWindowShell.build` then covers every relay in the window (and any child added later, the toolkit installs a
   `ChildAdded` watcher).
 
-Language state: `src.ui.settings.settings_store.Settings` owns the `language` key and its validator; this module caches
+Language state: `src.core.settings_store.Settings` owns the `language` key and its validator; this module caches
 the current language and re-emits it to the toolkit.
 
 Ordering: `configure_i18n(language=…)` must run BEFORE `MainWindowShell.build`, so the very first paint is already in
@@ -228,7 +228,7 @@ def emit_language_changed(language: str | None) -> str:
     """Switch the interface language now: select it, then let the toolkit fan `retranslate(lang)` out.
 
     Every page that restates its strings in `retranslate()` follows the toolkit signal; lookups read the cached
-    language directly. Persisting the choice is the caller's job (`src/ui/settings/settings_store.py` owns the
+    language directly. Persisting the choice is the caller's job (`src/core/settings_store.py` owns the
     `language` key).
     """
     global _current_language

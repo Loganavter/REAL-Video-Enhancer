@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QApplication, QMainWindow
 from sli_ui_toolkit.i18n import translatable_callback
 from ...constants import PLATFORM
 from ...Util import currentDirectory, open_folder, log
-# `settings.txt` has its own owner since P3 of the seam plan (`src/ui/settings/settings_store.py`). Re-exported because the
+# `settings.txt` has its own owner since P3 of the seam plan (`src/core/settings_store.py`). Re-exported because the
 # window's entry point and `ProcessTab` import `Settings` from this module, and that edge is not this move's subject.
 from ...core.settings_store import Settings, validate_theme, validate_ui_scale
 from ...media.VideoInfo import VideoLoader
@@ -1401,7 +1401,7 @@ class SettingsTab:
         ownership of the two text fields. `_bind_apply` adds the single Apply-state refresh to every row.
         """
         # Measured 2026-12-02: the output-folder row is gone. The next export goes to the LAST export folder,
-        # recorded by `src/ui/files/output_path.py::record_export`. `textEdited`, not `textChanged`: only a real user edit
+        # recorded by `src/core/output_path.py::record_export`. `textEdited`, not `textChanged`: only a real user edit
         # makes the path theirs. A programmatic `setText` (a derived default, a restore, the reset button) must never
         # claim ownership - the same distinction the encoder command line makes, for the same reason.
         self.page_handles.general.outputFileText.textEdited.connect(self.onOutputPathEdited)
@@ -1650,7 +1650,7 @@ class SettingsTab:
             self.settings.settings["discord_rich_presence"] == "True"
         )
         # The language row shows the language actually in force (the validator already turned an unknown stored value
-        # into English, `src/ui/settings/settings_store.py::validate_language`).
+        # into English, `src/core/settings_store.py::validate_language`).
         self.page_handles.app_settings.language.setCurrentIndex(
             max(0, self.page_handles.app_settings.language.findData(i18n.current_language()))
         )
