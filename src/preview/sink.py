@@ -47,8 +47,6 @@ QUEUE = "queue"
 FILE = "file"
 POSTER = "poster"
 
-SOURCES = (FEED, TAIL, QUEUE, FILE)
-
 #: The conservative fence for a picture whose producer did not DECLARE an origin. The funnel now carries a declared
 #: `origin` on the `FrameRef` (phase 6a), but a picture that arrives without one is still judged by the generation it
 #: carries, never waved through as INPUT. A DECLARED origin that is not INPUT/RESULT is never defaulted - it is
@@ -83,11 +81,12 @@ class _PosterDecode(QRunnable):
 class PreviewSink(QObject):
     """The pane's only presenter: policy, hold, and the poster fallback.
 
-    ``active_source`` is a callable returning one of :data:`SOURCES` or ``None`` ("nobody may present now"). The page
-    maps `owner_of(page).kind` onto it. ``current_serial`` is the page's current job/seek epoch, the callable the sink
-    compares each frame's passport against; a sink built without one keeps the pre-passport behaviour (duck-typed
-    harness hosts that have no epoch). ``commit`` is the pane-API callable for one picture: ``commit(moment, image,
-    generation)``. It is the page's, so the sink never learns about result registers or plane layouts.
+    ``active_source`` is a callable returning one of :data:`FEED`, :data:`TAIL`, :data:`QUEUE` or :data:`FILE`, or
+    ``None`` ("nobody may present now"). The page maps `owner_of(page).kind` onto it. ``current_serial`` is the page's
+    current job/seek epoch, the callable the sink compares each frame's passport against; a sink built without one
+    keeps the pre-passport behaviour (duck-typed harness hosts that have no epoch). ``commit`` is the pane-API
+    callable for one picture: ``commit(moment, image, generation)``. It is the page's, so the sink never learns about
+    result registers or plane layouts.
     """
 
     #: How long the active source may produce nothing before the local poster is decoded.

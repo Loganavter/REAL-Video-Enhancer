@@ -147,8 +147,6 @@ INFO_RUN_GAP_PX = 7
 INFO_RUN_ITEM_GAP_PX = 10
 #: The gap between the fps label and its number inside the pill (design px).
 INFO_FPS_LABEL_GAP_PX = 6
-#: Digits the fps number's column always reserves: a render that climbs 9 -> 10 -> 100 must not move the plate.
-INFO_FPS_DIGITS = 4
 #: The widest the run card's fps number can be (capped at 99.9 and always one decimal); the plate reserves THIS.
 INFO_FPS_RESERVE = "99.9"
 INFO_ACTION_GAP_PX = 6
@@ -164,15 +162,8 @@ INFO_BAR_HEIGHT_PX = 6
 #: `INFO_QUEUE_ROWS * row_height` and the fifth row scrolls inside it.
 INFO_QUEUE_ROWS = 4
 
-def _catalogue_key(text: str) -> str:
-    """Mark an English source string as a catalogue key (translated where the tooltip/text is built)."""
-    return text
-
-
 #: The card's two sentences, as semantic JSON-pack keys (translated at build/retranslate time, never stored translated).
 INFO_QUEUE_EMPTY = "ui.process.general_settings.queue_empty"
-#: Legacy English sentence kept as the public constant's compatibility alias; the call site uses the dotted key.
-INFO_QUEUE_PIN_TOOLTIP = _catalogue_key("Open the Render Queue tab")
 INFO_QUEUE_PIN_TOOLTIP_KEY = "ui.process.general_settings.tooltip_queue_pin"
 
 #: The card's action is a normal text button ("all"), not a 16 px map-pin icon (measured 2026-12-01). Its height is the
@@ -3271,7 +3262,7 @@ class GeneralSettingsPage:
         return format_eta(max(0.0, float(state.elapsed())))
 
     def _fps_number_width_px(self) -> int:
-        """The width `INFO_FPS_DIGITS` digits take in the face the fps number is painted in at the live factor.
+        """The width the reserved digits take in the face the fps number is painted in at the live factor.
 
         Measured on the widget's own font, not on a design constant: the number is mono and scaled, and a plate sized to
         "19" jumps when the render reaches three digits. The floor is reserved on the value's column, so the label and the

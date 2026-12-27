@@ -1,10 +1,10 @@
 """The picture's passport: the identity a producer hands to the ONE presenter.
 
-Wave 0 made every producer name itself (`sink.SOURCES`); wave 2a made the page's decision a typed snapshot. This
-module is the other half: a picture carries the epoch it was produced for, so acceptance is decided by a number the
-frame brings, not by what the pane happens to remember seeing last. The sink compares ``serial`` to the page's
-current generation through a callable the page supplies - this module never imports the page, and the dataclass
-holds no reference to a widget, a decoder or a tab.
+Wave 0 made every producer name itself (`sink.FEED` / `sink.TAIL` / `sink.QUEUE` / `sink.FILE`); wave 2a made the
+page's decision a typed snapshot. This module is the other half: a picture carries the epoch it was produced for, so
+acceptance is decided by a number the frame brings, not by what the pane happens to remember seeing last. The sink
+compares ``serial`` to the page's current generation through a callable the page supplies - this module never imports
+the page, and the dataclass holds no reference to a widget, a decoder or a tab.
 
 ``path_key`` is deliberately a ``realpath``, never a raw path: two spellings of one file are one file, and a path
 must not be shown to a user as an identity token. Nothing here derives a fact from another field: a producer fills
