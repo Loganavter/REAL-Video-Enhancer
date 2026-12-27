@@ -22,13 +22,16 @@ from ...render_jobs import failure_reason, fps_number, fps_text, percentage, sho
 __all__ = ["fps_number", "fps_text", "task_rate", "percentage", "short_duration", "state_text", "failure_reason"]
 
 
-#: Catalogue keys for `missing_input` (Qt-free: the injectable translator defaults to identity English).
-_KEY_NO_INPUT = "a job has no input file"
-_KEY_MISSING_INPUT = "the input file is missing: {name}"
+#: Semantic JSON-pack keys for `missing_input` (injectable translator; the default resolves the English pack).
+_KEY_NO_INPUT = "ui.render.jobs.no_input_file"
+_KEY_MISSING_INPUT = "ui.render.jobs.missing_input"
 
 
 def _identity(text: str, **fields) -> str:
-    return text.format(**fields) if fields else text
+    from ..text import i18n
+
+    translated = i18n.translate(text, "en")
+    return translated.format(**fields) if fields else translated
 
 
 def missing_input(jobs, *, tr=None, trf=None) -> str:

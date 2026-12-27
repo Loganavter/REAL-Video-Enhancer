@@ -188,19 +188,19 @@ def queue_menu_entries(queue, render_state: str = "idle", row=None):
     status = queue_job_status(queue, row=row)
     pausable = has_selection and status == "rendering"
     cancellable = has_selection and status in ("pending", "rendering")
-    pause_label = i18n.translate("Resume" if render_state == "paused" else "Pause")
+    pause_label = i18n.tr("ui.queue.menu.resume" if render_state == "paused" else "ui.queue.menu.pause")
     return (
-        ContextMenuAction("queue.properties", i18n.translate("Properties…"), enabled=has_selection),
+        ContextMenuAction("queue.properties", i18n.tr("ui.queue.menu.properties"), enabled=has_selection),
         ContextMenuSeparator(),
         ContextMenuAction("queue.pause", pause_label, enabled=pausable),
-        ContextMenuAction("queue.cancel", i18n.translate("Cancel"), enabled=cancellable),
-        ContextMenuAction("queue.requeue", i18n.translate("Put back to work"),
+        ContextMenuAction("queue.cancel", i18n.tr("ui.queue.menu.cancel"), enabled=cancellable),
+        ContextMenuAction("queue.requeue", i18n.tr("ui.queue.menu.requeue"),
                           enabled=has_selection and status in ("cancelled", "failed")),
         ContextMenuSeparator(),
-        ContextMenuAction("queue.remove", i18n.translate("Remove from queue"), enabled=removable),
+        ContextMenuAction("queue.remove", i18n.tr("ui.queue.menu.remove"), enabled=removable),
         ContextMenuSeparator(),
-        ContextMenuAction("queue.up", i18n.translate("Move Up"), enabled=movable),
-        ContextMenuAction("queue.down", i18n.translate("Move Down"), enabled=movable),
+        ContextMenuAction("queue.up", i18n.tr("ui.queue.menu.move_up"), enabled=movable),
+        ContextMenuAction("queue.down", i18n.tr("ui.queue.menu.move_down"), enabled=movable),
     )
 
 
@@ -3609,7 +3609,7 @@ class ProcessTab:
         from src.ui.dialogs.toolkit_dialogs import confirm
         from ..text import i18n
 
-        return confirm(self.parent, i18n.translate(OVERWRITE_QUESTION))
+        return confirm(self.parent, i18n.tr(_OVERWRITE_QUESTION_KEY))
 
     def askForOverwrite(self, outputPath):
         """The person's path: ask the modal when the output exists, and stop the render when they say no.
@@ -7005,3 +7005,8 @@ def _raw_stage_model_label(text: str) -> str:
         return str(raw(text)) or text
     except Exception:
         return text
+
+#: Semantic JSON-pack key for the overwrite sentence; the public ``OVERWRITE_QUESTION`` constant stays the English
+#: sentence that control verbs carry back in their refusal payload. Kept at module end to preserve the pinned
+#: preview-ownership line numbers above.
+_OVERWRITE_QUESTION_KEY = "ui.queue.overwrite_question"

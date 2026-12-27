@@ -35,32 +35,39 @@ SIGNAL_NAMES = {
     15: "SIGTERM",
 }
 
-# Module-level catalogue keys for the helper bodies/tables (Qt-free: injected translators fill them at call time).
-_KEY_WHY_KILL = "a forced stop or the system's out-of-memory killer"
-_KEY_WHY_CRASH = "the backend crashed"
-_KEY_WHY_TERM = "outside the app - on this machine usually the system's memory killer (earlyoom)"
-_KEY_KILLED_TEMPLATE = "the render process was killed by {name}"
-_KEY_CODE_TEMPLATE = "the backend exited with code {code}"
-_KEY_SIGNAL_TEMPLATE = "signal {signal}"
-_KEY_MULTI_TEMPLATE = ("{failed} of {total} render processes failed "
-                       "(codes: {codes}); first: {first}")
+# Semantic JSON-pack keys for the helper bodies/tables (injected translators fill them at call time; the default
+# translator resolves the English pack).
+_KEY_WHY_KILL = "ui.render.failure.why_kill"
+_KEY_WHY_CRASH = "ui.render.failure.why_crash"
+_KEY_WHY_TERM = "ui.render.failure.why_term"
+_KEY_KILLED_TEMPLATE = "ui.render.failure.killed_template"
+_KEY_CODE_TEMPLATE = "ui.render.failure.code_template"
+_KEY_SIGNAL_TEMPLATE = "ui.render.failure.signal_template"
+_KEY_MULTI_TEMPLATE = "ui.render.failure.multi_template"
+
+
+def _english(text: str, **fields) -> str:
+    from ..text import i18n
+
+    translated = i18n.translate(text, "en")
+    return translated.format(**fields) if fields else translated
 
 
 def tr(text: str, **fields) -> str:
-    """Identity seam for the module-level table: English source strings are the catalogue keys."""
-    return text.format(**fields) if fields else text
+    """Default seam for the module-level table: resolves a dotted key through the English pack."""
+    return _english(text, **fields)
 
 
 def _identity(text: str, **fields) -> str:
-    return text.format(**fields) if fields else text
+    return _english(text, **fields)
 
 
 #: What each of those usually MEANS here. Only the ones the app has actually seen get a sentence: a table of guesses
 #: for every signal would read as knowledge the app does not have.
 _SIGNAL_WHY = {
-    9: tr(_KEY_WHY_KILL),
-    11: tr(_KEY_WHY_CRASH),
-    15: tr(_KEY_WHY_TERM),
+    9: _KEY_WHY_KILL,
+    11: _KEY_WHY_CRASH,
+    15: _KEY_WHY_TERM,
 }
 
 
