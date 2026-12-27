@@ -17,7 +17,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # `QComboBox`, `CustomLineEdit` where it had a `QLineEdit`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.widgets import ComboBox, CustomLineEdit, OverlayScrollArea, SurfacePanel, Text
 from sli_ui_toolkit.managers import scaled_px
-from src.ui.widgets.combo_width import cap_combo_to_row
+from src.ui.layout.combo_policy import cap_combo_to_row
 from ..text.typography import apply, BODY_PT, GROUP_TITLE_PT
 from ..layout.scale_follower import ScaleFollower
 from src.ui.pages.handles import EncoderHandles
@@ -224,7 +224,7 @@ class _EncoderCommandTooltip(QObject):
     A `QObject` **parented to the field**, not a method on the page. The page classes are plain objects and the shell
     that builds them is discarded after `build()`, so a page method connected to a widget signal is collected with the
     page and the connection stops firing - measured here: the tooltip kept the description and never grew the command.
-    The same reason `src/ui/widgets/combo_width.py` wraps its event filter in a `QObject`.
+    The same reason `src/ui/layout/combo_policy.py` wraps its event filter in a `QObject`.
     """
 
     def __init__(self, field, help_text: str) -> None:

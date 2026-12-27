@@ -27,8 +27,8 @@ from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import RowsContent
 from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, CheckBox, ComboBox, CustomLineEdit, DoubleSpinBox,
     OverlayScrollArea, ProgressBar, SurfacePanel, SurfaceScrollArea, Text)
-from src.ui.widgets.combo_height import COMBO_HEIGHT_PX, apply_combo_height
-from src.ui.widgets.combo_width import cap_combo_to_row
+from src.ui.layout.combo_policy import COMBO_HEIGHT_PX, apply_combo_height
+from src.ui.layout.combo_policy import cap_combo_to_row
 from src.ui.widgets.tile_preview import TilePreview
 from ..text.typography import apply, apply_control_fonts, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
 from ..queue.queue_rows import (QueueRowMetrics, queue_row_colors, render_queue)

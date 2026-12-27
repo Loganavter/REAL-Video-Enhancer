@@ -19,7 +19,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import (CheckBox, ComboBox, DoubleSpinBox, SurfacePanel,
     SurfaceScrollArea, Text)
-from src.ui.widgets.combo_width import cap_combo_to_row
+from src.ui.layout.combo_policy import cap_combo_to_row
 from ..text.typography import apply, BODY_PT
 from src.ui.pages.handles import OutputSettingsHandles
 from ..layout.scale_follower import ScaleFollower
