@@ -41,7 +41,7 @@ if [ -x "$RUNTIME/venv/bin/pyside6-rcc" ]; then
     if [ ! -f "$ROOT/resources_rc.py" ]; then
         stale="missing"
     elif [ "$ROOT/resources.qrc" -nt "$ROOT/resources_rc.py" ] ||
-         [ -n "$(find "$ROOT/icons" -name '*.svg' -newer "$ROOT/resources_rc.py" -print -quit)" ]; then
+         [ -n "$(find "$ROOT/src/resources/icons" -name '*.svg' -newer "$ROOT/resources_rc.py" -print -quit)" ]; then
         stale="stale"
     fi
     if [ -n "$stale" ]; then

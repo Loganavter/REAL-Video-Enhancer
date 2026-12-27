@@ -6,7 +6,7 @@ flipped with the same `ThemeManager.set_theme` signal the app uses, and both sid
 are read back and compared against the tokens resolved at that moment - never a literal hex. The live window walk is
 left to the supervisor (`LIVE-PROOF WANTED:` in DONE.md).
 
-Scope note: the Home wordmark is NOT themed by this change and is not asserted here. `icons/logo-v2.svg` is
+Scope note: the Home wordmark is NOT themed by this change and is not asserted here. `src/resources/icons/logo-v2.svg` is
 multi-colour artwork (purple gradient, white circle, dark play triangle), so resolving it through a `SourceIn` tint
 flattens it (rank 4 of `_reference/THEME_SWITCH_REPORT.md` is REFUTED - supervisor evidence: the themed pixmap is one
 colour in dark and a solid dark blob in light, while the shipped pixmap renders the artwork correctly on both).

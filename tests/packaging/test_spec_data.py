@@ -38,11 +38,11 @@ def test_app_data_collects_every_required_root():
     ]
 
     # Tile preview loops.
-    tile_names = grouped["assets/tiles"]
+    tile_names = grouped["src/resources/tiles"]
     assert "interp.webp" in tile_names
     assert "upscale.webp" in tile_names
     for source, dest in entries:
-        if dest == "assets/tiles":
+        if dest == "src/resources/tiles":
             assert source.endswith(".webp")
 
     # i18n packs keep their language/domain subdirectories and every shipped JSON is collected.

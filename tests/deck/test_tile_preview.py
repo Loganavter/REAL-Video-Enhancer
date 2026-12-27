@@ -51,7 +51,7 @@ FACE_SIZE = (174, 174)
 WIDE_SLOTS = ((HEADER_PICTURE_W, HEADER_PICTURE_H),)
 FRAMES = 100
 #: The real artwork directory, captured before a language test replaces `_assets_dir` with a fixture dir.
-REAL_TILES = Path(tp.__file__).resolve().parents[3] / "assets" / "tiles"
+REAL_TILES = Path(tp.__file__).resolve().parents[2] / "resources" / "tiles"
 #: The plan's bar is 0.4-1.0 ms/frame for all five. 2.0 is the regression tripwire: a per-frame
 #: re-encode or a naive fillRect grid lands well above this line.
 COST_CEILING_MS = 2.0
