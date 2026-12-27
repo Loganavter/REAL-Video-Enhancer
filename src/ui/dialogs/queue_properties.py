@@ -1055,15 +1055,15 @@ def _row_cells(row: PropertyRow):
 # --------------------------------------------------------------------------------------------------------------------
 # The run's speed, painted
 # --------------------------------------------------------------------------------------------------------------------
-#: The chart's box in DESIGN px: 120 px shows a stall or a ramp at a glance without pushing the document out of the
+#: The chart's box in DESIGN px: 128 px shows a stall or a ramp at a glance without pushing the document out of the
 #: window. Resolved through `scaled_px()` where the widget is built, like every other metric in this tree.
-FPS_CHART_HEIGHT_PX = 120
+FPS_CHART_HEIGHT_PX = 128
 #: The narrowest the chart may get: below this the y labels and the curve collide.
 FPS_CHART_MIN_WIDTH_PX = 320
 #: Plot insets in DESIGN px: room for the y tick labels on the left, the `m:ss` ticks below, and a little air.
 FPS_CHART_LEFT_PX = 40
 FPS_CHART_RIGHT_PX = 10
-FPS_CHART_TOP_PX = 10
+FPS_CHART_TOP_PX = 18
 FPS_CHART_BOTTOM_PX = 18
 #: The tick labels' size and the curve's stroke, in DESIGN px.
 FPS_CHART_LABEL_PX = 12
