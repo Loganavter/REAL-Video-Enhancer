@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import configparser
 import importlib.util
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -42,14 +43,32 @@ def _registered_markers() -> set[str]:
 
 def _documented_types() -> set[str]:
     """First column of the type table in TESTING.md (four columns, third one is the `-m` command)."""
+    return set(_documented_type_counts())
+
+
+def _documented_type_counts() -> dict[str, int]:
+    """The type table's file counts: first column (type) -> fourth column (files)."""
     section = TESTING_DOC.read_text(encoding="utf-8").split("## Type taxonomy", 1)[1].split("\n## ", 1)[0]
-    found = set()
+    found: dict[str, int] = {}
     for line in section.splitlines():
         if not line.startswith("|"):
             continue
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
         if len(cells) == 4 and cells[2].startswith("`pytest tests -m"):
-            found.add(cells[0])
+            found[cells[0]] = int(cells[3])
+    return found
+
+
+def _documented_slow_files() -> dict[str, str]:
+    """The slow shelf table's ``file -> type`` rows (backticked filename, type, measured reason)."""
+    section = TESTING_DOC.read_text(encoding="utf-8").split("## The orthogonal `slow` shelf", 1)[1].split("\n## ", 1)[0]
+    found: dict[str, str] = {}
+    for line in section.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) == 3 and cells[0].startswith("`") and cells[0].endswith("`"):
+            found[cells[0].strip("`")] = cells[1]
     return found
 
 
@@ -97,6 +116,31 @@ def test_documented_type_table_matches_the_code() -> None:
     assert documented == declared, (
         f"undocumented types: {sorted(declared - documented)}; dead table rows: {sorted(documented - declared)}"
     )
+
+
+def test_documented_type_counts_match_the_code() -> None:
+    documented = _documented_type_counts()
+    declared = Counter(tiers.TYPE_MARKERS.values())
+    mismatch = {
+        name: (documented.get(name), declared.get(name, 0))
+        for name in sorted(set(documented) | set(declared))
+        if documented.get(name) != declared.get(name, 0)
+    }
+    assert not mismatch, f"documented counts differ from TYPE_MARKERS (documented, actual): {mismatch}"
+
+
+def test_documented_slow_table_matches_the_code() -> None:
+    documented = _documented_slow_files()
+    slow = set(tiers.SLOW_FILES)
+    missing = sorted(slow - set(documented))
+    extra = sorted(set(documented) - slow)
+    assert not missing and not extra, f"slow table missing={missing} extra={extra}"
+    wrong_type = {
+        name: (documented[name], tiers.TYPE_MARKERS.get(name))
+        for name in sorted(slow)
+        if documented[name] != tiers.TYPE_MARKERS.get(name)
+    }
+    assert not wrong_type, f"slow table rows with the wrong type: {wrong_type}"
 
 
 def test_hook_attaches_the_tables_and_the_marker_expressions_select() -> None:
