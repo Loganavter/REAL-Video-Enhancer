@@ -1,19 +1,15 @@
 """The display wire, described once: the records, offsets, widths and byte values both processes must share.
 
 The app and the backend are two interpreters with two independent ``src`` packages - the backend is started
-with its own interpreter and its own tree (``backend/rve-backend.py:6-7,209``; ``src/constants.py:106,116-119``),
+with its own interpreter and its own tree (``backend/rve-backend.py:6-7,209``; ``src/constants.py``),
 and ``build.py`` ships it as a directory. No module is importable by both, so the wire is **not** described by
 an import in either direction: it is described here, as ordered field tables from which every struct, size and
-offset below is computed, and each tree carries its own copy of this file (the pane's copy is
-``src/preview/transport/display_layout.py``).
+offset below is computed, and this module is the single authoring site.
 
 **This file is the one authoring site.** It lives beside the writer because the backend is the side that packs
 the header and therefore the side that owns its field order (``projects/rve/docs/dev/recon/previewer-decision-2026-12-11/
-boundary.md`` §E.4). The pane's copy is produced by ``scripts/sync_display_layout.py`` and must stay
-byte-identical: ``tests/video/test_display_layout_contract.py`` compares the two copies field by field, packs
-values with one and unpacks them with the other, and fails the moment either copy's field order or width
-changes. Before this file neither side had such a check - each test suite pinned only its own literals, so a
-field added to one copy was invisible to the other until a frame read garbage.
+boundary.md`` §E.4). The app reads this layout through the shared display channel; removing the pane's former
+byte-identical mirror keeps one source of truth for every field order and width.
 
 **Why field tables and not literal format strings.** A field at the wrong offset does not raise: it draws a
 torn or colour-shifted picture, reports a frame counter as a phase byte, or hands the renderer the wrong

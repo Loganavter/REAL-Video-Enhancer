@@ -887,17 +887,6 @@ def discover_files(root: Path) -> list[Path]:
     return [by_rel[rel] for rel in sorted(by_rel)]
 
 
-@dataclass
-class ScanResult:
-    root: Path
-    findings: list[Finding] = field(default_factory=list)
-    suppressed: list[Finding] = field(default_factory=list)
-    files_scanned: int = 0
-    sinks_seen: int = 0
-    catalogue: Catalogue | None = None
-    local_sink_params: dict[str, dict[int, str]] = field(default_factory=dict)
-
-
 def _comment_directive(lines: Sequence[str], line: int, directive: str) -> tuple[bool, str]:
     """Return (present, reason) for ``# <directive>[: reason]`` on a 1-based line."""
     if not (1 <= line <= len(lines)):
@@ -968,10 +957,6 @@ def _collect_local_sink_params(tree: ast.AST) -> dict[str, dict[int, str]]:
         if mapping:
             found[func.name] = mapping
     return found
-
-
-def _classify_finding_subject(template: Template) -> str:
-    return template.template
 
 
 class _FileScanner:

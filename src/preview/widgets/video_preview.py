@@ -48,9 +48,6 @@ from __future__ import annotations
 import hashlib
 import time
 
-from dataclasses import dataclass
-
-
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QLabel, QRhiWidget
@@ -168,15 +165,6 @@ def _rgba8888(image: QImage) -> QImage:
     if image.format() == QImage.Format.Format_RGBA8888:
         return image
     return image.convertToFormat(QImage.Format.Format_RGBA8888)
-
-
-@dataclass(frozen=True)
-class Frame:
-    """One picture to show: RGBA8888 pixels, already packed, plus its identity."""
-
-    image: QImage
-    index: int = 0
-    pts: float = 0.0
 
 
 class VideoPreviewSurface(QRhiWidget):

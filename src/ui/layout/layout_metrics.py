@@ -10,7 +10,7 @@ toolkit controls, whose own padding is already `scaled_px()`-driven, so the shel
 the window contract pins (59 px where the contract says 54, four `test_window_scale` cases red). The fix is scoped to
 THIS APP's layouts instead: `capture_layout_scale()` records what every layout under a built window currently answers -
 its own `spacing()`/`contentsMargins()`, or the style's metric when the layout leaves them to the default - and
-`scale_layouts()` re-applies those design numbers through the factor. Toolkit-internal layouts are untouched, because
+`_relayout_everything()` re-applies those design numbers through the factor. Toolkit-internal layouts are untouched, because
 the walk starts at the window's own tree and a control's internal layout is not part of it until the control is built
 with a stated number.
 
@@ -116,12 +116,6 @@ def apply_layout_scale(layout: QLayout) -> None:
     margins = layout.property("designMargins")
     if margins:
         layout.setContentsMargins(*(_design_px(int(value)) for value in margins))
-
-
-def scale_layouts(root: QWidget) -> None:
-    """Re-apply every design number under `root` (a page-local stand-in for the app-wide walk)."""
-    for layout in root.findChildren(QLayout):
-        apply_layout_scale(layout)
 
 
 def _relayout_everything() -> None:

@@ -374,9 +374,9 @@ class LiveStatus:
 # -- engine builds: the estimate is a recorded median, never a guess ---------------------------------------------
 
 #: Machine timings are per GPU and would churn every `settings.txt` write, so they live in their own JSON under the
-#: service root's `state/` (see :func:`engine_build_history_file`). This filename is also the legacy name beside
-#: `settings.txt`, read as a fallback when the state file does not exist yet.
-BUILD_HISTORY_FILE = "engine-build-times.json"
+#: service root's `state/` (see :func:`engine_build_history_file`). The legacy root-level copy is still read as a
+#: fallback by the service path contract when the state file does not exist yet.
+#
 #: Durations kept per GPU/precision/model slot, and slots kept overall. Five is enough for a median that ignores one
 #: bad build (a cold driver, a contended GPU) and small enough that the file stays a few hundred bytes.
 BUILD_HISTORY_CAP = 5

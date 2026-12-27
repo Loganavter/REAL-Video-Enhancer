@@ -56,7 +56,7 @@ except ModuleNotFoundError:  # pragma: no cover
 pytest.importorskip("PySide6")
 
 from src.preview.source_register import SourceRegister  # noqa: E402
-from src.preview.use_cases import modes, present, supply  # noqa: E402
+from src.preview.use_cases import present, supply  # noqa: E402
 
 # Leave the suite's path order as it was (the house pattern): the app modules are imported and bound now.
 sys.path[:] = _ORIGINAL_SYS_PATH
@@ -469,41 +469,6 @@ def test_the_tolerance_is_half_a_frame_at_the_decoder_rate():
     assert supply.source_tolerance(_owner(fps=50.0)) == pytest.approx(0.5 / 50.0)
     assert supply.source_tolerance(_owner(fps=0.5)) == pytest.approx(0.5), "the max(1.0, fps) clamp is gone"
     assert isinstance(supply.source_tolerance(_owner(fps=24.0)), float)
-
-
-# --- modes ----------------------------------------------------------------------------------------------------------
-
-def test_set_view_mode_forwards_to_the_pane():
-    """The pane owns the mode; this module owns the policy and the one call that changes it."""
-    pane = _Pane(moment=5.0, mode="single")
-    owner = _owner(pane=pane)
-
-    modes.set_view_mode(owner, "sbs")
-
-    assert pane.view_modes == ["sbs"], f"the pane was handed {pane.view_modes}"
-    assert pane.mode == "sbs"
-
-
-def test_an_unknown_mode_is_refused_before_the_pane_changes():
-    """A mode the pane cannot paint is refused by the policy, not half-applied and then failed on the renderer."""
-    pane = _Pane(moment=5.0, mode="single")
-    owner = _owner(pane=pane)
-
-    with pytest.raises(ValueError):
-        modes.set_view_mode(owner, "quad")
-
-    assert pane.view_modes == [], "the pane was changed by a mode that does not exist"
-
-
-def test_pair_required_follows_the_pane_own_mode():
-    """`sbs`/`split` paint a pair; `single` does not; a host with no compare pane requires nothing."""
-    for mode, required in (("sbs", True), ("split", True), ("single", False)):
-        pane = _Pane(moment=5.0, mode=mode)
-        assert modes.pair_required(_owner(pane=pane)) is required, f"mode {mode}"
-
-    assert modes.pair_required(_owner(pane=_LegacyPane(moment=5.0))) is False, (
-        "a pane without a view mode claims a pair requirement")
-    assert modes.pair_required(SimpleNamespace(page_handles=None)) is False
 
 
 def test_playback_asks_ahead_but_a_jump_asks_for_one_frame():

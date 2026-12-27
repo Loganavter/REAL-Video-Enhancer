@@ -21,16 +21,10 @@ import pathlib
 from ... import app_paths
 from ...log_rotation import reset
 
-#: Name under `app_paths.logs_dir()`; the path itself always comes from the service contract.
-FILE_NAME = "logs-terminal.txt"
-
 #: Paths already reset by THIS process. A `TerminalLog` is constructed once per render job; erasing on every
 #: construction would destroy the first job's stream when the second one starts. The erasure is about SESSIONS (one
 #: process), so the first construction resets and later jobs append to the run's file.
 _RESET: set[str] = set()
-
-#: Env override, like the pane's telemetry file (read by `app_paths` only).
-ENV_NAME = app_paths.TERMINAL_LOG_FILE_ENV
 
 
 def log_path() -> pathlib.Path:

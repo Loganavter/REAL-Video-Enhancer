@@ -1,9 +1,6 @@
-import getpass
 import os
-import re
 import sys
 import platform
-from PySide6.QtCore import QDir
 
 
 def networkCheck(hostname="https://raw.githubusercontent.com", timeout: float = 1.0) -> bool:
@@ -40,10 +37,6 @@ def has_network() -> bool:
     if _NETWORK_CACHE is None:
         _NETWORK_CACHE = networkCheck()
     return _NETWORK_CACHE
-
-_LOCK_USER = re.sub(r"[^A-Za-z0-9_.-]", "_", getpass.getuser() or "user") or "user"
-LOCKFILE = QDir.tempPath() + f"/REAL-Video-Enhancer-{_LOCK_USER}.lock"
-
 
 PLATFORM = sys.platform  # win32, darwin, linux
 IS_STEAM = "SteamAppId" in os.environ
@@ -103,8 +96,6 @@ if IS_FLATPAK:
 CPU_ARCH = "x86_64" if platform.machine() == "AMD64" else platform.machine()
 
 
-EXE_NAME = "REAL-Video-Enhancer.exe" if PLATFORM == "win32" else "REAL-Video-Enhancer"
-LIBS_NAME = "_internal" if PLATFORM == "win32" else "lib"
 # dirs
 MODELS_PATH = os.path.join(CWD, "models")
 CUSTOM_MODELS_PATH = os.path.join(CWD, "custom_models")
@@ -132,15 +123,6 @@ PYTHON_EXECUTABLE_PATH = (
 )
 #PYTHON_VERSION = "3.13.2" if PLATFORM != "darwin" else "3.12.9" # sets python version of backend
 PYTHON_VERSION = "3.12.9"
-
-EXE_PATH = os.path.join(
-    CWD,
-    EXE_NAME,
-)
-LIBS_PATH = os.path.join(
-    CWD,
-    LIBS_NAME,
-)
 
 # is installed
 IS_INSTALLED = os.path.isfile(FFMPEG_PATH) and os.path.isfile(FFPROBE_PATH) and os.path.isfile(PYTHON_EXECUTABLE_PATH)

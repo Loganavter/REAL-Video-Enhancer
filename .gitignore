@@ -50,6 +50,9 @@ __pycache__/
 hang-stacks/
 hang-stack-*.txt
 
+# legacy engine build-time state, replaced by state/engine-build-times.json
+/engine-build-times.json
+
 # layout devtools: wall-clock-named dumps written into the working directory by
 # src/ui/devtools/layout_audit.py (write/write_probe); regenerated on demand, never evidence
 layout-audit-*.txt

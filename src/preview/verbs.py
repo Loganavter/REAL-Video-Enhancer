@@ -79,16 +79,6 @@ def output_missing(state: PreviewState) -> bool:
             and max(0.0, float(getattr(state, "produced", 0.0) or 0.0)) <= 0.0)
 
 
-def has_timeline(state: PreviewState) -> bool:
-    """Whether there is a timeline of produced frames to move through: a picture, a length, and output that exists.
-
-    This is the old `_timeline` predicate with C7 folded in. `has_picture()` alone was true for a queue item whose job
-    had written nothing (the render's own child kept the phase non-IDLE), so the transport's button and its shortcut
-    disagreed about whether the item could be played.
-    """
-    return bool(state.has_picture()) and float(state.duration) > 0.0 and not output_missing(state)
-
-
 def verdict(verb: PreviewCommand | str, state: PreviewState, value: object = None) -> Verdict:
     """May `verb` run against `state`? One table; every refusal names the fact that refused it.
 
