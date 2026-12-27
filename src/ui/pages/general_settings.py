@@ -3050,9 +3050,10 @@ class GeneralSettingsPage:
         """The hover for one stage: always its translated name plus at least one `Label: value` fact row.
 
         Every stage button has a tooltip (measured 2026-12-27), including off stages (`Status: <off>`) and enabled
-        model-only stages (`Model: <model>`, capped, or `Status: <on>` when no model was stated). Interpolate and
-        Upscale keep their own fact rows. The shared render settings (Backend, Quality Preset, Reuse) are NOT facts
-        of stages other than Upscale: two of them are not even global (the Best/Fast body attaches to the upscale
+        model-only stages (`Model: <model>`, capped, or `Status: <on>` when no model was stated). Upscale states its
+        selected model under `Model` and its own factor separately under `Native scale` (measured 2026-12-27).
+        Interpolate and Upscale keep their own fact rows. The shared render settings (Backend, Quality Preset, Reuse)
+        are NOT facts of stages other than Upscale: two of them are not even global (the Best/Fast body attaches to the upscale
         object only, and the reuse gate is never created while interpolation runs). Interpolate's own switches
         (SloMo, Ensemble, Dynamic scaled flow) and its model live on two tabs and are painted nowhere in the ribbon.
         """
@@ -3069,9 +3070,12 @@ class GeneralSettingsPage:
             rows.append((i18n.translate("Dynamic scaled flow", language),
                          i18n.translate("on" if facts.dynamic_flow else "off", language)))
         elif stage.key == "Upscale":
+            if stage.model:
+                rows.append((i18n.translate("Model", language), GeneralSettingsPage._capped(stage.model)))
+            # The model's own factor is a different fact from its name (measured 2026-12-27): stating `2× native`
+            # under `Model` hid the selected filename the cell elided.
             if stage.native is not None:
-                rows.append((i18n.translate("Model", language),
-                             f"{stage.native}\u00d7 {i18n.translate('native', language)}"))
+                rows.append((i18n.translate("Native scale", language), f"\u00d7{stage.native}"))
             # The requested scale is painted in the cell; it is repeated ONLY when it departs from the model's own
             # factor, because that is the case where the cell alone reads as if the model produced it.
             if stage.factor is not None and stage.native is not None and stage.factor != stage.native:

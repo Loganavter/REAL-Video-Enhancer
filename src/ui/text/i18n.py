@@ -428,10 +428,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "SloMo mode": "Режим SloMo",
         "Ensemble": "Ансамбль",
         "Dynamic scaled flow": "Динамический масштабированный поток",
-        "native": "родной",
         "int8 body": "тело int8",
         "fp16 body": "тело fp16",
         "Scale": "Масштаб",
+        # Separate from `Model`: the model's own native factor, stated as `×N` under its own label (2026-12-27).
+        "Native scale": "Нативный масштаб",
         "Reuse": "Переиспользование",
         "off": "выкл",
         "on": "вкл",

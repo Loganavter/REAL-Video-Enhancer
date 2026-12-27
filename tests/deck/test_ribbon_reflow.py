@@ -772,7 +772,8 @@ def test_a_hover_states_only_what_the_cell_cannot(language, qapp):
 
     upscale = page.infoStages["Upscale"]["button"].toolTip().splitlines()
     assert upscale[0] == i18n.translate("Upscale", "en")
-    assert upscale[1] == f"{i18n.translate('Model', 'en')}: 2\u00d7 {i18n.translate('native', 'en')}"
+    assert upscale[1] == f"{i18n.translate('Model', 'en')}: 2x-Custom-Anime(1).pth"
+    assert upscale[2] == f"{i18n.translate('Native scale', 'en')}: \u00d72"
     # requested == native, so the cell's `scale x2` is not repeated
     assert not any(line.startswith(f"{i18n.translate('Scale', 'en')}:") for line in upscale)
     assert (f"{i18n.translate('Quality Preset', 'en')}: {i18n.translate('Fast', 'en')} \u00b7 "
@@ -793,7 +794,8 @@ def test_an_upscale_scale_row_appears_only_when_it_departs_from_native(language,
     _settle(qapp)
     lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
     assert f"{i18n.translate('Scale', 'en')}: \u00d72" in lines
-    assert f"{i18n.translate('Model', 'en')}: 4\u00d7 {i18n.translate('native', 'en')}" in lines
+    assert f"{i18n.translate('Model', 'en')}: 4xNomos8k_span_otf_medium" in lines
+    assert f"{i18n.translate('Native scale', 'en')}: \u00d74" in lines
     assert f"{i18n.translate('Reuse', 'en')}: {i18n.translate('off', 'en')}" in lines
 
 
@@ -814,6 +816,37 @@ def test_a_long_model_name_is_capped_in_the_hover_text(language, qapp):
     # The cell paints the multiplier only - the model is a hover fact, so the caption never carries the long name.
     assert _text(page, "Interpolate", VALUE_ROW) == "\u00d72"
     assert model not in _text(page, "Interpolate", VALUE_ROW)
+
+
+@pytest.mark.parametrize("lang", ("en", "ru"))
+def test_upscale_hover_states_the_selected_model_with_or_without_a_native_scale(language, qapp, lang):
+    """The Upscale tooltip names the selected model (capped), and states the native factor under its own label."""
+    model = "a-very-long-upscale-model-filename-that-goes-on-and-on-" * 2 + ".pth"
+    page = _page(qapp)
+    language.emit_language_changed(lang)
+    # A custom model with no native factor: the model row is present, no Native scale or Scale row.
+    page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, model, 2, None),), backend="tensorrt"))
+    _settle(qapp)
+    lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
+    assert lines[0] == i18n.translate("Upscale", lang)
+    assert lines[1] == f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(model)}"
+    assert model not in "\n".join(lines)
+    assert not any(line.startswith(f"{i18n.translate('Native scale', lang)}: ") for line in lines[1:])
+    assert not any(line.startswith(f"{i18n.translate('Scale', lang)}: ") for line in lines[1:])
+    # With a native factor: the model row stays, the native factor gets its own labelled row.
+    page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, model, 2, 2),), backend="tensorrt"))
+    _settle(qapp)
+    lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
+    assert lines[1] == f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(model)}"
+    assert f"{i18n.translate('Native scale', lang)}: \u00d72" in lines[1:]
+    assert not any(line.startswith(f"{i18n.translate('Scale', lang)}: ") for line in lines[1:])
+    # No model at all: the Model row is omitted, the tooltip still has its facts.
+    page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, "", 2, None),), backend="tensorrt"))
+    _settle(qapp)
+    lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
+    assert lines[0] == i18n.translate("Upscale", lang)
+    assert not any(line.startswith(f"{i18n.translate('Model', lang)}: ") for line in lines[1:])
+    assert any(line.startswith(f"{i18n.translate('Reuse', lang)}: ") for line in lines[1:])
 
 
 def test_stage_hover_follows_the_language_switch(language, qapp):
@@ -839,7 +872,8 @@ def test_stage_hover_follows_the_language_switch(language, qapp):
     assert f"{i18n.translate('Model', 'ru')}: drunet_color.pth" in after["Denoise"]
     upscale = after["Upscale"].splitlines()
     assert upscale[0] == i18n.translate("Upscale", "ru")
-    assert f"{i18n.translate('Model', 'ru')}: 2\u00d7 {i18n.translate('native', 'ru')}" in upscale
+    assert f"{i18n.translate('Model', 'ru')}: 2x-Custom-Anime(1).pth" in upscale
+    assert f"{i18n.translate('Native scale', 'ru')}: \u00d72" in upscale
     assert (f"{i18n.translate('Quality Preset', 'ru')}: {i18n.translate('Fast', 'ru')} \u00b7 "
             f"{i18n.translate('int8 body', 'ru')}") in upscale
     assert f"{i18n.translate('Reuse', 'ru')}: {i18n.translate('by cel', 'ru')}" in upscale
@@ -1277,8 +1311,16 @@ def test_every_stage_button_has_a_translated_tooltip_in_mixed_and_all_off_plans(
             elif key == "Interpolate":
                 assert lines[1] == f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(stage.model)}"
             elif key == "Upscale":
-                assert lines[1] == (f"{i18n.translate('Model', lang)}: {stage.native}\u00d7 "
-                                    f"{i18n.translate('native', lang)}")
+                if stage.model:
+                    assert lines[1] == f"{i18n.translate('Model', lang)}: {GeneralSettingsPage._capped(stage.model)}"
+                else:
+                    assert not any(line.startswith(f"{i18n.translate('Model', lang)}: ") for line in lines[1:])
+                expected_native = f"{i18n.translate('Native scale', lang)}: \u00d7{stage.native}"
+                assert (expected_native in lines[1:]) == (stage.native is not None)
+                assert (f"{i18n.translate('Scale', lang)}: \u00d7{stage.factor}" in lines[1:]) == (
+                    stage.factor is not None and stage.native is not None and stage.factor != stage.native)
+                expected_reuse = ("by cel" if plan.reuse and plan.by_cel else "on" if plan.reuse else "off")
+                assert lines[-1] == f"{i18n.translate('Reuse', lang)}: {i18n.translate(expected_reuse, lang)}"
 
 
 def test_the_active_underline_has_a_gap_above_it_and_padding_below(language, qapp, scale_state):

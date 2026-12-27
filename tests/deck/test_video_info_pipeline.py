@@ -350,9 +350,13 @@ def test_stage_hovers_follow_a_pipeline_change(language, qapp):
     page.set_pipeline(CONFIGURED)
     _settle(qapp)
     before = page.infoStages["Upscale"]["button"].toolTip()
+    before_lines = before.splitlines()
+    assert "Model: 2x-Custom-Anime(1).pth" in before_lines
+    assert not any(line.startswith("Native scale: ") for line in before_lines)
     assert "Quality Preset: Fast \u00b7 int8 body" in before
     assert "Reuse: by cel" in before
-    assert "Scale" not in before, "requested == native, so the cell's scale is not repeated"
+    assert not any(line.startswith("Scale: ") for line in before_lines), (
+        "requested == native, so the cell's scale is not repeated")
     # The ONE button carries the hover, so no painted line can hold a stale copy of it.
     assert page.infoStages["Upscale"]["button"].toolTip() == before
 
@@ -362,10 +366,25 @@ def test_stage_hovers_follow_a_pipeline_change(language, qapp):
     ))
     _settle(qapp)
     after = page.infoStages["Upscale"]["button"].toolTip()
+    after_lines = after.splitlines()
+    assert "Model: 2x-Custom-Anime(1).pth" in after_lines
+    assert "Native scale: \u00d72" in after_lines
     assert "Quality Preset: Best quality \u00b7 fp16 body" in after and "Fast" not in after
     assert "Reuse: off" in after and "by cel" not in after
-    assert "Scale: \u00d73" in after, "3 differs from the model's native 2, so the row appears"
+    assert "Scale: \u00d73" in after_lines, "3 differs from the model's native 2, so the row appears"
     assert "Backend" not in after, "the backend is a settings row, not a stage fact"
+
+    # A custom model with no native factor states the model and no Native scale row.
+    page.set_pipeline(PipelineFacts(
+        stages=(PipelineStage("Upscale", True, "custom_upscale.pth", 2, None),),
+        backend="pytorch", preset="best", reuse=False, by_cel=False,
+    ))
+    _settle(qapp)
+    custom = page.infoStages["Upscale"]["button"].toolTip().splitlines()
+    assert "Model: custom_upscale.pth" in custom
+    assert not any(line.startswith("Native scale: ") for line in custom)
+    assert not any(line.startswith("Scale: ") for line in custom)
+
     # A stage missing from the new facts is off: it states Status: off in the page's language.
     assert page.infoStages["Denoise"]["button"].toolTip() == (
         f"{i18n.translate('Denoise', 'en')}\n"
