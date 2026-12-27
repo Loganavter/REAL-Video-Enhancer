@@ -162,7 +162,7 @@ MIGRATED_SOURCES = (
     "src/ui/dialogs/toolkit_dialogs.py",
     "src/app/startup.py",
     "src/ui/widgets/combo_depth_warning.py",
-    "src/Backendhandler.py",
+    "src/ui/backend_probe.py",
 )
 
 
