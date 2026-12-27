@@ -11,8 +11,9 @@ Two rules the functions keep:
 * **no swallowing.** None of these adds a `try` the original code did not have: an instrument that raises still
   raises here, because that is how a failed dependency download behaved yesterday (the window never got past it).
 * **no hidden instruments.** A caller passes the object that does the work (`create_directory`, the dependency
-  classes, the backend handler, the model downloader). The app-level defaults are resolved lazily, inside the
-  function, and only when the caller left them out - `src/DownloadDeps` needs PySide6 and the app's dependencies.
+  classes, the backend handler, the model downloader, the download UI port). The app-level defaults are resolved
+  lazily, inside the function, and only when the caller left them out - the dependency integrations are pure and
+  accept an injected `DownloadUI`; only the default Qt adapter imports PySide6 when a real download needs it.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Sequence
+
+from ..integrations.download_jobs import DownloadJob
 
 
 @dataclass(frozen=True)
@@ -48,8 +51,48 @@ def prepare_temp_directory(path: str, create_directory: Callable[[str], object])
     return path
 
 
+def _default_download_ui():
+    """Resolve the Qt download UI adapter only when a real download path actually needs it."""
+    from ..ui.downloads import QtDownloadUI
+
+    return QtDownloadUI()
+
+
+class _LazyDownloadUI:
+    """`DownloadUI` proxy that imports the Qt adapter on its first real UI call.
+
+    Dependency update checks take the UI port explicitly; keeping the default adapter behind this proxy means a
+    portable caller or a test double that never asks the UI for anything stays Qt-free. Real dependency classes
+    (`Backend`, `Python`) reach the adapter only on the branches that actually download or confirm.
+    """
+
+    def __init__(self):
+        self._ui = None
+
+    def _resolve(self):
+        if self._ui is None:
+            self._ui = _default_download_ui()
+        return self._ui
+
+    def require_network(self) -> None:
+        self._resolve().require_network()
+
+    def progress(self, *, link: str, download_location: str, title) -> None:
+        self._resolve().progress(link=link, download_location=download_location, title=title)
+
+    def confirm(self, message, *, title) -> bool:
+        return self._resolve().confirm(message, title=title)
+
+    def notify(self, message) -> None:
+        self._resolve().notify(message)
+
+    def to_popup_job(self, job: DownloadJob):
+        return self._resolve().to_popup_job(job)
+
+
 def download_missing_dependencies(dependency_types: Iterable[type] | None = None,
-                                  *, batch_runner: Callable | None = None) -> list[str]:
+                                  *, batch_runner: Callable | None = None,
+                                  ui=None) -> list[str]:
     """Instantiate each dependency and download only the missing ones; the class names downloaded, in order.
 
     The list is what makes a launch legible in the log: the dependency classes (backend, python, ffmpeg,
@@ -59,8 +102,11 @@ def download_missing_dependencies(dependency_types: Iterable[type] | None = None
     raises propagates - installing a broken dependency is not a condition to continue past.
 
     Dependencies that expose ``download_job()`` run in ONE window (``SetupDownloadPopup``) with real byte
-    progress instead of a new modal download window per artifact (the old first-run opened up to four).
-    Test doubles without the method keep the plain ``download()`` path.
+    progress instead of a new modal download window per artifact (the old first-run opened up to four). A real
+    ``DownloadJob`` asks the injected ``DownloadUI`` for the network gate (when required) and converts to the
+    legacy ``(title, link, path, finish)`` tuple; test doubles that still return such a tuple are passed through
+    unchanged. Test doubles without the method keep the plain ``download(ui)`` path. The default Qt UI adapter
+    is resolved lazily only when a real job/default path needs it, so portable fakes stay Qt-free.
     """
     types = tuple(dependency_types) if dependency_types is not None else _dependency_types()
     names: list[str] = []
@@ -72,11 +118,19 @@ def download_missing_dependencies(dependency_types: Iterable[type] | None = None
             continue
         maker = getattr(dependency, "download_job", None)
         job = maker() if callable(maker) else None
+        if isinstance(job, DownloadJob):
+            if ui is None:
+                ui = _default_download_ui()
+            if job.requires_network:
+                ui.require_network()
+            batch_jobs.append(ui.to_popup_job(job))
+            names.append(dependency_type.__name__)
+            continue
         if job is not None:
             batch_jobs.append(job)
             names.append(dependency_type.__name__)
             continue
-        dependency.download()
+        dependency.download(ui)
         names.append(dependency_type.__name__)
     if batch_jobs:
         if batch_runner is None:
@@ -85,18 +139,22 @@ def download_missing_dependencies(dependency_types: Iterable[type] | None = None
     return names
 
 
-def update_available_dependencies(dependency_types: Iterable[type] | None = None) -> list[str]:
+def update_available_dependencies(dependency_types: Iterable[type] | None = None,
+                                  *, ui=None) -> list[str]:
     """Update every dependency that says an update is available; the class names actually updated.
 
     A dependency that does not update itself (`VCRedList.updatable = False`) is still asked and still answers; the
-    question is the dependency's own, which is why this function does not carry a list.
+    question is the dependency's own, which is why this function does not carry a list. Update checks receive the
+    injected ``DownloadUI`` port; when the caller leaves it out, a lazy proxy resolves the default Qt adapter only
+    if a check or update actually asks the UI for something.
     """
     types = tuple(dependency_types) if dependency_types is not None else _dependency_types()
+    active_ui = ui if ui is not None else _LazyDownloadUI()
     updated: list[str] = []
     for dependency_type in types:
         dependency = dependency_type()
-        if dependency.get_if_update_available():
-            dependency.update_if_updates_available()
+        if dependency.get_if_update_available(active_ui):
+            dependency.update_if_updates_available(active_ui)
             updated.append(dependency_type.__name__)
     return updated
 
@@ -104,8 +162,8 @@ def update_available_dependencies(dependency_types: Iterable[type] | None = None
 def available_backends(handler) -> tuple[list[str], str]:
     """The backends the backend reports it can run, plus its full report text.
 
-    `handler` is `src.BackendHandler.BackendHandler`: it owns the subprocess, the cache and the fatal-error popup. This
-    function exists so the window says "probe now" without deciding how.
+    `handler` is `src.BackendHandler.BackendHandler`: it owns the subprocess and the cache; the fatal-error UI
+    callback is injected by the caller. This function exists so the window says "probe now" without deciding how.
     """
     return handler.getAvailableBackends()
 

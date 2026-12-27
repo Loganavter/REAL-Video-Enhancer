@@ -229,22 +229,9 @@ def env(monkeypatch, tmp_path):
     return AppEnv(monkeypatch, tmp_path)
 
 
-def _popup_and_exit(monkeypatch):
-    from src.ui.dialogs import QTcustom
-
-    popups = []
-    exits = []
-
-    def fake_popup(message, title=None):
-        popups.append((message, title))
-
-    def fake_exit(code=0):
-        exits.append(code)
-        raise SystemExit(code)
-
-    monkeypatch.setattr(QTcustom, "TextOutputPopup", fake_popup, raising=False)
-    monkeypatch.setattr(Backendhandler, "exit", fake_exit, raising=False)
-    return popups, exits
+def _fatal_error_callback():
+    outputs: list[str] = []
+    return outputs, outputs.append
 
 
 def _install_fake_run(monkeypatch, responder):
@@ -270,7 +257,6 @@ def _report(backends, *, gpu="NVIDIA RTX 4090", extra_lines=()):
 
 
 def test_channel_probe_uses_runtime_channel_and_app_root(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     env.install_channel("pytorch-cuda")
     calls = _install_fake_run(
         monkeypatch,
@@ -299,7 +285,6 @@ def test_channel_probe_uses_runtime_channel_and_app_root(env, monkeypatch):
 
 
 def test_stack_overlay_probe_sets_flavor_env_and_aggregates_without_duplicates(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     env.install_channel("pytorch-cuda")
     env.install_stack("trt-standard")
 
@@ -337,7 +322,6 @@ def test_stack_overlay_probe_sets_flavor_env_and_aggregates_without_duplicates(e
 
 
 def test_rtx_stack_probe_uses_rtx_flavor(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     env.install_channel("pytorch-cuda")
     env.install_stack("trt-rtx")
     flavors = []
@@ -355,7 +339,6 @@ def test_rtx_stack_probe_uses_rtx_flavor(env, monkeypatch):
 
 
 def test_frozen_probe_passes_sanitized_env_and_keeps_stack_flavor(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     env.install_channel("pytorch-cuda")
     env.install_stack("trt-standard")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
@@ -384,7 +367,6 @@ def test_frozen_probe_passes_sanitized_env_and_keeps_stack_flavor(env, monkeypat
 
 
 def test_legacy_only_fallback_keeps_plain_command_and_legacy_output(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     env.legacy_dist("torch", "2.9.0")
     raw = "RVE Backend Version: 1.0\nPyTorch GPU 0: NVIDIA\nAvailable Backends: ['pytorch (cuda)']\n"
     calls = _install_fake_run(monkeypatch, lambda argv, kwargs: (0, raw, ""))
@@ -407,7 +389,6 @@ def test_legacy_only_fallback_keeps_plain_command_and_legacy_output(env, monkeyp
 
 
 def test_mixed_manifest_and_uncovered_legacy_probe_both(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     env.install_channel("pytorch-cuda")
     env.legacy_dist("ncnn", "1.0.20250916")
 
@@ -427,7 +408,6 @@ def test_mixed_manifest_and_uncovered_legacy_probe_both(env, monkeypatch):
 
 
 def test_matching_manifest_root_suppresses_covered_legacy_probe(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     env.install_channel("pytorch-cuda")
     env.legacy_dist("torch", "2.9.0")
     calls = _install_fake_run(
@@ -443,7 +423,6 @@ def test_matching_manifest_root_suppresses_covered_legacy_probe(env, monkeypatch
 
 
 def test_no_installed_runtime_probes_nothing(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     calls = _install_fake_run(monkeypatch, lambda argv, kwargs: (0, "", ""))
 
     backends, output = Backendhandler.BackendHandler(None).getAvailableBackends()
@@ -453,7 +432,6 @@ def test_no_installed_runtime_probes_nothing(env, monkeypatch):
 
 
 def test_cache_hit_skips_probe_and_empty_results_are_not_final(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     responses = [
         (0, _report(["pytorch (cuda)"]), ""),
         (0, _report(["pytorch (cuda)"]), ""),
@@ -485,7 +463,6 @@ def test_cache_hit_skips_probe_and_empty_results_are_not_final(env, monkeypatch)
 
 
 def test_stamp_invalidates_on_manifest_marker_and_root_changes(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     base = Backendhandler.BackendHandler._backend_stamp()
 
     # Manifest content change.
@@ -518,7 +495,6 @@ def test_stamp_invalidates_on_manifest_marker_and_root_changes(env, monkeypatch)
 
 
 def test_manifest_change_invalidates_backends_cache(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     env.install_channel("pytorch-cuda")
     calls = _install_fake_run(
         monkeypatch,
@@ -538,7 +514,6 @@ def test_manifest_change_invalidates_backends_cache(env, monkeypatch):
 
 
 def test_malformed_output_is_handled_without_eval(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     env.install_channel("pytorch-cuda")
     marker = env.tmp_path / "pwned"
     malicious = (
@@ -554,7 +529,6 @@ def test_malformed_output_is_handled_without_eval(env, monkeypatch):
 
 
 def test_one_malformed_probe_does_not_hide_other_probes(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     env.install_channel("pytorch-cuda")
     env.install_stack("trt-standard")
 
@@ -572,34 +546,44 @@ def test_one_malformed_probe_does_not_hide_other_probes(env, monkeypatch):
 
 
 def test_error_output_triggers_popup_and_exit_without_cache(env, monkeypatch):
-    popups, exits = _popup_and_exit(monkeypatch)
+    fatal_outputs, fatal_error = _fatal_error_callback()
     env.install_channel("pytorch-cuda")
     raw = "some setup\nERROR: boom\n"
     _install_fake_run(monkeypatch, lambda argv, kwargs: (0, raw, ""))
 
     with pytest.raises(SystemExit) as caught:
-        Backendhandler.BackendHandler(None).getAvailableBackends()
+        Backendhandler.BackendHandler(None, fatal_error=fatal_error).getAvailableBackends()
 
     assert caught.value.code == 1
-    assert exits == [1]
-    assert popups == [("ERROR DETECTED IN BACKEND SETUP!\n" + raw, "FATAL ERROR")]
+    assert fatal_outputs == [raw], "the callback receives the raw failing probe output in plan order"
     assert not env.cache_path.exists()
 
 
 def test_error_return_code_one_triggers_failure_contract(env, monkeypatch):
-    popups, exits = _popup_and_exit(monkeypatch)
+    fatal_outputs, fatal_error = _fatal_error_callback()
     env.install_channel("pytorch-cuda")
     _install_fake_run(monkeypatch, lambda argv, kwargs: (1, "failed\n", ""))
 
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as caught:
+        Backendhandler.BackendHandler(None, fatal_error=fatal_error).getAvailableBackends()
+
+    assert caught.value.code == 1
+    assert fatal_outputs == ["failed\n"]
+    assert not env.cache_path.exists()
+
+
+def test_failing_probe_without_callback_still_exits_one_without_cache(env, monkeypatch):
+    env.install_channel("pytorch-cuda")
+    _install_fake_run(monkeypatch, lambda argv, kwargs: (0, "ERROR: boom\n", ""))
+
+    with pytest.raises(SystemExit) as caught:
         Backendhandler.BackendHandler(None).getAvailableBackends()
 
-    assert exits == [1]
-    assert popups and "failed" in popups[0][0]
+    assert caught.value.code == 1
+    assert not env.cache_path.exists()
 
 
 def test_missing_manifest_falls_back_to_legacy_probe(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     env.manifest_path.unlink()
     calls = _install_fake_run(monkeypatch, lambda argv, kwargs: (0, _report([]), ""))
 
@@ -610,7 +594,6 @@ def test_missing_manifest_falls_back_to_legacy_probe(env, monkeypatch):
 
 
 def test_stack_without_required_channel_is_not_probed(env, monkeypatch):
-    _popup_and_exit(monkeypatch)
     # Stack marker is installed but its required channel root is absent.
     env.install_stack("trt-standard")
     calls = _install_fake_run(monkeypatch, lambda argv, kwargs: (0, _report([]), ""))
@@ -624,7 +607,6 @@ def test_backends_cache_writes_to_service_root_and_reads_legacy_without_deleting
     """W2: `<cache>/backends.json` is the writable home; the old ~/.cache/REAL-Video-Enhancer copy is read on miss."""
     from src import app_paths
 
-    _popup_and_exit(monkeypatch)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
@@ -787,21 +769,13 @@ def _parallel_hermetic(monkeypatch, tmp_path):
     monkeypatch.setattr(handler, "_backend_stamp", staticmethod(lambda: "test-stamp"))
     monkeypatch.setattr(handler, "_legacy_cache_path", staticmethod(lambda: str(tmp_path / "legacy.json")))
     monkeypatch.setattr(handler, "_probe_plan", staticmethod(lambda: _PARALLEL_PLAN))
-    popups = []
-    exits = []
-    from src.ui.dialogs import QTcustom
-    monkeypatch.setattr(QTcustom, "TextOutputPopup", lambda msg, title=None: popups.append((msg, title)), raising=False)
-    monkeypatch.setattr(
-        Backendhandler, "exit",
-        lambda code=0: (exits.append(code), (_ for _ in ()).throw(SystemExit(code)))[1],
-        raising=False,
-    )
-    return cache_path, popups, exits
+    fatal_outputs: list[str] = []
+    return cache_path, fatal_outputs
 
 
 def test_parallel_three_probes_run_concurrently_and_preserve_plan_order(monkeypatch, _parallel_hermetic):
     """A three-way barrier proves all probes are in flight simultaneously; results follow plan order."""
-    cache_path, popups, exits = _parallel_hermetic
+    cache_path, fatal_outputs = _parallel_hermetic
     barrier = threading.Barrier(3, timeout=10)
     active = []
     active_lock = threading.Lock()
@@ -824,7 +798,7 @@ def test_parallel_three_probes_run_concurrently_and_preserve_plan_order(monkeypa
         return reports[name]
 
     calls = _parallel_install_run(monkeypatch, responder)
-    backends, output = Handler(None).getAvailableBackends()
+    backends, output = Handler(None, fatal_error=fatal_outputs.append).getAvailableBackends()
     elapsed = time.monotonic() - start
 
     assert len(calls) == 3
@@ -841,13 +815,13 @@ def test_parallel_three_probes_run_concurrently_and_preserve_plan_order(monkeypa
     assert output.rstrip().endswith("Available Backends: ['pytorch (cuda)', 'tensorrt', 'tensorrt-rtx']")
     assert "TensorRT Flavor: standard" in lines
     assert "TensorRT Flavor: rtx" in lines
-    assert popups == [] and exits == []
+    assert fatal_outputs == []
     cached = json.loads(cache_path.read_text(encoding="utf-8"))
     assert cached == {"stamp": "test-stamp", "backends": backends, "output": output}
 
 
 def test_parallel_single_probe_does_not_spawn_worker_threads(monkeypatch, _parallel_hermetic):
-    cache_path, popups, exits = _parallel_hermetic
+    cache_path, fatal_outputs = _parallel_hermetic
     mono = ["probe-only"]
     monkeypatch.setattr(Handler, "_probe_plan", staticmethod(lambda: [
         {"kind": "legacy", "id": "legacy", "argv": mono, "env": None},
@@ -859,52 +833,51 @@ def test_parallel_single_probe_does_not_spawn_worker_threads(monkeypatch, _paral
         return 0, _parallel_report(["pytorch (cuda)"], "only"), ""
 
     calls = _parallel_install_run(monkeypatch, responder)
-    backends, output = Handler(None).getAvailableBackends()
+    backends, output = Handler(None, fatal_error=fatal_outputs.append).getAvailableBackends()
 
     assert thread_ids == [threading.get_ident()]
     assert len(calls) == 1
     assert backends == ["pytorch (cuda)"]
     assert output == " ".join(_parallel_report(["pytorch (cuda)"], "only").split(" ")) + " "
-    assert popups == [] and exits == []
+    assert fatal_outputs == []
 
 
 def test_parallel_cache_hit_makes_no_subprocess_calls(monkeypatch, _parallel_hermetic):
-    cache_path, popups, exits = _parallel_hermetic
+    cache_path, fatal_outputs = _parallel_hermetic
     calls = _parallel_install_run(monkeypatch, lambda argv, kwargs: (0, _parallel_report(["pytorch (cuda)"], "cold"), ""))
-    first = Handler(None).getAvailableBackends()
+    first = Handler(None, fatal_error=fatal_outputs.append).getAvailableBackends()
     assert len(calls) == 3
-    second = Handler(None).getAvailableBackends()
+    second = Handler(None, fatal_error=fatal_outputs.append).getAvailableBackends()
     assert second == first
     assert len(calls) == 3
-    assert popups == [] and exits == []
+    assert fatal_outputs == []
 
 
 def test_parallel_one_failing_probe_shows_one_popup_and_exits_once(monkeypatch, _parallel_hermetic):
-    """Failure of any probe in the plan produces a single deterministic popup and one exit(1)."""
-    cache_path, popups, exits = _parallel_hermetic
+    """Failure of any probe in the plan produces a single deterministic callback and one SystemExit(1)."""
+    cache_path, fatal_outputs = _parallel_hermetic
     all_started = threading.Barrier(3, timeout=10)
 
     def responder(argv, kwargs):
         all_started.wait()
         if argv[0] == "probe-1":
             return 0, "backend traceback\nTRACEBACK: boom\n", ""
-        # Delay the other two so a broken failure path could emit several popups.
+        # Delay the other two so a broken failure path could emit several callbacks.
         time.sleep(0.05)
         return 0, _parallel_report(["pytorch (cuda)"], argv[0]), ""
 
     calls = _parallel_install_run(monkeypatch, responder)
     with pytest.raises(SystemExit) as caught:
-        Handler(None).getAvailableBackends()
+        Handler(None, fatal_error=fatal_outputs.append).getAvailableBackends()
 
     assert caught.value.code == 1
     assert len(calls) == 3
-    assert exits == [1]
-    assert popups == [("ERROR DETECTED IN BACKEND SETUP!\nbackend traceback\nTRACEBACK: boom\n", "FATAL ERROR")]
+    assert fatal_outputs == ["backend traceback\nTRACEBACK: boom\n"]
     assert not cache_path.exists()
 
 
 def test_parallel_return_code_one_in_second_probe_is_deterministic(monkeypatch, _parallel_hermetic):
-    cache_path, popups, exits = _parallel_hermetic
+    cache_path, fatal_outputs = _parallel_hermetic
 
     def responder(argv, kwargs):
         if argv[0] == "probe-1":
@@ -913,17 +886,16 @@ def test_parallel_return_code_one_in_second_probe_is_deterministic(monkeypatch, 
 
     _parallel_install_run(monkeypatch, responder)
     with pytest.raises(SystemExit) as caught:
-        Handler(None).getAvailableBackends()
+        Handler(None, fatal_error=fatal_outputs.append).getAvailableBackends()
 
     assert caught.value.code == 1
-    assert exits == [1]
-    assert popups == [("ERROR DETECTED IN BACKEND SETUP!\nexit one\n", "FATAL ERROR")]
+    assert fatal_outputs == ["exit one\n"]
     assert not cache_path.exists()
 
 
 def test_parallel_four_probes_are_bounded_to_three_workers(monkeypatch, _parallel_hermetic):
     """The pool caps concurrent subprocesses at 3 even if the plan grows."""
-    cache_path, popups, exits = _parallel_hermetic
+    cache_path, fatal_outputs = _parallel_hermetic
     plan = [{"kind": "legacy", "id": f"p{i}", "argv": [f"probe-{i}"], "env": None} for i in range(4)]
     monkeypatch.setattr(Handler, "_probe_plan", staticmethod(lambda: plan))
     active = []
@@ -959,7 +931,7 @@ def test_parallel_four_probes_are_bounded_to_three_workers(monkeypatch, _paralle
 
 def test_parallel_simulated_three_probe_timing(monkeypatch, _parallel_hermetic):
     """Same-cell simulated timing only; supervisor replays the real cold start on a leased display."""
-    cache_path, popups, exits = _parallel_hermetic
+    cache_path, fatal_outputs = _parallel_hermetic
     probe_seconds = 0.15  # scaled stand-in for ~3.3 s per real probe
 
     def responder(argv, kwargs):
@@ -968,16 +940,16 @@ def test_parallel_simulated_three_probe_timing(monkeypatch, _parallel_hermetic):
 
     _parallel_install_run(monkeypatch, responder)
     start = time.monotonic()
-    Handler(None).getAvailableBackends()
+    Handler(None, fatal_error=fatal_outputs.append).getAvailableBackends()
     elapsed = time.monotonic() - start
 
     # Sequential estimate is 3 * 0.15 = 0.45 s; concurrent is ~0.15 s.
     assert elapsed < 0.3
-    assert popups == [] and exits == []
+    assert fatal_outputs == []
 
 
 def test_parallel_future_exception_propagates_and_closes_pool(monkeypatch, _parallel_hermetic):
-    cache_path, popups, exits = _parallel_hermetic
+    cache_path, _fatal_outputs = _parallel_hermetic
 
     def responder(argv, kwargs):
         if argv[0] == "probe-2":
@@ -994,7 +966,7 @@ def test_parallel_executor_is_shut_down_on_failure(monkeypatch, _parallel_hermet
     """The `with` block closes the pool even when a probe raises; no worker threads survive."""
     import concurrent.futures
 
-    cache_path, popups, exits = _parallel_hermetic
+    cache_path, _fatal_outputs = _parallel_hermetic
     shutdown_calls = []
     real_shutdown = concurrent.futures.ThreadPoolExecutor.shutdown
 

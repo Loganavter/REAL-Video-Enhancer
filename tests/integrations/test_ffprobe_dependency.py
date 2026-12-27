@@ -15,6 +15,7 @@ _ROOT = str(Path(__file__).resolve().parents[2])
 
 from src import constants  # noqa: E402
 from src.integrations import DownloadDeps  # noqa: E402
+from src.integrations.download_jobs import DownloadJob, DownloadText  # noqa: E402
 
 
 
@@ -79,13 +80,21 @@ def test_unknown_platform_or_arch_fails_clearly_without_download(monkeypatch, tm
     probe.download_path = str(tmp_path / "ffprobe_archive")
     probe.installed_path = str(tmp_path / "bin" / "ffprobe")
     calls = []
-    monkeypatch.setattr(DownloadDeps, "needs_network_else_exit", lambda: calls.append("network"))
+
+    class FakeUI:
+        def require_network(self):
+            calls.append("network")
 
     with pytest.raises(ValueError) as error:
-        probe.download()
+        probe.download(FakeUI())
     assert "ffprobe" in str(error.value).lower()
     assert calls == [], "an unsupported target fails before asking for the network"
     assert not os.path.exists(probe.installed_path)
+
+    with pytest.raises(ValueError) as job_error:
+        probe.download_job()
+    assert "ffprobe" in str(job_error.value).lower()
+    assert calls == [], "the pure job builder also rejects the unsupported target without UI side effects"
 
 
 # --- archive extraction -----------------------------------------------------------------------------
@@ -160,29 +169,30 @@ def test_ffprobe_download_uses_the_popup_extracts_and_marks_executable(monkeypat
     monkeypatch.setattr(DownloadDeps, "PLATFORM", "linux")
     monkeypatch.setattr(DownloadDeps, "CPU_ARCH", "x86_64")
     calls = []
-    monkeypatch.setattr(DownloadDeps, "needs_network_else_exit", lambda: calls.append("network"))
 
-    class FakePopup:
-        def __init__(self, *, link, downloadLocation, title):
-            calls.append(("popup", link, downloadLocation, title))
-            _write_zip(Path(downloadLocation), {
+    class FakeUI:
+        def require_network(self):
+            calls.append("network")
+
+        def progress(self, *, link, download_location, title):
+            calls.append(("popup", link, download_location, title))
+            _write_zip(Path(download_location), {
                 "ffmpeg-build/bin/ffmpeg": "FFMPEG",
                 "ffmpeg-build/bin/ffprobe": "FFPROBE-BIN",
             })
 
-    monkeypatch.setattr(DownloadDeps, "DownloadProgressPopup", FakePopup)
     probe = DownloadDeps.FFProbe()
     probe.download_path = str(tmp_path / "ffprobe_archive")
     probe.installed_path = str(tmp_path / "bin" / "ffprobe")
 
-    probe.download()
+    probe.download(FakeUI())
 
     assert calls[0] == "network"
     assert calls[1] == (
         "popup",
         "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz",
         probe.download_path,
-        "Downloading FFProbe",
+        DownloadText("ui.downloads.deps_downloading_ffprobe"),
     )
     installed = Path(probe.installed_path)
     assert installed.read_bytes() == b"FFPROBE-BIN"
@@ -191,6 +201,23 @@ def test_ffprobe_download_uses_the_popup_extracts_and_marks_executable(monkeypat
         assert installed.stat().st_mode & stat.S_IXUSR
     assert not os.path.exists(probe.download_path)
     assert sorted(p.name for p in installed.parent.iterdir()) == ["ffprobe"]
+
+
+def test_ffprobe_download_job_is_pure_and_requires_network_without_side_effects(monkeypatch, tmp_path):
+    monkeypatch.setattr(DownloadDeps, "PLATFORM", "linux")
+    monkeypatch.setattr(DownloadDeps, "CPU_ARCH", "x86_64")
+    monkeypatch.setattr(DownloadDeps.FFProbe, "download_path", str(tmp_path / "ffprobe_archive"))
+
+    job = DownloadDeps.FFProbe().download_job()
+
+    assert isinstance(job, DownloadJob)
+    assert job.requires_network is True
+    assert job.title == DownloadText("ui.downloads.deps_downloading_ffprobe")
+    assert job.link == (
+        "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz"
+    )
+    assert job.download_path == str(tmp_path / "ffprobe_archive")
+    assert not tmp_path.exists() or not list(tmp_path.iterdir())
 
 
 # --- constants / dependency contract ----------------------------------------------------------------

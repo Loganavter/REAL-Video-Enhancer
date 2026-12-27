@@ -1,14 +1,16 @@
 import json
 import os
+from typing import Callable
 
 from . import app_paths
 from .constants import BACKEND_PATH, CWD, PYTHON_EXECUTABLE_PATH
 from .runtime.runner import frozen_child_environment
 
 class BackendHandler:
-    def __init__(self, parent, settings=None):
+    def __init__(self, parent, settings=None, *, fatal_error: Callable[[str], None] | None = None):
         self.parent = parent
         self.settings = settings
+        self._fatal_error = fatal_error
 
     def getAvailableBackends(self):
         """Ask the backend which backends it has - with a plain subprocess, NOT the setup dialog.
@@ -20,9 +22,6 @@ class BackendHandler:
         runs only when legacy site-packages installs are not covered by an installed manifest root.
         """
         import subprocess
-
-        from .ui.dialogs.QTcustom import TextOutputPopup
-        from .ui.text import i18n
 
         # NOT under TEMP_DOWNLOAD_PATH: the app wipes that folder on startup (REAL-Video-Enhancer.py), which made the
         # cache cold on every launch - measured as a 3.3 s window for a list that had not changed.
@@ -60,13 +59,13 @@ class BackendHandler:
         raw_outputs = []
         for output, return_code in results:
             if "ERROR" in output or "TRACEBACK" in output or return_code == "1":
-                # Preserve the existing fatal-error contract: one popup for the first failing probe in plan
-                # order, then exit. The manifest probe loop reports failure the same way the legacy probe did.
-                TextOutputPopup(
-                    i18n.trf("ui.background.backend.error_detected", output=output),
-                    title=i18n.tr("ui.background.backend.fatal_error"),
-                )
-                exit(1)
+                # Preserve the existing fatal-error contract: one callback for the first failing probe
+                # in plan order, then exit. The manifest probe loop reports failure the same way the
+                # legacy probe did. The callback is injected by the composition root, so this module
+                # stays UI-free; its absence still stops the launch with the same exit code.
+                if self._fatal_error is not None:
+                    self._fatal_error(output)
+                raise SystemExit(1)
             raw_outputs.append(output)
 
         if len(raw_outputs) <= 1:

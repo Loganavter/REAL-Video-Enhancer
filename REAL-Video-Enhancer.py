@@ -54,6 +54,7 @@ from src.ui.pages.stage_cards import keep_stage_cards_operable
 from src.app import models as model_io
 from src.ui.tabs.HomeTab import HomeTab
 from src.Backendhandler import BackendHandler
+from src.ui.backend_probe import show_fatal_backend_error
 # No page animation handler: page switches and window startup paint directly.
 from src.ui.dialogs.QTcustom import RegularQTPopup, NotificationOverlay, TextOutputPopup
 from src.render.RenderQueue import RenderQueue, RenderOptions, batch_add_message
@@ -248,7 +249,7 @@ class MainWindow(QMainWindow):
         self.page_handles.download.directMLBackendInstallerContainer.setVisible(False)
 
         start_time = time.time()
-        backendHandler = BackendHandler(self, self.settings)
+        backendHandler = BackendHandler(self, self.settings, fatal_error=show_fatal_backend_error)
         end_time = time.time()
         log("Backend handler time: " + str(end_time - start_time))
 
@@ -458,7 +459,7 @@ class MainWindow(QMainWindow):
         """
         from src.ui.text import i18n
 
-        handler = BackendHandler(self, self.settings)
+        handler = BackendHandler(self, self.settings, fatal_error=show_fatal_backend_error)
         backends, full_output = startup_io.available_backends(handler)
         self.backends = list(backends)
         self.fullOutput = full_output

@@ -470,6 +470,7 @@ def test_backendhandler_fatal_popup_translates_and_keeps_exit(i18n_env, monkeypa
     import subprocess
 
     from src import Backendhandler as backend_module
+    from src.ui.backend_probe import show_fatal_backend_error
     from src.ui.dialogs import QTcustom
 
     i18n = i18n_env
@@ -492,17 +493,20 @@ def test_backendhandler_fatal_popup_translates_and_keeps_exit(i18n_env, monkeypa
     )
 
     i18n.emit_language_changed("ru")
-    with pytest.raises(SystemExit):
-        backend_module.BackendHandler(None).getAvailableBackends()
+    with pytest.raises(SystemExit) as caught:
+        backend_module.BackendHandler(None, fatal_error=show_fatal_backend_error).getAvailableBackends()
+    assert caught.value.code == 1
     assert pops[-1] == (
         "ОБНАРУЖЕНА ОШИБКА НАСТРОЙКИ БЭКЕНДА!\nERROR: boom\n",
         "КРИТИЧЕСКАЯ ОШИБКА",
     )
 
     i18n.emit_language_changed("en")
-    with pytest.raises(SystemExit):
-        backend_module.BackendHandler(None).getAvailableBackends()
+    with pytest.raises(SystemExit) as caught_en:
+        backend_module.BackendHandler(None, fatal_error=show_fatal_backend_error).getAvailableBackends()
+    assert caught_en.value.code == 1
     assert pops[-1] == ("ERROR DETECTED IN BACKEND SETUP!\nERROR: boom\n", "FATAL ERROR")
+    assert not (tmp_path / "cache.json").exists(), "the fatal callback path must not write the cache"
 
 
 # --- 6. model raw-label storage seam --------------------------------------------------------------------------
