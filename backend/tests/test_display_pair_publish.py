@@ -26,8 +26,10 @@ later tests still skip rather than importing a fake.
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -406,6 +408,25 @@ def test_a_block_too_small_for_a_pair_still_shows_its_result():
             channel.close()
         segment.close()
         segment.unlink()
+
+
+def test_display_stager_imports_and_answers_empty_cases_without_torch():
+    """The stager reads torch lazily, so importing it must not require torch even on a torch-enabled host."""
+    repo_root = Path(__file__).resolve().parents[2]
+    script = (
+        "import sys\n"
+        f"sys.path.insert(0, {str(repo_root)!r})\n"
+        "sys.modules['torch'] = None\n"
+        "sys.modules['torch.nn'] = None\n"
+        "sys.modules['cv2'] = None\n"
+        "from backend.rve_backend.utils.DisplayStager import DisplayStager\n"
+        "stager = DisplayStager(4, 4)\n"
+        "assert stager.busy() is False and stager.take() is None\n"
+        "assert stager.submit(None) is False\n"
+    )
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
 
 def test_a_non_pooled_held_payload_is_kept_by_reference_without_a_copy():
     """The CFR pad holds a frame's payload by reference when pooling is off; only a pooled slot copies."""

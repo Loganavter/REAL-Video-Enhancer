@@ -951,7 +951,11 @@ def test_calibration_luma_clips_normalized_model_output_overshoot():
 def _w1_pack_solid_yuv(rgb, height, width, *, ten_bit=False, matrix="bt709"):
     """Forward limited-range planar packing for a solid colour (mirrors the int8 tail kernels)."""
     np = pytest.importorskip("numpy")
-    luma = {"bt709": (0.2126, 0.7152, 0.0722), "bt2020": (0.2627, 0.6780, 0.0593)}
+    luma = {
+        "bt709": (0.2126, 0.7152, 0.0722),
+        "bt601": (0.299, 0.587, 0.114),
+        "bt2020": (0.2627, 0.6780, 0.0593),
+    }
     r, g, b = (float(v) for v in rgb)
     kr, kg, kb = luma[matrix.lower()]
     y = kr * r + kg * g + kb * b
@@ -987,7 +991,8 @@ def _w1_pack_solid_yuv(rgb, height, width, *, ten_bit=False, matrix="bt709"):
     (0.0, 1.0, 1.0), (1.0, 0.0, 1.0), (1.0, 1.0, 0.0),
 ])
 @pytest.mark.parametrize("ten_bit,matrix", [
-    (False, "bt709"), (True, "bt709"), (True, "bt2020"),
+    (False, "bt709"), (False, "bt601"), (False, "bt2020"),
+    (True, "bt709"), (True, "bt601"), (True, "bt2020"),
 ])
 def test_w1_packed_yuv_known_limited_range_colours_roundtrip(rgb, ten_bit, matrix):
     """Known limited-range YUV codes decode back to their RGB colour within +/-1 level."""
@@ -1037,6 +1042,48 @@ def test_w1_packed_yuv_bt709_vs_bt2020_differ_on_saturated_colour():
     assert int(np.abs(wrong[0, 1] - correct[0, 1]).max()) >= 5
 
 
+@pytest.mark.parametrize("ten_bit", [False, True])
+@pytest.mark.parametrize("canonical,alias", [
+    ("bt709", "BT.709"),
+    ("bt601", "smpte170m"),
+    ("bt601", "bt470bg"),
+    ("bt601", "BT.601"),
+    ("bt2020", "bt2020nc"),
+    ("bt2020", "bt2020c"),
+    ("bt2020", "BT.2020-NC"),
+])
+def test_w1_packed_yuv_matrix_aliases_decode_identically_to_canonical(ten_bit, canonical, alias):
+    """Every supported H.273 spelling resolves to the same coefficients for 8- and 10-bit."""
+    np = pytest.importorskip("numpy")
+    from backend.rve_backend.utils.CalibrationYuv import packed_yuv_to_rgb8
+
+    height, width = 4, 6
+    payload = _w1_pack_solid_yuv((1.0, 0.0, 0.0), height, width,
+                                 ten_bit=ten_bit, matrix=canonical)
+    canonical_out = packed_yuv_to_rgb8(payload, height, width,
+                                       high_bitdepth=ten_bit, matrix=canonical)
+    alias_out = packed_yuv_to_rgb8(payload, height, width,
+                                   high_bitdepth=ten_bit, matrix=alias)
+    assert np.array_equal(alias_out, canonical_out)
+
+
+@pytest.mark.parametrize("ten_bit", [False, True])
+def test_w1_packed_yuv_bt601_bt2020_bt709_are_distinct_on_saturated_colour(ten_bit):
+    """The three matrices are genuinely distinct in both bit depths (a stale table would collapse them)."""
+    np = pytest.importorskip("numpy")
+    from backend.rve_backend.utils.CalibrationYuv import packed_yuv_to_rgb8
+
+    height, width = 4, 4
+    payload = _w1_pack_solid_yuv((1.0, 0.0, 0.0), height, width,
+                                 ten_bit=ten_bit, matrix="bt601")
+    dec601 = packed_yuv_to_rgb8(payload, height, width, high_bitdepth=ten_bit, matrix="bt601")
+    dec709 = packed_yuv_to_rgb8(payload, height, width, high_bitdepth=ten_bit, matrix="bt709")
+    dec2020 = packed_yuv_to_rgb8(payload, height, width, high_bitdepth=ten_bit, matrix="bt2020")
+    green601 = int(dec601[0, 1, 0, 0])
+    assert abs(green601 - int(dec709[0, 1, 0, 0])) >= 3
+    assert abs(green601 - int(dec2020[0, 1, 0, 0])) >= 3
+
+
 @pytest.mark.parametrize("height,width", [(5, 7), (1, 1), (3, 3), (7, 5)])
 def test_w1_packed_yuv_odd_geometry_grid_shape_and_stride_two_sampling(height, width):
     """Odd sizes use ceil(h/2) x ceil(w/2) and Y is sampled at even rows/columns."""
@@ -1070,9 +1117,14 @@ def test_w1_packed_yuv_odd_geometry_grid_shape_and_stride_two_sampling(height, w
     ({"height": 4, "width": 4, "high_bitdepth": True}, 24, "uint8"),
     ({"height": 4, "width": 4, "high_bitdepth": False}, 24, "uint16"),
     ({"height": 4, "width": 4, "high_bitdepth": "yes"}, 24, "uint8"),
-    ({"height": 4, "width": 4, "matrix": "bt601"}, 24, "uint8"),
-    ({"height": 4, "width": 4, "matrix": "bt2020"}, 24, "uint8"),
-    ({"height": 4, "width": 4, "high_bitdepth": True, "matrix": "bt601"}, 24, "uint16"),
+    ({"height": 4, "width": 4, "matrix": "darwin"}, 24, "uint8"),
+    ({"height": 4, "width": 4, "matrix": "smpte240m"}, 24, "uint8"),
+    ({"height": 4, "width": 4, "matrix": "rgb"}, 24, "uint8"),
+    ({"height": 4, "width": 4, "matrix": "unknown"}, 24, "uint8"),
+    ({"height": 4, "width": 4, "matrix": None}, 24, "uint8"),
+    ({"height": 4, "width": 4, "matrix": 709}, 24, "uint8"),
+    ({"height": 4, "width": 4, "high_bitdepth": True, "matrix": "ictcp"}, 24, "uint16"),
+    ({"height": 4, "width": 4, "high_bitdepth": True, "matrix": "unspecified"}, 24, "uint16"),
 ])
 def test_w1_packed_yuv_rejects_malformed_inputs(kwargs, length, dtype_name):
     """Bad dimensions, stride, length, bit depth and matrix all raise ValueError."""

@@ -59,12 +59,7 @@ import torch
 import torch.nn.functional as F
 
 from .util import log
-
-#: Luma coefficients for the payload correction (kept in sync with `pytorch/torch_utils.py::_LUMA_MATRICES`).
-_YUV_MATRICES = {
-    "bt709": (0.2126, 0.7152, 0.0722),
-    "bt2020": (0.2627, 0.6780, 0.0593),
-}
+from .YuvMatrices import luma_coefficients, normalize_matrix
 
 
 def _payload_bits(tensor) -> int:
@@ -99,7 +94,7 @@ class ReferenceFrameCorrector:
         self._hr = None
         #: 8/10 when `_hr` is a packed yuv420p / yuv420p10le pipe payload, 0 for an RGB image pair.
         self._payload_bits = 0
-        #: Luma matrix the tail used for a packed 10-bit payload (set by the renderer before seed()).
+        #: Luma matrix the tail used for a packed payload (set by the renderer before seed()).
         self.payload_matrix = "bt709"
         #: One line for the first refusal of a pair, then silence: a per-frame exception is what this
         #: replaces, so a per-frame log line would be the same defect with a different name.
@@ -337,8 +332,8 @@ class ReferenceFrameCorrector:
         up = self._correction_field(lr_tensor, 2)
         x = up.float()
         r_, g_, b_ = x[:, 0], x[:, 1], x[:, 2]
-        kr, kg, kb = _YUV_MATRICES.get(str(self.payload_matrix or "bt709").lower(),
-                                       _YUV_MATRICES["bt709"])
+        # Same resolution as the payload encoders: aliases canonicalise, unknown/None falls back to bt709.
+        kr, kg, kb = luma_coefficients(normalize_matrix(self.payload_matrix) or "bt709")
         dy = kr * r_ + kg * g_ + kb * b_
         du = (b_ - dy) * (0.5 / (1.0 - kb))
         dv = (r_ - dy) * (0.5 / (1.0 - kr))
