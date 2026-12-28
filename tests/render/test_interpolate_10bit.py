@@ -244,8 +244,13 @@ def test_yuv10_input_resize_frame_keeps_packed_payload(scene_detect_module, fram
     assert resize_image_np(y, 4, 3).shape == (3, 4)
 
 
-def test_cloned_yuv10_bytes_decode_without_the_flag(frame_module):
-    """Frame.clone() drops yuv10_input by contract; the payload length still identifies packed YUV."""
+def test_cloned_yuv10_bytes_carry_the_intake_contract(frame_module):
+    """W5b contract change: Frame.clone() carries the intake descriptor/tag, not a length sniff.
+
+    The old contract dropped ``yuv10_input`` on clone and relied on the packed payload length
+    to re-identify the layout; that fails for 8-bit 4:4:4 (3 bytes/px == RGB24), so both the
+    legacy tag and the explicit descriptor now survive clone().
+    """
     width, height = 8, 6
     y = np.full((height, width), 940, dtype=np.uint16)
     u = np.full((height // 2, width // 2), 512, dtype=np.uint16)
@@ -254,7 +259,8 @@ def test_cloned_yuv10_bytes_decode_without_the_flag(frame_module):
                         high_bitdepth=True, yuv10_input=True)
 
     clone = frame.clone()
-    assert clone.yuv10_input is False  # pinned by test_reuse_shipped_truth
+    assert clone.yuv10_input is True
+    assert clone.yuv_input is None
     arr = clone.get_frame_np()
     assert arr.shape == (height, width, 3)
     assert arr.dtype == np.uint16

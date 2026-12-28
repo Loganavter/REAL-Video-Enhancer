@@ -37,11 +37,16 @@ __all__ = [
     "PlanarIntake",
     "SUPPORTED_FORMATS",
     "FORMAT_TABLE",
+    "TARGET_LAYOUTS",
     "SUPPORTED_MATRICES",
     "MATRIX_ALIASES",
     "RANGE_ALIASES",
+    "CHROMA_LOCATION_ALIASES",
+    "chroma_siting",
     "matrix_for_colour_space",
+    "normalize_chroma_location",
     "packed_yuv_bytes",
+    "pixel_format_layout",
     "plan_intake",
     "range_name",
 ]
@@ -64,6 +69,9 @@ class PlanarIntake:
     vsub: int
     matrix: str
     range: str
+    #: Chroma siting tag (H.273 / ffprobe spelling); ``None`` means unspecified and the
+    #: unpacker treats it as ``"left"``, the MPEG-2 / swscale default for 4:2:0/4:2:2.
+    chroma_location: str | None = None
 
 
 #: Source pixel format -> `(target_pixel_format, depth, hsub, vsub)`.
@@ -142,6 +150,44 @@ RANGE_ALIASES: dict[str, str] = {
 }
 
 _UNSET_WORDS = frozenset({"", "unknown", "unspecified", "reserved", "reserved0", "none"})
+
+#: Planar target pixel format -> `(depth, hsub, vsub)` for the unpacker entry points.
+TARGET_LAYOUTS: dict[str, tuple[int, int, int]] = {
+    "yuv420p": (8, 2, 2),
+    "yuv422p": (8, 2, 1),
+    "yuv444p": (8, 1, 1),
+    "yuv420p10le": (10, 2, 2),
+    "yuv422p10le": (10, 2, 1),
+    "yuv444p10le": (10, 1, 1),
+}
+
+#: Chroma siting tags (ffprobe / H.273 spellings) -> canonical token.
+CHROMA_LOCATION_ALIASES: dict[str, str] = {
+    "left": "left",
+    "center": "center",
+    "centre": "center",
+    "topleft": "topleft",
+    "top-left": "topleft",
+    "top_left": "topleft",
+    "top": "top",
+    "bottomleft": "bottomleft",
+    "bottom-left": "bottomleft",
+    "bottom_left": "bottomleft",
+    "bottom": "bottom",
+}
+
+#: Chroma sample offset `(x, y)` in luma samples relative to the top-left luma
+#: sample of the subsampled block.  A half offset means the chroma sample is
+#: centred between the two luma samples (cubic interpolation); an integer offset
+#: means nearest / replicated placement.
+_CHROMA_SITING: dict[str, tuple[float, float]] = {
+    "left": (0.0, 0.5),
+    "center": (0.5, 0.5),
+    "topleft": (0.0, 0.0),
+    "top": (0.5, 0.0),
+    "bottomleft": (0.0, 1.0),
+    "bottom": (0.5, 1.0),
+}
 
 
 def _normalise_token(value) -> str:
@@ -225,6 +271,49 @@ def plan_intake(
         matrix=matrix,
         range=range_value,
     )
+
+
+def normalize_chroma_location(value) -> str | None:
+    """Canonicalize a chroma siting tag; unset/placeholder values answer ``None``.
+
+    Known ffprobe/H.273 names map to one of ``left``, ``center``, ``topleft``,
+    ``top``, ``bottomleft`` and ``bottom``.  Any other non-empty spelling raises
+    ``ValueError`` instead of silently assuming a siting.
+    """
+    text = _normalise_token(value)
+    if text in _UNSET_WORDS:
+        return None
+    canonical = CHROMA_LOCATION_ALIASES.get(text)
+    if canonical is None:
+        raise ValueError(
+            f"unsupported chroma location {value!r}; supported: "
+            f"{', '.join(sorted(set(CHROMA_LOCATION_ALIASES.values())))}"
+        )
+    return canonical
+
+
+def chroma_siting(value) -> tuple[float, float]:
+    """``(x, y)`` chroma sample offset in luma samples; unspecified means ``"left"``.
+
+    ``left`` places the chroma sample at the left luma column and vertically
+    between the two luma rows (the MPEG-2 / swscale 4:2:0 default), which is why
+    the swscale-compatible unpacker's vertical kernel is cubic while its
+    horizontal kernel replicates.
+    """
+    canonical = normalize_chroma_location(value) or "left"
+    return _CHROMA_SITING[canonical]
+
+
+def pixel_format_layout(pixel_format: str) -> tuple[int, int, int]:
+    """``(depth, hsub, vsub)`` for one supported planar target pixel format."""
+    name = _normalise_token(pixel_format)
+    try:
+        return TARGET_LAYOUTS[name]
+    except KeyError as error:
+        raise ValueError(
+            f"unsupported planar pixel format {pixel_format!r}; supported: "
+            f"{', '.join(TARGET_LAYOUTS)}"
+        ) from error
 
 
 def packed_yuv_bytes(intake: PlanarIntake, width: int, height: int) -> int:
