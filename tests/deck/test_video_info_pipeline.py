@@ -156,8 +156,11 @@ def test_the_ribbon_names_the_enabled_stages_in_render_order(language, qapp):
     }
     for key, _share in INFO_STAGE_ORDER:
         assert len(page.infoStageRows[key]) == 2, f"{key}'s cell carries a third/sub row again"
-    # The requested upscale factor stays a hover fact, not a painted third row.
-    assert "Scale: ×2" not in page.infoStages["Upscale"]["button"].toolTip()  # requested == native (2)
+    # The requested upscale factor stays a hover fact, not a painted third row. This is a custom/unknown-native
+    # model, so the hover states Scale: ×2 next to the absence of Native scale.
+    upscale_tip = page.infoStages["Upscale"]["button"].toolTip().splitlines()
+    assert "Scale: \u00d72" in upscale_tip
+    assert not any(line.startswith("Native scale: ") for line in upscale_tip)
     assert "scale ×" not in "\n".join(_ribbon(page)["Upscale"])
     # The accent region is the per-enabled statement: the stage's own accent for one that runs, the neutral track
     # token for one that does not. Every stage carries a 2-region Button (rows + centred ring/dot/underline) and no
@@ -353,8 +356,9 @@ def test_stage_hovers_follow_a_pipeline_change(language, qapp):
     assert not any(line.startswith("Native scale: ") for line in before_lines)
     assert "Quality Preset: Fast \u00b7 int8 body" in before
     assert "Reuse: by cel" in before
-    assert not any(line.startswith("Scale: ") for line in before_lines), (
-        "requested == native, so the cell's scale is not repeated")
+    assert "Scale: \u00d72" in before_lines, (
+        "a custom/unknown-native model must state its requested scale in the hover")
+    assert not any(line.startswith("Native scale: ") for line in before_lines)
     # The ONE button carries the hover, so no painted line can hold a stale copy of it.
     assert page.infoStages["Upscale"]["button"].toolTip() == before
 
@@ -372,7 +376,7 @@ def test_stage_hovers_follow_a_pipeline_change(language, qapp):
     assert "Scale: \u00d73" in after_lines, "3 differs from the model's native 2, so the row appears"
     assert "Backend" not in after, "the backend is a settings row, not a stage fact"
 
-    # A custom model with no native factor states the model and no Native scale row.
+    # A custom model with no native factor states the model, no Native scale row, and the requested Scale row.
     page.set_pipeline(PipelineFacts(
         stages=(PipelineStage("Upscale", True, "custom_upscale.pth", 2, None),),
         backend="pytorch", preset="best", reuse=False, by_cel=False,
@@ -381,7 +385,7 @@ def test_stage_hovers_follow_a_pipeline_change(language, qapp):
     custom = page.infoStages["Upscale"]["button"].toolTip().splitlines()
     assert "Model: custom_upscale.pth" in custom
     assert not any(line.startswith("Native scale: ") for line in custom)
-    assert not any(line.startswith("Scale: ") for line in custom)
+    assert "Scale: \u00d72" in custom
 
     # A stage missing from the new facts is off: it states Status: off in the page's language.
     assert page.infoStages["Denoise"]["button"].toolTip() == (

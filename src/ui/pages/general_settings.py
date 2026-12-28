@@ -202,8 +202,8 @@ INFO_STAGE_TRACK_TOKEN = "input.border.thin"
 INFO_STAGE_MIN_PX = 82
 
 #: The stage cell's caption size in DESIGN px: `CAPTION_PT` is a point size (the toolkit `Text` path resolves it through
-#: `label_px`), while `ButtonRow.size` is a pixel size. 10 pt -> 13 px at the design DPI, which is the size the three
-#: Text labels painted at factor 1.0 before the cell became one Button.
+#: `label_px`), while `ButtonRow.size` is a pixel size. 10 pt -> 13 px at the design DPI, which is the size the Text
+#: labels painted at factor 1.0 before the cell became one Button.
 INFO_STAGE_FONT_PX = label_px(CAPTION_PT)
 #: The MINIMUM caption line boxes every stage cell reserves. A longer locale (ru: "Устранение размытия") wraps onto a
 #: second line instead of eliding, and a short name leaves its second line blank; a narrow cell can need THREE or more
@@ -443,9 +443,10 @@ class PipelineStage:
     enabled: bool = False
     model: str = ""
     factor: int | None = None
-    #: The model's OWN scale factor (the table's declared one), when the stage has a model. The upscale cell paints the
-    #: requested `factor`; a hover states both only when they differ, because `Scale` OVERRIDES the output size instead
-    #: of multiplying the model (`RenderVideo` resizes the frame to `input x factor` after the model's own pass).
+    #: The model's OWN scale factor (the table's declared one), when the stage has a model. The upscale cell states the
+    #: model alone; the hover states `Native scale` when known and the requested `Scale` when the native factor is
+    #: unknown or differs, because `Scale` OVERRIDES the output size instead of multiplying the model (`RenderVideo`
+    #: resizes the frame to `input x factor` after the model's own pass).
     native: int | None = None
 
 
@@ -2480,14 +2481,14 @@ class GeneralSettingsPage:
         self._propagate_geometry(self.infoFilled)
 
     def _stage_regions(self, stage_key: str) -> list[ButtonRegion]:
-        """The three regions one stage's Button is made of, in paint order.
+        """The two regions one stage's Button is made of, in paint order.
 
         `main` is FIRST because the toolkit paints a `group=` as a single fill: the first member's background is the
-        united group rect (the whole cell) and its siblings' fills are empty, so the plate - the wash the user's
-        screenshot shows - belongs to the rows region and covers the track band as well. The rail (the neutral
-        connecting line) and the accent (the stage's ring/dot and active underline) state their own colours through
-        `path_fn` - the one region kind that always paints itself - with `bg_locked` so a hover never repaints the
-        track as a plate. All three regions are the same on every stage.
+        united group rect (the whole cell) and its sibling's fill is empty, so the plate - the wash the user's
+        screenshot shows - belongs to the rows region and covers the track band as well. The accent (the stage's
+        ring/dot and active underline) states its own colour through `path_fn` - the one region kind that always
+        paints itself - with `bg_locked` so a hover never repaints the track as a plate. Both regions are the same on
+        every stage.
         """
         track = self._token_color(INFO_STAGE_TRACK_TOKEN)
         return [
@@ -2522,7 +2523,7 @@ class GeneralSettingsPage:
         """Wash ONE cell under the pointer; clear every sibling and restore this one on the way out.
 
         `bare` paints no fill, so the plate is the page's statement: `main` carries the `override_bg_color`, and because
-        the three regions share one `group=` the toolkit paints that fill as the UNITED cell rect - the track band comes
+        the two regions share one `group=` the toolkit paints that fill as the UNITED cell rect - the track band comes
         with the rows. Only the pointed-at cell may carry it: entering a cell clears the others (a missed
         `Leave` cannot leave a plate behind), and leaving restores exactly the colour `main` had before the pointer
         arrived (`_stage_hover_restore`, `None` at rest).
@@ -2619,8 +2620,8 @@ class GeneralSettingsPage:
             # `update_region` rebuilds the region list (it keeps the runtime state by region id, so a hover survives a
             # repaint) - the rows are replaced in place rather than through `setRows`, which only knows `_main`.
             button.update_region(INFO_STAGE_MAIN_REGION, rows=rows)
-            # The ONE button carries the stage's hover: the three lines used to share a tooltip because each was a
-            # widget; now the button is the region a pointer can enter, so it is also the region that explains it.
+            # The ONE button carries the stage's hover: the rows used to share a tooltip because each was a widget;
+            # now the button is the region a pointer can enter, so it is also the region that explains it.
             # `_stage_tooltip` gets the SAME `facts` and `PipelineStage` the rows came from, so a tooltip can never
             # disagree with the ribbon; a language switch or a plan change re-runs this pass and restates it.
             tooltip = self._stage_tooltip(facts, stage, language)
@@ -2872,8 +2873,8 @@ class GeneralSettingsPage:
         its stages span the leftover slots (`ribbon_row_spans`) - the row starts flush at column 0 and ends flush on
         the right edge. A band is the stage's Button and the gutter under it.
 
-        Every cell carries the same three regions (rows + neutral line + accent), so the arrangement places the buttons and nothing
-        else: no arrow widgets to hide, no column to reserve, and no stage whose regions differ from its neighbour's.
+        Every cell carries the same two regions (rows + accent), so the arrangement places the buttons and nothing else:
+        no arrow widgets to hide, no column to reserve, and no stage whose regions differ from its neighbour's.
 
         The column WEIGHTS are part of the arrangement too: every slot keeps the design's per-stage share
         (13/14/10/9/12, measured off the caption widths), at the shipped width AND after a reflow. Equal slots used to
@@ -3111,8 +3112,10 @@ class GeneralSettingsPage:
 
         Every stage button has a tooltip (measured 2026-12-27), including off stages (`Status: <off>`) and enabled
         model-only stages (`Model: <model>`, capped, or `Status: <on>` when no model was stated). Upscale states its
-        selected model under `Model` and its own factor separately under `Native scale` (measured 2026-12-27).
-        Interpolate and Upscale keep their own fact rows. The shared render settings (Backend, Quality Preset, Reuse)
+        selected model under `Model`, the model's own factor under `Native scale` when known (measured 2026-12-27),
+        and the requested factor under `Scale` when the native factor is unknown or differs (the cell paints only the
+        model, so an unknown-native custom model has no other place for its requested scale). Interpolate and Upscale
+        keep their own fact rows. The shared render settings (Backend, Quality Preset, Reuse)
         are NOT facts of stages other than Upscale: two of them are not even global (the Best/Fast body attaches to the upscale
         object only, and the reuse gate is never created while interpolation runs). Interpolate's own switches
         (SloMo, Ensemble, Dynamic scaled flow) and its model live on two tabs and are painted nowhere in the ribbon.
@@ -3143,9 +3146,10 @@ class GeneralSettingsPage:
             if stage.native is not None:
                 rows.append((i18n.translate("ui.process.general_settings.label_native_scale", language),
                              f"\u00d7{stage.native}"))
-            # The requested scale is painted in the cell; it is repeated ONLY when it departs from the model's own
-            # factor, because that is the case where the cell alone reads as if the model produced it.
-            if stage.factor is not None and stage.native is not None and stage.factor != stage.native:
+            # The cell paints the model alone, so the hover states the requested scale whenever the model's own
+            # factor does not already state the same number: always for a custom/unknown-native model, and for a
+            # known-native model only when the request overrides it (`Scale` replaces the output size).
+            if stage.factor is not None and (stage.native is None or stage.factor != stage.native):
                 rows.append((i18n.translate("ui.process.general_settings.label_scale", language),
                              f"\u00d7{stage.factor}"))
             preset_key = INFO_PRESET_LABELS.get(facts.preset)

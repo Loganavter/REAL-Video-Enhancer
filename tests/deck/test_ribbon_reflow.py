@@ -819,7 +819,11 @@ def test_a_hover_states_only_what_the_cell_cannot(language, qapp):
 
 
 def test_an_upscale_scale_row_appears_only_when_it_departs_from_native(language, qapp):
-    """A 4x model asked for x2: the cell reads `scale x2`, which is the ONE case where saying it again adds a fact."""
+    """A known 4x model asked for x2 states Scale: x2 alongside Native scale: x4 (the cell paints only the model).
+
+    The other case is the unknown-native custom model, pinned by
+    `test_upscale_hover_states_the_selected_model_with_or_without_a_native_scale` and the custom-model hover tests.
+    """
     page = _page(qapp)
     page.set_pipeline(PipelineFacts(
         stages=(PipelineStage("Upscale", True, "4xNomos8k_span_otf_medium", 2, 4),),
@@ -857,7 +861,8 @@ def test_upscale_hover_states_the_selected_model_with_or_without_a_native_scale(
     model = "a-very-long-upscale-model-filename-that-goes-on-and-on-" * 2 + ".pth"
     page = _page(qapp)
     language.emit_language_changed(lang)
-    # A custom model with no native factor: the model row is present, no Native scale or Scale row.
+    # A custom model with no native factor: the model row is present, no Native scale row, and the requested Scale
+    # row carries the factor that the cell no longer paints.
     page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, model, 2, None),), backend="tensorrt"))
     _settle(qapp)
     lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
@@ -865,7 +870,7 @@ def test_upscale_hover_states_the_selected_model_with_or_without_a_native_scale(
     assert lines[1] == f"{_pack_tr('Model', lang)}: {GeneralSettingsPage._capped(model)}"
     assert model not in "\n".join(lines)
     assert not any(line.startswith(f"{_pack_tr('Native scale', lang)}: ") for line in lines[1:])
-    assert not any(line.startswith(f"{_pack_tr('Scale', lang)}: ") for line in lines[1:])
+    assert f"{_pack_tr('Scale', lang)}: \u00d72" in lines[1:]
     # With a native factor: the model row stays, the native factor gets its own labelled row.
     page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, model, 2, 2),), backend="tensorrt"))
     _settle(qapp)
@@ -873,12 +878,13 @@ def test_upscale_hover_states_the_selected_model_with_or_without_a_native_scale(
     assert lines[1] == f"{_pack_tr('Model', lang)}: {GeneralSettingsPage._capped(model)}"
     assert f"{_pack_tr('Native scale', lang)}: \u00d72" in lines[1:]
     assert not any(line.startswith(f"{_pack_tr('Scale', lang)}: ") for line in lines[1:])
-    # No model at all: the Model row is omitted, the tooltip still has its facts.
+    # No model at all: the Model row and Native scale are omitted, the requested Scale row and the other facts stay.
     page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, "", 2, None),), backend="tensorrt"))
     _settle(qapp)
     lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
     assert lines[0] == _pack_tr("Upscale", lang)
     assert not any(line.startswith(f"{_pack_tr('Model', lang)}: ") for line in lines[1:])
+    assert f"{_pack_tr('Scale', lang)}: \u00d72" in lines[1:]
     assert any(line.startswith(f"{_pack_tr('Reuse', lang)}: ") for line in lines[1:])
 
 
@@ -1368,7 +1374,7 @@ def test_every_stage_button_has_a_translated_tooltip_in_mixed_and_all_off_plans(
                 expected_native = f"{_pack_tr('Native scale', lang)}: \u00d7{stage.native}"
                 assert (expected_native in lines[1:]) == (stage.native is not None)
                 assert (f"{_pack_tr('Scale', lang)}: \u00d7{stage.factor}" in lines[1:]) == (
-                    stage.factor is not None and stage.native is not None and stage.factor != stage.native)
+                    stage.factor is not None and (stage.native is None or stage.factor != stage.native))
                 expected_reuse = ("by cel" if plan.reuse and plan.by_cel else "on" if plan.reuse else "off")
                 assert lines[-1] == f"{_pack_tr('Reuse', lang)}: {_pack_tr(expected_reuse, lang)}"
 
