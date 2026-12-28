@@ -95,6 +95,7 @@ def test_snapshot_parses_metadata_colour_fps_rational_and_stream_tables(monkeypa
     assert (fields["width"], fields["height"]) == (1920, 1080)
     assert fields["pixel_format"] == "yuv420p10le"
     assert fields["chroma_subsampling"] == "4:2:0"
+    assert fields["chroma_location"] is None
     assert fields["bit_depth"] == 10
     assert fields["fps_rational"] == (24000, 1001)
     assert fields["fps"] == pytest.approx(24000 / 1001)
@@ -303,6 +304,45 @@ def test_undeterminable_chroma_is_omitted_and_unknown_depth_is_eight():
     assert snapshot is not None
     assert snapshot.fields["chroma_subsampling"] is None
     assert snapshot.fields["bit_depth"] == 8
+
+
+def test_chroma_location_is_parsed_normalised_and_next_to_chroma_subsampling():
+    document = {
+        "format": {"format_name": "matroska"},
+        "streams": [{
+            "codec_type": "video", "codec_name": "h264", "width": 64, "height": 64,
+            "pix_fmt": "yuv420p", "chroma_location": "  LEFT ",
+        }],
+    }
+    snapshot = fp.parse_probe_document(document)
+    assert snapshot is not None
+    assert snapshot.fields["chroma_location"] == "left"
+    assert snapshot.fields["chroma_subsampling"] == "4:2:0"
+    keys = list(snapshot.fields)
+    assert keys.index("chroma_location") == keys.index("chroma_subsampling") + 1
+    assert fp.normalize_chroma_location("  LEFT ") == "left"
+    assert fp.normalize_chroma_location("center") == "center"
+    assert fp.normalize_chroma_location("topleft") == "topleft"
+
+    for placeholder in ("unknown", "unspecified", "reserved", "reserved0", "", None, "  "):
+        doc = {
+            "format": {"format_name": "matroska"},
+            "streams": [{
+                "codec_type": "video", "codec_name": "h264", "width": 64, "height": 64,
+                "pix_fmt": "yuv420p", "chroma_location": placeholder,
+            }],
+        }
+        parsed = fp.parse_probe_document(doc)
+        assert parsed is not None
+        assert parsed.fields["chroma_location"] is None, placeholder
+        assert fp.normalize_chroma_location(placeholder) is None, placeholder
+
+    missing = {
+        "format": {"format_name": "matroska"},
+        "streams": [{"codec_type": "video", "codec_name": "h264", "width": 64, "height": 64,
+                     "pix_fmt": "yuv420p"}],
+    }
+    assert fp.parse_probe_document(missing).fields["chroma_location"] is None
 
 
 # --- frame-count precedence with injection --------------------------------------------------------
@@ -615,4 +655,6 @@ def test_unreadable_input_openCVInfo_fails_open_without_raising(tmp_path):
     assert info.get_bit_depth() == 8
     assert info.get_color_space() is None
     assert info.get_color_range() is None
+    assert info.get_chroma_subsampling() is None
+    assert info.get_chroma_location() is None
     assert info.is_hdr() is False

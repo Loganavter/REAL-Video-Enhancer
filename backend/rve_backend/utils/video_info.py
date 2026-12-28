@@ -93,6 +93,12 @@ class VideoInfo(ABC):
     def get_color_space(self) -> str: ...
     @abstractmethod
     def get_pixel_format(self) -> str: ...
+    def get_chroma_subsampling(self) -> str | None:
+        """The source chroma layout (`4:2:0`/`4:2:2`/`4:4:4`/`4:0:0`) when the probe names one."""
+        return None
+    def get_chroma_location(self) -> str | None:
+        """The source chroma siting (`left`/`center`/...) when the stream tag names one."""
+        return None
     @abstractmethod
     def get_color_transfer(self) -> str: ...
     @abstractmethod
@@ -185,7 +191,7 @@ class FFMpegInfoWrapper(VideoInfo):
                 space=fields.get("color_space"),
                 primaries=fields.get("color_primaries"),
                 transfer=fields.get("color_transfer"),
-                siting=None,
+                siting=fields.get("chroma_location"),
             )
         return self._colour_block_cache
 
@@ -214,6 +220,12 @@ class FFMpegInfoWrapper(VideoInfo):
 
     def get_pixel_format(self) -> str:
         return self._fields().get("pixel_format")
+
+    def get_chroma_subsampling(self) -> str | None:
+        return self._fields().get("chroma_subsampling")
+
+    def get_chroma_location(self) -> str | None:
+        return self._fields().get("chroma_location")
 
     def is_hdr(self) -> bool:
         return bool(self._fields().get("is_hdr"))
@@ -323,6 +335,12 @@ class OpenCVInfo(VideoInfo):
 
     def get_pixel_format(self) -> str:
         return self.ffmpeg_info.get_pixel_format()
+
+    def get_chroma_subsampling(self) -> str | None:
+        return self.ffmpeg_info.get_chroma_subsampling()
+
+    def get_chroma_location(self) -> str | None:
+        return self.ffmpeg_info.get_chroma_location()
 
     def get_color_transfer(self) -> str:
         return self.ffmpeg_info.get_color_transfer()

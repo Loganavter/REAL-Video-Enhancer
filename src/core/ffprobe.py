@@ -307,6 +307,16 @@ def chroma_subsampling_from_pix_fmt(pixel_format) -> str | None:
     return None
 
 
+def normalize_chroma_location(value) -> str | None:
+    """The chroma siting tag as a lowercase token, or None when unset/placeholder/empty."""
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if text in _UNSET_COLOUR_WORDS:
+        return None
+    return text
+
+
 def _normalize_colour_tag(value, catalogue=FFMPEG_COLORSPACES) -> str | None:
     if value is None:
         return None
@@ -649,6 +659,9 @@ def parse_probe_document(document, *, probe_version: str = "") -> VideoProbeSnap
         "height": _safe_int(video_stream.get("height")) if video_stream else 0,
         "pixel_format": pixel_format,
         "chroma_subsampling": chroma_subsampling_from_pix_fmt(pixel_format),
+        "chroma_location": normalize_chroma_location(
+            video_stream.get("chroma_location") if video_stream else None
+        ),
         "bit_depth": source_bit_depth(pixel_format) if pixel_format else None,
         "fps": fps,
         "fps_rational": fps_rational,
@@ -975,6 +988,7 @@ __all__ = [
     "frame_count_reading",
     "gaps_from_pts_text",
     "has_pts_gaps_for",
+    "normalize_chroma_location",
     "normalize_color_range",
     "parse_probe_document",
     "parse_rate_rational",

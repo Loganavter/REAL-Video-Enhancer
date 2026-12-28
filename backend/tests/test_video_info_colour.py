@@ -21,7 +21,7 @@ BACKEND = Path(__file__).resolve().parents[2] / "backend"
 sys.path.insert(0, str(BACKEND))
 
 from backend.rve_backend.utils.ffprobe import normalize_color_range, parse_probe_document  # noqa: E402
-from backend.rve_backend.utils.video_info import FFMpegInfoWrapper  # noqa: E402
+from backend.rve_backend.utils.video_info import FFMpegInfoWrapper, OpenCVInfo  # noqa: E402
 
 
 class _SnapshotProbe:
@@ -214,6 +214,33 @@ def test_codec_name_does_not_change_the_colour_facts() -> None:
     assert ffv1.colour_block() == hevc.colour_block()
     assert (ffv1.get_color_range(), ffv1.get_color_space(), ffv1.get_color_primaries(),
             ffv1.get_color_transfer()) == ("tv", "bt2020nc", "bt2020", "smpte2084")
+
+
+def test_chroma_subsampling_and_location_are_exposed_as_pass_throughs() -> None:
+    probe = _probe(_document(pix_fmt="yuv422p", chroma_location="left"))
+    assert probe.get_chroma_subsampling() == "4:2:2"
+    assert probe.get_chroma_location() == "left"
+    assert probe.colour_block().siting == "left"
+
+    absent = _probe(_document(pix_fmt="yuv420p10le"))
+    assert absent.get_chroma_subsampling() == "4:2:0"
+    assert absent.get_chroma_location() is None
+    assert absent.colour_block().siting is None
+
+
+def test_chroma_accessors_answer_none_on_placeholders_and_delegate_from_opencv_info() -> None:
+    for placeholder in ("unknown", "unspecified", "reserved", "reserved0", "", None):
+        probe = _probe(_document(chroma_location=placeholder))
+        assert probe.get_chroma_location() is None, placeholder
+
+    opencv = object.__new__(OpenCVInfo)
+    opencv.ffmpeg_info = _probe(_document(chroma_location="center"))
+    assert opencv.get_chroma_subsampling() == "4:2:0"
+    assert opencv.get_chroma_location() == "center"
+
+    empty = object.__new__(OpenCVInfo)
+    empty.ffmpeg_info = _probe(_document(chroma_location=None))
+    assert empty.get_chroma_location() is None
 
 
 def test_ffmpeg_placeholders_answer_none_not_a_word() -> None:
