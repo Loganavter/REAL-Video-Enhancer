@@ -276,7 +276,6 @@ class DownloadPageHandles:
     uninstallTensorRTBtn: "Button"
     downloadDirectMLBtn: "Button"
     uninstallDirectMLBtn: "Button"
-    uninstallAppBtn: "Button"
 
 
 @dataclass(frozen=True)

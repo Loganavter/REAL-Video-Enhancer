@@ -16,7 +16,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `CheckBox` where it had a
 # `QCheckBox`, `ComboBox` where it had a `QComboBox`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.managers import scaled_px
-from sli_ui_toolkit.widgets import ComboBox, SurfacePanel, SurfaceScrollArea, Text
+from sli_ui_toolkit.widgets import ComboBox, SurfacePanel, Text
 from ..layout.scale_follower import ScaleFollower
 from src.ui.layout.combo_policy import apply_combo_height
 from src.ui.layout.combo_policy import cap_combo_to_row
@@ -26,17 +26,11 @@ from src.ui.pages.row_controls import row_checkbox
 from ..text import i18n
 from ..layout.layout_metrics import scale_layout
 
-#: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this,
-#: not the toolkit's default 10: measured on the settings rows, the 2 px difference narrowed every row. The value used
-#: to come from the compatibility layer (`STOCK_SCROLLBAR_WIDTH`), which this page no longer imports.
-STOCK_SCROLLBAR_WIDTH = 8
-
 #: The page's gaps in DESIGN px, resolved through `scaled_px()` where the page is built and again on every
-#: `UiScale.scale_changed` (`_apply_gaps`) - never at import. Three values cover every gap the Designer stated on this
-#: page: the body's own inset against the scroll area, the gap between groups and the inset of a row inside its group,
-#: and the gap between a row's label and its control. They are design gaps, not measurements: at 2.0 a 9 px gutter
-#: beside a doubled label reads as no gutter at all.
-BODY_INSET_PX = 11
+#: `UiScale.scale_changed` (`_apply_gaps`) - never at import. The Advanced tab follows the sibling settings tabs'
+#: row column: a 9 px content inset (the sibling inner layouts' margin), 9 px between groups and 6 px between a
+#: row's label and its control. Rows carry no margins of their own; the content column owns the inset.
+CONTENT_INSET_PX = 9
 GROUP_GAP_PX = 9
 ROW_GAP_PX = 6
 
@@ -49,18 +43,24 @@ def _apply_gaps(page) -> None:
     (`page.verticalLayout_33`, ...), which is why this takes the builder and not the page widget: layout spacings are
     not reachable from the widget tree without guessing which layout is which.
     """
-    inset = scaled_px(BODY_INSET_PX)
+    inset = scaled_px(CONTENT_INSET_PX)
     group = scaled_px(GROUP_GAP_PX)
     row = scaled_px(ROW_GAP_PX)
     page.verticalLayout_33.setSpacing(group)
     page.verticalLayout_33.setContentsMargins(inset, inset, inset, inset)
     page.verticalLayout_31.setSpacing(row)
-    page.horizontalLayout_42.setSpacing(row)
-    page.horizontalLayout_42.setContentsMargins(group, group, group, group)
-    page.horizontalLayout_16.setSpacing(row)
-    page.horizontalLayout_16.setContentsMargins(group, 0, group, group)
-    page.horizontalLayout_18.setSpacing(row)
-    page.horizontalLayout_18.setContentsMargins(group, 0, group, 0)
+    page.verticalLayout_16.setSpacing(row)
+    page.interpolateContainer.setSpacing(row)
+    for _row_layout in (
+        page.horizontalLayout_42,
+        page.horizontalLayout_gpuYield,
+        page.horizontalLayout_16,
+        page.horizontalLayout_18,
+        page.horizontalLayout_53,
+        page.horizontalLayout_52,
+    ):
+        _row_layout.setSpacing(row)
+        _row_layout.setContentsMargins(0, 0, 0, 0)
 
 
 class AdvancedSettingsPage:
@@ -91,29 +91,19 @@ class AdvancedSettingsPage:
         self.advancedSettings.setMaximumSize(QSize(16777215, 16777215))
         self.verticalLayout_29 = QVBoxLayout(self.advancedSettings)
         self.verticalLayout_29.setObjectName(u"verticalLayout_29")
-        # `SurfaceScrollArea(surface_token=None)` is the stock `QScrollArea`'s geometry without a surface of its own:
-        # this page's body is painted by `procPage`'s `QWidget{background-color:#16191d}` rule, and `content_inset=1`
-        # keeps the stock StyledPanel frame's 1 px inset on each side.
-        self.scrollArea_5 = SurfaceScrollArea(self.advancedSettings, surface_token=None, content_inset=1,
-            scrollbar_width=STOCK_SCROLLBAR_WIDTH)
-        self.scrollArea_5.setObjectName(u"scrollArea_5")
-        sizePolicy3.setHeightForWidth(self.scrollArea_5.sizePolicy().hasHeightForWidth())
-        self.scrollArea_5.setSizePolicy(sizePolicy3)
-        self.scrollArea_5.setWidgetResizable(True)
-        self.scrollArea_5.setAlignment(Qt.AlignmentFlag.AlignLeading|Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignTop)
-        self.scrollAreaWidgetContents_5 = QWidget()
-        self.scrollAreaWidgetContents_5.setObjectName(u"scrollAreaWidgetContents_5")
-        # No `setGeometry(QRect(0, 0, 460, 516))`: that was a MEASUREMENT of the content widget, not a design value - the
-        # Designer's preview canvas at 1.0. The scroll area is `setWidgetResizable(True)` below, so the area sets this
-        # widget's box from its viewport and the layout below gives it its minimum height; a geometry stated here would
-        # be overwritten on the first resize and would pin the content at a 460 px width that no longer means anything
-        # once the labels and controls follow the factor. The layout's own sizing is the honest owner.
-        sizePolicy2.setHeightForWidth(self.scrollAreaWidgetContents_5.sizePolicy().hasHeightForWidth())
-        self.scrollAreaWidgetContents_5.setSizePolicy(sizePolicy2)
-        self.scrollAreaWidgetContents_5.setMinimumSize(QSize(0, 0))
-        self.verticalLayout_33 = QVBoxLayout(self.scrollAreaWidgetContents_5)
+        # The page follows the sibling settings tabs' row column: the settings page's own `scrollArea` already
+        # scrolls every tab, so this page is a plain content widget under its root (no nested scroll area, no
+        # second viewport inset). `scrollArea_5` stays a `None` attribute because the settings page reads that name
+        # to alias `advancedSettings.scroll_area`; the host tolerates a page without its own scroll area.
+        self.scrollArea_5 = None
+        self.advancedSettingsContent = QWidget(self.advancedSettings)
+        self.advancedSettingsContent.setObjectName(u"advancedSettingsContent")
+        sizePolicy2.setHeightForWidth(self.advancedSettingsContent.sizePolicy().hasHeightForWidth())
+        self.advancedSettingsContent.setSizePolicy(sizePolicy2)
+        self.advancedSettingsContent.setMinimumSize(QSize(0, 0))
+        self.verticalLayout_33 = QVBoxLayout(self.advancedSettingsContent)
         self.verticalLayout_33.setObjectName(u"verticalLayout_33")
-        self.generalContainer = QWidget(self.scrollAreaWidgetContents_5)
+        self.generalContainer = QWidget(self.advancedSettingsContent)
         self.generalContainer.setObjectName(u"generalContainer")
         sizePolicy2.setHeightForWidth(self.generalContainer.sizePolicy().hasHeightForWidth())
         self.generalContainer.setSizePolicy(sizePolicy2)
@@ -159,7 +149,7 @@ class AdvancedSettingsPage:
         self.horizontalLayout_gpuYield.addWidget(self.gpuYieldComboBox)
         self.verticalLayout_31.addWidget(self.gpuYieldContainer)
         self.verticalLayout_33.addWidget(self.generalContainer, 0, Qt.AlignmentFlag.AlignTop)
-        self.upscaleContainer = QWidget(self.scrollAreaWidgetContents_5)
+        self.upscaleContainer = QWidget(self.advancedSettingsContent)
         self.upscaleContainer.setObjectName(u"upscaleContainer")
         sizePolicy2.setHeightForWidth(self.upscaleContainer.sizePolicy().hasHeightForWidth())
         self.upscaleContainer.setSizePolicy(sizePolicy2)
@@ -168,7 +158,7 @@ class AdvancedSettingsPage:
         # the box it is given (`tests/layout/test_page_overflow.py`). The height had no separate job: the layout's own
         # minimum keeps the section at its content's height.
         self.verticalLayout_16 = QVBoxLayout(self.upscaleContainer)
-        scale_layout(self.verticalLayout_16, spacing=0)
+        scale_layout(self.verticalLayout_16, spacing=ROW_GAP_PX)
         self.verticalLayout_16.setObjectName(u"verticalLayout_16")
         scale_layout(self.verticalLayout_16, margins=(0, 0, 0, 0))
         self.label_40 = Text(parent=self.upscaleContainer)
@@ -219,12 +209,12 @@ class AdvancedSettingsPage:
         self._tileSizeFiller = QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
         self.verticalLayout_16.addItem(self._tileSizeFiller)
         self.verticalLayout_33.addWidget(self.upscaleContainer, 0, Qt.AlignmentFlag.AlignTop)
-        self.interpolateContainer_2 = QWidget(self.scrollAreaWidgetContents_5)
+        self.interpolateContainer_2 = QWidget(self.advancedSettingsContent)
         self.interpolateContainer_2.setObjectName(u"interpolateContainer_2")
         sizePolicy2.setHeightForWidth(self.interpolateContainer_2.sizePolicy().hasHeightForWidth())
         self.interpolateContainer_2.setSizePolicy(sizePolicy2)
         self.interpolateContainer = QVBoxLayout(self.interpolateContainer_2)
-        scale_layout(self.interpolateContainer, spacing=0)
+        scale_layout(self.interpolateContainer, spacing=ROW_GAP_PX)
         self.interpolateContainer.setObjectName(u"interpolateContainer")
         scale_layout(self.interpolateContainer, margins=(0, 0, 0, 0))
         self.label_42 = Text(parent=self.interpolateContainer_2)
@@ -260,15 +250,9 @@ class AdvancedSettingsPage:
         self.horizontalLayout_52.addWidget(self.ensembleCheckBox)
         self.interpolateContainer.addWidget(self.sloMoModeContainer_4)
         self.verticalLayout_33.addWidget(self.interpolateContainer_2, 0, Qt.AlignmentFlag.AlignTop)
-        self.widget_19 = QWidget(self.scrollAreaWidgetContents_5)
-        self.widget_19.setObjectName(u"widget_19")
-        self.horizontalLayout_23 = QHBoxLayout(self.widget_19)
-        self.horizontalLayout_23.setObjectName(u"horizontalLayout_23")
-        self.verticalLayout_33.addWidget(self.widget_19)
         self.verticalSpacer = QSpacerItem(20, 40, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
         self.verticalLayout_33.addItem(self.verticalSpacer)
-        self.scrollArea_5.setWidget(self.scrollAreaWidgetContents_5)
-        self.verticalLayout_29.addWidget(self.scrollArea_5)
+        self.verticalLayout_29.addWidget(self.advancedSettingsContent)
         # The gaps are design px, resolved at the factor in force when the page is built and re-resolved on every UI
         # scale change (see `_apply_gaps`). Stated here, after the last layout exists, instead of at each layout's
         # construction: one owner for the numbers, so a later edit cannot scale eight gaps and leave the ninth.

@@ -40,8 +40,6 @@ from ...constants import (
     PLATFORM,
     PYTHON_EXECUTABLE_PATH,
     PYTHON_VERSION,
-    USE_LOCAL_BACKEND,
-    HOME_PATH,
 )
 from ...Util import FileHandler, log
 from ..pages.download_page import (
@@ -336,10 +334,6 @@ class DownloadTab:
 
         if PLATFORM == "darwin":
             download.downloadTensorRTBtn.setEnabled(False)
-        if IS_FLATPAK or USE_LOCAL_BACKEND:
-            download.uninstallAppBtn.setDisabled(True)
-        else:
-            download.uninstallAppBtn.clicked.connect(self.uninstallApp)
 
         download.ApplicationUpdateContainer.setVisible(False)
         self._apply_tensorrt_stack_availability()
@@ -370,10 +364,23 @@ class DownloadTab:
 
     # -- host probe / selector summary ---------------------------------------------------------
 
+    def _backend_gpu_names(self) -> tuple[str, ...]:
+        """GPU model names the backend's own device lines reported when the window probed it."""
+        parent = getattr(self, "parent", None)
+        output = getattr(parent, "fullOutput", None)
+        if not output:
+            return ()
+        try:
+            from ...app.startup import _gpu_names
+
+            return tuple(_gpu_names(str(output)))
+        except Exception:  # noqa: BLE001 - device-line parsing must never break the page
+            return ()
+
     def _current_probe(self):
         probe = getattr(self, "_host_probe", None)
         if probe is None:
-            probe = build_host_probe()
+            probe = build_host_probe(gpu_names=self._backend_gpu_names() or None)
             self._host_probe = probe
         return probe
 
@@ -402,6 +409,7 @@ class DownloadTab:
                 required_bytes=0,
                 installed=False,
                 reason=i18n.tr("ui.downloads.manifest_could_not_be_loaded"),
+                gpu_names=tuple(getattr(probe, "gpu_names", ()) or ()),
             )
         override = (os.environ.get("RVE_RUNTIME_CHANNEL") or "").strip() or None
         backend = "pytorch"
@@ -437,6 +445,7 @@ class DownloadTab:
                 required_bytes=0,
                 installed=False,
                 reason=i18n.tr("ui.downloads.manifest_could_not_be_loaded"),
+                gpu_names=tuple(getattr(probe, "gpu_names", ()) or ()),
             )
         override = (os.environ.get("RVE_RUNTIME_CHANNEL") or "").strip() or None
         if override:
@@ -490,12 +499,17 @@ class DownloadTab:
         )
         if hasattr(button, "setToolTip"):
             button.setToolTip(status)
+        page = self._download_page()
         label = getattr(download, "label_8", None)
-        if label is None:
-            page = self._download_page()
+        if label is None and page is not None:
             label = getattr(page, "label_8", None)
         if label is not None and hasattr(label, "setToolTip"):
             label.setToolTip(status)
+        status_label = getattr(download, "tensorrtStatusLabel", None)
+        if status_label is None and page is not None:
+            status_label = getattr(page, "tensorrtStatusLabel", None)
+        if status_label is not None and hasattr(status_label, "setText"):
+            status_label.setText(status)
         manifest = getattr(self, "manifest", None)
         available = ()
         if manifest is not None:
@@ -520,14 +534,6 @@ class DownloadTab:
         download.uninstallDirectMLBtn.clicked.connect(lambda: self.download("directml", False))
         # The custom-model import row is not this page's any more: it lives in the upscale card and is connected by the
         # General page's glue (`src/ui/tabs/ProcessTab.py::_importCustomModel`), which also refreshes the model lists.
-
-    def uninstallApp(self):
-        from src.ui.dialogs.toolkit_dialogs import confirm
-
-        if confirm(self.parent, i18n.tr("ui.downloads.confirm_uninstall")):
-            os.chdir(HOME_PATH)  # fix for windows, as you cant delete a directory in use.
-            FileHandler().removeFolder(CWD)
-            os._exit(0)
 
     # -- install/uninstall button state --------------------------------------------------------
 

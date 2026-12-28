@@ -340,8 +340,13 @@ def test_advanced_follows_the_sibling_settings_layout(qapp, factor):
     heading_x = advanced.label_41.mapTo(adv_root, QPoint(0, 0)).x()
     adv_row_x = advanced.label_18.mapTo(adv_root, QPoint(0, 0)).x()
     render_row_x = render.label_88.mapTo(render_root, QPoint(0, 0)).x()
-    assert adv_row_x == heading_x == render_row_x, (
-        f"Advanced rows/heading at x={adv_row_x}/{heading_x} do not share Render Settings' row column x={render_row_x}"
+    assert adv_row_x == heading_x, (
+        f"Advanced rows at x={adv_row_x} do not share the section heading's x={heading_x}"
+    )
+    # At 1.0 both tabs state the same 9 px content inset. At raised factors the Advanced inset follows the scale
+    # (its gaps are resolved through scaled_px), while the standalone Render page's default layout margin stays 9.
+    assert adv_row_x - render_row_x == scaled_px(CONTENT_INSET_PX) - CONTENT_INSET_PX, (
+        f"Advanced rows at x={adv_row_x} do not follow the sibling row column x={render_row_x} at the scaled inset"
     )
     # Row layouts carry no margins of their own: the content column owns the inset.
     for name, layout in (
