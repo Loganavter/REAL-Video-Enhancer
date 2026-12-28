@@ -150,7 +150,7 @@ def ensure_python_dependencies(requirements_path: Path | None = None):
     ):
         print(
             "ERROR: sli_ui_toolkit and markdown must be importable in the build interpreter "
-            "(requirements.txt pins sli-ui-toolkit==2026.12.20 and markdown>=3.4).",
+            "(requirements.txt pins sli-ui-toolkit==2026.12.21 and markdown>=3.4).",
             file=sys.stderr,
         )
         return 1

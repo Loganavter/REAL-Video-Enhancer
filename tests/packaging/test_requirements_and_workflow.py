@@ -20,7 +20,7 @@ def _logical_lines(path: Path):
 
 def test_requirements_pin_toolkit_and_markdown():
     lines = _logical_lines(REPO_ROOT / "requirements.txt")
-    assert "sli-ui-toolkit==2026.12.20" in lines
+    assert "sli-ui-toolkit==2026.12.21" in lines
     assert any(line.startswith("markdown>=") for line in lines)
     assert "PySide6-essentials==6.12.1" in lines
     text = "\n".join(lines)
@@ -85,6 +85,25 @@ def test_workflow_preserves_artifacts_and_installer():
     # One requirements install per job: requirements-gui.txt includes requirements.txt.
     assert text.count("pip install -r requirements-gui.txt") >= 5
     assert "pip install -r requirements.txt" not in text
+
+
+def test_ci_workflow_declares_windows_test_job():
+    text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    for needle in (
+        "test-windows",
+        "windows-2022",
+        "actions/checkout@v4",
+        "actions/setup-python@v5",
+        "requirements.txt",
+        "pytest tests",
+        "QT_QPA_PLATFORM: offscreen",
+        "pull_request:",
+        "workflow_dispatch:",
+        'python -m pip install --force-reinstall --no-deps "sli-ui-toolkit @ git+https://github.com/Loganavter/sli-ui-toolkit@5ccfaa0f"',
+    ):
+        assert needle in text, needle
+    assert "continue-on-error" not in text
+    assert "|| true" not in text
 
 
 def test_build_tooling_static_checker_passes():

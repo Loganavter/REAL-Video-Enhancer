@@ -65,8 +65,8 @@ def check_python_sources() -> int:
 def check_requirements() -> int:
     req_text = REQUIREMENTS.read_text(encoding="utf-8")
     lines = [line.strip() for line in req_text.splitlines() if line.strip() and not line.strip().startswith("#")]
-    if "sli-ui-toolkit==2026.12.20" not in lines:
-        return _fail("requirements.txt must pin sli-ui-toolkit==2026.12.20")
+    if "sli-ui-toolkit==2026.12.21" not in lines:
+        return _fail("requirements.txt must pin sli-ui-toolkit==2026.12.21")
     if not any(line.startswith("markdown>=") for line in lines):
         return _fail("requirements.txt must include markdown>=3.4")
     if "PySide6-essentials==6.12.1" not in lines:
