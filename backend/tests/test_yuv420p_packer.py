@@ -353,7 +353,11 @@ class TestTorchParity:
                     f"cannot compare {matrix_name} against the torch packer"
                 )
         packed = utils.tensor_to_yuv420p(tensor, **kwargs)
-        return np.asarray(packed.cpu().numpy(), dtype=np.uint8).tobytes()
+        # With dest=None the packer returns a freshly allocated host ndarray; with a dest
+        # buffer it returns a tensor. Accept either form here.
+        if hasattr(packed, "cpu"):
+            packed = packed.cpu().numpy()
+        return np.asarray(packed, dtype=np.uint8).tobytes()
 
     @pytest.mark.parametrize("name, coeffs", MATRICES)
     def test_random_frames_match_torch(self, name, coeffs):
