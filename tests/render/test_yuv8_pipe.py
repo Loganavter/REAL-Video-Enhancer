@@ -117,9 +117,10 @@ def test_the_default_8bit_pipe_is_still_rgb24():
 # packer and writer must agree about what is on the wire
 #
 # Two places decide the 8-bit pipe: `RenderVideo` chooses `pipePixelFormat` from the source's DECLARED
-# matrix (packing supported bt709/bt601/bt2020 declarations with the matching coefficients, and keeping
-# rgb24 only for an unsupported/unknown matrix, RVE_YUV8=0 or a non-torch path), and the packer decides
-# whether to emit yuv420p bytes from the pipe format. The packer used to decide from the bit depth alone,
+# matrix (packing supported bt709/bt601/bt2020 declarations with the matching coefficients, through the
+# GPU packer for torch stages or the generic NumPy packer for no-torch/ncnn/override paths, and keeping
+# rgb24 only for an unsupported/unknown matrix or RVE_YUV8=0), and the packer decides whether to emit
+# yuv420p bytes from the pipe format. The packer used to decide from the bit depth alone,
 # so an 8-bit source whose matrix could not be honoured got 1.5 bytes/pixel of yuv on a pipe the writer
 # read as 3 bytes/pixel of rgb. Nothing fails loudly: ffmpeg reads a torn frame - the class of the
 # P010/planar mismatch that cost 12.7 dB (ledger C4).
@@ -161,6 +162,10 @@ def test_an_8bit_source_declaring_another_matrix_packs_with_its_own_pipe_matrix(
     common = dict(high_bitdepth=False, backend="pytorch", torch_stage=True, env={})
     for declared in ("bt709", "", None, "bt601", "smpte170m", "bt470bg", "bt2020nc"):
         assert resolve_pipe_pixel_format(declared_color_space=declared, **common) == "yuv420p", declared
+    # generic push paths (no torch stage, ncnn/onnx backend, override resize) select the same pipe
+    for variant in (dict(torch_stage=False), dict(backend="ncnn"), dict(override_upscale_scale=True)):
+        assert resolve_pipe_pixel_format(
+            declared_color_space="bt709", **dict(common, **variant)) == "yuv420p", variant
 
 
 def test_the_tail_yuv10_gate_matches_the_planar_10bit_pipe_only():

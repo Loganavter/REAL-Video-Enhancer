@@ -33,7 +33,10 @@ def pipe_is_yuv8(high_bitdepth: bool, pipe_pixel_format: str) -> bool:
     `yuv420p` pipe; `RVE_YUV8=0` or an unsupported matrix leaves the pipe non-yuv420p and this reads
     "not yuv8".
     """
-    return (not high_bitdepth) and pipe_pixel_format == "yuv420p"
+    forced = str(os.environ.get("RVE_PIPE", "") or "").strip().lower()
+    if forced:
+        return (not high_bitdepth) and forced == "yuv420p"
+    return (not high_bitdepth) and str(pipe_pixel_format or "").strip().lower() == "yuv420p"
 
 
 def pipe_is_yuv10(high_bitdepth: bool, pipe_pixel_format: str) -> bool:

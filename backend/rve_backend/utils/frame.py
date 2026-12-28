@@ -332,6 +332,12 @@ class Frame:
         self._tensor: Optional[Any] = None
         self._np: Optional[np.ndarray] = None
         self._bytes: Optional[bytes] = None
+        # True when _bytes is an RGB image the generic 8-bit packer must turn into yuv420p;
+        # False when the bytes are already encoded (torch packer, raw tail, packed YUV input);
+        # None when _bytes was assigned directly (treated as RGB when yuv8_output is set).
+        self._bytes_need_yuv8: Optional[bool] = None
+        # Cache of the generic NumPy yuv420p payload: (source, (width, height, matrix), bytes).
+        self._generic_yuv8_cache = None
         # When True, get_frame_bytes() hands out a view on a pinned pool slot instead of a
         # freshly converted `bytes` (saves one full-frame host copy, see PinnedSlotPool).
         # The renderer sets this on the frame it is about to queue for the writer.
@@ -356,6 +362,7 @@ class Frame:
 
     def _invalidate_cache(self, keep: str):
         """Clear cached representations except the one being set."""
+        self._generic_yuv8_cache = None
         if keep != "tensor":
             del self._tensor
             self._tensor = None
@@ -368,12 +375,14 @@ class Frame:
             self._release_pooled_slot()
             del self._bytes
             self._bytes = None
+            self._bytes_need_yuv8 = None
 
     def set_frame_bytes(self, frame: bytes) -> "Frame":
         if not isinstance(frame, bytes):
             raise TypeError(f"Expected bytes, got {type(frame).__name__}")
         self._invalidate_cache("bytes")
         self._bytes = frame
+        self._bytes_need_yuv8 = True
         return self
     
     def set_frame_tensor(self, frame: Any, copy: bool = False, sync: bool = True) -> "Frame":
@@ -477,50 +486,104 @@ class Frame:
         """
         return self._tensor.reshape(-1).cpu().numpy()
 
+    def _wants_generic_yuv8(self) -> bool:
+        """True when an RGB _bytes/_np payload must be packed to 8-bit yuv420p on the host."""
+        return bool(
+            getattr(self, "yuv8_output", False)
+            and not getattr(self, "yuv10_output", False)
+            and not getattr(self, "yuv10_input", False)
+        )
+
+    def _pack_generic_yuv8(self, source: Any) -> bytes:
+        """Pack an RGB24 bytes/numpy source with the torch-free packer and the frame's matrix."""
+        from .Yuv420pPacker import pack_rgb24_to_yuv420p
+        from .YuvMatrices import luma_coefficients
+
+        matrix = getattr(self, "yuv8_matrix", "bt709")
+        width, height = int(self.width), int(self.height)
+        key = (width, height, matrix)
+        cache = self._generic_yuv8_cache
+        if cache is not None and cache[0] is source and cache[1] == key:
+            return cache[2]
+        coefficients = luma_coefficients(matrix)
+        packed = pack_rgb24_to_yuv420p(source, width, height, coeffs=coefficients)
+        self._generic_yuv8_cache = (source, key, packed)
+        return packed
+
+    @staticmethod
+    def _write_payload_to_dest(dest, payload: bytes) -> None:
+        """Copy packed bytes into a pooled host destination (numpy / torch / writable buffer)."""
+        if dest is None:
+            return
+        if isinstance(dest, np.ndarray):
+            dest.reshape(-1)[:] = np.frombuffer(payload, dtype=np.uint8)
+            return
+        if hasattr(dest, "copy_"):
+            import torch
+            source = torch.frombuffer(bytearray(payload), dtype=torch.uint8)
+            dest.reshape(-1).copy_(source)
+            return
+        memoryview(dest).cast("B")[:] = payload
+
     def get_frame_bytes(self, clear_cache: bool = False) -> Any:
         """The frame as pipe-ready bytes.
 
         `bytes` normally; when `pooled_output` is set on a pytorch/tensorrt frame it is a
         writable `memoryview` on a pinned pool slot (same payload, different storage) and
         the caller must return the slot with `release_payload()` once it is done with it.
+        A non-torch frame marked `yuv8_output` packs its RGB `_bytes`/`_np` payload with
+        `Yuv420pPacker` (matrix `yuv8_matrix`) without importing torch.
         """
-        if self._bytes is None:
-            if self._tensor is not None:
-                if self._uses_pooled_output():
-                    # the ring owns the copy; `_convert_payload` copies when the tensor already IS the
-                    # pipe payload (RVE_TAIL_YUV) and converts otherwise
-                    self._bytes = self._fill_pooled_payload()
-                elif self._is_raw_payload():
-                    # no ring: one DMA, no conversion - the tail already wrote these bytes
-                    self._bytes = self._raw_payload_bytes()
-                elif getattr(self, "yuv10_output", False):
-                    # 10-bit SDR: pack YUV420p10 on the GPU so the pipe stays 3 bytes/px
-                    self._bytes = _torch_utils.tensor_to_yuv420p10(
-                        self._tensor, getattr(self, "yuv10_format", "yuv420p10le"),
-                        matrix=getattr(self, "yuv10_matrix", "bt709"))
-                elif getattr(self, "yuv8_output", False):
-                    # 8-bit: pack planar yuv420p on the GPU - 1.5 bytes/px instead of rgb24's 3
-                    self._bytes = _torch_utils.tensor_to_yuv420p(
-                        self._tensor, matrix=getattr(self, "yuv8_matrix", "bt709"))
-                else:
-                    self._bytes = _torch_utils.tensor_to_frame(self._tensor)
-            elif self._np is not None:
+        result = None
+        if self._bytes is not None:
+            need_yuv8 = getattr(self, "_bytes_need_yuv8", None)
+            if self._wants_generic_yuv8() and need_yuv8 is not False:
+                result = self._pack_generic_yuv8(self._bytes)
+            else:
+                result = self._bytes
+        elif self._tensor is not None:
+            if self._uses_pooled_output():
+                # the ring owns the copy; `_convert_payload` copies when the tensor already IS the
+                # pipe payload (RVE_TAIL_YUV) and converts otherwise
+                self._bytes = self._fill_pooled_payload()
+            elif self._is_raw_payload():
+                # no ring: one DMA, no conversion - the tail already wrote these bytes
+                self._bytes = self._raw_payload_bytes()
+            elif getattr(self, "yuv10_output", False):
+                # 10-bit SDR: pack YUV420p10 on the GPU so the pipe stays 3 bytes/px
+                self._bytes = _torch_utils.tensor_to_yuv420p10(
+                    self._tensor, getattr(self, "yuv10_format", "yuv420p10le"),
+                    matrix=getattr(self, "yuv10_matrix", "bt709"))
+            elif getattr(self, "yuv8_output", False):
+                # 8-bit: pack planar yuv420p on the GPU - 1.5 bytes/px instead of rgb24's 3
+                self._bytes = _torch_utils.tensor_to_yuv420p(
+                    self._tensor, matrix=getattr(self, "yuv8_matrix", "bt709"))
+            else:
+                self._bytes = _torch_utils.tensor_to_frame(self._tensor)
+            self._bytes_need_yuv8 = False
+            result = self._bytes
+        elif self._np is not None:
+            if self._wants_generic_yuv8():
+                result = self._pack_generic_yuv8(self._np)
+            else:
                 self._bytes = self._np_to_bytes(self._np)
-            elif getattr(self, "_pooled_payload_spent", False):
-                # Loud instead of silently re-emitting whatever frame now occupies the slot.
-                # The one path that does this in the app is temporal reuse, which remembers
-                # the previous frame and emits it again - see INTEGRATION: pooling and
-                # temporal reuse are mutually exclusive.
-                raise RuntimeError(
-                    "this frame's pooled payload was already written and handed back to the "
-                    "pool; a pooled frame cannot be emitted twice (keep pooled_output off "
-                    "when the frame may be re-emitted, e.g. temporal reuse)"
-                )
+                self._bytes_need_yuv8 = False
+                result = self._bytes
+        elif getattr(self, "_pooled_payload_spent", False):
+            # Loud instead of silently re-emitting whatever frame now occupies the slot.
+            # The one path that does this in the app is temporal reuse, which remembers
+            # the previous frame and emits it again - see INTEGRATION: pooling and
+            # temporal reuse are mutually exclusive.
+            raise RuntimeError(
+                "this frame's pooled payload was already written and handed back to the "
+                "pool; a pooled frame cannot be emitted twice (keep pooled_output off "
+                "when the frame may be re-emitted, e.g. temporal reuse)"
+            )
 
         if clear_cache:
             self._invalidate_cache("bytes")
 
-        return self._bytes
+        return result
 
     # --- pooled output payload ---------------------------------------------------------
     def _uses_pooled_output(self) -> bool:
@@ -607,7 +670,13 @@ class Frame:
             return True
         return False
 
-    def _convert_payload(self, dest) -> None:
+    def _convert_payload(self, dest=None):
+        if self._tensor is None:
+            payload = self.get_frame_bytes()
+            if dest is not None and payload is not None:
+                self._write_payload_to_dest(
+                    dest, payload if isinstance(payload, bytes) else bytes(payload))
+            return payload
         if self._is_raw_payload():
             # a copy, not a conversion: the tail kernel already produced these bytes. It stays inside
             # the same guard (the caller records `_payload_event` after this returns), which is what
@@ -623,6 +692,7 @@ class Frame:
                 self._tensor, dest=dest, matrix=getattr(self, "yuv8_matrix", "bt709"))
         else:
             _torch_utils.tensor_to_frame(self._tensor, dest=dest)
+        return None
 
     def release_payload(self) -> None:
         """Give a pooled output slot back to the pool. Idempotent; no-op when not pooled.
@@ -633,6 +703,8 @@ class Frame:
         """
         if self._release_pooled_slot():
             self._bytes = None
+            self._bytes_need_yuv8 = None
+            self._generic_yuv8_cache = None
 
     def get_frame_np(self, clear_cache: bool = False) -> Any:
         """
@@ -700,12 +772,14 @@ class Frame:
                 self._bytes = np.concatenate(
                     (ny.reshape(-1), nu.reshape(-1), nv.reshape(-1))
                 ).astype(np.uint16).tobytes()
+                self._bytes_need_yuv8 = False
             else:
                 np_frame = self._bytes_to_np(self._bytes)
                 resized_np = resize_image_np(
                     np_frame, new_width, new_height
                 )
                 self._bytes = self._np_to_bytes(resized_np)
+            self._generic_yuv8_cache = None
         self.width = new_width
         self.height = new_height
         return self
@@ -766,6 +840,7 @@ class Frame:
             new_frame.set_frame_np(self._np.copy())
         if self._bytes is not None:
             new_frame.set_frame_bytes(self._bytes)
+            new_frame._bytes_need_yuv8 = getattr(self, "_bytes_need_yuv8", None)
         new_frame.yuv10_output = self.yuv10_output
         new_frame.yuv10_matrix = getattr(self, "yuv10_matrix", "bt709")
         new_frame.yuv8_output = getattr(self, "yuv8_output", False)

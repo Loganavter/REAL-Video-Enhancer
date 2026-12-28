@@ -522,12 +522,17 @@ def frame_source_geometry(frame) -> tuple[int, int]:
     The tensor/numpy array wins over `frame.width`/`frame.height` because an upscaled frame's header
     can lag the tensor it holds (`Frame._pooled_numel` says so and reads the tensor for the same
     reason: the override resize was handed a 320x240 payload by a frame whose header said 640x480).
+    `_tensor` follows Frame's NCHW layout (width/height are the last two axes) while `_np` is the
+    (H, W, C) image array `get_frame_np()` documents, so its width/height are axes 1 and 0.
     """
-    for attribute in ("_tensor", "_np"):
-        value = getattr(frame, attribute, None)
-        shape = getattr(value, "shape", None)
-        if shape is not None and len(shape) >= 3:
-            return int(shape[-1]), int(shape[-2])
+    tensor = getattr(frame, "_tensor", None)
+    shape = getattr(tensor, "shape", None)
+    if shape is not None and len(shape) >= 3:
+        return int(shape[-1]), int(shape[-2])
+    image = getattr(frame, "_np", None)
+    shape = getattr(image, "shape", None)
+    if shape is not None and len(shape) >= 2:
+        return int(shape[1]), int(shape[0])
     return int(getattr(frame, "width", 0) or 0), int(getattr(frame, "height", 0) or 0)
 
 

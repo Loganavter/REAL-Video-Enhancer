@@ -137,18 +137,19 @@ def resolve_pipe_pixel_format(high_bitdepth: bool, *, backend: str, torch_stage:
                               override_upscale_scale: bool = False,
                               declared_color_space: str | None = None,
                               encoder_tag: str | None = None,
-                              yuv8_matrix: str | None = "bt709", env=None) -> str:
+                              yuv8_matrix: str | None = "bt709",
+                              payload_exists: bool = True, env=None) -> str:
     """Pick the raw pipe format the renderer packs and the writer is told.
 
-    The 8-bit `yuv420p` pipe exists only when a matrix-aware torch stage can pack the frame
-    (`UpscalePytorch` for upscale/restoration, or a torch/TensorRT interpolator). With no
-    model, an ncnn/onnx model, or `override_upscale_scale` the frame reaching the writer is
-    RGB, so the writer must read rgb24. `RVE_YUV8=0` keeps rgb24 as the diagnostic opt-out.
-    For a torch stage the packer is matrix-aware (bt709/bt601/bt2020 canonical): an empty
-    declaration means the bt709 default, a supported declaration selects its canonical matrix,
-    and an unsupported/unknown matrix keeps rgb24 so ffmpeg applies the source's own matrix
-    instead of a guessed one. `yuv8_matrix` is the fallback packer matrix when the source
-    declares no colour space.
+    The 8-bit `yuv420p` pipe is selected whenever a frame payload can be packed with a
+    supported matrix (bt709/bt601/bt2020 canonical): torch/TensorRT stages pack on the GPU,
+    while no-model, ncnn/onnx and `override_upscale_scale` paths pack with the generic
+    NumPy packer (the override resize runs plane-wise through `resize_yuv420_bytes`).
+    `RVE_YUV8=0` keeps rgb24 as the diagnostic opt-out. An empty declaration means the
+    fallback `yuv8_matrix` (bt709 default), a supported declaration selects its canonical
+    matrix, and an unsupported/unknown matrix keeps rgb24 so ffmpeg applies the source's own
+    matrix instead of a guessed one. A caller with no payload to pack passes
+    `payload_exists=False` and stays on rgb24.
     """
     from ..utils.YuvMatrices import normalize_matrix
 
@@ -159,16 +160,11 @@ def resolve_pipe_pixel_format(high_bitdepth: bool, *, backend: str, torch_stage:
             if (env.get("RVE_P010") and encoder_tag in ("x265_nvenc", "av1_nvenc"))
             else "yuv420p10le"
         )
-    if override_upscale_scale:
-        log("8-bit pipe: NOT packing yuv420p - override_upscale_scale resizes the payload "
-            "as RGB (until the override path is matrix-aware; keeping rgb24)")
-        return "rgb24"
-    if not (backend in ("pytorch", "tensorrt") and torch_stage):
-        log(f"8-bit pipe: NOT packing yuv420p - no torch stage can pack it "
-            f"(backend={backend}, torch_stage={bool(torch_stage)}; keeping rgb24)")
-        return "rgb24"
     if env.get("RVE_YUV8", "1") == "0":
         log("8-bit pipe: NOT packing yuv420p - RVE_YUV8=0 (keeping rgb24)")
+        return "rgb24"
+    if not payload_exists:
+        log("8-bit pipe: NOT packing yuv420p - no frame payload exists to pack (keeping rgb24)")
         return "rgb24"
     declared = str(declared_color_space or "").strip()
     declared_key = None
@@ -184,8 +180,17 @@ def resolve_pipe_pixel_format(high_bitdepth: bool, *, backend: str, torch_stage:
             f"(keeping rgb24)")
         return "rgb24"
     chosen = declared_key or fallback_key
-    log(f"8-bit pipe: packing yuv420p on the GPU (matrix {chosen}) - 1.5 bytes/px instead of "
-        f"rgb24's 3, and no ffmpeg scale filter (RVE_YUV8=0 reverts)")
+    override_note = (
+        " (override_upscale_scale resizes packed planes via resize_yuv420_bytes)"
+        if override_upscale_scale else "")
+    if backend in ("pytorch", "tensorrt") and torch_stage:
+        log(f"8-bit pipe: packing yuv420p on the GPU (matrix {chosen}{override_note}) - "
+            f"1.5 bytes/px instead of rgb24's 3, and no ffmpeg scale filter "
+            f"(RVE_YUV8=0 reverts)")
+    else:
+        log(f"8-bit pipe: packing yuv420p via the generic NumPy packer (matrix {chosen}; "
+            f"backend={backend}, torch_stage={bool(torch_stage)}{override_note}) - "
+            f"1.5 bytes/px instead of rgb24's 3 (RVE_YUV8=0 reverts)")
     return "yuv420p"
 
 
@@ -222,14 +227,15 @@ def ensure_pipe_output_frame(frame, high_bitdepth: bool, pipe_pixel_format: str 
         frame.yuv10_matrix = matrix
         frame.yuv10_format = target_format
         return frame
+    forced = str(os.environ.get("RVE_PIPE", "") or "").strip().lower()
+    if forced:
+        pipe = forced
     if pipe == "yuv420p":
         from ..utils.YuvMatrices import normalize_matrix
         matrix8 = normalize_matrix(yuv8_matrix) or "bt709"
-        if getattr(frame, "yuv8_output", False):
-            frame.yuv8_matrix = matrix8
-            return frame
-        tensor = frame.get_frame_tensor()
-        frame.set_frame_tensor(tensor)
+        # Mark only: bytes/numpy-only frames are packed by the torch-free host packer at
+        # get_frame_bytes(), and tensor frames already have their GPU packer. Forcing
+        # get_frame_tensor() here used to box every payload into a tensor (and required torch).
         frame.yuv8_output = True
         frame.yuv8_matrix = matrix8
     return frame

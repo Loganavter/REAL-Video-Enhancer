@@ -265,19 +265,21 @@ class _FrameStub:
 
 
 def test_only_a_torch_stage_gets_the_8bit_yuv_pipe():
-    """No model, ncnn, and override resize keep rgb24; upscale/restoration/interpolation pack yuv420p."""
+    """Every 8-bit path with a packable matrix uses yuv420p: torch stages on GPU, and
+    no-model / ncnn / override rows through the generic NumPy packer. RVE_YUV8=0 and an
+    unsupported declared matrix still keep rgb24."""
     common = dict(high_bitdepth=False, backend="pytorch", declared_color_space="bt709",
                   encoder_tag="x265_nvenc", env={})
     assert FB.resolve_pipe_pixel_format(torch_stage=True, **common) == "yuv420p"
-    assert FB.resolve_pipe_pixel_format(torch_stage=False, **common) != "yuv420p"
+    assert FB.resolve_pipe_pixel_format(torch_stage=False, **common) == "yuv420p"
     assert FB.resolve_pipe_pixel_format(torch_stage=True, backend="ncnn", high_bitdepth=False,
-                                        declared_color_space="bt709", env={}) != "yuv420p"
-    assert FB.resolve_pipe_pixel_format(torch_stage=True, override_upscale_scale=True, **common) != "yuv420p"
-    assert FB.resolve_pipe_pixel_format(torch_stage=True, **dict(common, env={"RVE_YUV8": "0"})) != "yuv420p"
+                                        declared_color_space="bt709", env={}) == "yuv420p"
+    assert FB.resolve_pipe_pixel_format(torch_stage=True, override_upscale_scale=True, **common) == "yuv420p"
+    assert FB.resolve_pipe_pixel_format(torch_stage=True, **dict(common, env={"RVE_YUV8": "0"})) == "rgb24"
     # matrix-aware contract: a supported non-bt709 declaration is packed with its own coefficients
     assert FB.resolve_pipe_pixel_format(torch_stage=True, **dict(common, declared_color_space="bt601")) == "yuv420p"
     # an unknown/unsupported matrix still keeps rgb24 so ffmpeg uses the declared tags
-    assert FB.resolve_pipe_pixel_format(torch_stage=True, **dict(common, declared_color_space="unknown")) != "yuv420p"
+    assert FB.resolve_pipe_pixel_format(torch_stage=True, **dict(common, declared_color_space="unknown")) == "rgb24"
     # 10-bit keeps the 10-bit pipe regardless of the 8-bit guard
     assert FB.resolve_pipe_pixel_format(torch_stage=False, **dict(common, high_bitdepth=True)) == "yuv420p10le"
 
@@ -285,8 +287,9 @@ def test_only_a_torch_stage_gets_the_8bit_yuv_pipe():
 def test_an_8bit_rgb_frame_gets_the_yuv8_flag_only_for_a_yuv_pipe():
     frame = _FrameStub(bytes_payload=b"rgb")
     FB.ensure_pipe_output_frame(frame, False, "yuv420p")
-    assert frame.yuv8_output is True
-    assert frame.tensor_sets == 1 and frame._bytes is None
+    assert frame.yuv8_output is True and frame.yuv8_matrix == "bt709"
+    assert frame.tensor_reads == 0 and frame.tensor_sets == 0
+    assert frame._bytes == b"rgb", "bytes-only frames stay bytes; the host packer runs at get_frame_bytes"
 
     untouched = _FrameStub(bytes_payload=b"rgb")
     FB.ensure_pipe_output_frame(untouched, False, "yuv420p10le")   # writer reads rgb24
