@@ -244,8 +244,11 @@ class FFmpegRead(ReadBuffer):
             output_pixel_format,
             "-vcodec",
             "rawvideo",
-            "-s",
-            f"{self.width}x{self.height}",
+            # No output `-s WxH`: the crop+scale filter graph already sets the output geometry
+            # (including odd widths/heights), and on the bundled ffmpeg (N-117060) an output `-s`
+            # makes swscale ignore the filter's explicit `in_color_matrix` and decode with its
+            # bt601 default (measured: a bt601-encoded solid red clip came out pure red instead
+            # of bt709-orange). Raw video on image2pipe needs no output size.
         ]
         if self.stamp_pts:
             # After the output spec: passthrough is an output option, and the default (CFR) inserts duplicate frames

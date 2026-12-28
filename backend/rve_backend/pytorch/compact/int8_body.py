@@ -34,14 +34,21 @@ from .int8_kernels import (body_prologue_kernel, dequantise_nhwc, dequantise_nhw
                           tail_int8_shuffle_kernel, tail_int8_yuv_kernel, tail_int8_yuv10_kernel)
 from ...utils.LogPolicy import debug_enabled
 
-__all__ = ["Int8Body", "smooth_scales", "is_smooth_noop"]
+__all__ = ["Int8Body", "smooth_scales", "is_smooth_noop", "yuv10_luma_coefficients"]
 
-#: Luma coefficients for the 10-bit tail colour conversion; kept in sync with
-#: `pytorch/torch_utils.py::_LUMA_MATRICES` (non-constant luminance, the form the packer uses).
-_YUV10_MATRICES = {
-    "bt709": (0.2126, 0.7152, 0.0722),
-    "bt2020": (0.2627, 0.6780, 0.0593),
-}
+
+def yuv10_luma_coefficients(matrix: str | None) -> tuple[float, float, float]:
+    """Resolve ``matrix`` to ``(KR, KG, KB)`` for the 10-bit tail colour conversion.
+
+    Shares `utils.YuvMatrices` with the fp16 packers: aliases `bt601`/`smpte170m`/`bt470bg` map to bt601,
+    `bt2020nc`/`bt2020c` to bt2020, and an absent, unknown or unsupported name uses the documented bt709
+    default (never silently guesses another matrix). bt709/bt2020 keep the same coefficients as the
+    previous two-key `_YUV10_MATRICES` lookup, so their arithmetic stays unchanged.
+    """
+    from ...utils.YuvMatrices import luma_coefficients, normalize_matrix
+
+    key = normalize_matrix(matrix) or "bt709"
+    return luma_coefficients(key)
 
 
 class _NoEvent:
@@ -977,8 +984,7 @@ class Int8Body:
                             "int8 tail writes the payload: yuv420p10le %.2f MB directly from the epilogue "
                             "(no fp16 RGB intermediate, pack copies instead of converting), matrix %s",
                             12.0 * n_pix / 2**20, self.yuv10_matrix)
-                    kr, kg, kb = _YUV10_MATRICES.get(str(self.yuv10_matrix or "bt709").lower(),
-                                                     _YUV10_MATRICES["bt709"])
+                    kr, kg, kb = yuv10_luma_coefficients(self.yuv10_matrix)
                     out = torch.empty(6 * n_pix, device=x.device, dtype=torch.uint16)
                     tail_int8_yuv10_kernel[grid](src, self._tail_taps, self._tail_sigma, self._tail_bias,
                                                  x.clamp(0.0, 1.0), out, h, w, BLOCK_M=self.block_m,

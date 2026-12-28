@@ -120,7 +120,12 @@ def test_reader_plans_layout_preserving_target_and_ceil_chunk(
         assert f"crop=15:9:0:0:exact=1,scale=w=iw*sar:h=ih" in vf
         assert f":in_range={expected.range}:out_range={expected.range}" in vf
         assert "in_color_matrix" not in vf, "planar intake must not convert the colour matrix"
-        assert "-s" in command and "15x9" in command
+        # Contract change (2026-12-28): the output `-s WxH` was removed. The crop+scale filter
+        # graph already sets the output geometry (including odd dimensions), and on the bundled
+        # ffmpeg (N-117060) an output `-s` makes swscale ignore the filter's explicit
+        # `in_color_matrix` and decode with its bt601 default. Raw video on image2pipe needs no
+        # output size; the pipe still delivers exact inputFrameChunkSize bytes per frame.
+        assert "-s" not in command
     finally:
         reader.close()
 
@@ -154,8 +159,38 @@ def test_reader_fallback_targets_and_chunk_sizes(
         assert "crop=17:11:0:0:exact=1,scale=w=iw*sar:h=ih" in vf
         assert "in_color_matrix=bt709" in vf
         assert ":out_range=pc" in vf
+        # Both planar and RGB-fallback branches omit the output size option (bundled ffmpeg trap).
+        assert "-s" not in command
     finally:
         reader.close()
+
+
+def test_reader_command_has_no_output_size_option_on_both_branches(monkeypatch):
+    """Bundled ffmpeg (N-117060) ignores `in_color_matrix` when the output `-s` is present."""
+    planar = _fake_reader(
+        monkeypatch, width=15, height=9, input_pixel_format="yuv444p",
+        high_bitdepth=False, color_space="bt709", color_range="tv")
+    rgb8 = _fake_reader(
+        monkeypatch, width=15, height=9, input_pixel_format="rgb24",
+        high_bitdepth=False, color_space="bt709", color_range="tv")
+    rgb16 = _fake_reader(
+        monkeypatch, width=15, height=9, input_pixel_format="rgb24",
+        high_bitdepth=True, color_space="bt709", color_range="tv")
+    high10 = _fake_reader(
+        monkeypatch, width=15, height=9, input_pixel_format="yuv444p10le",
+        high_bitdepth=True, color_space="bt709", color_range="tv")
+    try:
+        for reader in (planar, rgb8, rgb16, high10):
+            command = reader.command()
+            assert "-s" not in command
+            assert not any(token == "-s" or token.startswith("-s:") for token in command)
+            assert f"{reader.width}x{reader.height}" not in command
+        assert _pix_fmt_arg(rgb16.command()) == "rgb48le"
+        assert "in_color_matrix=bt709" in _filter(rgb16.command())
+        assert _pix_fmt_arg(high10.command()) == "yuv444p10le"
+    finally:
+        for reader in (planar, rgb8, rgb16, high10):
+            reader.close()
 
 
 @pytest.mark.parametrize("kwargs,source,reason", [
@@ -825,6 +860,106 @@ def test_ffmpeg_reader_full_range_pc_uses_rgb_fallback_and_preserves_codes(tmp_p
     error = np.abs(got - reference) * 255.0
     assert float(error.mean()) < 1.5
     assert float(error.max()) < 5.0
+
+
+@ffmpeg_gated
+@pytest.mark.parametrize("high_bitdepth,out_pix_fmt,chunk_factor", [
+    (False, "rgb24", 3),
+    (True, "rgb48le", 6),
+])
+def test_ffmpeg_reader_rgb_fallback_odd_dimensions_deliver_exact_chunks(
+        tmp_path, high_bitdepth, out_pix_fmt, chunk_factor):
+    """The crop+scale graph alone sets odd output geometry once the output `-s` is gone."""
+    width, height = 15, 9
+    y, u, v = _random_planes(8, width, height, 1, 1, seed=740)
+    raw = _pack_planes(y, u, v)
+    clip = _write_nut_clip(tmp_path / "odd444.nut", raw, width, height, "yuv444p")
+    reader = fr.FFmpegRead(
+        inputFile=clip, width=width, height=height, start_time=0.0, end_time=None,
+        borderX=0, borderY=0, hdr_mode=False, high_bitdepth=high_bitdepth,
+        backend="onnx", device="cpu", gpu_id=0, dtype="float32",
+        color_space="bt709", color_primaries=None, color_transfer=None, color_range="tv",
+        input_pixel_format="rgb24", ffmpeg_path=FFMPEG, stamp_pts=False, quiet=True,
+    )
+    try:
+        assert reader.intake is None, "rgb24 is the RGB fallback pipe"
+        expected_chunk = width * height * chunk_factor
+        assert reader.inputFrameChunkSize == expected_chunk
+        command = reader.command()
+        assert "-s" not in command
+        assert _pix_fmt_arg(command) == out_pix_fmt
+        assert "in_color_matrix=bt709" in _filter(command)
+    finally:
+        reader.close()
+
+    # Real decode: one exact chunk and no trailing partial chunk for odd 15x9 geometry.
+    reader = fr.FFmpegRead(
+        inputFile=clip, width=width, height=height, start_time=0.0, end_time=None,
+        borderX=0, borderY=0, hdr_mode=False, high_bitdepth=high_bitdepth,
+        backend="onnx", device="cpu", gpu_id=0, dtype="float32",
+        color_space="bt709", color_primaries=None, color_transfer=None, color_range="tv",
+        input_pixel_format="rgb24", ffmpeg_path=FFMPEG, stamp_pts=False, quiet=True,
+    )
+    frame = _read_one_frame(reader)
+    assert len(frame._bytes) == expected_chunk
+    reference = _ffmpeg_rgb_reference(
+        tmp_path, raw, width, height, "yuv444p", out_pix_fmt, "bt709", "tv")
+    if out_pix_fmt == "rgb24":
+        got = np.frombuffer(frame._bytes, dtype=np.uint8).reshape(height, width, 3)
+        got = got.astype(np.float32) / 255.0
+    else:
+        got = np.frombuffer(frame._bytes, dtype="<u2").reshape(height, width, 3)
+        got = got.astype(np.float32) / 65535.0
+    error = np.abs(got - reference) * 255.0
+    assert float(error.mean()) < 1.5
+    assert float(error.max()) < 5.0
+
+
+@ffmpeg_gated
+def test_ffmpeg_reader_rgb_fallback_honours_declared_bt601_matrix(tmp_path):
+    """Regression for the bundled-ffmpeg trap: output `-s` made the filter decode as bt601.
+
+    A bt601 limited-range red clip (Y=81, U=90, V=240) decoded with `in_color_matrix=bt601`
+    must be pure red; the same bytes decoded with `in_color_matrix=bt709` must be orange-ish
+    (different green), proving the declared matrix reaches swscale.
+    """
+    width, height = 16, 8
+    raw = bytes([81]) * (width * height) + bytes([90]) * (width * height) + bytes([240]) * (width * height)
+    clip = _write_nut_clip(tmp_path / "red601.nut", raw, width, height, "yuv444p")
+    results = {}
+    for color_space in ("bt601", "bt709"):
+        reader = fr.FFmpegRead(
+            inputFile=clip, width=width, height=height, start_time=0.0, end_time=None,
+            borderX=0, borderY=0, hdr_mode=False, high_bitdepth=False,
+            backend="onnx", device="cpu", gpu_id=0, dtype="float32",
+            color_space=color_space, color_primaries=None, color_transfer=None,
+            color_range="tv", input_pixel_format="rgb24", ffmpeg_path=FFMPEG,
+            stamp_pts=False, quiet=True,
+        )
+        try:
+            assert reader.intake is None, "rgb24 forces the RGB fallback filter"
+            command = reader.command()
+            assert "-s" not in command
+            assert f"in_color_matrix={color_space}" in _filter(command)
+        finally:
+            reader.close()
+        reader = fr.FFmpegRead(
+            inputFile=clip, width=width, height=height, start_time=0.0, end_time=None,
+            borderX=0, borderY=0, hdr_mode=False, high_bitdepth=False,
+            backend="onnx", device="cpu", gpu_id=0, dtype="float32",
+            color_space=color_space, color_primaries=None, color_transfer=None,
+            color_range="tv", input_pixel_format="rgb24", ffmpeg_path=FFMPEG,
+            stamp_pts=False, quiet=True,
+        )
+        frame = _read_one_frame(reader)
+        assert len(frame._bytes) == width * height * 3
+        results[color_space] = np.frombuffer(frame._bytes, dtype=np.uint8).reshape(height, width, 3)
+    red601 = results["bt601"]
+    red709 = results["bt709"]
+    assert int(red601[..., 0].min()) >= 245 and int(red601[..., 1].max()) <= 5
+    assert int(red601[..., 2].max()) <= 5
+    assert int(red709[..., 1].min()) >= 15, "declared bt709 must not decode with bt601 coefficients"
+    assert float(np.abs(red601.astype(int) - red709.astype(int)).max()) >= 15
 
 
 # ---------------------------------------------------------------------------------------
