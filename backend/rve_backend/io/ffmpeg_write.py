@@ -19,6 +19,48 @@ from ..utils.util import (
 from ..utils.encoders import EncoderSettings
 from ..utils.Segment import audio_trim_filter, segment_args
 
+#: Planar (and the P010 semi-planar) YUV pipe formats: all are limited-range payloads for
+#: the writer's tags, and none of them may receive an RGB->YUV `scale` filter.
+_YUV_PIPE_FORMATS = frozenset({
+    "yuv420p", "yuv422p", "yuv444p",
+    "yuv420p10le", "yuv422p10le", "yuv444p10le", "p010le",
+})
+
+
+def _is_yuv_pipe(pipe: str | None) -> bool:
+    return str(pipe or "").strip().lower() in _YUV_PIPE_FORMATS
+
+
+def _descriptor_matches_planar_raw(intake, target_pixel_format: str, target_matrix: str) -> bool:
+    """Exact gate for reusing a reader's raw planar bytes as the writer's pipe payload.
+
+    Layout/depth/subsampling, limited range, the target pixel format and the luma matrix
+    must all match: a mismatch would feed e.g. 4:2:2 bytes to a 4:2:0 pipe or wrong-matrix
+    samples to the encoder, which cannot fail loudly (same byte count on some layouts).
+    """
+    if intake is None:
+        return False
+    from ..utils.YuvMatrices import normalize_matrix
+    from ..utils.yuv_intake import pixel_format_layout
+
+    try:
+        depth, hsub, vsub = pixel_format_layout(target_pixel_format)
+    except ValueError:
+        return False
+    if getattr(intake, "pixel_format", None) != target_pixel_format:
+        return False
+    if (
+        getattr(intake, "depth", None),
+        getattr(intake, "hsub", None),
+        getattr(intake, "vsub", None),
+    ) != (depth, hsub, vsub):
+        return False
+    if str(getattr(intake, "range", "tv") or "").strip().lower() != "tv":
+        return False
+    target_key = normalize_matrix(target_matrix)
+    intake_key = normalize_matrix(getattr(intake, "matrix", None))
+    return target_key is not None and intake_key == target_key
+
 
 
 #: Containers whose index (`moov`) is written last: with `+faststart` ffmpeg relocates it at close.
@@ -213,16 +255,58 @@ def ensure_pipe_output_frame(frame, high_bitdepth: bool, pipe_pixel_format: str 
                 and str(getattr(frame, "yuv10_format", "yuv420p10le") or "yuv420p10le").lower() == target_format
                 and str(getattr(frame, "yuv10_matrix", "bt709") or "bt709").lower() == matrix):
             return frame
-        # A 10-bit SDR reader frame already carries planar yuv420p10le bytes; keep them as-is
-        # when the pipe asks for exactly that layout (no needless YUV -> RGB -> YUV round trip).
-        if (getattr(frame, "yuv10_input", False) and target_format == "yuv420p10le"
-                and getattr(frame, "_bytes", None) is not None):
-            frame.yuv10_output = True
-            frame.yuv10_matrix = matrix
-            frame.yuv10_format = target_format
-            return frame
-        tensor = frame.get_frame_tensor()
-        frame.set_frame_tensor(tensor)
+        # A planar reader payload can pass straight through only when its exact contract
+        # equals the pipe target: yuv420p10le layout, 10-bit depth, limited range and the
+        # same luma matrix. Anything else (4:2:2/4:4:4, full range, other matrix, p010le)
+        # must decode to RGB and re-pack, or the writer would receive torn samples.
+        descriptor = getattr(frame, "yuv_input", None)
+        has_bytes = getattr(frame, "_bytes", None) is not None
+        if target_format == "yuv420p10le" and has_bytes:
+            if descriptor is not None:
+                if _descriptor_matches_planar_raw(descriptor, "yuv420p10le", matrix):
+                    frame.yuv10_output = True
+                    frame.yuv10_matrix = matrix
+                    frame.yuv10_format = target_format
+                    return frame
+            elif getattr(frame, "yuv10_input", False):
+                # Legacy boolean contract: packed planar yuv420p10le, limited range and
+                # implicit BT.709. Only that exact contract may skip the conversion.
+                from ..utils.YuvMatrices import normalize_matrix
+                if normalize_matrix(matrix) == "bt709":
+                    frame.yuv10_output = True
+                    frame.yuv10_matrix = matrix
+                    frame.yuv10_format = target_format
+                    return frame
+        try:
+            tensor = frame.get_frame_tensor()
+        except Exception:
+            # Torch-free backends (onnx/ncnn/directml) never initialise `_torch_utils`;
+            # decode the frame's bytes/descriptor with NumPy and pack the pipe layout
+            # with the matrix-aware 10-bit limited-range packer instead of crashing.
+            packer = getattr(frame, "pack_yuv420p10_bytes_np", None)
+            if not callable(packer) or (
+                getattr(frame, "_bytes", None) is None
+                and getattr(frame, "_np", None) is None
+            ):
+                raise
+            packed = packer(matrix=matrix, pixel_format=target_format)
+            frame.set_frame_bytes(packed)
+            frame.yuv10_input = False
+            if target_format == "yuv420p10le":
+                from ..utils.yuv_intake import PlanarIntake, matrix_for_colour_space
+
+                frame.yuv_input = PlanarIntake(
+                    "yuv420p10le", 10, 2, 2,
+                    matrix_for_colour_space(matrix), "tv",
+                )
+                frame.yuv_chroma_kernel = "swscale"
+            else:
+                # p010le is not a planar-descriptor layout; the packed bytes are the
+                # writer payload directly. Do not leave an old descriptor claiming
+                # the replaced bytes are the source layout.
+                frame.yuv_input = None
+        else:
+            frame.set_frame_tensor(tensor)
         frame.yuv10_output = True
         frame.yuv10_matrix = matrix
         frame.yuv10_format = target_format
@@ -233,6 +317,33 @@ def ensure_pipe_output_frame(frame, high_bitdepth: bool, pipe_pixel_format: str 
     if pipe == "yuv420p":
         from ..utils.YuvMatrices import normalize_matrix
         matrix8 = normalize_matrix(yuv8_matrix) or "bt709"
+        descriptor = getattr(frame, "yuv_input", None)
+        if descriptor is not None and getattr(frame, "_bytes", None) is not None:
+            if _descriptor_matches_planar_raw(descriptor, "yuv420p", matrix8):
+                # Exact limited-range 8-bit 4:2:0 payload with the same matrix: no needless
+                # YUV -> RGB -> YUV round trip.
+                frame.yuv8_output = True
+                frame.yuv8_matrix = matrix8
+                if hasattr(frame, "_bytes_need_yuv8"):
+                    frame._bytes_need_yuv8 = False
+                return frame
+            # Layout/depth/range/matrix mismatch: decode the planar payload and let the
+            # packer emit the writer's yuv420p pipe (raw 4:2:2/4:4:4 bytes would tear it).
+            # Prefer the tensor path; on a torch-less backend (no _torch_utils) fall back to
+            # Frame's pure-NumPy planar decode and the torch-free host packer.
+            try:
+                tensor = frame.get_frame_tensor()
+            except Exception:
+                get_np = getattr(frame, "get_frame_np", None)
+                if not callable(get_np):
+                    raise
+                rgb = get_np()
+                payload = rgb if isinstance(rgb, (bytes, bytearray)) else rgb.tobytes()
+                frame.set_frame_bytes(bytes(payload))
+                frame.yuv_input = None
+                frame.yuv10_input = False
+            else:
+                frame.set_frame_tensor(tensor)
         # Mark only: bytes/numpy-only frames are packed by the torch-free host packer at
         # get_frame_bytes(), and tensor frames already have their GPU packer. Forcing
         # get_frame_tensor() here used to box every payload into a tensor (and required torch).
@@ -492,10 +603,12 @@ class FFmpegWrite(WriteBuffer):
             # HDR included: the packer converts with the source's matrix, so the pipe no longer carries rgb48le
             # (6 bytes/px) for ffmpeg to convert on the CPU.
             return self.pipe_input_pixel_format or "yuv420p10le"
-        if not self.high_bitdepth and self.pipe_input_pixel_format == "yuv420p":
-            # 8-bit planar pipe (RVE_YUV8): what the renderer packed, 1.5 bytes/pixel
-            return "yuv420p"
-        return "rgb48le" if self.high_bitdepth else "rgb24"
+        if not self.high_bitdepth and str(self.pipe_input_pixel_format or "").strip().lower() in {
+            "yuv420p", "yuv422p", "yuv444p",
+        }:
+            # 8-bit planar pipe (RVE_YUV8): what the renderer packed, 1.5-3 bytes/pixel by layout.
+            return str(self.pipe_input_pixel_format).strip().lower()
+        return "rgb24"
 
     def _color_tags(self) -> list[str]:
         """The colour description of the raw pipe, for the INPUT side of ffmpeg.
@@ -517,12 +630,21 @@ class FFmpegWrite(WriteBuffer):
         if self.color_space:
             args += ["-colorspace", self.color_space]
         if self.color_range:
-            args += ["-color_range", self.color_range]
+            # The packed YUV packers always emit limited-range samples. A full-range source
+            # tag must not relabel them as pc (or ffmpeg would see a range mismatch).
+            from ..utils.yuv_intake import range_name
+
+            tag_range = self.color_range
+            if _is_yuv_pipe(pipe) and range_name(self.color_range) == "pc":
+                tag_range = "tv"
+                log("colour tags: packed YUV pipe carries limited-range samples; "
+                    f"using -color_range tv despite source tag {self.color_range!r}")
+            args += ["-color_range", tag_range]
         if self.color_primaries:
             args += ["-color_primaries", self.color_primaries]
         if self.color_transfer:
             args += ["-color_trc", self.color_transfer]
-        if pipe in ("yuv420p10le", "p010le", "yuv420p", "rgb48le", "rgb24"):
+        if _is_yuv_pipe(pipe) or pipe in ("rgb48le", "rgb24"):
             if not self.color_space:
                 args += ["-colorspace", "bt2020nc" if self.hdr_mode else "bt709"]
             if not self.color_range:
@@ -543,7 +665,7 @@ class FFmpegWrite(WriteBuffer):
         """
         if self.hdr_mode or self.custom_encoder is not None:
             return []
-        if self._pipe_input_pixel_format() in ("yuv420p10le", "p010le", "yuv420p"):
+        if _is_yuv_pipe(self._pipe_input_pixel_format()):
             return []
         cs = self.color_space or "bt709"
         rng = self.color_range or "tv"
@@ -553,9 +675,18 @@ class FFmpegWrite(WriteBuffer):
     # -- the OUTPUT description ---------------------------------------------------------------------
 
     def _source_colour_tags(self) -> dict[str, str]:
-        """What the encoded stream is, taken from the SOURCE probe (see `source_colour_description`)."""
+        """What the encoded stream is, taken from the SOURCE probe (see `source_colour_description`).
+
+        A packed YUV pipe is limited-range regardless of a full-range source declaration, so
+        the output description follows the pixels actually fed to the encoder.
+        """
+        from ..utils.yuv_intake import range_name
+
+        source_range = self.color_range
+        if _is_yuv_pipe(self._pipe_input_pixel_format()) and range_name(source_range) == "pc":
+            source_range = "tv"
         return source_colour_description(
-            self.color_space, self.color_primaries, self.color_transfer, self.color_range,
+            self.color_space, self.color_primaries, self.color_transfer, source_range,
             bool(self.hdr_mode),
         )
 

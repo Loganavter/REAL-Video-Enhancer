@@ -647,6 +647,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_yuv8_matrix_packers.py": "render",
     "test_yuv8_generic_packer_integration.py": "render",
     "test_yuv_planar_unpack.py": "render",
+    "test_planar_intake_ffmpeg.py": "render",
     "test_build_entrypoints.py": "gate",
     "test_requirements_and_workflow.py": "gate",
     "test_spec_data.py": "gate",

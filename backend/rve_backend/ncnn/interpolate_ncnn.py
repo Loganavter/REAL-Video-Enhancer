@@ -177,14 +177,17 @@ class InterpolateRIFENCNN:
         img1: Frame,
         transition=False,
     ):
+        # ncnn `process_bytes` expects interleaved RGB24; planar intake bytes belong to
+        # the writer pipe, not this consumer. Decode through the Frame descriptor once.
+        img1_bytes = img1.get_rgb24_bytes()
         if self.frame0 is None:
-            self.frame0 = img1.get_frame_bytes()
+            self.frame0 = img1_bytes
             return
         if transition:
             self.render.process_bytes(
-                self.frame0, img1.get_frame_bytes(), self.max_timestep
+                self.frame0, img1_bytes, self.max_timestep
             )  # get the cache to skip to next frame
-            self.frame0 = img1
+            self.frame0 = img1_bytes
             
             for n in range(self.interpolateFactor - 1):
                 yield img1
@@ -193,10 +196,10 @@ class InterpolateRIFENCNN:
             while self.paused:
                 sleep(1)
             timestep = (n + 1) * 1.0 / (self.interpolateFactor)
-            frame = self.render.process_bytes(self.frame0, img1.get_frame_bytes(), timestep)
+            frame = self.render.process_bytes(self.frame0, img1_bytes, timestep)
             retFrame = Frame(self.backend, self.width, self.height, img1.device, gpu_id=img1.gpu_id, hdr_mode=self.hdr_mode, dtype=img1.dtype)
             # identity: an interpolated picture sits BETWEEN two sources - its time is synthesised from `timestep` by
             # whoever asked for the interpolation, never copied from either end.
             retFrame.set_frame_bytes(frame)
             yield retFrame
-        self.frame0 = img1
+        self.frame0 = img1_bytes

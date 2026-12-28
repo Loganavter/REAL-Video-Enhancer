@@ -4160,7 +4160,10 @@ class UpscaleNCNN:
         while self.net is None:
             sleep(1)
             
-        img = self.net.process_bytes(imageChunk.get_frame_bytes(), self.width, self.height, 3)
+        # ncnn expects interleaved RGB24; `get_frame_bytes()` is the WRITER payload and
+        # returns raw planar YUV for a reader intake descriptor (or RGB48 on the 16-bit
+        # fallback). Decode the descriptor/layout for this consumer boundary.
+        img = self.net.process_bytes(imageChunk.get_rgb24_bytes(), self.width, self.height, 3)
         retFrame = Frame(self.backend, self.width, self.height, imageChunk.device, gpu_id=imageChunk.gpu_id, hdr_mode=self.hdr_mode, dtype=imageChunk.dtype)
         retFrame.carry_identity_from(imageChunk)
         retFrame.set_frame_bytes(img)
