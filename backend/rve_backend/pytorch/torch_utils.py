@@ -445,24 +445,31 @@ class TorchUtils:
             return target
         return packed.cpu().numpy()
 
-    def tensor_to_yuv420p(self, frame, dest=None):
-        """(1,3,H,W) float 0..1 -> packed planar yuv420p bytes (BT.709, limited range).
+    def tensor_to_yuv420p(self, frame, dest=None, matrix="bt709"):
+        """(1,3,H,W) float 0..1 -> packed planar yuv420p bytes (limited range, `matrix` luma).
 
         The 8-bit counterpart of `tensor_to_yuv420p10`. Why it exists: the pipe carries `rgb24`
         = 3 bytes/pixel, while the encoder writes `yuv420p` = 1.5 - so half of every 4K frame
         crosses to the host for nothing, and ffmpeg then does RGB->YUV on the CPU with a
         `scale=` filter. Packing here halves the D2H (24.9 -> 12.4 MB at 3840x2160) and removes
-        that filter. It is opt-in (`RVE_YUV8=1`) until an A/B against the rgb24 pipe says the
-        picture is unchanged: this file already carries the scars of two colour-pipe mistakes
-        (a P010/planar mismatch at 12.7 dB, and a bt601 default matrix at |dU| ~6.6 levels).
+        that filter: this file already carries the scars of two colour-pipe mistakes (a
+        P010/planar mismatch at 12.7 dB, and a bt601 default matrix at |dU| ~6.6 levels).
+
+        `matrix` is resolved through `utils.YuvMatrices` (`bt709` default, `bt601` for
+        smpte170m/bt470bg, `bt2020` for bt2020/bt2020nc/bt2020c; an absent/unknown name falls back
+        to the bt709 default, matching the 10-bit packer). The bt709 path keeps the exact previous
+        arithmetic so its bytes stay bit-identical.
         """
         import torch as _t
+        from ..utils.YuvMatrices import luma_coefficients, normalize_matrix
 
+        key = normalize_matrix(matrix) or "bt709"
+        kr, kg, kb = luma_coefficients(key)
         x = frame if frame.dtype == _t.float16 else frame.half()
         r, g, b = x[0, 0], x[0, 1], x[0, 2]
-        y = (0.2126 * r).add_(g, alpha=0.7152).add_(b, alpha=0.0722)
-        cb = b.sub(y).mul_(0.5 / (1.0 - 0.0722))
-        cr = r.sub(y).mul_(0.5 / (1.0 - 0.2126))
+        y = (kr * r).add_(g, alpha=kg).add_(b, alpha=kb)
+        cb = b.sub(y).mul_(0.5 / (1.0 - kb))
+        cr = r.sub(y).mul_(0.5 / (1.0 - kr))
         if y.shape[0] % 2 or y.shape[1] % 2:
             pad = (0, y.shape[1] % 2, 0, y.shape[0] % 2)
             cb = _t.nn.functional.pad(cb[None, None], pad, mode="replicate")[0, 0]

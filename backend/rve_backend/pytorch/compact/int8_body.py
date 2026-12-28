@@ -234,6 +234,7 @@ class Int8Body:
                                and self.tail_shuffle and self.tail_scale == 2)
         self.out_yuv10 = self.tail_yuv10
         self.yuv10_matrix = "bt709"
+        self.yuv8_matrix = "bt709"
         # the padded-width guards belong HERE: they need the two opt-ins' decisions, which are made above
         if self.cpad != int(feat) and not self.head_fused:
             raise ValueError(f"a padded width ({feat} -> {self.cpad}) needs the fused head kernel; this model "
@@ -985,20 +986,27 @@ class Int8Body:
                                                  COUT_PAD=16, SCALE=self.tail_scale,
                                                  KR=kr, KG=kg, KB=kb, num_warps=self.warps)
                 elif self.out_yuv:
-                    # conv + shuffle + residual + BT.709 limited-range colour, one kernel, straight into
-                    # the pipe's yuv420p layout: 6 bytes per input pixel, no second pass and no cat().
-                    # 4 Y in the 2H x 2W plane, then U and V in two H x W planes.
+                    # conv + shuffle + residual + matrix-aware limited-range colour, one kernel, straight
+                    # into the pipe's yuv420p layout: 6 bytes per input pixel, no second pass and no cat().
+                    # 4 Y in the 2H x 2W plane, then U and V in two H x W planes. LEGACY_BT709 keeps the
+                    # shipped bt709 chroma literals so the default path stays byte-identical; every other
+                    # matrix uses the coefficients derived from KR/KG/KB.
+                    from ...utils.YuvMatrices import luma_coefficients, normalize_matrix
+                    yuv8_key = normalize_matrix(self.yuv8_matrix) or "bt709"
+                    kr, kg, kb = luma_coefficients(yuv8_key)
+                    legacy_bt709 = 1 if yuv8_key == "bt709" else 0
                     if not getattr(self, "_ty_log", False):
                         self._ty_log = True
                         _lg.getLogger("RVE").warning(
                             "int8 tail writes the payload: yuv420p %.2f MB directly from the epilogue "
-                            "(no fp16 RGB intermediate, pack copies instead of converting)",
-                            6.0 * n_pix / 2**20)
+                            "(no fp16 RGB intermediate, pack copies instead of converting), matrix %s",
+                            6.0 * n_pix / 2**20, yuv8_key)
                     out = torch.empty(6 * n_pix, device=x.device, dtype=torch.uint8)
                     tail_int8_yuv_kernel[grid](src, self._tail_taps, self._tail_sigma, self._tail_bias,
                                                x.clamp(0.0, 1.0), out, h, w, BLOCK_M=self.block_m,
                                                CIN=self.cpad, COUT=self.tail_conv.out_channels,
                                                COUT_PAD=16, SCALE=self.tail_scale,
+                                               KR=kr, KG=kg, KB=kb, LEGACY_BT709=legacy_bt709,
                                                num_warps=self.warps)
                 else:
                     final = torch.empty((x.shape[0], h * self.tail_scale, w * self.tail_scale, 3),

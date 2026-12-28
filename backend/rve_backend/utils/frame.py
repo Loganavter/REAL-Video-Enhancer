@@ -314,6 +314,8 @@ class Frame:
         self.yuv10_matrix = "bt709"
         # 8-bit planar yuv420p pipe (RVE_YUV8): half the D2H of rgb24, no ffmpeg scale filter
         self.yuv8_output = False
+        #: Luma coefficients the 8-bit packer must use (`bt709` default, `bt601`, `bt2020`).
+        self.yuv8_matrix = "bt709"
         # set by the reader: the incoming bytes are packed yuv420p10le, not RGB
         self.yuv10_input = False
         #: The SOURCE frame's presentation time in seconds, when the reader can name it (`stamp_pts`). The renderer
@@ -498,7 +500,8 @@ class Frame:
                         matrix=getattr(self, "yuv10_matrix", "bt709"))
                 elif getattr(self, "yuv8_output", False):
                     # 8-bit: pack planar yuv420p on the GPU - 1.5 bytes/px instead of rgb24's 3
-                    self._bytes = _torch_utils.tensor_to_yuv420p(self._tensor)
+                    self._bytes = _torch_utils.tensor_to_yuv420p(
+                        self._tensor, matrix=getattr(self, "yuv8_matrix", "bt709"))
                 else:
                     self._bytes = _torch_utils.tensor_to_frame(self._tensor)
             elif self._np is not None:
@@ -616,7 +619,8 @@ class Frame:
         elif getattr(self, "yuv10_output", False):
             _torch_utils.tensor_to_yuv420p10(self._tensor, dest=dest)
         elif getattr(self, "yuv8_output", False):
-            _torch_utils.tensor_to_yuv420p(self._tensor, dest=dest)
+            _torch_utils.tensor_to_yuv420p(
+                self._tensor, dest=dest, matrix=getattr(self, "yuv8_matrix", "bt709"))
         else:
             _torch_utils.tensor_to_frame(self._tensor, dest=dest)
 
@@ -765,6 +769,7 @@ class Frame:
         new_frame.yuv10_output = self.yuv10_output
         new_frame.yuv10_matrix = getattr(self, "yuv10_matrix", "bt709")
         new_frame.yuv8_output = getattr(self, "yuv8_output", False)
+        new_frame.yuv8_matrix = getattr(self, "yuv8_matrix", "bt709")
         new_frame.carry_identity_from(self)
         return new_frame
     

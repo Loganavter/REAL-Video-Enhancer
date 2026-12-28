@@ -274,8 +274,10 @@ def test_only_a_torch_stage_gets_the_8bit_yuv_pipe():
                                         declared_color_space="bt709", env={}) != "yuv420p"
     assert FB.resolve_pipe_pixel_format(torch_stage=True, override_upscale_scale=True, **common) != "yuv420p"
     assert FB.resolve_pipe_pixel_format(torch_stage=True, **dict(common, env={"RVE_YUV8": "0"})) != "yuv420p"
-    # a declared non-bt709 matrix keeps rgb24 because the packer is BT.709
-    assert FB.resolve_pipe_pixel_format(torch_stage=True, **dict(common, declared_color_space="bt601")) != "yuv420p"
+    # matrix-aware contract: a supported non-bt709 declaration is packed with its own coefficients
+    assert FB.resolve_pipe_pixel_format(torch_stage=True, **dict(common, declared_color_space="bt601")) == "yuv420p"
+    # an unknown/unsupported matrix still keeps rgb24 so ffmpeg uses the declared tags
+    assert FB.resolve_pipe_pixel_format(torch_stage=True, **dict(common, declared_color_space="unknown")) != "yuv420p"
     # 10-bit keeps the 10-bit pipe regardless of the 8-bit guard
     assert FB.resolve_pipe_pixel_format(torch_stage=False, **dict(common, high_bitdepth=True)) == "yuv420p10le"
 
