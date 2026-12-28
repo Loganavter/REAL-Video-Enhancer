@@ -157,11 +157,12 @@ def test_a_mismatched_aspect_refuses():
 
 # -- packed pipe payloads (int8 tail yuv420p / yuv420p10le) -----------------------------
 
-def _pack_payload(torch, rgb, bits):
+def _pack_payload(torch, rgb, bits, matrix="bt709"):
     from backend.rve_backend.pytorch.torch_utils import TorchUtils
     utils = TorchUtils.__new__(TorchUtils)
     utils.sync_all_streams = lambda: None
-    arr = utils.tensor_to_yuv420p10(rgb) if bits == 10 else utils.tensor_to_yuv420p(rgb)
+    arr = (utils.tensor_to_yuv420p10(rgb, matrix=matrix) if bits == 10
+           else utils.tensor_to_yuv420p(rgb, matrix=matrix))
     return torch.from_numpy(arr).to(torch.uint16 if bits == 10 else torch.uint8)
 
 
@@ -208,6 +209,89 @@ def test_the_payload_corrector_uses_the_matrix_it_was_told():
         n = 8 * 8
         results[matrix] = float(out[: 4 * n].float().mean())
     assert results["bt2020"] > results["bt709"], results
+
+
+@pytest.mark.parametrize("bits", [8, 10])
+@pytest.mark.parametrize("canonical,alias", [
+    ("bt709", "BT.709"),
+    ("bt601", "smpte170m"),
+    ("bt601", "bt470bg"),
+    ("bt601", "BT.601"),
+    ("bt2020", "bt2020nc"),
+    ("bt2020", "bt2020c"),
+    ("bt2020", "BT.2020-NC"),
+])
+def test_payload_encode_and_correction_round_trip_for_matrix_aliases(bits, canonical, alias):
+    torch = pytest.importorskip("torch")
+    rgb = torch.zeros(1, 3, 16, 16)
+    rgb[:, 0] = 0.8
+    rgb[:, 1] = 0.2
+    rgb[:, 2] = 0.1
+    canonical_payload = _pack_payload(torch, rgb, bits, matrix=canonical)
+    alias_payload = _pack_payload(torch, rgb, bits, matrix=alias)
+    assert torch.equal(alias_payload, canonical_payload), "encoder must canonicalise aliases identically"
+
+    lr = torch.zeros(1, 3, 8, 8)
+    shifted = lr.clone()
+    shifted[:, 0] = 0.2
+    shifted[:, 1] = 0.1
+    shifted[:, 2] = 0.05
+    outputs = {}
+    for matrix in (canonical, alias):
+        c = ReferenceFrameCorrector()
+        c.payload_matrix = matrix
+        assert c.seed(alias_payload.clone(), lr.clone()) is True
+        out = c.correct(shifted.clone())
+        assert out is not None
+        outputs[matrix] = out
+    assert torch.equal(outputs[alias], outputs[canonical])
+
+    unchanged = ReferenceFrameCorrector()
+    unchanged.payload_matrix = alias
+    assert unchanged.seed(alias_payload.clone(), lr.clone()) is True
+    out = unchanged.correct(lr.clone())
+    assert out is not None and torch.equal(out, alias_payload)
+
+
+@pytest.mark.parametrize("bits", [8, 10])
+@pytest.mark.parametrize("name", [None, "", "   ", "unknown", "darwin", "rgb", "smpte240m", "ictcp"])
+def test_unknown_or_absent_payload_matrix_falls_back_to_bt709(bits, name):
+    torch = pytest.importorskip("torch")
+    lr = torch.zeros(1, 3, 8, 8)
+    shifted = lr.clone()
+    shifted[:, 0] = 0.1
+    payload = _pack_payload(torch, torch.zeros(1, 3, 16, 16), bits, matrix="bt709")
+    outputs = {}
+    for matrix in ("bt709", name):
+        c = ReferenceFrameCorrector()
+        c.payload_matrix = matrix
+        assert c.seed(payload.clone(), lr.clone()) is True
+        out = c.correct(shifted.clone())
+        assert out is not None
+        outputs[matrix] = out
+    assert torch.equal(outputs[name], outputs["bt709"])
+
+
+def test_the_payload_corrector_uses_bt601_aliases_and_distinguishes_the_three_matrices():
+    torch = pytest.importorskip("torch")
+    lr = torch.zeros(1, 3, 8, 8)
+    shifted = lr.clone()
+    shifted[:, 0] = 0.3
+    shifted[:, 1] = 0.2
+    shifted[:, 2] = 0.1
+    payload = _pack_payload(torch, torch.zeros(1, 3, 16, 16), 10, matrix="bt601")
+    results = {}
+    for matrix in ("bt709", "bt601", "bt2020"):
+        c = ReferenceFrameCorrector()
+        c.payload_matrix = matrix
+        assert c.seed(payload.clone(), lr.clone()) is True
+        out = c.correct(shifted.clone())
+        assert out is not None
+        n = 8 * 8
+        results[matrix] = float(out[: 4 * n].float().mean())
+    assert abs(results["bt709"] - results["bt601"]) > 0.1, results
+    assert abs(results["bt709"] - results["bt2020"]) > 0.1, results
+    assert abs(results["bt601"] - results["bt2020"]) > 0.1, results
 
 
 def test_a_payload_pair_with_the_wrong_sample_count_is_refused():

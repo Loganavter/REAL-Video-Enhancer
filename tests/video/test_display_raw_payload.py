@@ -18,11 +18,12 @@ from backend.rve_backend.utils import DisplayStager as DS  # noqa: E402
 
 
 class _RawFrame:
-    def __init__(self, tensor, width, height, matrix="bt709"):
+    def __init__(self, tensor, width, height, matrix="bt709", yuv8_matrix=None):
         self._tensor = tensor
         self.width = width
         self.height = height
         self.yuv10_matrix = matrix
+        self.yuv8_matrix = matrix if yuv8_matrix is None else yuv8_matrix
 
     def _is_raw_payload(self):
         return True
@@ -34,9 +35,10 @@ def _utils():
     return utils
 
 
-def _pack(rgb, bits):
+def _pack(rgb, bits, matrix="bt709"):
     utils = _utils()
-    arr = utils.tensor_to_yuv420p10(rgb) if bits == 10 else utils.tensor_to_yuv420p(rgb)
+    arr = (utils.tensor_to_yuv420p10(rgb, matrix=matrix) if bits == 10
+           else utils.tensor_to_yuv420p(rgb, matrix=matrix))
     dtype = torch.uint16 if bits == 10 else torch.uint8
     return torch.from_numpy(arr).to(dtype)
 
@@ -73,6 +75,53 @@ def test_the_10bit_decode_uses_the_frames_matrix():
     b = stager._raw_payload_picture(torch, f2020)
     assert a is not None and b is not None
     assert float((a - b).abs().max()) > 0.01
+
+
+@pytest.mark.parametrize("bits", [8, 10])
+@pytest.mark.parametrize("canonical,alias", [
+    ("bt709", "BT.709"),
+    ("bt601", "smpte170m"),
+    ("bt601", "bt470bg"),
+    ("bt601", "BT.601"),
+    ("bt2020", "bt2020nc"),
+    ("bt2020", "bt2020c"),
+    ("bt2020", "BT.2020-NC"),
+])
+def test_packed_payload_matrix_aliases_decode_to_the_original_colour(bits, canonical, alias):
+    stager = DisplayStager(16, 16)
+    rgb = _solid((1.0, 0.25, 0.5))
+    payload = _pack(rgb, bits, matrix=canonical)
+    canonical_out = stager._raw_payload_picture(torch, _RawFrame(payload, 8, 8, matrix=canonical))
+    alias_out = stager._raw_payload_picture(torch, _RawFrame(payload, 8, 8, matrix=alias))
+    assert canonical_out is not None and alias_out is not None
+    assert torch.equal(alias_out, canonical_out)
+    got = canonical_out[0].mean(dim=(1, 2))
+    want = torch.tensor([1.0, 0.25, 0.5])
+    assert float((got - want).abs().max()) < 0.02, (bits, canonical, alias, got)
+
+
+@pytest.mark.parametrize("bits", [8, 10])
+def test_packed_payload_decode_distinguishes_all_three_matrices(bits):
+    stager = DisplayStager(16, 16)
+    payload = _pack(_solid((1.0, 0.0, 0.0)), bits, matrix="bt601")
+    outputs = {
+        name: stager._raw_payload_picture(torch, _RawFrame(payload, 8, 8, matrix=name))
+        for name in ("bt709", "bt601", "bt2020")
+    }
+    assert all(value is not None for value in outputs.values())
+    for first, second in (("bt709", "bt601"), ("bt601", "bt2020"), ("bt709", "bt2020")):
+        assert float((outputs[first] - outputs[second]).abs().max()) > 0.01, (bits, first, second)
+
+
+@pytest.mark.parametrize("bits", [8, 10])
+@pytest.mark.parametrize("name", [None, "", "   ", "unknown", "darwin", "rgb", "smpte240m", "ictcp"])
+def test_unknown_or_absent_payload_matrix_falls_back_to_bt709(bits, name):
+    stager = DisplayStager(16, 16)
+    payload = _pack(_solid((1.0, 0.25, 0.5)), bits, matrix="bt709")
+    default = stager._raw_payload_picture(torch, _RawFrame(payload, 8, 8, matrix="bt709"))
+    fallback = stager._raw_payload_picture(torch, _RawFrame(payload, 8, 8, matrix=name))
+    assert default is not None and fallback is not None
+    assert torch.equal(fallback, default)
 
 
 def test_a_raw_payload_of_the_wrong_size_is_refused_not_decoded():

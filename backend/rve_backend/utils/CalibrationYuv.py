@@ -1,13 +1,14 @@
 """Pure-numpy packed planar YUV -> stride-2 RGB8 decoder for reuse calibration.
 
 The payload layout and limited-range constants mirror ``tail_int8_yuv_kernel``
-(BT.709, uint8 yuv420p: Y 16..235, C 16..240 scaled by 219/224 with a 128 chroma
-bias) and ``tail_int8_yuv10_kernel`` (BT.709/BT.2020, uint16 yuv420p10le: Y
-64..940, C 64..960 scaled by 876/896 with a 512 chroma bias, matching
-``TorchUtils.tensor_to_yuv420p10``). Each input pixel produces a 2x2 Y block and
-one averaged U/V sample, so ``Y`` has ``height*width`` samples and ``U``/``V``
-each have ``ceil(height/2) * ceil(width/2)``. No torch or Qt import here: the
-calibration path can be unit-tested on a torch-less interpreter.
+(uint8 yuv420p: Y 16..235, C 16..240 scaled by 219/224 with a 128 chroma bias) and
+``tail_int8_yuv10_kernel`` (uint16 yuv420p10le: Y 64..940, C 64..960 scaled by
+876/896 with a 512 chroma bias, matching ``TorchUtils.tensor_to_yuv420p10``). The
+luma matrix comes from ``YuvMatrices`` (BT.709, BT.601/aliases and BT.2020/aliases
+for both bit depths). Each input pixel produces a 2x2 Y block and one averaged
+U/V sample, so ``Y`` has ``height*width`` samples and ``U``/``V`` each have
+``ceil(height/2) * ceil(width/2)``. No torch or Qt import here: the calibration
+path can be unit-tested on a torch-less interpreter.
 """
 
 from __future__ import annotations
@@ -16,11 +17,7 @@ from typing import Any
 
 import numpy as np
 
-# (KR, KG, KB) for non-constant luminance, as in TorchUtils._LUMA_MATRICES.
-_LUMA_MATRICES = {
-    "bt709": (0.2126, 0.7152, 0.0722),
-    "bt2020": (0.2627, 0.6780, 0.0593),
-}
+from .YuvMatrices import luma_coefficients, normalize_matrix
 
 
 def _positive_int(value: Any, name: str) -> int:
@@ -33,13 +30,13 @@ def _positive_int(value: Any, name: str) -> int:
     return result
 
 
-def _normalise_matrix(matrix: Any) -> str:
-    if not isinstance(matrix, str):
-        raise ValueError(f"matrix must be a string, got {type(matrix).__name__}")
-    key = matrix.strip().lower().replace(".", "").replace("-", "").replace("_", "")
-    if key not in _LUMA_MATRICES:
-        raise ValueError(f"unsupported matrix {matrix!r}; expected bt709 or bt2020")
-    return key
+def _resolve_matrix(matrix: Any) -> tuple[float, float, float]:
+    key = normalize_matrix(matrix)
+    if key is None:
+        raise ValueError(
+            f"unsupported matrix {matrix!r}; expected bt709, bt601 (smpte170m/bt470bg) "
+            f"or bt2020 (bt2020nc/bt2020c)")
+    return luma_coefficients(key)
 
 
 def packed_yuv_to_rgb8(
@@ -61,9 +58,10 @@ def packed_yuv_to_rgb8(
     stride-2 calibration grid of ``_calibrate_gate``'s RGB path.
 
     ``high_bitdepth`` must match the dtype (False for uint8, True for uint16).
-    ``matrix`` accepts ``bt709`` (the only option for 8-bit) or ``bt2020``
-    (10-bit). Returns shape ``(1, 3, ceil(height/2), ceil(width/2))`` and never
-    mutates the input.
+    ``matrix`` accepts every matrix ``YuvMatrices`` supports for both bit depths:
+    ``bt709``, ``bt601``/``smpte170m``/``bt470bg`` and
+    ``bt2020``/``bt2020nc``/``bt2020c``. Returns shape
+    ``(1, 3, ceil(height/2), ceil(width/2))`` and never mutates the input.
     """
     height = _positive_int(height, "height")
     width = _positive_int(width, "width")
@@ -75,9 +73,7 @@ def packed_yuv_to_rgb8(
     else:
         raise ValueError(f"high_bitdepth must be a bool, got {high_bitdepth!r}")
 
-    key = _normalise_matrix(matrix)
-    if not ten_bit and key != "bt709":
-        raise ValueError(f"8-bit yuv420p only supports bt709, got {matrix!r}")
+    kr, kg, kb = _resolve_matrix(matrix)
 
     was_ndarray = isinstance(samples, np.ndarray)
     arr = np.asarray(samples)
@@ -124,7 +120,6 @@ def packed_yuv_to_rgb8(
         cb = (cb - 128.0) / 224.0
         cr = (cr - 128.0) / 224.0
 
-    kr, kg, kb = _LUMA_MATRICES[key]
     r = y + 2.0 * (1.0 - kr) * cr
     b = y + 2.0 * (1.0 - kb) * cb
     g = (y - kr * r - kb * b) / kg

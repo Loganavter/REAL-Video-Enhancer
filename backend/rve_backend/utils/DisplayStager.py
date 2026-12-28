@@ -26,13 +26,7 @@ Frame), and `submit` refuses to work when it is not there.
 from __future__ import annotations
 
 from . import frame as frame_module
-
-#: Luma coefficients for decoding a packed payload back to RGB for the preview pane
-#: (kept in sync with `pytorch/torch_utils.py::_LUMA_MATRICES`).
-_YUV_MATRICES = {
-    "bt709": (0.2126, 0.7152, 0.0722),
-    "bt2020": (0.2627, 0.6780, 0.0593),
-}
+from .YuvMatrices import luma_coefficients, normalize_matrix
 
 
 def fit_box(in_width: int, in_height: int, box_width: int, box_height: int) -> tuple[int, int]:
@@ -116,10 +110,11 @@ class DisplayStager:
         uint8 = getattr(torch, "uint8", None)
         uint16 = getattr(torch, "uint16", None)
         if uint8 is not None and dtype == uint8:
-            bits, matrix = 8, "bt709"
+            bits = 8
+            matrix = str(getattr(frame, "yuv8_matrix", "bt709") or "bt709")
         elif uint16 is not None and dtype == uint16:
             bits = 10
-            matrix = str(getattr(frame, "yuv10_matrix", "bt709") or "bt709").lower()
+            matrix = str(getattr(frame, "yuv10_matrix", "bt709") or "bt709")
         else:
             return None
         try:
@@ -137,7 +132,8 @@ class DisplayStager:
             y = (y - oy) / sy
             cb = (u - oc) / sc
             cr = (v - oc) / sc
-            kr, kg, kb = _YUV_MATRICES.get(matrix, _YUV_MATRICES["bt709"])
+            # YuvMatrices canonicalises aliases; unknown/None keeps the historical bt709 preview default.
+            kr, kg, kb = luma_coefficients(normalize_matrix(matrix) or "bt709")
             r = y + 2.0 * (1.0 - kr) * cr
             b = y + 2.0 * (1.0 - kb) * cb
             g = (y - kr * r - kb * b) / kg
