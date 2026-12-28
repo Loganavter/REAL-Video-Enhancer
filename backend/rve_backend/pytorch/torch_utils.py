@@ -156,12 +156,11 @@ def dummy_context_manager(*args, **kwargs):
     """
     return DummyContextManager()
 
-#: Luma coefficients for the YUV packers (`tensor_to_yuv420p10`, `tensor_to_yuv420p`).
-#: Non-constant luminance, the form every SDR/HDR video pipeline actually uses.
-_LUMA_MATRICES = {
-    "bt709": (0.2126, 0.7152, 0.0722),
-    "bt2020": (0.2627, 0.6780, 0.0593),
-}
+#: Luma coefficients for the YUV packers (`tensor_to_yuv420p10`, `tensor_to_yuv420p`) resolve through
+#: `utils.YuvMatrices` (non-constant luminance; bt709/bt601/smpte170m/bt470bg/bt2020/bt2020nc/bt2020c
+#: aliases) with the documented bt709 fallback for an absent or unknown name. The single source of truth
+#: is `YuvMatrices.LUMA_MATRICES`; bt709/bt2020 keep their exact coefficients and arithmetic so their
+#: bytes stay bit-identical.
 
 
 class DummyContextManager:
@@ -637,6 +636,9 @@ class TorchUtils:
         `matrix` picks the luma coefficients: `bt709` for SDR 10-bit, `bt2020` for HDR (the encoder is told
         bt2020nc/smpte2084, so the packer must convert with the same matrix or the chroma shifts - the class of
         mistake this file has paid for twice, a P010/planar mismatch at 12.7 dB and a bt601 default at |dU| ~6.6).
+        Resolution goes through `utils.YuvMatrices` (`bt601`/`smpte170m`/`bt470bg` -> bt601, `bt2020nc`/`bt2020c`
+        -> bt2020; an absent or unknown name falls back to the documented bt709 default), matching the 8-bit
+        packer. bt709/bt2020 keep their exact previous coefficients and arithmetic (byte-identical).
 
         Doing this on the GPU keeps the pipe at 3 bytes/pixel instead of 6 (rgb48le) while
         preserving 10-bit precision: measured 26.6 ms vs 40.8 ms for the old uint8 rgb24
@@ -646,10 +648,13 @@ class TorchUtils:
         With `dest` the packed frame is written into that 1-D uint16 host buffer instead of
         being `.tobytes()`-ed into a new one - same bytes, one less full-frame copy.
         """
+        from ..utils.YuvMatrices import luma_coefficients, normalize_matrix
+
         want = torch.float32 if os.environ.get("RVE_YUV10_FP32") else torch.float16
         x = frame if frame.dtype == want else frame.to(want)
         r, g, b = x[0, 0], x[0, 1], x[0, 2]
-        kr, kg, kb = _LUMA_MATRICES.get(str(matrix).lower(), _LUMA_MATRICES["bt709"])
+        key = normalize_matrix(matrix) or "bt709"
+        kr, kg, kb = luma_coefficients(key)
         y = (kr * r).add_(g, alpha=kg).add_(b, alpha=kb)
         cb = b.sub(y).mul_(0.5 / (1.0 - kb))
         cr = r.sub(y).mul_(0.5 / (1.0 - kr))
