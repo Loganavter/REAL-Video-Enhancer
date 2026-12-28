@@ -83,6 +83,101 @@ def _yuv420p10_to_rgb_np(data: bytes, width: int, height: int) -> np.ndarray:
     return (np.clip(rgb, 0.0, 1.0) * 65535.0 + 0.5).astype(np.uint16)
 
 
+def pack_rgb_to_yuv420p10_np(rgb, width: int | None = None, height: int | None = None, *,
+                             matrix: str = "bt709", pixel_format: str = "yuv420p10le",
+                             chroma: str | None = None):
+    """Torch-free RGB -> packed 10-bit limited-range yuv420p (NumPy reference).
+
+    The exact arithmetic mirrors ``TorchUtils.tensor_to_yuv420p10``::
+
+        Y  = kr*R + kg*G + kb*B
+        Cb = (B - Y) * 0.5 / (1 - kb)
+        Cr = (R - Y) * 0.5 / (1 - kr)
+        Yq = round(Y * 876 + 64)    clamped 64..940
+        Uq = round(Cb * 896 + 512)  clamped 64..960
+        Vq = round(Cr * 896 + 512)  clamped 64..960
+
+    RGB input may be HWC ``uint8`` (0..255), ``uint16`` (0..65535, full-range RGB
+    from the planar decoder) or float (0..1). Chroma is the 2x2 average of the
+    Cb/Cr planes with replicate padding for odd geometry (``RVE_YUV10_CHROMA``
+    selects the same ``avg``/``left``/``mpeg2`` modes as the torch packer).
+    ``p010le`` stores the 10-bit samples in the MSBs (``<< 6``) with interleaved
+    UV; ``yuv420p10le`` returns planar Y, U, V as a flat 1-D uint16 array.
+    """
+    arr = rgb
+    if isinstance(arr, (bytes, bytearray, memoryview)):
+        if width is None or height is None:
+            raise ValueError("pack_rgb_to_yuv420p10_np: width/height are required for raw bytes")
+        view = memoryview(arr)
+        if view.nbytes == width * height * 3:
+            arr = np.frombuffer(view, dtype=np.uint8).reshape(height, width, 3)
+        elif view.nbytes == width * height * 6:
+            arr = np.frombuffer(view, dtype="<u2").reshape(height, width, 3)
+        else:
+            raise ValueError(
+                f"pack_rgb_to_yuv420p10_np: raw bytes {view.nbytes} do not match "
+                f"{width}x{height} RGB24/RGB48"
+            )
+    if not isinstance(arr, np.ndarray):
+        arr = np.asarray(arr)
+    if arr.ndim != 3 or arr.shape[2] != 3:
+        raise ValueError(
+            f"pack_rgb_to_yuv420p10_np: expected an (H, W, 3) RGB array, got shape {arr.shape}"
+        )
+    h, w = int(arr.shape[0]), int(arr.shape[1])
+    if width is not None and int(width) != w:
+        raise ValueError(f"pack_rgb_to_yuv420p10_np: width {width} != array width {w}")
+    if height is not None and int(height) != h:
+        raise ValueError(f"pack_rgb_to_yuv420p10_np: height {height} != array height {h}")
+    if arr.dtype == np.uint8:
+        x = arr.astype(np.float32) / np.float32(255.0)
+    elif arr.dtype == np.uint16:
+        x = arr.astype(np.float32) / np.float32(65535.0)
+    elif arr.dtype.kind == "f":
+        x = arr.astype(np.float32)
+    else:
+        raise ValueError(
+            f"pack_rgb_to_yuv420p10_np: unsupported RGB dtype {arr.dtype}; expected uint8/uint16/float"
+        )
+    from .YuvMatrices import luma_coefficients, normalize_matrix
+
+    key = normalize_matrix(matrix) or "bt709"
+    kr, _kg, kb = luma_coefficients(key)
+    r, g, b = x[..., 0], x[..., 1], x[..., 2]
+    y = (np.float32(kr) * r + np.float32(_kg) * g + np.float32(kb) * b).astype(np.float32)
+    cb = ((b - y) * np.float32(0.5 / (1.0 - kb))).astype(np.float32)
+    cr = ((r - y) * np.float32(0.5 / (1.0 - kr))).astype(np.float32)
+    if h % 2 or w % 2:
+        cb = np.pad(cb, ((0, h % 2), (0, w % 2)), mode="edge")
+        cr = np.pad(cr, ((0, h % 2), (0, w % 2)), mode="edge")
+    mode = str(os.environ.get("RVE_YUV10_CHROMA", "avg") if chroma is None else chroma).lower()
+    if mode == "left":
+        cb = cb[::2, ::2]
+        cr = cr[::2, ::2]
+    elif mode == "mpeg2":
+        cb = (cb[0::2, 0::2] + cb[1::2, 0::2]) * np.float32(0.5)
+        cr = (cr[0::2, 0::2] + cr[1::2, 0::2]) * np.float32(0.5)
+    else:
+        ch, cw = cb.shape
+        cb = (cb[0::2, 0::2] + cb[0::2, 1::2] + cb[1::2, 0::2] + cb[1::2, 1::2]) * np.float32(0.25)
+        cr = (cr[0::2, 0::2] + cr[0::2, 1::2] + cr[1::2, 0::2] + cr[1::2, 1::2]) * np.float32(0.25)
+    yq = np.clip(np.rint(y * np.float32(876.0) + np.float32(64.0)), 64, 940).astype(np.uint16)
+    uq = np.clip(np.rint(cb * np.float32(896.0) + np.float32(512.0)), 64, 960).astype(np.uint16)
+    vq = np.clip(np.rint(cr * np.float32(896.0) + np.float32(512.0)), 64, 960).astype(np.uint16)
+    fmt = str(pixel_format or "yuv420p10le").strip().lower()
+    if fmt == "p010le":
+        yq = (yq.astype(np.int32) << 6).astype(np.uint16).reshape(-1)
+        uv = np.stack(((uq.astype(np.int32) << 6).astype(np.uint16),
+                       (vq.astype(np.int32) << 6).astype(np.uint16)), axis=-1).reshape(-1)
+        return np.concatenate((yq, uv))
+    if fmt != "yuv420p10le":
+        raise ValueError(
+            f"pack_rgb_to_yuv420p10_np: unsupported 10-bit pixel_format {pixel_format!r}; "
+            "supported: yuv420p10le, p010le"
+        )
+    return np.concatenate((yq.reshape(-1), uq.reshape(-1), vq.reshape(-1)))
+
+
 # ---------------------------------------------------------------------------------------
 # Generalized planar YUV unpacker (NumPy reference; no torch needed)
 #
@@ -1186,6 +1281,62 @@ class Frame:
             np_frame = (np.clip(np_frame.astype(np.float32), 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
         # `astype` returns C-contiguous, but the uint8 fast path can be a non-contiguous view.
         return np_frame if np_frame.flags["C_CONTIGUOUS"] else np_frame.copy()
+
+    def get_rgb24_bytes(self) -> bytes:
+        """Interleaved 8-bit RGB24 bytes for consumers that expect RGB (ncnn).
+
+        `get_frame_bytes()` is the WRITER's payload and deliberately returns raw planar
+        YUV for a reader intake descriptor (and raw RGB48 on the 16-bit fallback).
+        ncnn upscale/interpolation call `process_bytes(..., 3)` on RGB24, so they must
+        decode the descriptor/layout into RGB first. 8-bit planar inputs decode through
+        `planar_yuv_to_rgb_np` (uint8 RGB); 10-bit/RGB48 payloads are scaled to 8-bit
+        RGB24 with rounding so the CPU-only ncnn path keeps a valid picture.
+        """
+        packed = (
+            getattr(self, "yuv_input", None) is not None
+            or bool(getattr(self, "yuv10_input", False))
+        )
+        if not packed and self._bytes is not None:
+            nbytes = len(self._bytes)
+            if nbytes == self.width * self.height * 3:
+                return self._bytes if isinstance(self._bytes, bytes) else bytes(self._bytes)
+            if nbytes == self.width * self.height * 6:
+                arr = np.frombuffer(self._bytes, dtype="<u2", count=self.width * self.height * 3)
+                rgb = arr.reshape(self.height, self.width, 3)
+                return np.ascontiguousarray(
+                    (np.clip(rgb.astype(np.float32) / 65535.0, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+                ).tobytes()
+        rgb = self.get_frame_np()
+        if rgb.dtype.kind == "f":
+            rgb = (np.clip(rgb.astype(np.float32), 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+        elif rgb.dtype == np.uint16:
+            rgb = (np.clip(rgb.astype(np.float32) / 65535.0, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+        elif rgb.dtype != np.uint8:
+            rgb = (np.clip(rgb.astype(np.float32), 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+        return np.ascontiguousarray(rgb).tobytes()
+
+    def pack_yuv420p10_bytes_np(self, *, matrix: str | None = None,
+                                pixel_format: str | None = None) -> bytes:
+        """Torch-free decode + matrix-aware 10-bit yuv420p pack for this frame.
+
+        Used by `ensure_pipe_output_frame` when a high-bitdepth payload does not match
+        the writer's pipe and `_torch_utils` is unavailable (onnx/ncnn/directml). The
+        frame's planar descriptor or RGB bytes/numpy payload is decoded with the pure
+        NumPy path and packed with `pack_rgb_to_yuv420p10_np` (exact limited-range math
+        documented there). Returns packed bytes for `pixel_format` (yuv420p10le/p010le).
+        """
+        if getattr(self, "_np", None) is not None:
+            rgb = self._np
+        elif self._bytes is not None:
+            rgb = self._bytes_to_np(self._bytes)
+        else:
+            rgb = self.get_frame_np()
+        packed = pack_rgb_to_yuv420p10_np(
+            rgb, self.width, self.height,
+            matrix=matrix or getattr(self, "yuv10_matrix", "bt709"),
+            pixel_format=pixel_format or getattr(self, "yuv10_format", "yuv420p10le"),
+        )
+        return packed.tobytes()
 
     
     def carry_identity_from(self, source: "Frame") -> "Frame":

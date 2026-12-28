@@ -30,7 +30,12 @@ import pytest
 
 from backend.rve_backend.io import ffmpeg_read as fr
 from backend.rve_backend.io import ffmpeg_write as fw
-from backend.rve_backend.utils.frame import unpack_planar_yuv_np
+from backend.rve_backend.utils.frame import (
+    Frame,
+    pack_rgb_to_yuv420p10_np,
+    planar_yuv_to_rgb_np,
+    unpack_planar_yuv_np,
+)
 from backend.rve_backend.utils.yuv_intake import (
     PlanarIntake,
     packed_yuv_bytes,
@@ -175,10 +180,12 @@ def test_reader_named_fallback_logs_and_rgb_filter(monkeypatch, kwargs, source, 
         command = reader.command()
         assert _pix_fmt_arg(command) == expected_fmt
         vf = _filter(command)
-        # Declared matrix/range stay explicit on the RGB fallback; HDR untagged uses bt2020
-        # through matrix_for_colour_space when no source matrix is present.
-        if kwargs.get("color_space") in ("bt709", "bt2020c"):
-            assert "in_color_matrix=bt709" in vf or "in_color_matrix=bt2020c" in vf
+        # Declared matrices are canonicalised for ffmpeg (bt2020c -> bt2020); untagged HDR
+        # uses the bt2020 default through matrix_for_colour_space.
+        if kwargs.get("color_space") == "bt709":
+            assert "in_color_matrix=bt709" in vf
+        if kwargs.get("color_space") == "bt2020c":
+            assert "in_color_matrix=bt2020" in vf and "bt2020c" not in vf
         if source == "yuvj420p" and kwargs.get("color_range") is None:
             assert ":in_range=pc:out_range=pc" in vf
     finally:
@@ -769,6 +776,33 @@ def test_ffmpeg_reader_uyvy422_preserves_422_layout_and_deinterleaves(tmp_path):
 
 
 @ffmpeg_gated
+def test_ffmpeg_reader_bt2020c_rgb_fallback_canonicalizes_matrix_and_decodes(tmp_path):
+    width, height = 24, 12
+    y, u, v = _random_planes(8, width, height, 1, 1, seed=730, limited=True)
+    raw = _pack_planes(y, u, v)
+    clip = _write_nut_clip(tmp_path / "bt2020c444.nut", raw, width, height, "yuv444p")
+    reader = _reader_at_clip(
+        clip, width, height, "yuv444p", depth=8, matrix="bt2020",
+        color_space="bt2020c", color_range="tv")
+    assert reader.intake is None, "bt2020c is rejected by plan_intake"
+    payload = reader.read_frame()
+    reader.close()
+    assert payload is not None and len(payload) == width * height * 3
+    assert any(payload), "RGB fallback pipe must be non-empty"
+
+    command = reader.command()
+    assert _pix_fmt_arg(command) == "rgb24"
+    vf = _filter(command)
+    assert "in_color_matrix=bt2020" in vf and "bt2020c" not in vf
+    reference = _ffmpeg_rgb_reference(
+        tmp_path, raw, width, height, "yuv444p", "rgb24", "bt2020", "tv")
+    got = np.frombuffer(payload, dtype=np.uint8).reshape(height, width, 3).astype(np.float32) / 255.0
+    error = np.abs(got - reference) * 255.0
+    assert float(error.mean()) < 1.5
+    assert float(error.max()) < 5.0
+
+
+@ffmpeg_gated
 def test_ffmpeg_reader_full_range_pc_uses_rgb_fallback_and_preserves_codes(tmp_path):
     width, height = 24, 12
     y, u, v = _random_planes(8, width, height, 1, 1, seed=720, limited=False)
@@ -791,3 +825,194 @@ def test_ffmpeg_reader_full_range_pc_uses_rgb_fallback_and_preserves_codes(tmp_p
     error = np.abs(got - reference) * 255.0
     assert float(error.mean()) < 1.5
     assert float(error.max()) < 5.0
+
+
+# ---------------------------------------------------------------------------------------
+# Verifier regressions: ncnn consumer boundary, torch-less 10-bit pack, bt2020c fallback
+# ---------------------------------------------------------------------------------------
+
+
+def _load_ncnn_module(monkeypatch, dotted: str):
+    """Import a real ncnn consumer module with minimal dependency stubs when absent."""
+    import importlib
+    import importlib.util
+
+    if importlib.util.find_spec("ncnn") is None:
+        monkeypatch.setitem(sys.modules, "ncnn", types.ModuleType("ncnn"))
+    if importlib.util.find_spec("cv2") is None:
+        monkeypatch.setitem(sys.modules, "cv2", types.ModuleType("cv2"))
+    if importlib.util.find_spec("rife_ncnn_vulkan_python") is None:
+        package = types.ModuleType("rife_ncnn_vulkan_python")
+        package.wrapped = types.SimpleNamespace()
+        monkeypatch.setitem(sys.modules, "rife_ncnn_vulkan_python", package)
+    was_loaded = dotted in sys.modules
+    module = importlib.import_module(dotted)
+    if not was_loaded:
+        monkeypatch.setitem(sys.modules, dotted, module)
+    return module
+
+
+def _planar_frame(pix_fmt, hsub, vsub, *, width=8, height=6, seed=11):
+    y, u, v = _random_planes(8, width, height, hsub, vsub, seed=seed)
+    raw = _pack_planes(y, u, v)
+    frame = Frame("ncnn", width, height, "cpu", 0, False, "float32", high_bitdepth=False)
+    frame.yuv_input = PlanarIntake(pix_fmt, 8, hsub, vsub, "bt709", "tv")
+    frame.set_frame_bytes(raw)
+    rgb = planar_yuv_to_rgb_np(raw, width, height, intake=frame.yuv_input)
+    return frame, raw, np.ascontiguousarray(rgb).tobytes()
+
+
+@pytest.mark.parametrize("pix_fmt,hsub,vsub", [("yuv420p", 2, 2), ("yuv444p", 1, 1)])
+def test_ncnn_upscale_consumer_gets_rgb24_not_planar(monkeypatch, pix_fmt, hsub, vsub):
+    upscale_ncnn = _load_ncnn_module(monkeypatch, "backend.rve_backend.ncnn.upscale_ncnn")
+    frame, raw, expected_rgb = _planar_frame(pix_fmt, hsub, vsub)
+    width, height = frame.width, frame.height
+    assert frame.get_frame_bytes() == raw, "writer raw-planar contract must stay untouched"
+
+    class _Net:
+        def __init__(self):
+            self.calls = []
+
+        def process_bytes(self, payload, w, h, channels):
+            self.calls.append((payload, w, h, channels))
+            return bytes(3 * w * h)
+
+    obj = object.__new__(upscale_ncnn.UpscaleNCNN)
+    obj.net = _Net()
+    obj.width, obj.height = width, height
+    obj.backend, obj.hdr_mode = "ncnn", False
+    frame.pts = 1.25
+    out = obj(frame)
+    payload, w, h, channels = obj.net.calls[0]
+    assert (len(payload), w, h, channels) == (3 * width * height, width, height, 3)
+    assert payload == expected_rgb, "ncnn received non-RGB bytes from the planar frame"
+    if pix_fmt == "yuv444p":
+        assert payload != raw, "yuv444p planar length equals RGB24; content must still be decoded"
+    else:
+        assert len(raw) != len(payload)
+    assert out.pts == 1.25
+
+
+@pytest.mark.parametrize("pix_fmt,hsub,vsub", [("yuv420p", 2, 2), ("yuv444p", 1, 1)])
+def test_ncnn_interpolate_consumer_gets_rgb24_on_all_paths(monkeypatch, pix_fmt, hsub, vsub):
+    interp_ncnn = _load_ncnn_module(monkeypatch, "backend.rve_backend.ncnn.interpolate_ncnn")
+    f1, raw1, rgb1 = _planar_frame(pix_fmt, hsub, vsub, seed=21)
+    f2, raw2, rgb2 = _planar_frame(pix_fmt, hsub, vsub, seed=22)
+    f3, raw3, rgb3 = _planar_frame(pix_fmt, hsub, vsub, seed=23)
+    f4, raw4, rgb4 = _planar_frame(pix_fmt, hsub, vsub, seed=24)
+    width, height = f1.width, f1.height
+
+    class _Render:
+        def __init__(self):
+            self.calls = []
+
+        def process_bytes(self, a, b, timestep):
+            self.calls.append((a, b, timestep))
+            return bytes(3 * width * height)
+
+    obj = object.__new__(interp_ncnn.InterpolateRIFENCNN)
+    obj.frame0 = None
+    obj.interpolateFactor = 2
+    obj.max_timestep = 0.5
+    obj.width, obj.height = width, height
+    obj.backend, obj.hdr_mode, obj.paused = "ncnn", False, False
+    obj.render = _Render()
+
+    assert list(obj(f1)) == []
+    assert obj.frame0 == rgb1 and len(obj.frame0) == 3 * width * height
+    produced = list(obj(f2))
+    assert len(produced) == 1
+    a, b, timestep = obj.render.calls[-1]
+    assert a == rgb1 and b == rgb2 and timestep == 0.5
+    assert len(a) == len(b) == 3 * width * height
+    if pix_fmt == "yuv444p":
+        assert a != raw1 and b != raw2
+    assert obj.frame0 == rgb2
+
+    # Transition path and the following normal call must both pass RGB bytes.
+    produced = list(obj(f3, transition=True))
+    assert len(produced) == 1
+    a, b, timestep = obj.render.calls[-1]
+    assert a == rgb2 and b == rgb3 and timestep == 0.5
+    assert obj.frame0 == rgb3
+    list(obj(f4))
+    a, b, timestep = obj.render.calls[-1]
+    assert a == rgb3 and b == rgb4
+    assert isinstance(a, bytes) and isinstance(b, bytes)
+
+
+@pytest.mark.parametrize("pix_fmt,hsub,vsub", [
+    ("yuv422p10le", 2, 1),
+    ("yuv444p10le", 1, 1),
+])
+def test_10bit_torchless_mismatch_packs_pipe_without_torch(monkeypatch, pix_fmt, hsub, vsub):
+    from backend.rve_backend.utils import frame as frame_module
+
+    monkeypatch.setattr(frame_module, "_torch", None)
+    monkeypatch.setattr(frame_module, "_torch_utils", None)
+    width, height = 16, 10
+    y, u, v = _random_planes(10, width, height, hsub, vsub, seed=31)
+    raw = _pack_planes(y, u, v)
+    frame = Frame("onnx", width, height, "cpu", 0, False, "float32", high_bitdepth=True)
+    source_intake = PlanarIntake(pix_fmt, 10, hsub, vsub, "bt709", "tv")
+    frame.yuv_input = source_intake
+    frame.set_frame_bytes(raw)
+    expected_rgb = planar_yuv_to_rgb_np(raw, width, height, intake=source_intake)
+
+    fw.ensure_pipe_output_frame(frame, True, "yuv420p10le", "bt709")
+    payload = frame.get_frame_bytes()
+    assert isinstance(payload, (bytes, bytearray, memoryview))
+    assert len(payload) == width * height * 3, "10-bit 4:2:0 pipe is 3 bytes/pixel"
+    expected = pack_rgb_to_yuv420p10_np(
+        expected_rgb, width, height, matrix="bt709", pixel_format="yuv420p10le").tobytes()
+    np.testing.assert_array_equal(
+        np.frombuffer(payload, dtype="<u2"), np.frombuffer(expected, dtype="<u2"))
+    assert frame.yuv10_output is True and frame.yuv10_format == "yuv420p10le"
+    assert frame.yuv_input is not None and frame.yuv_input.pixel_format == "yuv420p10le"
+    decoded = frame.get_frame_np()
+    assert decoded.shape == (height, width, 3) and decoded.dtype == np.uint16
+
+
+def test_pack_rgb_to_yuv420p10_np_solid_colours_and_odd_geometry():
+    width, height = 5, 3
+    white = np.full((height, width, 3), 255, dtype=np.uint8)
+    black = np.zeros((height, width, 3), dtype=np.uint8)
+    packed_white = pack_rgb_to_yuv420p10_np(white, width, height)
+    packed_black = pack_rgb_to_yuv420p10_np(black, width, height)
+    n_y = width * height
+    n_c = ((width + 1) // 2) * ((height + 1) // 2)
+    assert packed_white.size == packed_black.size == n_y + 2 * n_c
+    assert set(packed_white[:n_y].tolist()) == {940}
+    assert set(packed_white[n_y:n_y + n_c].tolist()) == {512}
+    assert set(packed_white[n_y + n_c:].tolist()) == {512}
+    assert set(packed_black[:n_y].tolist()) == {64}
+    assert set(packed_black[n_y:n_y + n_c].tolist()) == {512}
+    assert set(packed_black[n_y + n_c:].tolist()) == {512}
+    p010 = pack_rgb_to_yuv420p10_np(white, width, height, pixel_format="p010le")
+    assert p010.size == n_y + 2 * n_c
+    assert set(p010[:n_y].tolist()) == {940 << 6}
+
+
+@pytest.mark.parametrize("matrix", ["bt709", "bt2020"])
+def test_pack_rgb_to_yuv420p10_np_matches_torch_packer_within_one_level(matrix):
+    torch = pytest.importorskip("torch")
+    try:
+        from backend.rve_backend.pytorch.torch_utils import TorchUtils
+    except Exception as error:  # pragma: no cover - environment dependent
+        pytest.skip(f"TorchUtils unavailable: {error}")
+    rng = np.random.default_rng(20261228)
+    max_delta = 0
+    for width, height in ((8, 6), (5, 7), (3, 3), (17, 9), (32, 24)):
+        rgb = rng.integers(0, 256, size=(height, width, 3), dtype=np.uint8)
+        got = pack_rgb_to_yuv420p10_np(
+            rgb, width, height, matrix=matrix, pixel_format="yuv420p10le").astype(np.int32)
+        utils = TorchUtils(width=width, height=height, device_type="cpu",
+                           hdr_mode=False, high_bitdepth=True)
+        tensor = torch.from_numpy(rgb.copy()).float().div(255.0)
+        tensor = tensor.permute(2, 0, 1).unsqueeze(0)
+        packed = utils.tensor_to_yuv420p10(tensor, matrix=matrix)
+        arr = packed.cpu().numpy() if hasattr(packed, "cpu") else packed
+        ref = np.asarray(arr, dtype=np.uint16).astype(np.int32)
+        assert got.shape == ref.shape
+        max_delta = max(max_delta, int(np.abs(got - ref).max()))
+    assert max_delta <= 1, f"{matrix}: max delta {max_delta}"

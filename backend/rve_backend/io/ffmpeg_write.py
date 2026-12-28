@@ -277,8 +277,36 @@ def ensure_pipe_output_frame(frame, high_bitdepth: bool, pipe_pixel_format: str 
                     frame.yuv10_matrix = matrix
                     frame.yuv10_format = target_format
                     return frame
-        tensor = frame.get_frame_tensor()
-        frame.set_frame_tensor(tensor)
+        try:
+            tensor = frame.get_frame_tensor()
+        except Exception:
+            # Torch-free backends (onnx/ncnn/directml) never initialise `_torch_utils`;
+            # decode the frame's bytes/descriptor with NumPy and pack the pipe layout
+            # with the matrix-aware 10-bit limited-range packer instead of crashing.
+            packer = getattr(frame, "pack_yuv420p10_bytes_np", None)
+            if not callable(packer) or (
+                getattr(frame, "_bytes", None) is None
+                and getattr(frame, "_np", None) is None
+            ):
+                raise
+            packed = packer(matrix=matrix, pixel_format=target_format)
+            frame.set_frame_bytes(packed)
+            frame.yuv10_input = False
+            if target_format == "yuv420p10le":
+                from ..utils.yuv_intake import PlanarIntake, matrix_for_colour_space
+
+                frame.yuv_input = PlanarIntake(
+                    "yuv420p10le", 10, 2, 2,
+                    matrix_for_colour_space(matrix), "tv",
+                )
+                frame.yuv_chroma_kernel = "swscale"
+            else:
+                # p010le is not a planar-descriptor layout; the packed bytes are the
+                # writer payload directly. Do not leave an old descriptor claiming
+                # the replaced bytes are the source layout.
+                frame.yuv_input = None
+        else:
+            frame.set_frame_tensor(tensor)
         frame.yuv10_output = True
         frame.yuv10_matrix = matrix
         frame.yuv10_format = target_format

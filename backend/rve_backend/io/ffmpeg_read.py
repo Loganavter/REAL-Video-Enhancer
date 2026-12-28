@@ -215,12 +215,16 @@ class FFmpegRead(ReadBuffer):
             filter_string += f":in_range={intake.range}:out_range={intake.range}"
             output_pixel_format = intake.pixel_format
         else:
-            # RGB fallback: full-range RGB output with an explicit source matrix/range, as the old
-            # rgb24/rgb48le paths did (the explicit matrix also replaces swscale's bt601 default).
+            # RGB fallback: full-range RGB output with an explicit, canonical source matrix/range.
+            # ffmpeg scale rejects chroma-subsampled spellings like `bt2020c`; normalize known
+            # aliases (bt2020c -> bt2020) and use the SDR/HDR default for unknown names.
+            from ..utils.YuvMatrices import normalize_matrix
             from ..utils.yuv_intake import matrix_for_colour_space
 
             declared = str(getattr(self, "color_space", None) or "").strip()
-            matrix = declared or matrix_for_colour_space(None, hdr_mode=bool(getattr(self, "hdr_mode", False)))
+            matrix = normalize_matrix(declared) if declared else None
+            if matrix is None:
+                matrix = matrix_for_colour_space(None, hdr_mode=bool(getattr(self, "hdr_mode", False)))
             filter_string += (
                 f":in_color_matrix={matrix}"
                 f":in_range={self._source_range()}"
