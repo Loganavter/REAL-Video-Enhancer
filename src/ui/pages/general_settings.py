@@ -508,7 +508,7 @@ class PipelineFacts:
         )
         stored = getattr(settings, "settings", {}) or {}
         allowed = getattr(settings, "allowedSettings", {}) or {}
-        preset = str(stored.get("quality_preset", "best"))
+        preset = str(stored.get("quality_preset", "fast"))
         if preset not in allowed.get("quality_preset", (preset,)):
             preset = "best"
         reuse = str(stored.get("temporal_reuse", "True")) != "False"

@@ -314,10 +314,18 @@ def test_reset_is_one_restore_and_the_file_dict_and_controls_agree(qapp, tmp_pat
     assert len(restores) == 1, f"Reset restored the controls {len(restores)} times"
     assert tab.parent.switches == 1
 
-    # 1. the file holds the defaults ...
+    # 1. the file holds the defaults - except `quality_preset`: its fresh default is Fast, and this glue's default
+    # model/backend configuration is not preset-applicable, so the applicability pass clamps it to Best.
+    assert store.defaultSettings["quality_preset"] == "fast"
+    preset_state = getattr(tab.parent, "_quality_preset_applicability_state", None)
+    assert preset_state is not None and preset_state[0] is False, (
+        "the glue's default configuration is expected to be non-applicable; the clamp is what this test pins"
+    )
     file_values = _file_values(tmp_path / "settings.txt")
-    for key, value in store.defaultSettings.items():
-        assert file_values.get(key) == value, f"{key}: file says {file_values.get(key)!r}, default is {value!r}"
+    assert file_values["quality_preset"] == "best", "reset wrote Fast, then the applicability pass clamped it to Best"
+    expected_defaults = dict(store.defaultSettings, quality_preset="best")
+    for key, value in expected_defaults.items():
+        assert file_values.get(key) == value, f"{key}: file says {file_values.get(key)!r}, expected {value!r}"
     # 2. the dict equals the file ...
     assert {key: store.settings[key] for key in store.defaultSettings} == file_values
     # 3. ... and every control the restore touches reports its stored value.

@@ -453,6 +453,28 @@ def _settings(**values):
     )
 
 
+def test_from_render_options_defaults_missing_quality_preset_to_fast_and_clamps_unknown_to_best():
+    from src.ui.pages.general_settings import PipelineFacts
+
+    options = types.SimpleNamespace(
+        interpolateModelFile=None, interpolateTimes=1,
+        decompressModelFile=None, denoiseModelFile=None, deblurModelFile=None,
+        upscaleModelFile=None, overrideUpscaleScale=None, modelScale=1,
+        backend="pytorch (cuda)", sloMoMode=False, ensemble=False, dynamicScaleOpticalFlow=False,
+    )
+    missing = types.SimpleNamespace(
+        settings={"temporal_reuse": "True", "temporal_reuse_statistic": "auto"},
+        allowedSettings={"quality_preset": ("best", "fast")},
+    )
+    unknown = types.SimpleNamespace(
+        settings={"quality_preset": "placebo", "temporal_reuse": "True", "temporal_reuse_statistic": "auto"},
+        allowedSettings={"quality_preset": ("best", "fast")},
+    )
+
+    assert PipelineFacts.from_render_options(options, settings=missing).preset == "fast"
+    assert PipelineFacts.from_render_options(options, settings=unknown).preset == "best"
+
+
 def test_the_feed_reads_the_same_settings_the_command_reads():
     from src.ui.tabs.ProcessTab import ProcessTab
 
