@@ -69,6 +69,8 @@ class HostProbe:
     compute_capability: tuple[int, int] | None
     driver_version: str | None
     disk_free_bytes: int
+    #: Display-only hardware model names (e.g. ``NVIDIA GeForce RTX 4060 Ti``). Selection ignores them.
+    gpu_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

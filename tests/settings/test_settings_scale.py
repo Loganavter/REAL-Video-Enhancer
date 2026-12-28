@@ -300,3 +300,77 @@ def test_a_live_factor_change_reaches_every_page(qapp):
     assert tab3.precisionSettingsContainer.spacing() == 20
     assert general.infoHairlines[0].height() == 2
     assert general.infoCellLayouts[0].contentsMargins().left() == 24
+
+
+# --- Advanced follows the sibling settings-page row column ------------------------------------------
+
+
+def _advanced(qapp, factor: float):
+    from src.ui.pages.advanced_settings import AdvancedSettingsPage
+
+    _prepare(qapp, factor)
+    page = AdvancedSettingsPage()
+    _show(qapp, page.build())
+    return page
+
+
+@pytest.mark.parametrize("factor", FACTORS)
+def test_advanced_follows_the_sibling_settings_layout(qapp, factor):
+    """The Advanced tab is a sibling settings column, not a nested scrolled inset.
+
+    Red on the old tree: it carried its own `SurfaceScrollArea` inside the settings page's scroll area, an 11 px
+    content inset and a second 9 px margin on every row layout (`generalContainer` rows sat at x=32 and were 48 px
+    tall where the Render tab's rows sit at x=20 and are their control's 30 px).
+    """
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QAbstractScrollArea
+    from sli_ui_toolkit.managers import scaled_px
+
+    from src.ui.pages.advanced_settings import CONTENT_INSET_PX, GROUP_GAP_PX, ROW_GAP_PX
+
+    advanced = _advanced(qapp, factor)
+    render = _tab3(qapp, factor)
+
+    assert advanced.advancedSettings.findChildren(QAbstractScrollArea) == [], (
+        "the Advanced tab nests its own scroll area inside the settings page's scroll area"
+    )
+    # The section heading and the row labels start at the sibling content edge.
+    adv_root = advanced.advancedSettings
+    render_root = render.renderSettings
+    heading_x = advanced.label_41.mapTo(adv_root, QPoint(0, 0)).x()
+    adv_row_x = advanced.label_18.mapTo(adv_root, QPoint(0, 0)).x()
+    render_row_x = render.label_88.mapTo(render_root, QPoint(0, 0)).x()
+    assert adv_row_x == heading_x, (
+        f"Advanced rows at x={adv_row_x} do not share the section heading's x={heading_x}"
+    )
+    # At 1.0 both tabs state the same 9 px content inset. At raised factors the Advanced inset follows the scale
+    # (its gaps are resolved through scaled_px), while the standalone Render page's default layout margin stays 9.
+    assert adv_row_x - render_row_x == scaled_px(CONTENT_INSET_PX) - CONTENT_INSET_PX, (
+        f"Advanced rows at x={adv_row_x} do not follow the sibling row column x={render_row_x} at the scaled inset"
+    )
+    # Row layouts carry no margins of their own: the content column owns the inset.
+    for name, layout in (
+        ("horizontalLayout_42", advanced.horizontalLayout_42),
+        ("horizontalLayout_gpuYield", advanced.horizontalLayout_gpuYield),
+        ("horizontalLayout_16", advanced.horizontalLayout_16),
+        ("horizontalLayout_18", advanced.horizontalLayout_18),
+        ("horizontalLayout_53", advanced.horizontalLayout_53),
+        ("horizontalLayout_52", advanced.horizontalLayout_52),
+    ):
+        margins = layout.contentsMargins()
+        assert (margins.left(), margins.top(), margins.right(), margins.bottom()) == (0, 0, 0, 0), (
+            f"Advanced row layout {name} still carries its own margins: "
+            f"{(margins.left(), margins.top(), margins.right(), margins.bottom())}"
+        )
+    # The gaps stay design values resolved at the factor in force.
+    assert advanced.verticalLayout_33.contentsMargins().left() == scaled_px(CONTENT_INSET_PX)
+    assert advanced.verticalLayout_33.spacing() == scaled_px(GROUP_GAP_PX)
+    assert advanced.horizontalLayout_42.spacing() == scaled_px(ROW_GAP_PX)
+    assert advanced.horizontalLayout_16.spacing() == scaled_px(ROW_GAP_PX)
+    assert advanced.horizontalLayout_53.spacing() == scaled_px(ROW_GAP_PX)
+    # Section grouping, controls and nav rows survive the flattening.
+    assert advanced.nav_rows() == [
+        advanced.generalContainer, advanced.upscaleContainer, advanced.interpolateContainer_2,
+    ]
+    assert advanced.ensembleCheckBox.parent() is advanced.sloMoModeContainer_4
+    assert advanced._handles.advancedSettings is adv_root

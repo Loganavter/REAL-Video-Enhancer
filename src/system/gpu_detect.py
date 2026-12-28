@@ -63,22 +63,32 @@ class GPUDetect:
 
     def getModelOfGPU(self):
         vendor = self.getVendor()
-        model = "0"
+        info = str(self.gpu_info or "")
+        for parser in (
+            _parse_lspci_gpu_names,
+            _parse_system_profiler_gpu_names,
+            _parse_nvidia_smi_gpu_names,
+        ):
+            names = parser(info)
+            if names:
+                model = names[0]
+                log("GPU Model Found: " + str(vendor) + " " + model)
+                return model
+        names = host_gpu_names()
+        if names:
+            log("GPU Model Found: " + str(vendor) + " " + names[0])
+            return names[0]
         if vendor == "Nvidia":
-            try:
-                model = re.findall(r"RTX \d\d\d\d", self.gpu_info)[0]
-                log("GPU Model Found: " + vendor + " " + model)
-            except Exception:
-                log("Couldnt find gpu model, " + self.gpu_info)
-        return model
+            log("Couldnt find gpu model, " + info)
+        return "0"
 
     def getPyTorchFeatures(self) -> str | None:
-        try:
-            if int(self.getModelOfGPU()[4]) >= 2 and self.getVendor() == "Nvidia":
-                return "cuda"
-        except Exception:
+        if self.getVendor() != "Nvidia":
             return None
-        return None
+        model = self.getModelOfGPU()
+        if not model or model == "0":
+            return None
+        return "cuda"
 
 if __name__ == '__main__':
     print(GPUDetect().getPyTorchFeatures())
@@ -150,6 +160,132 @@ def _parse_vendor_names(text) -> set[str]:
     if "amd" in low or "radeon" in low or "advanced micro devices" in low:
         vendors.add("amd")
     return vendors
+
+
+_PLACEHOLDER_GPU_NAMES = (
+    "microsoft basic display adapter",
+    "microsoft remote display adapter",
+)
+
+
+def _unique_gpu_names(names) -> tuple[str, ...]:
+    """Clean, de-duplicate and order adapter names; placeholder adapters are not real GPUs."""
+    result: list[str] = []
+    seen: set[str] = set()
+    if isinstance(names, str):
+        names = (names,)
+    for raw in names or ():
+        for part in str(raw or "").splitlines():
+            name = " ".join(part.strip().split())
+            if not name:
+                continue
+            lowered = name.lower()
+            if any(placeholder in lowered for placeholder in _PLACEHOLDER_GPU_NAMES):
+                continue
+            if lowered in seen:
+                continue
+            seen.add(lowered)
+            result.append(name)
+    return tuple(result)
+
+
+def _parse_nvidia_smi_gpu_names(output) -> tuple[str, ...]:
+    return _unique_gpu_names(output)
+
+
+def _parse_lspci_gpu_names(output) -> tuple[str, ...]:
+    """Models from the VGA/3D/display lines of plain ``lspci`` output.
+
+    The model is the bracketed marketing name lspci prints (``NVIDIA Corporation AD106 [GeForce RTX 4060 Ti]``)
+    or the whole descriptor when there is no bracket; no card-family regex narrows Ti/non-RTX cards away.
+    """
+    names: list[str] = []
+    for line in str(output or "").splitlines():
+        lowered = line.lower()
+        if not any(token in lowered for token in (
+            "vga compatible controller", "vga controller", "3d controller", "display controller",
+        )):
+            continue
+        if ": " not in line:
+            continue
+        descriptor = line.split(": ", 1)[1].strip()
+        if not descriptor:
+            continue
+        descriptor = re.sub(r"\s*\(rev [^)]*\)\s*$", "", descriptor).strip()
+        low = descriptor.lower()
+        vendor = ""
+        if "nvidia" in low:
+            vendor = "NVIDIA"
+        elif "advanced micro devices" in low or "amd" in low or "radeon" in low:
+            vendor = "AMD"
+        elif "intel" in low:
+            vendor = "Intel"
+        brackets = re.findall(r"\[([^\]]+)\]", descriptor)
+        model = brackets[-1].strip() if brackets else descriptor
+        if model.lower() == "amd/ati":
+            model = descriptor
+        if vendor and vendor.lower() not in model.lower():
+            model = f"{vendor} {model}"
+        if model:
+            names.append(model)
+    return _unique_gpu_names(names)
+
+
+def _parse_system_profiler_gpu_names(output) -> tuple[str, ...]:
+    names: list[str] = []
+    for line in str(output or "").splitlines():
+        label, separator, value = line.partition(":")
+        if separator and label.strip().lower() in ("chipset model", "model"):
+            value = value.strip()
+            if value:
+                names.append(value)
+    return _unique_gpu_names(names)
+
+
+def _probe_output(command, timeout: int = 5) -> str:
+    try:
+        return subprocess.check_output(
+            command, text=True, timeout=timeout, stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        return ""
+
+
+def host_gpu_names() -> tuple[str, ...]:
+    """Real GPU model names present on this host, best-effort; empty when no probe can name one.
+
+    Linux asks ``nvidia-smi`` first (the marketing name) and falls back to the display lines of ``lspci`` for
+    every vendor; Windows reads the display-class registry descriptions with PowerShell CIM and ``nvidia-smi``
+    fallbacks; macOS reads ``system_profiler``'s Chipset Model. An unknown platform returns ``()`` and the
+    callers keep their vendor-only fallback.
+    """
+    if PLATFORM == "linux":
+        names = list(_parse_nvidia_smi_gpu_names(
+            _probe_output(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"])
+        ))
+        lspci_names = _parse_lspci_gpu_names(_probe_output(["lspci"]))
+        if names:
+            lspci_names = tuple(n for n in lspci_names if not n.lower().startswith("nvidia"))
+        names.extend(lspci_names)
+        return _unique_gpu_names(names)
+    if PLATFORM == "win32":
+        names = list(_unique_gpu_names(_windows_registry_gpu_names()))
+        if not names:
+            output = _probe_output([
+                "powershell", "-NoProfile", "-NonInteractive", "-Command",
+                "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name",
+            ], timeout=10)
+            names = list(_unique_gpu_names(output.splitlines()))
+        if not any("nvidia" in name.lower() for name in names):
+            names.extend(_parse_nvidia_smi_gpu_names(
+                _probe_output(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"])
+            ))
+        return _unique_gpu_names(names)
+    if PLATFORM == "darwin":
+        return _parse_system_profiler_gpu_names(
+            _probe_output(["system_profiler", "SPDisplaysDataType"], timeout=10)
+        )
+    return ()
 
 
 def _windows_registry_gpu_names() -> list[str]:

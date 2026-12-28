@@ -38,12 +38,15 @@ GENERATED_NAME = re.compile(r"^[A-Za-z][A-Za-z_0-9]*_[0-9]+$")
 
 #: Generated names per page, today. A count may only go down; a page at 0 drops its entry.
 KNOWN_GENERATED_NAMES: dict[str, int] = {
-    "advanced_settings.py": 24,
+    # 24 -> 20: the nested scroll area (`scrollArea_5`, `scrollAreaWidgetContents_5`) and its empty trailing
+    # `widget_19`/`horizontalLayout_23` row are gone; the page is a plain sibling-layout column now.
+    "advanced_settings.py": 20,
     # 31 -> 27 (2026-12-04): the custom-model import row moves to the upscale card (`widget_10`, `gridLayout_8`,
     # `gridLayout_10`, `encoderLabel_4`); the label is rebuilt there under a name that says what it is.
     # 27 -> 25 (2026-12-22, W3B): the retired PyTorch selector labels `label_65`/`label_53` are removed with the
     # two combo boxes; the read-only `runtimeSummaryLabel` states a descriptive name and adds no generated name.
-    "download_page.py": 25,
+    # 25 -> 22 (2026-12-28): the in-app uninstall control (`widget_31`, `label_67`, `horizontalLayout_49`) is gone.
+    "download_page.py": 22,
     "general_settings.py": 55,
     "home_page.py": 10,
     "more_page.py": 1,
@@ -68,9 +71,8 @@ KNOWN_GENERATED_NAMES: dict[str, int] = {
 #: ``QWidget``/``QFrame`` containers whose only call is ``setObjectName`` (a layout inside, nothing else): the wrapper
 #: level that makes the tree read as ``page -> container -> rows``. The page's own root and a real widget are not one.
 KNOWN_BARE_WRAPPERS: dict[str, int] = {
-    "advanced_settings.py": 7,   # 6 -> 7 (2026-12-07): the Advanced tab's GPU-yield row (`gpuYieldContainer`),
-                                 # the same container shape as the benchmark row above it.
-    "download_page.py": 7,
+    "advanced_settings.py": 6,   # 7 -> 6 (2026-12-28): the empty trailing `widget_19` row is gone.
+    "download_page.py": 6,       # 7 -> 6 (2026-12-28): the app-uninstall row wrapper `widget_31` is gone.
     "general_settings.py": 24,
     "home_page.py": 2,
     "proc_page.py": 3,

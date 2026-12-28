@@ -64,6 +64,7 @@ class RuntimeSummary:
     required_bytes: int
     installed: bool
     reason: str
+    gpu_names: tuple[str, ...] = ()
 
 
 def format_download_size(num_bytes: int) -> str:
@@ -82,6 +83,22 @@ def format_download_size(num_bytes: int) -> str:
     if index == 0:
         return f"{int(value)} {units[index]}"
     return f"{value:.1f} {units[index]}"
+
+
+def _gpu_name_tuple(names) -> tuple[str, ...]:
+    """Unique, non-empty GPU model names in probe order."""
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in names or ():
+        name = " ".join(str(raw or "").strip().split())
+        if not name:
+            continue
+        key = name.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(name)
+    return tuple(result)
 
 
 def summarize_runtime(
@@ -117,6 +134,7 @@ def summarize_runtime(
         required_bytes=selection.required_bytes,
         installed=installed,
         reason=selection.reason,
+        gpu_names=_gpu_name_tuple(getattr(probe, "gpu_names", ()) or ()),
     )
 
 
@@ -124,8 +142,21 @@ def render_runtime_summary(summary: RuntimeSummary | None) -> str:
     """Render the read-only runtime block in the language currently in force."""
     if summary is None:
         return i18n.tr("ui.downloads.runtime_detecting")
-    vendors = [vendor.upper() for vendor in summary.gpu_vendors if vendor and vendor != "cpu"]
-    gpu_text = ", ".join(sorted(dict.fromkeys(vendors))) or i18n.tr("ui.downloads.runtime_gpu_none_detected")
+    vendors = sorted(dict.fromkeys(
+        vendor.upper() for vendor in summary.gpu_vendors if vendor and vendor != "cpu"
+    ))
+    names = _gpu_name_tuple(getattr(summary, "gpu_names", ()) or ())
+    if names:
+        gpu_text = ", ".join(names)
+        # Keep the vendor fact even when a probe's model name does not spell it.
+        missing = [vendor for vendor in vendors if vendor.lower() not in gpu_text.lower()]
+        if missing:
+            if len(names) == 1:
+                gpu_text = f"{', '.join(missing)} {gpu_text}"
+            else:
+                gpu_text = f"{gpu_text} ({', '.join(missing)})"
+    else:
+        gpu_text = ", ".join(vendors) or i18n.tr("ui.downloads.runtime_gpu_none_detected")
     if summary.compute_capability is not None:
         try:
             gpu_text += f" (cc {int(summary.compute_capability[0])}.{int(summary.compute_capability[1])})"
@@ -208,6 +239,7 @@ def build_host_probe(
     compute_capability=None,
     driver_version: str | None = None,
     disk_free_bytes: int | None = None,
+    gpu_names=None,
 ):
     """Populate the selector's HostProbe from the app's existing host/GPU probes."""
     from ...constants import CPU_ARCH, CWD, PLATFORM, PYTHON_VERSION
@@ -225,6 +257,16 @@ def build_host_probe(
             vendors = set()
     else:
         vendors = set(gpu_vendors)
+    if gpu_names is None:
+        if gpu_vendors is None:
+            try:
+                from ...system.gpu_detect import host_gpu_names
+
+                gpu_names = host_gpu_names()
+            except Exception:
+                gpu_names = ()
+        else:
+            gpu_names = ()
     if compute_capability is None and vendors:
         try:
             from ...system.gpu_detect import compute_capability as probe_capability
@@ -247,6 +289,7 @@ def build_host_probe(
         compute_capability=compute_capability,
         driver_version=driver_version,
         disk_free_bytes=int(disk_free_bytes),
+        gpu_names=_gpu_name_tuple(gpu_names),
     )
 
 
@@ -301,24 +344,6 @@ class DownloadPagePage:
         self.backendSelectContainer.setStyleSheet(u"")
         self.verticalLayout_11 = QVBoxLayout(self.backendSelectContainer)
         self.verticalLayout_11.setObjectName(u"verticalLayout_11")
-        self.widget_31 = QWidget(self.backendSelectContainer)
-        self.widget_31.setObjectName(u"widget_31")
-        self.horizontalLayout_49 = QHBoxLayout(self.widget_31)
-        self.horizontalLayout_49.setObjectName(u"horizontalLayout_49")
-        self.uninstallAppBtn = Button(parent=self.widget_31, text="", variant="surface",
-            content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            content_padding=ICON_BUTTON_CONTENT_PADDING, corner_radius=10, size=(0, 0))
-        self.uninstallAppBtn.setObjectName(u"uninstallAppBtn")
-        sizePolicy5.setHeightForWidth(self.uninstallAppBtn.sizePolicy().hasHeightForWidth())
-        self.uninstallAppBtn.setSizePolicy(sizePolicy5)
-        self.uninstallAppBtn.setMaximumSize(icon_box)
-        self.uninstallAppBtn.setIcon(themed_lazy(u":/icons/icons/trash-2.svg"))
-        self.uninstallAppBtn.setIconSize(icon_size)
-        self.horizontalLayout_49.addWidget(self.uninstallAppBtn)
-        self.label_67 = Text(parent=self.widget_31)
-        self.label_67.setObjectName(u"label_67")
-        self.horizontalLayout_49.addWidget(self.label_67)
-        self.verticalLayout_11.addWidget(self.widget_31)
         self.label_4 = Text(parent=self.backendSelectContainer)
         self.label_4.setObjectName(u"label_4")
         apply(self.label_4, DISPLAY_PT, underline=True)
@@ -444,7 +469,10 @@ class DownloadPagePage:
         self.verticalLayout_13.addWidget(self.pytorchBackendInstallerContainer)
         self.pytorchBackendInstallerContainer_2 = QWidget(self.scrollAreaWidgetContents_2)
         self.pytorchBackendInstallerContainer_2.setObjectName(u"pytorchBackendInstallerContainer_2")
-        self.horizontalLayout_24 = QHBoxLayout(self.pytorchBackendInstallerContainer_2)
+        self.tensorrtBackendLayout = QVBoxLayout(self.pytorchBackendInstallerContainer_2)
+        self.tensorrtBackendLayout.setObjectName(u"tensorrtBackendLayout")
+        scale_layout(self.tensorrtBackendLayout, spacing=0, margins=(0, 0, 0, 0))
+        self.horizontalLayout_24 = QHBoxLayout()
         self.horizontalLayout_24.setObjectName(u"horizontalLayout_24")
         scale_layout(self.horizontalLayout_24, margins=(0, 0, 0, 0))
         self.downloadTensorRTBtn = Button(parent=self.pytorchBackendInstallerContainer_2, text="", variant="surface",
@@ -470,6 +498,12 @@ class DownloadPagePage:
         self.label_8 = Text(parent=self.pytorchBackendInstallerContainer_2, word_wrap=True)
         self.label_8.setObjectName(u"label_8")
         self.horizontalLayout_24.addWidget(self.label_8, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.tensorrtBackendLayout.addLayout(self.horizontalLayout_24)
+        # The visible per-host stack status (which manifest stacks answer this machine), kept next to the row so
+        # TensorRT-RTX is explained in the page itself instead of only in a tooltip.
+        self.tensorrtStatusLabel = Text(parent=self.pytorchBackendInstallerContainer_2, word_wrap=True)
+        self.tensorrtStatusLabel.setObjectName(u"tensorrtStatusLabel")
+        self.tensorrtBackendLayout.addWidget(self.tensorrtStatusLabel)
         self.verticalLayout_13.addWidget(self.pytorchBackendInstallerContainer_2)
         self.directMLBackendInstallerContainer = QWidget(self.scrollAreaWidgetContents_2)
         self.directMLBackendInstallerContainer.setObjectName(u"directMLBackendInstallerContainer")
@@ -515,7 +549,7 @@ class DownloadPagePage:
         # text is BODY_PT - descriptions a third smaller for no reason (font audit, 2026-12-14).
         for _body_label in (
             self.label_6, self.label_8, self.label_10, self.label_25,
-            self.label_28, self.label_67, self.runtimeSummaryLabel,
+            self.label_28, self.runtimeSummaryLabel, self.tensorrtStatusLabel,
         ):
             apply(_body_label, BODY_PT)
         self._runtime_summary: RuntimeSummary | None = None
@@ -537,12 +571,10 @@ class DownloadPagePage:
             uninstallTensorRTBtn=self.uninstallTensorRTBtn,
             downloadDirectMLBtn=self.downloadDirectMLBtn,
             uninstallDirectMLBtn=self.uninstallDirectMLBtn,
-            uninstallAppBtn=self.uninstallAppBtn,
         )
-        # The ten icon buttons are one box: the follower re-states it at the factor in force now (it already ran once
+        # The nine icon buttons are one box: the follower re-states it at the factor in force now (it already ran once
         # in its constructor) and again on every later change, so the box grows with the icon the toolkit paints.
         self._icon_buttons = (
-            self.uninstallAppBtn,
             self.downloadRecommendedBtn,
             self.downloadNCNNBtn,
             self.uninstallNCNNBtn,
@@ -593,8 +625,6 @@ class DownloadPagePage:
     def retranslate(self, language: str | None = None) -> None:
         # The custom-model import row is the upscale card's now (`src/ui/pages/general_settings.py`), so its three
         # strings moved with it and are no longer this page's to state.
-        self.uninstallAppBtn.setText("")
-        self.label_67.setText(i18n.tr("ui.downloads.label_uninstall_app"))
         self.label_4.setText(i18n.tr("ui.downloads.label_backends"))
         self.low_storage_label.setText(i18n.tr("ui.downloads.label_low_storage"))
         self._apply_runtime_summary()
