@@ -665,11 +665,8 @@ def test_download_tab_popups_and_confirm_are_translated(language, monkeypatch):
     assert tab.download("bogus") is False
     assert popups[-1] == "Неизвестный компонент среды: bogus"
 
-    confirm_calls: list[tuple] = []
-    monkeypatch.setattr(toolkit_dialogs, "confirm", lambda parent, message, **kwargs: confirm_calls.append(message) or False)
-    tab.parent = object()
-    assert tab.uninstallApp() is None
-    assert confirm_calls == ["Вы уверены, что хотите удалить приложение?"]
+    # The in-app "uninstall application" action is gone; runtime stack/channel uninstalls remain popup-driven.
+    assert not hasattr(tab, "uninstallApp")
 
 
 def test_download_page_tooltips_translate_and_rebuild_on_retranslate(language, qapp):

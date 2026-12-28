@@ -109,7 +109,6 @@ def _encoder(scale: UiScale, factor: float) -> EncoderOptionsPage:
 def _icon_buttons(page: DownloadPagePage):
     """Every download-page icon button, stated once so a new one cannot silently miss the follower."""
     return [
-        page.uninstallAppBtn,
         page.downloadRecommendedBtn,
         page.downloadNCNNBtn,
         page.uninstallNCNNBtn,
@@ -150,7 +149,7 @@ def test_the_design_constants_are_the_geometry_the_pages_had(qapp, scale_state):
 
 @pytest.mark.parametrize("factor", sorted(DOWNLOAD_BOX))
 def test_the_download_icon_boxes_follow_the_factor(qapp, scale_state, factor):
-    """10 buttons, one design box: 50x45 at 1.0, 75x68 at 1.5, 100x90 at 2.0."""
+    """9 buttons, one design box: 50x45 at 1.0, 75x68 at 1.5, 100x90 at 2.0."""
     page = _download(scale_state, factor)
     width, height = DOWNLOAD_BOX[factor]
     for button in _icon_buttons(page):
@@ -167,7 +166,7 @@ def test_the_download_icon_box_holds_the_icon_the_toolkit_paints(qapp, scale_sta
     icon = scaled_px(ICON_BUTTON_ICON_PX)
     pad_x = scaled_px(ICON_BUTTON_CONTENT_PADDING[0]) + scaled_px(ICON_BUTTON_CONTENT_PADDING[2])
     pad_y = scaled_px(ICON_BUTTON_CONTENT_PADDING[1]) + scaled_px(ICON_BUTTON_CONTENT_PADDING[3])
-    button = page.uninstallAppBtn
+    button = page.downloadRecommendedBtn
     assert button.maximumWidth() >= icon + pad_x, f"icon {icon} + padding {pad_x} in {button.maximumWidth()} px"
     assert button.maximumHeight() >= icon + pad_y, f"icon {icon} + padding {pad_y} in {button.maximumHeight()} px"
 

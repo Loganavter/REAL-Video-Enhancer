@@ -41,16 +41,16 @@ CATALOGUE_TOOLTIPS = {
         "scene_change_detection_enabled": "Scene Change Detection Enabled:",
         "scene_change_detection_method": "Scene Change Detection Method",
         "scene_change_detection_threshold": "Scene Change Detection Threshold",
-        "auto_border_cropping": "Audo Border Cropping:",
+        "auto_border_cropping": "Auto Border Cropping:",
     },
     "renderSettings": {
-        "precision": "Precision:",
+        "precision": "Inference Precision:",
         "auto_hdr_mode": "Auto HDR Mode",
-        "dynamic_tensorrt_engine": "TensorRT Dynamic Engine:",
-        "preflight": "Preflight:",
+        "dynamic_tensorrt_engine": "Dynamic TensorRT Engine:",
+        "preflight": "TensorRT Engine Prebuild:",
         "uhd_mode": "Saves VRAM and speeds up inference",
-        "ncnn_gpu_id": "NCNN GPU ID -",
-        "pytorch_gpu_id": "PyTorch GPU ID -",
+        "ncnn_gpu_id": "NCNN GPU Device -",
+        "pytorch_gpu_id": "PyTorch GPU Device -",
     },
     "rveSettings": {
         "discord_rich_presence": "Show REAL Video Enhancer in discord.",
@@ -64,10 +64,10 @@ CATALOGUE_TOOLTIPS = {
         "video_tune": "Video Tune:",
     },
     "advancedSettings": {
-        "benchmarkModeCheckBox": "Perform processing without outputing new video.",
+        "benchmarkModeCheckBox": "Perform processing without outputting a new video.",
         "tilingCheckBox": "Split up processing upscaled frames into chunks.",
         "dynamicScaledOpticalFlowCheckBox": "Scales optical flow based on the difference between frames.",
-        "ensembleCheckBox": "Ensembles flow, can produce better results.",
+        "ensembleCheckBox": "Averages forward and backward optical-flow estimates; can produce better results.",
         "gpuYieldComboBox": "Pause after each frame for this share of its processing time",
     },
 }
@@ -244,7 +244,7 @@ def test_a_gpu_row_keeps_its_reason_across_a_switch(language, qapp):
         assert "GPU NCNN —" in ncnn and "GPU PyTorch —" in pytorch
         assert "Этот бэкенд не сообщает о GPU" in ncnn, (
             "the reason line must survive the switch (it is state, not a label)")
-        assert "Этот бэкенд сообщает об одном GPU (id 0)" in pytorch
+        assert "Этот бэкенд сообщает об одном GPU (индекс 0)" in pytorch
         # The labels carry the same document once the glue has reported counts.
         assert page.label_45.toolTip() == ncnn
         assert page.label_43.toolTip() == pytorch
@@ -262,13 +262,13 @@ def test_the_preflight_tooltip_states_stack_availability_fallback_and_pin(langua
 
         page.apply_tensorrt_flavors(available_flavors=("rtx",))
         english = page.preflight.toolTip()
-        assert "Preflight:" in english
+        assert "TensorRT Engine Prebuild:" in english
         assert "Only TensorRT-RTX is installed" in english
         assert "Best (standard TensorRT) falls back to TensorRT-RTX" in english
 
         language.emit_language_changed("ru")
         russian = page.preflight.toolTip()
-        assert "Предварительная сборка:" in russian
+        assert "Предварительная сборка движка TensorRT:" in russian
         assert "Установлен только TensorRT-RTX" in russian
         assert "переключается на TensorRT-RTX" in russian
 

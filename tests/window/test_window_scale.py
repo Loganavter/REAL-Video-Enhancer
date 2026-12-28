@@ -71,10 +71,10 @@ NAV_BUTTON_BOX = {1.0: (36, 36), 1.5: (54, 54), 2.0: (72, 72)}
 NAV_BUTTON_CAP = {1.0: 55, 1.5: 82, 2.0: 110}
 NAV_RAIL_WIDTH = {1.0: 54, 1.5: 72, 2.0: 90}
 
-#: The advanced settings page's design gaps and their resolved values. 1.0 is the Designer's own statement
-#: (11 body inset, 9 group gap, 6 row gap) - the identity pin for the page. `scaled_px` rounds halves to even
-#: (9 * 1.5 = 13.5 -> 14, 11 * 1.5 = 16.5 -> 16).
-ADVANCED_GAPS = {1.0: (11, 9, 6), 1.5: (16, 14, 9), 2.0: (22, 18, 12)}
+#: The advanced settings page's design gaps and their resolved values. It follows the sibling settings
+#: tab's row column: a 9 content inset, 9 between groups and 6 between a row's label and control. `scaled_px`
+#: rounds halves to even (9 * 1.5 = 13.5 -> 14, 6 * 1.5 = 9).
+ADVANCED_GAPS = {1.0: (9, 9, 6), 1.5: (14, 14, 9), 2.0: (18, 18, 12)}
 
 
 @pytest.fixture()
@@ -343,12 +343,17 @@ def test_the_advanced_page_gaps_follow_the_factor(qapp, factor_state, factor):
         assert page.verticalLayout_33.contentsMargins().left() == inset
         assert page.verticalLayout_33.contentsMargins().top() == inset
         assert page.verticalLayout_31.spacing() == row
-        assert page.horizontalLayout_42.spacing() == row
-        assert page.horizontalLayout_42.contentsMargins().left() == group
-        assert page.horizontalLayout_16.spacing() == row
-        assert page.horizontalLayout_16.contentsMargins().bottom() == group
-        assert page.horizontalLayout_18.spacing() == row
-        assert page.horizontalLayout_18.contentsMargins().right() == group
+        for layout in (
+            page.horizontalLayout_42,
+            page.horizontalLayout_gpuYield,
+            page.horizontalLayout_16,
+            page.horizontalLayout_18,
+            page.horizontalLayout_53,
+            page.horizontalLayout_52,
+        ):
+            assert layout.spacing() == row
+            margins = layout.contentsMargins()
+            assert (margins.left(), margins.top(), margins.right(), margins.bottom()) == (0, 0, 0, 0)
     finally:
         window.close()
 

@@ -100,8 +100,30 @@ def test_representative_facade_lookups_match_previous_english_and_russian_exactl
     from src.ui.text import i18n
 
     expected = {
-        ("ui.settings.advanced.label_gpu_yield", "en"): "GPU yield",
-        ("ui.settings.advanced.label_gpu_yield", "ru"): "Нагрузка GPU",
+        ("ui.settings.advanced.label_gpu_yield", "en"): "GPU Pause (yield)",
+        ("ui.settings.advanced.label_gpu_yield", "ru"): "Пауза для GPU",
+        ("ui.settings.advanced.label_ensemble", "en"): "Flow Ensemble (PyTorch/TensorRT only)",
+        ("ui.settings.advanced.label_ensemble", "ru"): "Ансамбль потоков (PyTorch/TensorRT)",
+        ("ui.settings.advanced.tooltip_ensemble_line_1", "en"):
+            "Averages forward and backward optical-flow estimates; can produce better results.",
+        ("ui.settings.advanced.tooltip_ensemble_line_1", "ru"):
+            "Усредняет оценки прямого и обратного оптического потока — результат может быть лучше.",
+        ("ui.settings.render.label_precision", "en"): "Inference Precision",
+        ("ui.settings.render.label_precision", "ru"): "Точность вычислений",
+        ("ui.settings.render.tooltip_precision_title", "en"): "Inference Precision:",
+        ("ui.settings.render.tooltip_precision_title", "ru"): "Точность вычислений:",
+        ("ui.settings.render.label_preflight", "en"): "TensorRT Engine Prebuild",
+        ("ui.settings.render.label_preflight", "ru"): "Предварительная сборка движка TensorRT",
+        ("ui.settings.render.tooltip_preflight_title", "en"): "TensorRT Engine Prebuild:",
+        ("ui.settings.render.tooltip_preflight_title", "ru"): "Предварительная сборка движка TensorRT:",
+        ("ui.settings.render.label_ncnn_gpu_id", "en"): "NCNN GPU Device",
+        ("ui.settings.render.label_ncnn_gpu_id", "ru"): "Индекс GPU NCNN",
+        ("ui.settings.render.label_pytorch_gpu_id", "en"): "PyTorch GPU Device",
+        ("ui.settings.render.label_pytorch_gpu_id", "ru"): "Индекс GPU PyTorch",
+        ("ui.settings.render.label_auto_hdr_mode", "ru"): "Авторежим HDR",
+        ("ui.settings.render.label_dynamic_tensorrt_engine", "en"): "Dynamic TensorRT Engine",
+        ("ui.settings.render.label_uhd_mode", "en"): "UHD Interpolation Mode",
+        ("ui.settings.render.label_uhd_mode", "ru"): "UHD-режим интерполяции",
         ("ui.settings.output.label_auto_border_cropping", "en"): "Auto Border Cropping",
         ("ui.settings.output.label_auto_border_cropping", "ru"): "Автоматическая обрезка полей",
         ("ui.settings.encoder.quality_very_high", "en"): "Very_High",
@@ -124,7 +146,7 @@ def test_representative_facade_lookups_match_previous_english_and_russian_exactl
         assert packs[(language, "settings" if key.startswith("ui.settings") else "preview")][key] == value
 
     # `trf` fills `{backend}` in both languages without altering template order or punctuation.
-    assert i18n.trf("ui.settings.render.tooltip_gpu_title_template", backend="NCNN") == "NCNN GPU ID -"
+    assert i18n.trf("ui.settings.render.tooltip_gpu_title_template", backend="NCNN") == "NCNN GPU Device -"
     assert i18n.translate("ui.settings.render.tooltip_gpu_no_gpu", "ru").format(backend="NCNN") == (
         "Этот бэкенд не сообщает о GPU: NCNN не обнаружен, поэтому выбирать нечего."
     )
@@ -195,8 +217,19 @@ def test_migrated_settings_and_preview_labels_switch_en_ru_en_without_rebuilding
     i18n.install(output_root)
     i18n.install(render_root)
 
-    assert advanced.label_gpuYield.text() == "GPU yield"
+    assert advanced.label_gpuYield.text() == "GPU Pause (yield)"
+    assert [advanced.gpuYieldComboBox.itemText(i) for i in range(4)] == [
+        "Off", "5% pause", "10% pause", "20% pause",
+    ]
+    assert [advanced.gpuYieldComboBox.itemData(i) for i in range(4)] == ["0", "5", "10", "20"]
+    assert advanced.label_68.text() == "Flow Ensemble (PyTorch/TensorRT only)"
     assert output.label_48.text() == "Auto Border Cropping"
+    assert render.label_3.text() == "Inference Precision"
+    assert render.label_preflight.text() == "TensorRT Engine Prebuild"
+    assert render.label_45.text() == "NCNN GPU Device"
+    assert render.label_43.text() == "PyTorch GPU Device"
+    assert render.label_84.text() == "Dynamic TensorRT Engine"
+    assert render.label_22.text() == "UHD Interpolation Mode"
     assert render.preflight.itemText(0) == "Auto"
     assert getattr(fit, "_text", "") == "Fit"
     assert fit.toolTip() == "Fit the picture to the pane (0)"
@@ -204,8 +237,23 @@ def test_migrated_settings_and_preview_labels_switch_en_ru_en_without_rebuilding
 
     language.emit_language_changed("ru")
 
-    assert advanced.label_gpuYield.text() == "Нагрузка GPU"
+    assert advanced.label_gpuYield.text() == "Пауза для GPU"
+    assert [advanced.gpuYieldComboBox.itemText(i) for i in range(4)] == [
+        "Выкл", "5% паузы", "10% паузы", "20% паузы",
+    ]
+    assert [advanced.gpuYieldComboBox.itemData(i) for i in range(4)] == ["0", "5", "10", "20"]
+    assert "95 %, 91 % и 83 %" in advanced.gpuYieldComboBox.toolTip()
+    assert advanced.label_68.text() == "Ансамбль потоков (PyTorch/TensorRT)"
+    assert "Усредняет оценки прямого и обратного оптического потока" in advanced.ensembleCheckBox.toolTip()
     assert output.label_48.text() == "Автоматическая обрезка полей"
+    assert render.label_3.text() == "Точность вычислений"
+    assert render.label_preflight.text() == "Предварительная сборка движка TensorRT"
+    assert render.label_45.text() == "Индекс GPU NCNN"
+    assert render.label_43.text() == "Индекс GPU PyTorch"
+    assert render.label_88.text() == "Авторежим HDR"
+    assert render.label_22.text() == "UHD-режим интерполяции"
+    assert "Точность вычислений:" in render.precision.toolTip()
+    assert "Предварительная сборка движка TensorRT:" in render.preflight.toolTip()
     assert render.preflight.itemText(0) == "Авто"
     assert "Порог определения смены сцен" in output.scene_change_detection_threshold.toolTip()
     assert "**" not in output.scene_change_detection_threshold.toolTip()
@@ -217,8 +265,19 @@ def test_migrated_settings_and_preview_labels_switch_en_ru_en_without_rebuilding
 
     language.emit_language_changed("en")
 
-    assert advanced.label_gpuYield.text() == "GPU yield"
+    assert advanced.label_gpuYield.text() == "GPU Pause (yield)"
+    assert [advanced.gpuYieldComboBox.itemText(i) for i in range(4)] == [
+        "Off", "5% pause", "10% pause", "20% pause",
+    ]
+    assert "roughly 95%, 91% and 83%" in advanced.gpuYieldComboBox.toolTip()
+    assert advanced.label_68.text() == "Flow Ensemble (PyTorch/TensorRT only)"
     assert output.label_48.text() == "Auto Border Cropping"
+    assert render.label_3.text() == "Inference Precision"
+    assert render.label_preflight.text() == "TensorRT Engine Prebuild"
+    assert render.label_45.text() == "NCNN GPU Device"
+    assert render.label_43.text() == "PyTorch GPU Device"
+    assert render.label_84.text() == "Dynamic TensorRT Engine"
+    assert render.label_22.text() == "UHD Interpolation Mode"
     assert render.preflight.itemText(0) == "Auto"
     retranslate_action_button(fit, fit_spec)
     assert getattr(fit, "_text", "") == "Fit"

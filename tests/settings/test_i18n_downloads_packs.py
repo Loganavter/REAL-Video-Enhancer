@@ -191,27 +191,35 @@ def test_live_download_page_switch_and_model_labels_use_packs(language, qapp, mo
             id(page.label_8),
             id(page.downloadTensorRTBtn),
             id(page.runtimeSummaryLabel),
+            id(page.tensorrtStatusLabel),
         )
         raw_label = "Nomos8k (Realistic) (High Quality Source) (4X) (Fast)"
         ru_label = "Nomos8k (реалистичная) (источник высокого качества) (4X) (быстрая)"
 
         assert page.label_25.text() == "Install Recommended Dependencies"
-        assert page.label_67.text() == "Uninstall App"
         assert page.label_4.text() == "Backends"
+        assert not hasattr(page, "uninstallAppBtn")
         assert "Detected GPU: NVIDIA (cc 8.6)" in page.runtimeSummaryLabel.text()
         assert "TensorRT standard: available" in page.downloadTensorRTBtn.toolTip()
+        assert "TensorRT standard: available" in page.tensorrtStatusLabel.text()
+        assert "TensorRT RTX: available" in page.tensorrtStatusLabel.text()
+        assert not page.tensorrtStatusLabel.isHidden()
+        assert "TensorRT-RTX" in page.label_8.text()
         assert "TensorRT stacks" in page.label_8.toolTip()
         assert ModelView.display_model_label(raw_label) == raw_label
         assert ModelView.getModels("pytorch (cuda)")[1] is ModelHandler.pytorchUpscaleModels
 
         language.emit_language_changed("ru")
         assert page.label_25.text() == "Установить зависимости"
-        assert page.label_67.text() == "Удалить приложение"
         assert page.label_4.text() == "Бэкенды"
         assert "Обнаруженный GPU: NVIDIA (cc 8.6)" in page.runtimeSummaryLabel.text()
         assert "Выбранная среда:" in page.runtimeSummaryLabel.text()
         assert "Стеки TensorRT:" in page.downloadTensorRTBtn.toolTip()
         assert "TensorRT standard: доступно" in page.downloadTensorRTBtn.toolTip()
+        assert "Стеки TensorRT:" in page.tensorrtStatusLabel.text()
+        assert "TensorRT standard: доступно" in page.tensorrtStatusLabel.text()
+        assert "TensorRT RTX: доступно" in page.tensorrtStatusLabel.text()
+        assert "TensorRT-RTX" in page.label_8.text()
         assert page.label_8.toolTip() == page.downloadTensorRTBtn.toolTip()
         assert "стандартный TensorRT" in language.tooltip(
             "ui.downloads.tooltip_tensorrt_stacks_title",
@@ -222,6 +230,7 @@ def test_live_download_page_switch_and_model_labels_use_packs(language, qapp, mo
             id(page.label_8),
             id(page.downloadTensorRTBtn),
             id(page.runtimeSummaryLabel),
+            id(page.tensorrtStatusLabel),
         ) == widget_ids
         assert getattr(page, "_download_tab", None) is tab
         assert ModelView.display_model_label(raw_label) == ru_label
@@ -234,6 +243,7 @@ def test_live_download_page_switch_and_model_labels_use_packs(language, qapp, mo
         assert page.label_25.text() == "Install Recommended Dependencies"
         assert "Detected GPU: NVIDIA (cc 8.6)" in page.runtimeSummaryLabel.text()
         assert "TensorRT standard: available" in page.downloadTensorRTBtn.toolTip()
+        assert "TensorRT standard: available" in page.tensorrtStatusLabel.text()
         assert ModelView.display_model_label(raw_label) == raw_label
         assert ModelView.getModels("pytorch (cuda)")[1] is ModelHandler.pytorchUpscaleModels
     finally:
@@ -255,3 +265,110 @@ def test_legacy_source_key_lookup_is_gone(language):
     assert i18n.trf("Loaded {loaded} videos", loaded=3) == "Loaded 3 videos"
     language.configure_i18n("en")
     assert i18n.tr("Encoder Options") == "Encoder Options"
+
+
+def test_tensorrt_rtx_is_explained_and_availability_is_honest_about_the_host(language, qapp, monkeypatch):
+    from types import SimpleNamespace
+
+    from sli_ui_toolkit.managers import UiScale
+    from src.runtime.manifest import load_manifest
+    from src.runtime.select import HostProbe
+    from src.ui.pages.download_page import DownloadPagePage
+    from src.ui.tabs import DownloadTab as download_tab_module
+    from src.ui.tabs.DownloadTab import DownloadTab
+
+    scale = UiScale.get_instance()
+    factor_before = scale.factor()
+    scale.set_factor(1.0)
+    monkeypatch.setattr(download_tab_module.FileHandler, "getFreeSpace", staticmethod(lambda: 10**12))
+    manifest = load_manifest(str(ROOT / "runtime/manifest.json"))
+    language.configure_i18n("en")
+
+    def build(probe):
+        page = DownloadPagePage()
+        root = page.build()
+        parent = SimpleNamespace(
+            page_handles=SimpleNamespace(download=page._handles),
+            shell=SimpleNamespace(downloadPage_page=page),
+        )
+        DownloadTab(
+            parent=parent,
+            backends=[],
+            runtime_manager=SimpleNamespace(manifest=manifest, status=lambda: None, cancel=lambda: None),
+            manifest=manifest,
+            host_probe=probe,
+            skip_info_popup=True,
+        )
+        return page, root
+
+    linux = HostProbe(
+        platform="linux", arch="x86_64", python_version="3.12.9",
+        gpu_vendors=frozenset({"nvidia"}), compute_capability=(8, 9),
+        driver_version="580.65.06", disk_free_bytes=20_000_000_000,
+        gpu_names=("NVIDIA GeForce RTX 4060 Ti",),
+    )
+    page, root = build(linux)
+    try:
+        assert not page.tensorrtStatusLabel.isHidden()
+        status = page.tensorrtStatusLabel.text()
+        assert status.startswith("TensorRT stacks:")
+        assert "TensorRT standard: available" in status
+        assert "TensorRT RTX: available" in status
+        assert "TensorRT-RTX" in page.label_8.text()
+        assert "Standard TensorRT" in page.label_8.text() or "standard TensorRT" in page.label_8.text()
+
+        language.configure_i18n("ru")
+        page.retranslate("ru")
+        ru_status = page.tensorrtStatusLabel.text()
+        assert ru_status.startswith("Стеки TensorRT:")
+        assert "TensorRT standard: доступно" in ru_status
+        assert "TensorRT RTX: доступно" in ru_status
+        assert "TensorRT-RTX" in page.label_8.text()
+        language.configure_i18n("en")
+    finally:
+        root.deleteLater()
+
+    unsupported = HostProbe(
+        platform="darwin", arch="arm64", python_version="3.12.9",
+        gpu_vendors=frozenset(), compute_capability=None,
+        driver_version=None, disk_free_bytes=20_000_000_000,
+    )
+    page, root = build(unsupported)
+    try:
+        status = page.tensorrtStatusLabel.text()
+        assert "TensorRT is unavailable on this system:" in status
+        assert "TensorRT standard: available" not in status
+        assert "TensorRT RTX: available" not in status
+        assert not page.downloadTensorRTBtn.isEnabled()
+    finally:
+        root.deleteLater()
+        scale.set_factor(factor_before)
+
+
+def test_the_removed_app_uninstall_control_and_action_stay_gone(qapp):
+    import dataclasses
+
+    from PySide6.QtWidgets import QWidget
+    from sli_ui_toolkit.widgets import Button
+
+    from src.ui.pages.download_page import DownloadPagePage
+    from src.ui.pages.handles import DownloadPageHandles
+    from src.ui.tabs.DownloadTab import DownloadTab
+
+    page = DownloadPagePage()
+    root = page.build()
+    try:
+        assert not hasattr(page, "uninstallAppBtn")
+        assert not hasattr(page, "label_67")
+        assert not hasattr(page, "widget_31")
+        assert root.findChild(Button, "uninstallAppBtn") is None
+        texts = [
+            getattr(child, "text", lambda: "")()
+            for child in root.findChildren(QWidget)
+        ]
+        assert "Uninstall App" not in texts
+        assert "Удалить приложение" not in texts
+        assert "uninstallAppBtn" not in {field.name for field in dataclasses.fields(DownloadPageHandles)}
+        assert not hasattr(DownloadTab, "uninstallApp")
+    finally:
+        root.deleteLater()

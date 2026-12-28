@@ -183,8 +183,8 @@ def test_gpu_tooltip_template_lines_translate_and_keep_their_reason(language, qa
     page.apply_gpu_counts(ncnn_gpu_count=0, pytorch_gpu_count=1)
     ncnn_en = page.ncnn_gpu_id.toolTip()
     torch_en = page.pytorch_gpu_id.toolTip()
-    assert "NCNN GPU ID -" in ncnn_en and "no GPU" in ncnn_en
-    assert "PyTorch GPU ID -" in torch_en and "one GPU" in torch_en
+    assert "NCNN GPU Device -" in ncnn_en and "no GPU" in ncnn_en
+    assert "PyTorch GPU Device -" in torch_en and "one GPU" in torch_en
 
     language.emit_language_changed("ru")
     _settle(qapp)
@@ -193,18 +193,18 @@ def test_gpu_tooltip_template_lines_translate_and_keep_their_reason(language, qa
     assert "GPU NCNN —" in ncnn_ru
     assert "Этот бэкенд не сообщает о GPU: NCNN не обнаружен" in ncnn_ru
     assert "GPU PyTorch —" in torch_ru
-    assert "Этот бэкенд сообщает об одном GPU (id 0)" in torch_ru
-    assert "NCNN GPU ID -" not in ncnn_ru and "no GPU" not in ncnn_ru
+    assert "Этот бэкенд сообщает об одном GPU (индекс 0)" in torch_ru
+    assert "NCNN GPU Device -" not in ncnn_ru and "no GPU" not in ncnn_ru
     assert page.label_45.toolTip() == ncnn_ru
     assert page.label_43.toolTip() == torch_ru
 
     page.apply_gpu_counts(ncnn_gpu_count=2, pytorch_gpu_count=3)
-    assert "Задаёт GPU для NCNN" in page.ncnn_gpu_id.toolTip()
-    assert "Задаёт GPU для PyTorch" in page.pytorch_gpu_id.toolTip()
+    assert "Выбирает GPU для NCNN" in page.ncnn_gpu_id.toolTip()
+    assert "Выбирает GPU для PyTorch" in page.pytorch_gpu_id.toolTip()
     language.emit_language_changed("en")
     _settle(qapp)
-    assert "Sets what GPU is used for NCNN" in page.ncnn_gpu_id.toolTip()
-    assert "NCNN GPU ID -" in page.ncnn_gpu_id.toolTip()
+    assert "Selects which GPU is used for NCNN" in page.ncnn_gpu_id.toolTip()
+    assert "NCNN GPU Device -" in page.ncnn_gpu_id.toolTip()
 
 
 # --- SettingsTab: quality preset and reuse tooltips -----------------------------------------------------------

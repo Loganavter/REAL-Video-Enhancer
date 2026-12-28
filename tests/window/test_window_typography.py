@@ -50,7 +50,7 @@ TEXT_GROUPS = {
     "label_41": GROUP_TITLE_PX,      # a section heading (15 pt)
     "videoInfoRemaining": CAPTION_PX,  # the run card's caption line (10 pt)
 }
-CONTROL_NAME = "uninstallAppBtn"     # a toolkit Button: RVE's control scale (12 design px)
+CONTROL_NAME = "downloadRecommendedBtn"     # a toolkit Button: RVE's control scale (12 design px)
 
 
 @pytest.fixture()
