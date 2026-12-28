@@ -302,7 +302,11 @@ def test_a_path_that_cannot_be_stat_ed_keys_to_a_recorded_miss(monkeypatch):
 
 
 def test_the_cache_has_its_own_pool_and_a_bounded_store(qapp):
-    """A folder's previews must not take the app's workers, and 300 files must not hold 300 frames."""
+    """A folder's previews must not take the app's workers, and 300 files must not hold 300 frames.
+
+    The store is bounded to capacity, but WHICH four entries survive a multi-thread drain is scheduling, not request
+    order: the cache evicts the oldest completed arrival. The deterministic arrival order is pinned in the next test.
+    """
     cache = QueuePreviewCache(capacity=4, size=(QUEUE_THUMB_W_PX, QUEUE_THUMB_H_PX))
     assert cache.pool() is not QThreadPool.globalInstance(), "the cache runs on the process-wide pool"
     assert cache.pool().maxThreadCount() == PREVIEW_POOL_THREADS
@@ -317,7 +321,26 @@ def test_the_cache_has_its_own_pool_and_a_bounded_store(qapp):
 
     kept = [name for name in names if cache.cached(name)]
     assert len(kept) == 4, f"the cache kept {len(kept)} frames with capacity 4"
-    assert names[0] not in kept, "the oldest frame survived the bound"
+    assert set(kept) <= set(names), f"the cache kept names that were never requested: {sorted(set(kept) - set(names))}"
+
+
+def test_the_bounded_cache_evicts_the_oldest_arrival_in_order(qapp):
+    """Capacity evicts the oldest completed ARRIVAL, pinned deterministically on a one-thread pool.
+
+    Waiting for each decode and its queued `_on_finished` slot before asking for the next removes thread scheduling
+    from the question, so the last four arrivals are the four entries the bound keeps on every host.
+    """
+    cache = QueuePreviewCache(capacity=4, threads=1, size=(QUEUE_THUMB_W_PX, QUEUE_THUMB_H_PX))
+    cache.set_provider(lambda path: _image())
+    names = _names(12)
+    cache.begin_window(names)
+    for name in names:
+        cache.frame(name)
+        assert cache.pool().waitForDone(5000), f"the decode for {name} never finished"
+        _settle(qapp)
+    kept = [name for name in names if cache.cached(name)]
+    assert kept == names[-4:], (
+        f"the bounded cache kept {kept}, expected the last four arrivals {names[-4:]}")
 
 
 def test_a_window_that_moved_abandons_the_decode_it_queued(qapp):
