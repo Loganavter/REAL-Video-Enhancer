@@ -181,7 +181,11 @@ class _RowWidthCap(QObject):
         if self._activating_layout:
             return
         parent = self._combo.parentWidget()
-        layout = parent.layout() if parent is not None else None
+        # A hidden row is not laid out by Qt yet (its geometry is the placeholder box); forcing its layout here
+        # would assign the combo that placeholder width on a page switch/scale and move it one turn later.
+        if parent is None or not parent.isVisible():
+            return
+        layout = parent.layout()
         if layout is None or layout.indexOf(self._combo) < 0:
             return
         self._activating_layout = True

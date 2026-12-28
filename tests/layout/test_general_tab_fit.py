@@ -181,6 +181,52 @@ def test_the_cap_follows_the_pane_not_the_row_it_sizes(shell, qapp):
     pane.close()
 
 
+def test_a_hidden_row_cap_change_does_not_force_its_geometry(qapp):
+    """A hidden row's combo cap may move, but its geometry must stay put until the row is laid out again.
+
+    PR #176's flattened Advanced settings page hides `tileSizeContainer`; a page switch recomputed its combo cap
+    while hidden, and synchronous layout activation assigned the hidden placeholder row's width to the combo. The
+    combo then moved one event-loop turn later and broke the page-fit and scale-cycle geometry pins.
+    """
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+    from sli_ui_toolkit.widgets import ComboBox, Text
+    from src.ui.layout.combo_policy import cap_combo_to_row
+
+    row = QWidget()
+    row_layout = QHBoxLayout(row)
+    row_layout.setContentsMargins(0, 0, 0, 0)
+    row_layout.setSpacing(6)
+    label = Text(parent=row)
+    label.setText("Model")
+    combo = ComboBox(row)
+    combo.addItem("x")
+    row_layout.addWidget(label)
+    row_layout.addWidget(combo)
+    row.resize(400, 40)
+    row.show()
+    _settle(qapp)
+    cap_combo_to_row(combo)
+    _settle(qapp)
+    before_geometry = combo.geometry().getRect()
+    before_cap = combo.maximumWidth()
+
+    row.hide()
+    _settle(qapp)
+    assert not row.isVisible()
+    combo.addItem("Nomos8k (realistic high-quality source, very long model name)")
+    combo.setCurrentIndex(1)
+    assert combo.maximumWidth() != before_cap, "the hidden row's cap did not recompute"
+    assert combo.geometry().getRect() == before_geometry, (
+        "a hidden row's cap change forced its combo geometry synchronously; the next layout pass will move it")
+    assert combo.width() == before_geometry[2]
+
+    row.show()
+    _settle(qapp)
+    assert combo.width() == combo.maximumWidth()
+    row.close()
+
+
 def test_the_upscale_combo_cap_does_not_grow_across_page_returns(shell, qapp):
     """The cap is a function of the PANE, not of the row's width, so a return cannot ratchet it upward."""
     window, page = shell[1], shell[2]
