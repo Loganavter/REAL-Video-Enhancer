@@ -1,9 +1,7 @@
 try:
     from ..constants import PLATFORM
-    from ..Util import log
 except Exception:
     PLATFORM = 'win32'
-    def log(msg): print(msg)
 import os
 import subprocess
 import re
@@ -60,39 +58,6 @@ class GPUDetect:
             if vendor.lower() in self.gpu_info.lower():
                 return vendor
         return None
-
-    def getModelOfGPU(self):
-        vendor = self.getVendor()
-        info = str(self.gpu_info or "")
-        for parser in (
-            _parse_lspci_gpu_names,
-            _parse_system_profiler_gpu_names,
-            _parse_nvidia_smi_gpu_names,
-        ):
-            names = parser(info)
-            if names:
-                model = names[0]
-                log("GPU Model Found: " + str(vendor) + " " + model)
-                return model
-        names = host_gpu_names()
-        if names:
-            log("GPU Model Found: " + str(vendor) + " " + names[0])
-            return names[0]
-        if vendor == "Nvidia":
-            log("Couldnt find gpu model, " + info)
-        return "0"
-
-    def getPyTorchFeatures(self) -> str | None:
-        if self.getVendor() != "Nvidia":
-            return None
-        model = self.getModelOfGPU()
-        if not model or model == "0":
-            return None
-        return "cuda"
-
-if __name__ == '__main__':
-    print(GPUDetect().getPyTorchFeatures())
-
 
 # --- what the int8 body needs from the card --------------------------------------------------------------
 #

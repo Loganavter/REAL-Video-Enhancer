@@ -63,7 +63,7 @@
         "tooltip_preflight_pin_standard": "- RVE_TRT_FLAVOR=standard закреплён: каждый рендер TensorRT использует стандартный TensorRT; закреплённый вариант никогда не переключается.",
         "tooltip_preflight_pin_rtx": "- RVE_TRT_FLAVOR=rtx закреплён: каждый рендер TensorRT использует TensorRT-RTX; закреплённый вариант никогда не переключается.",
         "tooltip_uhd_mode": "Экономит видеопамять и ускоряет инференс выше 1080p: поток считается в меньшем разрешении (GMFSS/GIMM).",
-        "tooltip_gpu_title_template": "GPU {backend} —",
+        "tooltip_gpu_title_template": "Устройство GPU {backend} —",
         "tooltip_gpu_no_gpu": "Этот бэкенд не сообщает о GPU: {backend} не обнаружен, поэтому выбирать нечего.",
         "tooltip_gpu_one_gpu": "Этот бэкенд сообщает об одном GPU (индекс 0): выбирать нечего.",
         "tooltip_gpu_choose": "Выбирает GPU для {backend}"

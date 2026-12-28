@@ -734,7 +734,6 @@ def test_default_runtime_manager_construction_wires_ui_event_pump(monkeypatch):
         downloadTorchBtn=FakeButton(),
         downloadTensorRTBtn=FakeButton(),
         downloadDirectMLBtn=FakeButton(),
-        uninstallAppBtn=FakeButton(),
         ApplicationUpdateContainer=FakeButton(),
     )
     parent = SimpleNamespace(page_handles=SimpleNamespace(download=download))

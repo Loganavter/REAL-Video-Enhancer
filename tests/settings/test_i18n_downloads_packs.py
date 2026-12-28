@@ -86,6 +86,10 @@ def test_en_and_ru_downloads_packs_mirror_keys_and_placeholder_parity():
         assert english.strip() and russian.strip(), key
         assert _placeholders(english) == _placeholders(russian), key
     assert not hasattr(i18n, "TRANSLATIONS")
+    # The removed app-uninstall control's keys are gone; runtime uninstall still has its completion popup.
+    assert "ui.downloads.label_uninstall_app" not in en
+    assert "ui.downloads.confirm_uninstall" not in en
+    assert "ui.downloads.popup_uninstall_complete" in en
     # All 51 catalogue model labels are covered under ui.models.* and resolve in both languages.
     assert sum(1 for key in en if key.startswith("ui.models.")) == 51
 
