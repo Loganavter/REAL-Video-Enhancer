@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import time
 import types
 from types import SimpleNamespace
 
@@ -33,7 +34,7 @@ except ModuleNotFoundError:
     _presence.Presence = object
     sys.modules["pypresence"] = _presence
 
-from PySide6.QtCore import QObject, QThread, Signal  # noqa: E402
+from PySide6.QtCore import QObject, QThread, QThreadPool, Signal  # noqa: E402
 from PySide6.QtGui import QImage  # noqa: E402
 
 from src.render.RenderQueue import RenderQueue  # noqa: E402
@@ -51,6 +52,33 @@ from qt_test_helpers import settle_rounds_8 as _settle
 
 def _paths(count: int) -> list[str]:
     return [f"/videos/clip_{index}.mkv" for index in range(count)]
+
+
+def _wait_for_tables(qapp, tables, predicate, *, timeout_s: float = 5.0) -> bool:
+    """Wait for each table's OWN preview pool and for ``predicate`` to hold, bounded by ``timeout_s``.
+
+    A ``RenderQueueTable`` owns its ``QueuePreviewCache``, whose ``QThreadPool`` is private to that cache:
+    ``QThreadPool.globalInstance().waitForDone()`` never sees its key-lookup or decode tasks. A key lookup also
+    hands its result to the GUI thread through a queued signal before the table asks for the frame (or paints
+    it onto the row), so a single pool drain is not enough: alternate a bounded wait on EVERY table's pool with
+    event-loop passes and re-check ``predicate`` until it holds or the deadline expires.
+    """
+    caches = []
+    for table in tables:
+        cache = table.thumbnail_cache()
+        if not any(cache is seen for seen in caches):
+            caches.append(cache)
+    deadline = time.monotonic() + float(timeout_s)
+    while True:
+        for cache in caches:
+            remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
+            cache.pool().waitForDone(remaining_ms)
+        _settle(qapp)
+        if predicate():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
 
 
 # --- 1. the card grows with its items and stops at the host's cap ------------------------------------
@@ -123,16 +151,13 @@ def test_one_path_is_asked_once_and_a_miss_is_cached(qapp):
     view.set_thumb_provider(provider)
     view.set_rows(_paths(1))
     assert done.wait(3), "the provider was never called for the unknown path"
-    view.thumbnail_cache().frame(_paths(1)[0])  # a second look must not ask again
-    for _ in range(8):
-        qapp.processEvents()
-    from PySide6.QtCore import QThreadPool
-
-    assert QThreadPool.globalInstance().waitForDone(3000)
-    _settle(qapp)
+    path = _paths(1)[0]
+    view.thumbnail_cache().frame(path)  # a second look must not ask again
+    assert _wait_for_tables(qapp, [view], lambda: view.thumbnail_cache().cached(path)), (
+        "the cached miss never reached the cache")
 
     assert calls == _paths(1), "one path with no cached answer is decoded once"
-    assert view.thumbnail_cache().cached(_paths(1)[0])
+    assert view.thumbnail_cache().cached(path)
     assert view.row_widget(0).thumbnail_frame() is None, "a miss keeps the film-glyph plate"
 
     view.refresh()
@@ -156,10 +181,10 @@ def test_a_decoded_frame_reaches_the_row(qapp):
     view.set_thumb_provider(provider)
     view.set_rows(_paths(1))
     assert done.wait(3)
-    from PySide6.QtCore import QThreadPool
-
-    assert QThreadPool.globalInstance().waitForDone(3000)
-    _settle(qapp)
+    assert _wait_for_tables(
+        qapp, [view],
+        lambda: view.row_widget(0) is not None and view.row_widget(0).thumbnail_frame() is image,
+    ), "the decoded frame never reached the row"
     assert view.row_widget(0).thumbnail_frame() is image
 
 
@@ -238,10 +263,15 @@ def test_install_queue_rows_hands_one_middle_frame_provider_to_both_views(qapp, 
     assert provider is not None, "the glue never handed a thumbnail provider to the tab"
     assert card.thumb_provider() is provider, "the two hosts must share ONE provider"
     assert done.wait(3), "no decode was asked for the queued file"
-    from PySide6.QtCore import QThreadPool
 
-    assert QThreadPool.globalInstance().waitForDone(3000)
-    _settle(qapp)
+    def both_rows_painted():
+        tab_row = tab_list.row_widget(0)
+        card_row = card.row_widget(0)
+        return (tab_row is not None and tab_row.thumbnail_frame() is image
+                and card_row is not None and card_row.thumbnail_frame() is image)
+
+    assert _wait_for_tables(qapp, [tab_list, card], both_rows_painted), (
+        "the decoded frame never reached both tables' rows")
 
     assert recorded, "decode_once was never called"
     path, seconds, box, video_size, qt_thread, py_thread = recorded[0]
@@ -253,6 +283,40 @@ def test_install_queue_rows_hands_one_middle_frame_provider_to_both_views(qapp, 
     assert py_thread is not threading.main_thread(), "the decode ran on the GUI thread"
     assert tab_list.row_widget(0).thumbnail_frame() is image
     assert card.row_widget(0).thumbnail_frame() is image
+
+
+def test_each_table_owns_a_private_preview_pool(qapp):
+    """Each queue host has its own cache and pool, and `_wait_for_tables` drains both.
+
+    The Windows flake (2026-12-28, PR #178 attempt 1) waited on `QThreadPool.globalInstance()`, which never sees a
+    table's preview tasks; the card's row was still empty when the assertion ran.
+    """
+    tab_list = RenderQueueTable(metrics=QueueRowMetrics.resolve(), selection_mode="extended")
+    card = RenderQueueTable(metrics=QueueRowMetrics.resolve(), visible_rows=4)
+    assert tab_list.thumbnail_cache() is not card.thumbnail_cache()
+    assert tab_list.thumbnail_cache().pool() is not card.thumbnail_cache().pool()
+    assert tab_list.thumbnail_cache().pool() is not QThreadPool.globalInstance()
+    assert card.thumbnail_cache().pool() is not QThreadPool.globalInstance()
+
+    tab_list.resize(420, 240)
+    tab_list.show()
+    card.show()
+    _settle(qapp)
+    image = QImage(QUEUE_THUMB_W_PX, QUEUE_THUMB_H_PX, QImage.Format.Format_RGB888)
+    image.fill(0x3060A0)
+    tab_list.set_thumb_provider(lambda path: image)
+    card.set_thumb_provider(lambda path: image)
+    tab_list.set_rows(_paths(1))
+    card.set_rows(_paths(1))
+
+    def both_rows_painted():
+        tab_row = tab_list.row_widget(0)
+        card_row = card.row_widget(0)
+        return (tab_row is not None and tab_row.thumbnail_frame() is image
+                and card_row is not None and card_row.thumbnail_frame() is image)
+
+    assert _wait_for_tables(qapp, [tab_list, card], both_rows_painted), (
+        "the per-table pool wait did not drain both tables")
 
 
 def test_a_queue_that_changes_under_the_pool_thread_answers_a_plate(qapp, monkeypatch):
