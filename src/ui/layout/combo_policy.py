@@ -109,6 +109,7 @@ class _RowWidthCap(QObject):
         changed = getattr(combo, "itemsChanged", None)
         if changed is not None:
             changed.connect(self.apply)
+        self._activating_layout = False
         self.apply()
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
@@ -160,9 +161,38 @@ class _RowWidthCap(QObject):
         if available <= 0:
             # Not laid out yet (or a standalone widget): do not keep the stale cap from the
             # empty-item construction pass; let the content hint stand until the row has room.
-            self._combo.setMaximumWidth(wanted)
+            cap = wanted
+        else:
+            cap = min(available, wanted)
+        changed = self._combo.maximumWidth() != cap
+        if changed:
+            self._combo.setMaximumWidth(cap)
+            self._activate_row_layout()
+
+    def _activate_row_layout(self) -> None:
+        """Re-run the row's layout now that its combo cap changed.
+
+        `setMaximumWidth` only posts a LayoutRequest: a synchronous reader in the same event turn (a panel
+        snapshot taken while a stage opens, measured 2026-12-28) still sees the combo at the old, narrower
+        width and paints its text as an ellipsis until the next event-loop pass. Activating the row's layout
+        places the combo and its yielding label at the new cap immediately. The guard stops the Resize event
+        this causes from re-entering the activation.
+        """
+        if self._activating_layout:
             return
-        self._combo.setMaximumWidth(min(available, wanted))
+        parent = self._combo.parentWidget()
+        # A hidden row is not laid out by Qt yet (its geometry is the placeholder box); forcing its layout here
+        # would assign the combo that placeholder width on a page switch/scale and move it one turn later.
+        if parent is None or not parent.isVisible():
+            return
+        layout = parent.layout()
+        if layout is None or layout.indexOf(self._combo) < 0:
+            return
+        self._activating_layout = True
+        try:
+            layout.activate()
+        finally:
+            self._activating_layout = False
 
 
 def cap_combo_to_row(combo) -> None:

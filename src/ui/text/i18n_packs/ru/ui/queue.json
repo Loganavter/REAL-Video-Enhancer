@@ -228,7 +228,6 @@
         "label_ensemble": "Ансамбль",
         "label_dynamic_scaled_flow": "Динамический масштабированный поток",
         "label_native_scale": "Нативный масштаб",
-        "value_scale": "масштаб",
         "value_on": "вкл",
         "value_off": "выкл",
         "value_by_cel": "по целлу",

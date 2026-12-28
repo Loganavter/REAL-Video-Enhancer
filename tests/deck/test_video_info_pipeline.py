@@ -133,9 +133,9 @@ def _rail(page, key: str):
 from qt_test_helpers import theme_token as _token
 
 
-def _ribbon(page) -> dict[str, tuple[str, str, str]]:
-    """`{stage key: (name, value, sub)}` as painted - the ribbon's whole visible statement per stage."""
-    return {key: tuple(_text(row) for row in rows[:3]) for key, rows in page.infoStageRows.items()}
+def _ribbon(page) -> dict[str, tuple[str, str]]:
+    """`{stage key: (name, value)}` as painted - the ribbon's whole visible statement per stage."""
+    return {key: tuple(_text(row) for row in rows[:2]) for key, rows in page.infoStageRows.items()}
 
 
 # --- 1. the stages, in render order, with their parameters ---------------------------------------
@@ -148,12 +148,20 @@ def test_the_ribbon_names_the_enabled_stages_in_render_order(language, qapp):
 
     assert list(page.infoStages) == [key for key, _share in INFO_STAGE_ORDER]
     assert _ribbon(page) == {
-        "Interpolate": ("Interpolate", "×2", ""),
-        "Decompress": ("Decompress", "off", ""),
-        "Denoise": ("Denoise", "drunet_color.pth", ""),
-        "Deblur": ("Deblur", "off", ""),
-        "Upscale": ("Upscale", "2x-Custom-Anime(1).pth", "scale ×2"),
+        "Interpolate": ("Interpolate", "×2"),
+        "Decompress": ("Decompress", "off"),
+        "Denoise": ("Denoise", "drunet_color.pth"),
+        "Deblur": ("Deblur", "off"),
+        "Upscale": ("Upscale", "2x-Custom-Anime(1).pth"),
     }
+    for key, _share in INFO_STAGE_ORDER:
+        assert len(page.infoStageRows[key]) == 2, f"{key}'s cell carries a third/sub row again"
+    # The requested upscale factor stays a hover fact, not a painted third row. This is a custom/unknown-native
+    # model, so the hover states Scale: ×2 next to the absence of Native scale.
+    upscale_tip = page.infoStages["Upscale"]["button"].toolTip().splitlines()
+    assert "Scale: \u00d72" in upscale_tip
+    assert not any(line.startswith("Native scale: ") for line in upscale_tip)
+    assert "scale ×" not in "\n".join(_ribbon(page)["Upscale"])
     # The accent region is the per-enabled statement: the stage's own accent for one that runs, the neutral track
     # token for one that does not. Every stage carries a 2-region Button (rows + centred ring/dot/underline) and no
     # chevron/line region.
@@ -220,8 +228,9 @@ def test_switching_a_stage_off_drops_its_parameter(language, qapp):
         backend="pytorch", preset="best", reuse=False, by_cel=False,
     ))
     _settle(qapp)
-    assert _ribbon(page)["Deblur"] == ("Deblur", "nafnet_gopro1x.pth", "")
-    assert _ribbon(page)["Upscale"] == ("Upscale", "2x-Custom-Anime(1).pth", "scale ×4")
+    assert _ribbon(page)["Deblur"] == ("Deblur", "nafnet_gopro1x.pth")
+    assert _ribbon(page)["Upscale"] == ("Upscale", "2x-Custom-Anime(1).pth")
+    assert "scale ×" not in "\n".join(_ribbon(page)["Upscale"])
 
     page.set_pipeline(PipelineFacts(
         stages=(
@@ -235,10 +244,10 @@ def test_switching_a_stage_off_drops_its_parameter(language, qapp):
     ))
     _settle(qapp)
     # no model, no factor, no stale sub line: the stage is simply off
-    assert _ribbon(page)["Deblur"] == ("Deblur", "off", "")
-    assert _ribbon(page)["Upscale"] == ("Upscale", "off", "")
-    assert page.infoStageRows["Upscale"][2].text == ""
-    assert "scale" not in page.infoStageRows["Upscale"][2].text
+    assert _ribbon(page)["Deblur"] == ("Deblur", "off")
+    assert _ribbon(page)["Upscale"] == ("Upscale", "off")
+    assert len(page.infoStageRows["Upscale"]) == 2, "the stale reserved scale row came back"
+    assert all("scale ×" not in (row.text or "") for row in page.infoStageRows["Upscale"])
     assert _rail(page, "Upscale") == _token(INFO_STAGE_TRACK_TOKEN)
 
 
@@ -317,10 +326,12 @@ def test_a_language_switch_repaints_the_ribbon(language, qapp):
     assert ribbon["Denoise"][0] == "Шумоподавление"
     assert ribbon["Upscale"][0] == "Увеличение"
     assert ribbon["Deblur"][1] == "выкл"
-    assert ribbon["Upscale"][2] == "масштаб ×2"
+    assert len(page.infoStageRows["Upscale"]) == 2
+    assert all("масштаб" not in row.text for row in page.infoStageRows["Upscale"]), (
+        "the scale line is painted at the bottom of the cell")
 
     # The pipeline itself did not move: a parameter is a DATA value (a model file name, a multiplier), so it survives
-    # the switch byte-identical; only the catalogue words - the stage names, the `off`/`on` state, `scale` - turn.
+    # the switch byte-identical; only the catalogue words - the stage names, the `off`/`on` state - turn.
     assert ribbon["Interpolate"][1] == "×2"
     assert ribbon["Denoise"][1] == "drunet_color.pth"
     assert ribbon["Upscale"][1] == "2x-Custom-Anime(1).pth"
@@ -345,8 +356,9 @@ def test_stage_hovers_follow_a_pipeline_change(language, qapp):
     assert not any(line.startswith("Native scale: ") for line in before_lines)
     assert "Quality Preset: Fast \u00b7 int8 body" in before
     assert "Reuse: by cel" in before
-    assert not any(line.startswith("Scale: ") for line in before_lines), (
-        "requested == native, so the cell's scale is not repeated")
+    assert "Scale: \u00d72" in before_lines, (
+        "a custom/unknown-native model must state its requested scale in the hover")
+    assert not any(line.startswith("Native scale: ") for line in before_lines)
     # The ONE button carries the hover, so no painted line can hold a stale copy of it.
     assert page.infoStages["Upscale"]["button"].toolTip() == before
 
@@ -364,7 +376,7 @@ def test_stage_hovers_follow_a_pipeline_change(language, qapp):
     assert "Scale: \u00d73" in after_lines, "3 differs from the model's native 2, so the row appears"
     assert "Backend" not in after, "the backend is a settings row, not a stage fact"
 
-    # A custom model with no native factor states the model and no Native scale row.
+    # A custom model with no native factor states the model, no Native scale row, and the requested Scale row.
     page.set_pipeline(PipelineFacts(
         stages=(PipelineStage("Upscale", True, "custom_upscale.pth", 2, None),),
         backend="pytorch", preset="best", reuse=False, by_cel=False,
@@ -373,7 +385,7 @@ def test_stage_hovers_follow_a_pipeline_change(language, qapp):
     custom = page.infoStages["Upscale"]["button"].toolTip().splitlines()
     assert "Model: custom_upscale.pth" in custom
     assert not any(line.startswith("Native scale: ") for line in custom)
-    assert not any(line.startswith("Scale: ") for line in custom)
+    assert "Scale: \u00d72" in custom
 
     # A stage missing from the new facts is off: it states Status: off in the page's language.
     assert page.infoStages["Denoise"]["button"].toolTip() == (
@@ -516,9 +528,9 @@ def test_the_tick_hands_the_plan_to_the_pane(language, qapp):
     _settle(qapp)
 
     ribbon = _ribbon(page)
-    assert ribbon["Interpolate"] == ("Interpolate", "×3", "")
-    assert ribbon["Denoise"] == ("Denoise", "drunet_color.pth", "")
-    assert ribbon["Upscale"] == ("Upscale", "2x-Custom-Anime(1).pth", "scale ×2")
+    assert ribbon["Interpolate"] == ("Interpolate", "×3")
+    assert ribbon["Denoise"] == ("Denoise", "drunet_color.pth")
+    assert ribbon["Upscale"] == ("Upscale", "2x-Custom-Anime(1).pth")
     assert page.infoPipelineCard.isAncestorOf(page.infoFactsCard)
 
     # The gate: an unchanged configuration repaints nothing (the pane's setter is not called a second time).

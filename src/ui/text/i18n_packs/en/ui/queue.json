@@ -228,7 +228,6 @@
         "label_ensemble": "Ensemble",
         "label_dynamic_scaled_flow": "Dynamic scaled flow",
         "label_native_scale": "Native scale",
-        "value_scale": "scale",
         "value_on": "on",
         "value_off": "off",
         "value_by_cel": "by cel",
