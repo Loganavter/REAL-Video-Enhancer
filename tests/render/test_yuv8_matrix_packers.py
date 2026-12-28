@@ -741,18 +741,19 @@ def test_tail_int8_yuv_kernel_matches_reference_and_is_matrix_aware_on_gpu():
     h = w = 4
     # Triton 3.9 tl.dot for int8 requires K >= 32 (K=16 fails to compile); the production
     # tail's padded channels satisfy this, so mirror that here with CIN=32.
+    # Deterministic non-saturating input: a single-channel constant tap saturated the
+    # quantised outputs to the 16/235 clamps and erased matrix differences. Small signed
+    # random weights/inputs across all channels keep the codes informative.
     cin, cout, cout_pad = 32, 12, 16
-    src = torch.zeros((h, w, cin), device="cuda", dtype=torch.int8)
-    src[..., 0] = 3
+    torch.manual_seed(20261228)
+    src = torch.randint(-4, 5, (h, w, cin), device="cuda", dtype=torch.int8)
     w_ptr = torch.zeros((9, cin, cout_pad), device="cuda", dtype=torch.int8)
-    w_ptr[4, 0, :cout] = torch.tensor(
-        [1, -1, 2, -2, 3, -3, 1, 2, -1, -2, 3, -3], device="cuda", dtype=torch.int8)
-    sigma = torch.ones(cout_pad, device="cuda", dtype=torch.float32)
-    bias = torch.zeros(cout_pad, device="cuda", dtype=torch.float32)
+    w_ptr[4] = torch.randint(-6, 7, (cin, cout_pad), device="cuda", dtype=torch.int8)
+    sigma = torch.rand(cout_pad, device="cuda", dtype=torch.float32) + 0.5
+    bias = torch.randn(cout_pad, device="cuda", dtype=torch.float32) * 0.1
     # The kernel reads three contiguous planes (R, then G, then B) at lr + rows,
     # lr + n + rows, lr + 2n + rows; pass the same (3, h, w) layout to the reference.
-    lr = torch.linspace(0.0, 1.0, steps=3 * h * w, device="cuda", dtype=torch.float16)
-    lr = lr.reshape(3, h, w).contiguous()
+    lr = torch.rand((3, h, w), device="cuda", dtype=torch.float16).contiguous()
     outs = {}
     for matrix in ("bt709", "bt601", "bt2020"):
         kr, kg, kb = luma_coefficients(matrix)

@@ -797,6 +797,16 @@ def _torch_planar_payload(torch, raw: bytes, depth: int):
     return torch.frombuffer(bytearray(raw), dtype=dtype)
 
 
+def _fp16_tolerance(hsub: int, vsub: int) -> float:
+    """fp16 work-dtype tolerance against the float32 NumPy reference.
+
+    The 4:2:0 vertical cubic filter in fp16 arithmetic amplifies rounding: supervisor
+    measured worst fp16 deltas 0.007273 (yuv420p) and 0.006655 (yuv420p10le), while
+    4:2:2 and 4:4:4 layouts stay <= 0.0009. Keep 2e-3 for those and allow 1e-2 for 4:2:0.
+    """
+    return 1e-2 if (hsub, vsub) == (2, 2) else 2e-3
+
+
 def _assert_torch_planar_parity(
         torch, *, width, height, depth, hsub, vsub, pixel_format, matrix, range_name,
         device, dtype, tolerance):
@@ -855,7 +865,7 @@ def test_torch_planar_unpack_default_fp16_matches_numpy_on_cpu(
             torch,
             width=width, height=height, depth=depth, hsub=hsub, vsub=vsub,
             pixel_format=pixel_format, matrix=matrix, range_name=range_name,
-            device="cpu", dtype=None, tolerance=2e-3,
+            device="cpu", dtype=None, tolerance=_fp16_tolerance(hsub, vsub),
         )
 
 
@@ -868,7 +878,7 @@ def test_torch_planar_unpack_matches_numpy_on_cuda(
     if not torch.cuda.is_available():
         pytest.skip("CUDA unavailable in this interpreter")
     monkeypatch.delenv("RVE_YUV_UNPACK_FP32", raising=False)
-    for dtype, tolerance in ((torch.float32, 1e-4), (None, 2e-3)):
+    for dtype, tolerance in ((torch.float32, 1e-4), (None, _fp16_tolerance(hsub, vsub))):
         _assert_torch_planar_parity(
             torch,
             width=7, height=9, depth=depth, hsub=hsub, vsub=vsub,
