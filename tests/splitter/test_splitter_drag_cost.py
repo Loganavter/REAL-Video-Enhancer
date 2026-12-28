@@ -15,16 +15,18 @@ step), medians of 3 rounds, this host (fixture, not a claim about another machin
 * the same 60 moves with the handle held, live: **720 ms per gesture (~12.0 ms/step)** - ratio 0.97, i.e. the same
   work. The earlier freeze reached ~487 ms only by not doing the reflow at all; that is the behaviour being removed.
 
-There is therefore no speedup to pin any more. This file records the cost with an absolute ceiling (a runaway reflow
-loop would blow it) and checks the thing that actually matters: **the strips follow the applied width during the
-drag**, the preview keeps painting, and the gesture lands on exactly the geometry a single `moveSplitter` produces.
-The per-pixel path is still measured on the same run and reported in the failure message so the comparison stays
-honest; it is not used as a gate. `stack` drags move heights, so no width is written per pixel there.
+There is therefore no speedup to pin any more. This file's ceiling is a floor for this host (`GESTURE_COST_CEILING_MS`)
+that scales with the same-run per-pixel median (`GESTURE_COST_RATIO`), so a slower machine is not misread as a
+regression: live updates must stay in the same cost class as per-pixel, while a genuine runaway reflow loop (live over
+1.25x per-pixel) still trips the gate. It also checks the thing that actually matters: **the strips follow the
+applied width during the drag**, the preview keeps painting, and the gesture lands on exactly the geometry a single
+`moveSplitter` produces. `stack` drags move heights, so no width is written per pixel there.
 
 What each pin proves:
 
-* **the live gesture is recorded under `GESTURE_COST_CEILING_MS` and its strips track the pane** -
-  `bottomMenuSubContainer` equals `processContainer` mid-gesture, and the tab host keeps its updates enabled;
+* **the live gesture is recorded under `max(GESTURE_COST_CEILING_MS, baseline * GESTURE_COST_RATIO)` and its strips
+  track the pane** - `bottomMenuSubContainer` equals `processContainer` mid-gesture, and the tab host keeps its
+  updates enabled;
 * **the gesture lands on the geometry a single move produces** - the classic deferred-reflow bug is a page left at an
   intermediate width, so the split, the strips, the tab host and the General tab's scroll content are compared against
   a fresh single `moveSplitter` to the same position;
@@ -67,7 +69,13 @@ ROUNDS = 3
 
 #: Recorded live cost: 720 ms for 60 moves (median of 3 rounds, this host). The ceiling is ~1.7x that figure - it
 #: catches a runaway reflow loop, not a speedup: the user chose constant updates over the frozen, faster drag.
+#: It is a floor for this host: the effective gate is max(this, same-run per-pixel baseline * GESTURE_COST_RATIO)
+#: so a slower machine (both paths scale together) is not misread as a regression.
 GESTURE_COST_CEILING_MS = 1200.0
+
+#: How far the live gesture may run above the same-run per-pixel path. The two paths do the same reflow work (ratio
+#: ~1.0 on the host), so this still catches a genuine runaway loop while scaling with machine speed.
+GESTURE_COST_RATIO = 1.25
 
 
 @pytest.fixture()
@@ -184,12 +192,14 @@ def _reset(page, qapp) -> None:
 
 
 def test_a_live_gesture_records_its_cost_and_follows_the_handle(qapp, process_state):
-    """A held drag is recorded under `GESTURE_COST_CEILING_MS` and its strips follow the applied pane width.
+    """A held drag is recorded under a same-run-scaled ceiling and its strips follow the applied pane width.
 
     There is no speedup to claim: the user removed the freeze (2026-12-01), so the held handle does the same reflow
-    work as the per-pixel path (recorded 720 ms vs 738 ms on this host, medians of 3 rounds). The ceiling catches a
-    runaway loop; the correctness check is the live strip width, which would stay at the press width if the freeze
-    came back. The per-pixel path is still measured on the SAME run and reported in the failure message, not gated.
+    work as the per-pixel path (recorded 720 ms vs 738 ms on this host, medians of 3 rounds). The ceiling is
+    `max(GESTURE_COST_CEILING_MS, baseline * GESTURE_COST_RATIO)` - a floor for this host that scales with the
+    same-run per-pixel median, so a slower machine is not misread as a regression while a live path over 1.25x
+    per-pixel (a runaway reflow loop) still fails. The correctness check is the live strip width, which would stay
+    at the press width if the freeze came back.
     """
     shell, window, page = _shell(qapp, 1.0)
     try:
@@ -210,10 +220,12 @@ def test_a_live_gesture_records_its_cost_and_follows_the_handle(qapp, process_st
 
         baseline = statistics.median(per_pixel)
         after = statistics.median(gesture)
-        assert after < GESTURE_COST_CEILING_MS, (
-            f"a live 60-step gesture took {after:.0f} ms (ceiling {GESTURE_COST_CEILING_MS:.0f} ms); "
-            f"the per-pixel path on the same run is {baseline:.0f} ms - live updates cost about the same, "
-            f"the ceiling only catches a runaway reflow loop")
+        ceiling = max(GESTURE_COST_CEILING_MS, baseline * GESTURE_COST_RATIO)
+        assert after < ceiling, (
+            f"a live 60-step gesture took {after:.0f} ms (ceiling {ceiling:.0f} ms = "
+            f"max({GESTURE_COST_CEILING_MS:.0f} ms, {GESTURE_COST_RATIO:g} x {baseline:.0f} ms)); "
+            f"the per-pixel path on the same run is {baseline:.0f} ms - "
+            f"live updates must stay in the same cost class as per-pixel, the ceiling catches a runaway reflow loop")
 
         # The live truth: mid-gesture the column's settings strip FOLLOWS the pane the splitter just applied, and the
         # tab host is still painted. A strip left at the press width means the fixed-width freeze came back.
