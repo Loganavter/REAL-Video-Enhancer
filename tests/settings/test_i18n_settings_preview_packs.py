@@ -147,6 +147,9 @@ def test_representative_facade_lookups_match_previous_english_and_russian_exactl
 
     # `trf` fills `{backend}` in both languages without altering template order or punctuation.
     assert i18n.trf("ui.settings.render.tooltip_gpu_title_template", backend="NCNN") == "NCNN GPU Device -"
+    assert i18n.translate("ui.settings.render.tooltip_gpu_title_template", "ru").format(backend="NCNN") == (
+        "Устройство GPU NCNN —"
+    )
     assert i18n.translate("ui.settings.render.tooltip_gpu_no_gpu", "ru").format(backend="NCNN") == (
         "Этот бэкенд не сообщает о GPU: NCNN не обнаружен, поэтому выбирать нечего."
     )

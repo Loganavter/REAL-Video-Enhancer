@@ -335,19 +335,18 @@ def test_host_gpu_names_windows_registry_and_macos_system_profiler(monkeypatch):
     assert GD.host_gpu_names() == ()
 
 
-def test_gpu_detect_model_uses_the_full_card_name_not_a_brittle_regex(monkeypatch):
+def test_gpu_detect_retires_the_raw_descriptor_model_fallback():
     import src.system.gpu_detect as GD
 
-    monkeypatch.setattr(GD, "log", lambda *_args, **_kwargs: None)
+    assert not hasattr(GD.GPUDetect, "getModelOfGPU")
+    assert not hasattr(GD.GPUDetect, "getPyTorchFeatures")
+    assert "Couldnt find gpu model" not in Path(GD.__file__).read_text(encoding="utf-8")
+    # The preserved vendor classifier still reads the legacy probe text for int8_body_available().
     detector = object.__new__(GD.GPUDetect)
     detector.gpu_info = (
         "01:00.0 VGA compatible controller: NVIDIA Corporation AD106 [GeForce RTX 4060 Ti] (rev a1)"
     )
-    assert detector.getModelOfGPU() == "NVIDIA GeForce RTX 4060 Ti"
-    detector.gpu_info = (
-        "01:00.0 VGA compatible controller: NVIDIA Corporation GP104 [GeForce GTX 1080] (rev a1)"
-    )
-    assert detector.getModelOfGPU() == "NVIDIA GeForce GTX 1080"
+    assert detector.getVendor() == "Nvidia"
 
 
 def test_build_host_probe_and_download_tab_take_actual_gpu_names(monkeypatch):
