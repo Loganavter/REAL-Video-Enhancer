@@ -296,7 +296,10 @@ class Settings:
             "video_container": "mkv",
             "video_pixel_format": "yuv420p",
             "auto_hdr_mode": "True",
-            "quality_preset": "best",
+            # Fast is the default where the quality-preset row applies; `apply_quality_preset_applicability`
+            # clamps it to best on a configuration that cannot run the int8 body. Existing files keep their
+            # stored choice.
+            "quality_preset": "fast",
             # GPU air: pause after each frame for this share of its processing time (0 = off). Backend-side
             # `RVE_GPU_YIELD_PERCENT`; the render_job hands it to the child. ON at 5 % by default (owner,
             # 2026-12-07: "Ну поставь по умолчанию"): a ~5 % slower render for a desktop that stays usable.

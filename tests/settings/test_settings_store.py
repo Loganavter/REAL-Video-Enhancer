@@ -52,6 +52,10 @@ from src.core.settings_store import Settings
 #: Four more, appended the same way (2026-12-27): the raw English model label remembered by each stage card's model
 #: combo beside the existing `last_upscale_model`. Empty means "nothing chosen yet", so a fresh file keeps the
 #: card's prior default selection.
+#: One value changed intentionally (2026-12-28): `quality_preset` now defaults to `fast` instead of `best` - Fast is
+#: the default where the quality-preset row applies (Compact model, PyTorch/TensorRT, tiling off, int8-capable
+#: card); configurations where it does not apply clamp it to `best` on the applicability pass, and an existing
+#: file holding an explicit `quality_preset,best` is preserved unchanged (new/default settings only).
 SETTINGS_BYTES = ('precision,auto\n'
  'tensorrt_optimization_level,auto\n'
  'dynamic_tensorrt_engine,False\n'
@@ -78,7 +82,7 @@ SETTINGS_BYTES = ('precision,auto\n'
  'video_container,mkv\n'
  'video_pixel_format,yuv420p\n'
  'auto_hdr_mode,True\n'
- 'quality_preset,best\n'
+ 'quality_preset,fast\n'
  'gpu_yield_percent,5\n'
  'encoder_command,\n'
  'temporal_reuse,True\n'
@@ -121,6 +125,26 @@ def test_the_default_file_is_byte_identical(tmp_path):
     """First launch: no file, so the defaults are written - in this exact order, with these exact separators."""
     make(tmp_path)
     assert read(tmp_path) == SETTINGS_BYTES
+
+
+def test_fresh_settings_default_to_fast_and_preserve_explicit_best(tmp_path):
+    """Fast is the default where applicable; a missing key inherits it, an explicit Best is never migrated."""
+    settings = make(tmp_path)
+    assert settings.defaultSettings["quality_preset"] == "fast"
+    assert settings.settings["quality_preset"] == "fast"
+
+    missing_key = tmp_path / "missing_key.txt"
+    missing_key.write_text("precision,float16\n", encoding="utf-8")
+    loaded = Settings(settings_file=str(missing_key), default_output_folder="/fixed/Videos")
+    assert loaded.settings["quality_preset"] == "fast"
+
+    explicit_best = tmp_path / "explicit_best.txt"
+    explicit_best.write_text("quality_preset,best\n", encoding="utf-8")
+    kept = Settings(settings_file=str(explicit_best), default_output_folder="/fixed/Videos")
+    assert kept.settings["quality_preset"] == "best"
+    assert explicit_best.read_text(encoding="utf-8") == "quality_preset,best\n", "reading must not rewrite the file"
+    kept.writeOutCurrentSettings()
+    assert "quality_preset,best\n" in explicit_best.read_text(encoding="utf-8")
 
 
 def test_a_missing_file_is_created_once(tmp_path):

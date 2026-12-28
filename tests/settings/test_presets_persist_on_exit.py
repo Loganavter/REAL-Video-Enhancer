@@ -24,6 +24,9 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_pending_encoder_presets_are_persisted_on_exit_without_apply(qapp, tmp_path, monkeypatch):
     tab, store, page, window = _glue(qapp, tmp_path, monkeypatch)
     h = tab.page_handles
+    # Fast is the shipped default now; start from an explicit Best so choosing Fast is still a pending edit.
+    store.writeSetting("quality_preset", "best")
+    tab.connectSettingText()
     h.encoder.encoder.setCurrentIndex(h.encoder.encoder.findData("x265_nvenc"))
     h.encoder.video_encoder_speed.setCurrentIndex(h.encoder.video_encoder_speed.findData("p1"))
     h.encoder.video_tune.setCurrentIndex(h.encoder.video_tune.findData("uhq"))
@@ -64,6 +67,9 @@ def test_exit_harvest_keeps_stage_model_keys_and_reuse_selector(qapp, tmp_path, 
     """Stage-card model saves and the SettingsTab exit harvest coexist in the same settings.txt."""
     tab, store, page, window = _glue(qapp, tmp_path, monkeypatch)
     h = tab.page_handles
+    # Fast is the shipped default now; start from an explicit Best so choosing Fast is still a pending edit.
+    store.writeSetting("quality_preset", "best")
+    tab.connectSettingText()
     h.general.qualityPresetComboBox.setCurrentIndex(h.general.qualityPresetComboBox.findData("fast"))
     h.general.reuseMode.setCurrentIndex(h.general.reuseMode.findData("coarse"))
     # The stage-card combos save on change, before Apply or exit:

@@ -167,6 +167,19 @@ def test_the_pane_flags_are_absent_when_the_paths_model_no_pane():
     assert "--seek_state_id" not in command
 
 
+def test_a_missing_quality_preset_in_the_command_defaults_to_fast():
+    """The command's missing-key fallback matches the fresh Settings default; explicit values pass through."""
+
+    class _SettingsWithoutPreset:
+        settings = {key: value for key, value in SETTINGS.items() if key != "quality_preset"}
+        allowedSettings = {"quality_preset": ("best", "fast")}
+
+    command = build_command(
+        _options(is_preview=False), _SettingsWithoutPreset(), paths=_paths(), notice=lambda _message: None
+    )
+    assert _flag_value(command, "--quality_preset") == "fast"
+
+
 def test_the_process_tab_points_the_command_at_its_own_block():
     tab = object.__new__(ProcessTab)
     tab._display_box = (1280, 720)

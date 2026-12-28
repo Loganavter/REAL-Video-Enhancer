@@ -2593,14 +2593,15 @@ class ProcessTab:
         stored = getattr(settings, "settings", {}) or {}
         allowed = getattr(settings, "allowedSettings", {}) or {}
         # The controls show the pending edit (the store keeps the last applied value until Apply); the ribbon states
-        # what the next render will actually run, so read the widgets when the surface carries them. The command's
-        # own rule still applies: an unknown preset is "best", never whatever the file or a stale combo happens to say.
+        # what the next render will actually run, so read the widgets when the surface carries them. A missing key
+        # means the store default (Fast); the command's own rule still applies: an unknown preset is "best", never
+        # whatever the file or a stale combo happens to say.
         preset_control = getattr(general, "qualityPresetComboBox", None)
         if preset_control is not None and hasattr(preset_control, "currentData"):
             chosen_preset = preset_control.currentData()
-            preset = str(chosen_preset if chosen_preset is not None else stored.get("quality_preset", "best"))
+            preset = str(chosen_preset if chosen_preset is not None else stored.get("quality_preset", "fast"))
         else:
-            preset = str(stored.get("quality_preset", "best"))
+            preset = str(stored.get("quality_preset", "fast"))
         if preset not in allowed.get("quality_preset", (preset,)):
             preset = "best"
         reuse_control = getattr(general, "reuseMode", None)

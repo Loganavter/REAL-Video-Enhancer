@@ -429,8 +429,8 @@ def build_command(render_options, settings, is_overwrite: bool = False, paths: R
         ]
 
     # always explicit, even though "best" is the backend default, and tolerant of an
-    # older settings.txt that predates the key.
-    quality_preset = settings.settings.get("quality_preset", "best")
+    # older settings.txt that predates the key (a missing key means the Settings default, Fast).
+    quality_preset = settings.settings.get("quality_preset", "fast")
     if quality_preset not in settings.allowedSettings["quality_preset"]:
         quality_preset = "best"
     command += [
