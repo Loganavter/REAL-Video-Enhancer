@@ -174,9 +174,9 @@ INFO_QUEUE_PIN_TOOLTIP_KEY = "ui.process.general_settings.tooltip_queue_pin"
 INFO_QUEUE_PIN_LABEL = "ui.process.general_settings.button_all"
 
 #: The frame-chain ribbon's own DESIGN geometry: a 16 px track band (centred node dot, active underline), a
-#: 4 px gap to the three text rows. The gaps INSIDE a
-#: stage (name->value 4, value->sub 2) are the stage Button's own row gap - one widget paints all three lines, so this
-#: page cannot state them separately. `INFO_VALUE_GAP_PX` still exists because the queue card below reuses its 4 px.
+#: 4 px gap to the two text rows. The gap INSIDE a stage (name->value 2) is the stage Button's own row gap - one widget
+#: paints both lines, so this page cannot state it separately. `INFO_VALUE_GAP_PX` still exists because the queue card
+#: below reuses its 4 px.
 INFO_TRACK_HEIGHT_PX = 16
 INFO_TRACK_GAP_PX = 4
 INFO_TRACK_DOT_RADIUS_PX = 4
@@ -212,14 +212,14 @@ INFO_STAGE_FONT_PX = label_px(CAPTION_PT)
 INFO_STAGE_NAME_RESERVE_LINES = 2
 
 #: A ribbon band is ONE widget per stage: the stage's Button carries the WHOLE cell - its track band, its gap and its
-#: three text rows - as REGIONS (`ButtonRegion.rect_fn`), so a band is the button row and the gutter between two bands
+#: two text rows - as REGIONS (`ButtonRegion.rect_fn`), so a band is the button row and the gutter between two bands
 #: (`INFO_RIBBON_BAND_ROWS`). The old band was rail / rail gap / button / gutter (four grid rows) plus a separate
 #: chevron COLUMN between two stages; all of it is inside the cell now (the track replaced the chevron columns).
 INFO_RIBBON_TEXT_ROW = 0
 INFO_RIBBON_GUTTER_ROW = 1
 INFO_RIBBON_BAND_ROWS = 2
 
-#: One stage's Button is TWO regions: `main` carries the three rows and the hover plate, `accent` carries the
+#: One stage's Button is TWO regions: `main` carries the two rows and the hover plate, `accent` carries the
 #: stage's ring/dot and active underline. `main` is FIRST so the toolkit's `group=` fill belongs to it; `accent`
 #: uses the documented `path_fn` exception to paint its own shapes inside the same hover group. Hover is mirrored
 #: across both regions, so a pointer anywhere on the cell lights the same plate.
@@ -232,7 +232,7 @@ INFO_STAGE_HOVER_GROUP = "stage"
 INFO_ROW_GAP_PX = 10
 
 #: The five stages in the order the renderer runs them, each with the share of the ribbon's width it takes. The upscale
-#: stage carries the longest value (a model name plus its scale), so it keeps room for a name that elides by design.
+#: stage carries the longest value (a model name), so it keeps room for a name that elides by design.
 #: The names are internal identifiers (`_STAGE_LABEL_KEYS` maps each to its semantic pack key), never painted text.
 #: (stage key, column share). The shares follow the LABEL width, not the stage's importance: they are measured, not
 #: guessed. At factor 1.0 the captions measure Interpolate 78, Decompress 86, Denoise 60, Deblur 52 and Upscale 58
@@ -620,7 +620,7 @@ def stage_accent_path(enabled: bool):
         return path
     return path_fn
 def stage_main_rect(rect: QRectF) -> QRectF:
-    """Below the track band and its gap, above the reserved underline band: the plate and the three text rows."""
+    """Below the track band and its gap, above the reserved underline band: the plate and the two text rows."""
     top = rect.top() + stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX))
     bottom = rect.bottom() - stage_underline_band_height_px()
     return QRectF(rect.left(), top, max(0.0, rect.width()),
@@ -1759,8 +1759,8 @@ class GeneralSettingsPage:
         self.infoRibbonHost = ribbon_host
         self.infoRibbonStripLayout.addWidget(ribbon_host, 1)
         # A GRID with ONE cell per stage: a band is the stage's Button and the gutter under it. Everything INSIDE the
-        # cell - the 16 px track band with its line/node/active underline, the 4 px gap, and the three rows - is a
-        # REGION of that one Button, so the plate the pointer lights is the cell and not the three rows (`QSpacerItem`
+        # cell - the 16 px track band with its line/node/active underline, the 4 px gap, and the two rows - is a
+        # REGION of that one Button, so the plate the pointer lights is the cell and not the two rows (`QSpacerItem`
         # may not come back to this page - `tests/contracts/test_toolkit_native.py::test_no_new_spacer_items`). Every stage
         # shares the same rows, so two stage names can never sit at different heights.
         self.infoRibbonLayout = QGridLayout(ribbon_host)
@@ -1768,7 +1768,7 @@ class GeneralSettingsPage:
         self.infoRibbonLayout.setHorizontalSpacing(scaled_px(INFO_RIBBON_BUTTON_GAP_PX))
         self.infoRibbonLayout.setVerticalSpacing(0)
         #: stage key -> `{"button": Button}` - ONE widget per stage, whose two REGIONS paint the track (line, node
-        #: dot, active underline) and the three rows (`INFO_STAGE_*_REGION`). Kept keyed by stage because a repaint
+        #: dot, active underline) and the two rows (`INFO_STAGE_*_REGION`). Kept keyed by stage because a repaint
         #: re-states the button's rows, the track's colour/path and the stage's accent.
         self.infoStages: dict[str, dict] = {}
         #: stage key -> the enabled flag the accent path was last built for (path rebuilt only on a move).
@@ -2600,11 +2600,12 @@ class GeneralSettingsPage:
                 button.update_region(INFO_STAGE_ACCENT_REGION, path_fn=stage_accent_path(bool(stage.enabled)))
                 self._infoStageEnabled[key] = bool(stage.enabled)
             if stage.enabled:
-                value, sub = self._stage_state(stage, language)
+                value = self._stage_state(stage, language)
             else:
-                value, sub = i18n.translate("ui.process.general_settings.value_off", language), ""
-            # An off stage paints name and value muted; the sub line is the muted column at every state; an enabled
-            # stage's value takes its stage accent (same colour as its filled dot/underline and deck tile).
+                value = i18n.translate("ui.process.general_settings.value_off", language)
+            # An off stage paints name and value muted; an enabled stage's value takes its stage accent (same colour as
+            # its filled dot/underline and deck tile). The cell has only these two rows: the requested upscale factor
+            # stays a hover fact (`_stage_tooltip`), never a reserved third line under the model name.
             stage_color = None if stage.enabled else muted
             value_color = accent if stage.enabled else muted
             rows = [
@@ -2613,8 +2614,6 @@ class GeneralSettingsPage:
                           h_align=Qt.AlignmentFlag.AlignHCenter, color=stage_color),
                 ButtonRow(text=value, size=INFO_STAGE_FONT_PX, elide=True, h_align=Qt.AlignmentFlag.AlignHCenter,
                           family=MONO_ROLE, color=value_color),
-                ButtonRow(text=sub, size=INFO_STAGE_FONT_PX, elide=True, h_align=Qt.AlignmentFlag.AlignHCenter,
-                          family=MONO_ROLE, color=muted),
             ]
             self.infoStageRows[key] = rows
             # `update_region` rebuilds the region list (it keeps the runtime state by region id, so a hover survives a
@@ -2698,8 +2697,8 @@ class GeneralSettingsPage:
 
         `wrapped_line_count` (the toolkit's own count, used by `_row_layout`) floors a wrapping name at
         `reserve_lines` but does not cap it. Measuring each stage's name at its real `main` width and taking the max
-        gives the shared reservation, so a 3-line Russian caption grows all five rows together and every value/sub
-        row lands on the same y. With no pipeline yet the empty placeholder rows keep the two-line reservation.
+        gives the shared reservation, so a 3-line Russian caption grows all five rows together and every value row
+        lands on the same y. With no pipeline yet the empty placeholder rows keep the two-line reservation.
         """
         from sli_ui_toolkit.managers import ui_font
         from sli_ui_toolkit.ui.widgets.text.plain import wrapped_line_count
@@ -2742,7 +2741,6 @@ class GeneralSettingsPage:
         placeholder = [
             ButtonRow(text="", size=INFO_STAGE_FONT_PX, wrap=True, wrap_anywhere=True,
                       reserve_lines=INFO_STAGE_NAME_RESERVE_LINES, elide=False),
-            ButtonRow(text="", size=INFO_STAGE_FONT_PX, family=MONO_ROLE),
             ButtonRow(text="", size=INFO_STAGE_FONT_PX, family=MONO_ROLE),
         ]
         height = 0
@@ -2941,7 +2939,7 @@ class GeneralSettingsPage:
         cell_height = self._stage_cell_height()
         for widgets in self.infoStages.values():
             # The height is the rail, its gap and the rows' measured need, not a scaled design constant: the old cell
-            # pinned the name/value/sub rows and clipped an 18 px glyph into a 13 px box at 1.0 (measured 13/20/27 px
+            # pinned the name/value rows and clipped an 18 px glyph into a 13 px box at 1.0 (measured 13/20/27 px
             # boxes against 18/27/36 px lines). `RowsContent.measure_height` is the one place that answers this, so the
             # cell cannot drift from the text it paints.
             widgets["button"].setFixedHeight(cell_height)
@@ -3088,26 +3086,24 @@ class GeneralSettingsPage:
                 pass
 
     @staticmethod
-    def _stage_state(stage: PipelineStage, language: str | None) -> tuple[str, str]:
-        """The `(value, sub)` an ENABLED stage states: its parameter, never a placeholder.
+    def _stage_state(stage: PipelineStage, language: str | None) -> str:
+        """The `value` an ENABLED stage states: its parameter, never a placeholder.
 
-        A model and a factor on one stage is the upscale case (`model` over `scale ×N`); a model alone is deblur/denoise/
-        decompress; a factor alone is interpolation (`×2`); neither is a switch with no parameter.
+        A model and a factor on one stage is the upscale case: the cell states the model alone and the requested factor
+        stays in the hover (`_stage_tooltip`). A model alone is deblur/denoise/decompress; a factor alone is
+        interpolation (`×2`); neither is a switch with no parameter.
         """
         if stage.key == "Interpolate":
             # The multiplier IS the interpolation cell: a factor alone, never the model. The model is a hover fact
             # (`_stage_tooltip`) because the ribbon has no room for two parameters and "rife x2 / scale x2" read as if
             # the model were a file the scaling applied to (user's screenshot, 2026-12-02).
-            return ((f"×{stage.factor}", "") if stage.factor is not None
-                    else (i18n.translate("ui.process.general_settings.value_on", language), ""))
-        if stage.model and stage.factor is not None:
-            scale = i18n.translate("ui.process.general_settings.value_scale", language)
-            return (stage.model, f"{scale} ×{stage.factor}")
+            return (f"×{stage.factor}" if stage.factor is not None
+                    else i18n.translate("ui.process.general_settings.value_on", language))
         if stage.model:
-            return (stage.model, "")
+            return stage.model
         if stage.factor is not None:
-            return (f"×{stage.factor}", "")
-        return (i18n.translate("ui.process.general_settings.value_on", language), "")
+            return f"×{stage.factor}"
+        return i18n.translate("ui.process.general_settings.value_on", language)
 
     @staticmethod
     def _stage_tooltip(facts: PipelineFacts, stage: PipelineStage, language: str | None) -> str:
@@ -3321,7 +3317,7 @@ class GeneralSettingsPage:
         # another factor's width (measured 2026-12-27: 113 px at 0.75 instead of the 53 px fresh shell).
         self._settle_queue_band_action()
 
-        # The plan's frame-chain ribbon: one Button per stage - its track band and the three rows are that cell's own
+        # The plan's frame-chain ribbon: one Button per stage - its track band and the two rows are that cell's own
         # regions, so this pass only moves the strip's geometry, the cell height and the shares (`_apply_ribbon_rows`).
         self._apply_ribbon_rows()
         self._reflow_ribbon()

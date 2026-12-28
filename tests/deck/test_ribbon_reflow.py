@@ -1,7 +1,7 @@
 """The pipeline ribbon reflows into rows when the column narrows, instead of eliding five stages into slivers.
 
 The ribbon is a frame-chain strip: ONE `QGridLayout` row of five stage Buttons with no frame anchors or count.
-Each stage cell is ONE widget carrying TWO regions (`main` = three text rows and hover plate, `accent` = centred
+Each stage cell is ONE widget carrying TWO regions (`main` = two text rows and hover plate, `accent` = centred
 ring/dot + active underline); there is no connecting line and no chevron column
 and the cell costs only its text floor (`INFO_STAGE_MIN_PX = 82`), not 82 + a chevron column.
 
@@ -12,7 +12,7 @@ The contracts pinned here, and why each is a behaviour rather than a shape:
 * **a narrow column takes another row.** Once the strip padding, anchors and gaps leave too little width for the
   column count, the stages stack (4+1, 3+2, ...) and the ribbon's HEIGHT grows by the band - the numbers below, not
   "looks wrapped". The anchors stay visible beside both bands.
-* **one stage is ONE widget, and the whole cell hovers.** The three rows and the track are REGIONS of the stage's
+* **one stage is ONE widget, and the whole cell hovers.** The two rows and the track are REGIONS of the stage's
   Button, so a band is one grid row and the pointer lights the cell - the track band included, not just the rows.
   The cell wears `bare` (no variant fill in any state), so the plate under the pointer is the PAGE's, stated on Enter
   and cleared on Leave (2026-12-04). Asserted on the button's own painted pixels (`QWidget.grab()` renders offscreen
@@ -113,8 +113,9 @@ NARROW_PX = 320
 
 #: Every stage is ONE widget: the rows and the track are its regions, not grid children.
 PARTS = ("button",)
-#: The three rows inside a stage Button, in paint order.
-NAME_ROW, VALUE_ROW, SUB_ROW = 0, 1, 2
+#: The two rows inside a stage Button, in paint order.
+NAME_ROW, VALUE_ROW = 0, 1
+ROW_COUNT = 2
 #: The three parts of the cell, in the order `_stage_regions` builds them.
 MAIN_REGION, ACCENT_REGION = "main", "accent"
 
@@ -271,7 +272,7 @@ def _assert_name_wrap_contract(page, key: str) -> None:
     """The approved name-row contract: wrap anywhere, share a >=2-line reservation, never elide or clip.
 
     Two lines is the MINIMUM reservation. When any stage needs three or more natural lines at its real width, ALL
-    five name rows reserve that shared maximum so the value/sub rows stay aligned and nothing clips.
+    five name rows reserve that shared maximum so the value rows stay aligned and nothing clips.
     """
     spec = page.infoStageRows[key][NAME_ROW]
     expected_reserve = max(INFO_STAGE_NAME_RESERVE_LINES, max(_natural_name_lines(page).values()))
@@ -619,7 +620,9 @@ def test_a_language_switch_keeps_the_stage_order_and_the_bands(language, qapp):
     # disabled stages are compared by their state only).
     for key in ("Interpolate", "Denoise", "Upscale"):
         assert _text(page, key, VALUE_ROW) == values_before[key], f"{key}'s parameter was rewritten"
-    assert _text(page, "Upscale", SUB_ROW) == "масштаб ×2"
+    assert len(page.infoStageRows["Upscale"]) == ROW_COUNT, "the cell carries a third/sub row again"
+    assert all("масштаб" not in (_text(page, "Upscale", row)) for row in range(ROW_COUNT)), (
+        "the scale text is painted in the cell instead of staying in its hover")
 
     language.emit_language_changed("en")
     _settle(qapp)
@@ -935,7 +938,7 @@ def test_the_off_stage_rows_resolve_their_colour_from_the_live_theme(language, q
         muted_before = page.infoStageRows["Deblur"][0].color
         assert muted_before is not None, "an off stage's name is not muted"
         assert page.infoStageRows["Interpolate"][0].color is None, "an enabled stage's name is muted"
-        assert page.infoStageRows["Interpolate"][2].color is not None, "the sub column is always muted"
+        assert len(page.infoStageRows["Interpolate"]) == ROW_COUNT, "the cell carries a third/sub row again"
 
         theme.set_color("label.text.muted", QColor("#123456"))
         _settle(qapp)
@@ -1028,7 +1031,7 @@ def test_russian_captions_wrap_into_two_reserved_lines_at_every_card_width(langu
     rows_height = page._stage_rows_height()
     name_line = QFontMetrics(ui_font(pixel_size=INFO_STAGE_FONT_PX)).lineSpacing()
     mono_line = QFontMetrics(ui_font(pixel_size=INFO_STAGE_FONT_PX, family=MONO_ROLE)).lineSpacing()
-    assert rows_height == INFO_STAGE_NAME_RESERVE_LINES * name_line + 2 * mono_line + 2 * RowsContent.row_gap
+    assert rows_height == INFO_STAGE_NAME_RESERVE_LINES * name_line + mono_line + RowsContent.row_gap
     assert cell_height == (stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX))
                            + rows_height + stage_underline_band_height_px())
 
@@ -1145,7 +1148,7 @@ def _reserved_layout_height(page, reserve_lines: int) -> int:
 
     name_line = QFontMetrics(ui_font(pixel_size=INFO_STAGE_FONT_PX)).lineSpacing()
     mono_line = QFontMetrics(ui_font(pixel_size=INFO_STAGE_FONT_PX, family=MONO_ROLE)).lineSpacing()
-    rows_height = reserve_lines * name_line + 2 * mono_line + 2 * RowsContent.row_gap
+    rows_height = reserve_lines * name_line + mono_line + RowsContent.row_gap
     return (stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX))
             + rows_height + stage_underline_band_height_px())
 
@@ -1164,7 +1167,7 @@ def _assert_caption_fit(page, qapp, *, expect_three_line: bool = False) -> list[
     a >2-line caption.
 
     Every name row reserves the SAME shared maximum (at least two lines), so `RowsContent._row_layout` gives all
-    five stages the same name height and therefore one value/sub baseline - no clipping and no misalignment.
+    five stages the same name height and therefore one value baseline - no clipping and no misalignment.
     """
     from src.ui.pages.general_settings import (
         INFO_TRACK_GAP_PX,
@@ -1177,8 +1180,9 @@ def _assert_caption_fit(page, qapp, *, expect_three_line: bool = False) -> list[
     natural_lines = []
     for key, _share in INFO_STAGE_ORDER:
         _assert_name_wrap_contract(page, key)
-        spec, value_spec, sub_spec = page.infoStageRows[key]
-        assert value_spec.elide is True and sub_spec.elide is True, f"{key}'s value/sub rows must stay single-line"
+        spec, value_spec = page.infoStageRows[key]
+        assert len(page.infoStageRows[key]) == ROW_COUNT, f"{key}'s cell carries a third/sub row again"
+        assert value_spec.elide is True, f"{key}'s value row must stay single-line"
         main = page.infoStages[key]["button"].region_rect(MAIN_REGION).toAlignedRect()
         natural = wrapped_line_count(
             _row_font(spec), spec.text or "", main.width(),
@@ -1225,8 +1229,8 @@ def test_captions_fit_their_real_cell_height_at_every_width_and_factor(
     """A Russian caption that needs 3 natural lines grows ALL five cells; nothing clips at any width or factor.
 
     Red before: `_stage_rows_height` measured one stage's rows at a fabricated 10_000 px width, so every cell was
-    pinned to the two reserved line boxes and a 3-line "Устранение размытия" painted its value/sub rows past the
-    button's bottom (value y=76 vs 58, sub y=93 > 90 at factor 1.0).
+    pinned to the two reserved line boxes and a 3-line "Устранение размытия" painted its value row past the
+    button's bottom (value y=76 vs 58 at factor 1.0).
     """
     page = _caption_page(qapp, factor, width)
     _assert_caption_fit(page, qapp, expect_three_line=False)
@@ -1399,3 +1403,54 @@ def test_the_active_underline_has_a_gap_above_it_and_padding_below(language, qap
                            ._row_layout(main.toAlignedRect(), main.toAlignedRect().height()))
             assert rowlist and all(y + h <= main.bottom() + 0.01 for _r, y, h in rowlist)
 
+
+
+# --- 12. two rows only: the scale line lives in the hover, and the value row has no bottom band --
+
+
+def test_cells_have_only_name_and_value_rows_with_the_value_centered(language, qapp):
+    """Each stage cell carries the name row and the value/model row only, filling the text area evenly.
+
+    The third `sub` row (scale text) is gone from the painted cell: the cell height is the two-row measurement (no
+    reserved band under the value row), all five value rows share one baseline, and the requested scale stays in the
+    Upscale hover tooltip where `_stage_tooltip` already states Native scale / Scale.
+    """
+    page = _page(qapp)
+    page.set_pipeline(PipelineFacts(
+        stages=(
+            PipelineStage("Interpolate", True, "", 2),
+            PipelineStage("Decompress", False),
+            PipelineStage("Denoise", True, "drunet_color.pth"),
+            PipelineStage("Deblur", False),
+            PipelineStage("Upscale", True, "2x-Custom-Anime(1).pth", 2, 4),
+        ),
+        backend="tensorrt", preset="fast", reuse=True, by_cel=True,
+    ))
+    _settle(qapp)
+
+    value_rows = []
+    for key, _share in INFO_STAGE_ORDER:
+        rows = page.infoStageRows[key]
+        assert len(rows) == ROW_COUNT, f"{key}'s cell still carries a third/sub row: {[r.text for r in rows]}"
+        button = page.infoStages[key]["button"]
+        main = button.region_rect(MAIN_REGION).toAlignedRect()
+        measure = RowsContent(rows=rows, compact=True).measure_height(main.width())
+        rowlist = list(RowsContent(rows=rows, compact=True)._row_layout(main, main.height()))
+        assert [row for row, _y, _h in rowlist] == rows
+        # The two-row block fills the cell's text area exactly: no leftover band under the value row, and no
+        # taller box that pins it to the top.
+        assert main.height() == measure, (
+            f"{key}'s text area is {main.height()} px for a {measure} px two-row block")
+        top_gap = rowlist[NAME_ROW][1] - main.top()
+        value_y, value_h = rowlist[VALUE_ROW][1], rowlist[VALUE_ROW][2]
+        bottom_gap = (main.bottom() + 1) - (value_y + value_h)
+        assert top_gap == bottom_gap == 0, (
+            f"{key}'s value row leaves a {top_gap} px top / {bottom_gap} px bottom band in its text area")
+        assert rows[VALUE_ROW].text not in ("scale ×2", "scale ×4", "масштаб ×2"), (
+            f"{key}'s value row still paints the scale sub line")
+        value_rows.append((value_y, value_h))
+
+    assert len(set(value_rows)) == 1, f"the five value rows are not aligned: {value_rows}"
+    upscale_tip = page.infoStages["Upscale"]["button"].toolTip()
+    assert f"{_pack_tr('Native scale', 'en')}: ×4" in upscale_tip
+    assert f"{_pack_tr('Scale', 'en')}: ×2" in upscale_tip

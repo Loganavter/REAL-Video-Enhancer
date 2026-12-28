@@ -307,7 +307,7 @@ def test_long_russian_captions_grow_the_shared_cell_height_in_the_real_shell(
     """Inside the full shell, a 3+ line caption grows all five cells without widening the column or clipping rows.
 
     The verifier's red case: at 1.0 / 372 px the Russian Deblur name needs 3 natural lines while the fixed 90 px
-    cell reserved only 2, so its value/sub rows painted past the cell bottom.
+    cell reserved only 2, so its value row painted past the cell bottom.
     """
     from sli_ui_toolkit.managers import scaled_px, ui_font
     from sli_ui_toolkit.ui.widgets.buttons.content import RowsContent
@@ -344,7 +344,8 @@ def test_long_russian_captions_grow_the_shared_cell_height_in_the_real_shell(
             assert spec.wrap and spec.wrap_anywhere and not spec.elide
             assert spec.reserve_lines >= 2 and spec.reserve_lines == shared_reserve
             assert "\u2026" not in (spec.text or "")
-            assert general.infoStageRows[key][1].elide and general.infoStageRows[key][2].elide
+            assert len(general.infoStageRows[key]) == 2, f"{key}'s cell carries a third/sub row again"
+            assert general.infoStageRows[key][1].elide
             main = button.region_rect("main").toAlignedRect()
             needed = RowsContent(rows=general.infoStageRows[key], compact=True).measure_height(main.width())
             assert button.height() >= (stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX))
