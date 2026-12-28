@@ -1,18 +1,11 @@
 """The reader half of the old ``FFmpegBuffers`` module (PEP 8 package layout)."""
 
+import os
 import queue
 import re
 import subprocess
 import threading
 from threading import current_thread
-
-# Guarded like ``utils/util.py`` does it: these two are used only by the reader's yuv420p path, and the argument
-# builder must stay importable where they are absent (the harness unit tests, a verification cell).
-try:
-    import cv2
-    import numpy as np
-except ImportError:
-    pass
 
 from .read_buffer import ReadBuffer
 from ..utils.util import (
@@ -21,6 +14,42 @@ from ..utils.util import (
 )
 from ..utils.frame import Frame
 from ..utils.Segment import segment_args
+
+# `utils.yuv_intake` is imported inside the planning/command methods, not at module scope:
+# shared startup modules must stay free of new src modules (startup import guard baseline).
+#: Diagnostic opt-out: set to ``0`` to keep the legacy RGB-fallback pipe for A/B comparisons.
+#: The default (planar) path asks ffmpeg for the layout-preserving 8/10-bit planar YUV target
+#: planned by `plan_intake`; the reader never converts planar bytes to RGB on the CPU.
+PLANAR_INTAKE_ENV = "RVE_PLANAR_INTAKE"
+
+_UNSET_RANGE_WORDS = frozenset({"", "unknown", "unspecified", "reserved", "reserved0", "none"})
+_FULL_RANGE_DEFAULT_FORMATS = frozenset({"yuvj420p", "yuvj422p", "yuvj444p"})
+
+
+def _planar_intake_enabled() -> bool:
+    return str(os.environ.get(PLANAR_INTAKE_ENV, "1")).strip() != "0"
+
+
+def fallback_pixel_format(high_bitdepth: bool) -> str:
+    """The RGB pipe format used when `plan_intake` has no layout-preserving target."""
+    return "rgb48le" if high_bitdepth else "rgb24"
+
+
+def legacy_yuv10_input_flag(intake) -> bool:
+    """Legacy ``Frame.yuv10_input`` compatibility tag for an exact legacy-equivalent intake.
+
+    The old tag meant packed planar ``yuv420p10le`` bytes with the implicit BT.709 limited-range
+    contract of ``yuv420p10_to_tensor``. A descriptor with any other layout/matrix/range keeps the
+    tag ``False`` so legacy consumers cannot silently decode it with the wrong contract; the
+    authoritative ``Frame.yuv_input`` descriptor is attached in every planar case.
+    """
+    return bool(
+        intake is not None
+        and intake.pixel_format == "yuv420p10le"
+        and intake.depth == 10
+        and intake.matrix == "bt709"
+        and intake.range == "tv"
+    )
 
 
 class FFmpegRead(ReadBuffer):
@@ -71,7 +100,6 @@ class FFmpegRead(ReadBuffer):
         self.color_transfer = color_transfer
         self.color_range = color_range
         self.input_pixel_format = input_pixel_format
-        self.yuv420pMOD = self.input_pixel_format == "yuv420p" and not self.high_bitdepth
         self.ffmpeg_path = ffmpeg_path
         #: Short-lived calibration probe readers open and SIGTERM one ffmpeg per scan; their command lines and
         #: benign termination stderr ("Broken pipe"/"Exiting normally, received signal 15") would flood the log
@@ -82,17 +110,36 @@ class FFmpegRead(ReadBuffer):
         #: muxer inserts held frames for PTS gaps, and those inserted frames exist in NO source frame, so a counter can
         #: never name them (495 pipe frames against a 493-frame container, measured).
         self.stamp_pts = bool(stamp_pts)
-        #self.yuv420pMOD = False
-        if self.high_bitdepth and not self.hdr_mode:
-            # 3 bytes/pixel: the GPU does YUV->RGB itself (see TorchUtils.yuv420p10_to_tensor)
-            self.inputFrameChunkSize = width * height * 3
-        elif self.high_bitdepth:
-            self.inputFrameChunkSize = width * height * 6
+        # One pure planning call owns the pipe layout/depth/matrix/range contract; no process is spawned here.
+        from ..utils.yuv_intake import packed_yuv_bytes, plan_intake
+
+        self.intake = None
+        if _planar_intake_enabled():
+            self.intake = plan_intake(
+                input_pixel_format,
+                hdr_mode=bool(self.hdr_mode),
+                high_bitdepth=bool(self.high_bitdepth),
+                color_space=color_space,
+                color_range=color_range,
+            )
+            if self.intake is None and not self._quiet:
+                log(
+                    "planar intake: fallback to "
+                    f"{fallback_pixel_format(bool(self.high_bitdepth))} "
+                    f"(pixel_format={input_pixel_format!r}, hdr_mode={bool(self.hdr_mode)}, "
+                    f"high_bitdepth={bool(self.high_bitdepth)}, color_space={color_space!r}, "
+                    f"color_range={color_range!r})"
+                )
+        elif not self._quiet:
+            log(
+                f"planar intake: disabled by {PLANAR_INTAKE_ENV}=0 - keeping "
+                f"{fallback_pixel_format(bool(self.high_bitdepth))}"
+            )
+        if self.intake is not None:
+            self.inputFrameChunkSize = packed_yuv_bytes(self.intake, width, height)
         else:
-            if self.yuv420pMOD:
-                self.inputFrameChunkSize = width * height * 3 // 2
-            else:
-                self.inputFrameChunkSize = width * height * 3
+            # RGB fallback pipe: rgb24 (3 bytes/px) or rgb48le (6 bytes/px, 16-bit data path).
+            self.inputFrameChunkSize = width * height * (6 if self.high_bitdepth else 3)
         command = self.command()
         if not self._quiet:
             log("FFMPEG READ COMMAND: " + str(command))
@@ -122,6 +169,32 @@ class FFmpegRead(ReadBuffer):
             self._pts_thread = threading.Thread(target=self._drain_pts, daemon=True)
             self._pts_thread.start()
 
+    def _effective_intake(self):
+        """The planned intake; objects built with ``object.__new__`` (argument-only tests) plan here."""
+        if hasattr(self, "intake"):
+            return self.intake
+        if not _planar_intake_enabled():
+            return None
+        from ..utils.yuv_intake import plan_intake
+
+        return plan_intake(
+            getattr(self, "input_pixel_format", None),
+            hdr_mode=bool(getattr(self, "hdr_mode", False)),
+            high_bitdepth=bool(getattr(self, "high_bitdepth", False)),
+            color_space=getattr(self, "color_space", None),
+            color_range=getattr(self, "color_range", None),
+        )
+
+    def _source_range(self) -> str:
+        """The source range for the RGB fallback filter, including `yuvj*`'s default full range."""
+        from ..utils.yuv_intake import range_name
+
+        raw = str(getattr(self, "color_range", None) or "").strip().lower()
+        pixel_format = str(getattr(self, "input_pixel_format", None) or "").strip().lower()
+        if raw in _UNSET_RANGE_WORDS and pixel_format in _FULL_RANGE_DEFAULT_FORMATS:
+            return "pc"
+        return range_name(raw)
+
     def command(self):
 
         command = [f"{self.ffmpeg_path}"]
@@ -132,23 +205,28 @@ class FFmpegRead(ReadBuffer):
             f"{self.inputFile}",
         ]
 
-        filter_string = f"crop={self.width}:{self.height}:{self.borderX}:{self.borderY},scale=w=iw*sar:h=ih"
-        if self.high_bitdepth and not self.hdr_mode:
-            # YUV in, YUV out: only the SAR fix applies, no colour matrix involved
-            pass
-        elif not self.hdr_mode:
-            # swscale defaults to bt601 when nothing says otherwise, which shifts chroma on
-            # a bt709 source (measured |dU| ~6.6 levels without these two options).
-            if self.color_space and not self.yuv420pMOD:
-                filter_string += f":in_color_matrix={self.color_space}"
-            # RGB output is full range; a YUV stream must stay in its own range.
+        intake = self._effective_intake()
+        # exact=1 keeps odd crop dimensions instead of rounding them to the chroma grid;
+        # packed_yuv_bytes sizes the pipe with ceil chroma geometry for odd sources.
+        filter_string = f"crop={self.width}:{self.height}:{self.borderX}:{self.borderY}:exact=1,scale=w=iw*sar:h=ih"
+        if intake is not None:
+            # YUV in, YUV out: preserve the planned range and apply only the geometry/SAR fix.
+            # No matrix conversion (and no PQ/HLG transfer conversion) belongs in the reader filter.
+            filter_string += f":in_range={intake.range}:out_range={intake.range}"
+            output_pixel_format = intake.pixel_format
+        else:
+            # RGB fallback: full-range RGB output with an explicit source matrix/range, as the old
+            # rgb24/rgb48le paths did (the explicit matrix also replaces swscale's bt601 default).
+            from ..utils.yuv_intake import matrix_for_colour_space
+
+            declared = str(getattr(self, "color_space", None) or "").strip()
+            matrix = declared or matrix_for_colour_space(None, hdr_mode=bool(getattr(self, "hdr_mode", False)))
             filter_string += (
-                f":in_range={self.color_range or 'tv'}"
-                f":out_range={'tv' if self.yuv420pMOD else 'pc'}"
-            ) #+ ":in_range=limited:out_range=full,format=yuv420p" if self.yuv420pMOD == "yuv420p" else "" # fix dar != sar
-        #if not self.hdr_mode:
-        #    if self.input_pixel_format == "yuv420p":
-        #        filter_string += ":in_range=tv:out_range=pc" # color shifts a smidgen but helps with artifacts when converting yuv to raw
+                f":in_color_matrix={matrix}"
+                f":in_range={self._source_range()}"
+                f":out_range=pc"
+            )
+            output_pixel_format = fallback_pixel_format(bool(getattr(self, "high_bitdepth", False)))
         if self.stamp_pts:
             # The timestamp of the frame this filter chain hands over, printed once per frame; and NO CFR conversion,
             # so the pipe carries the container's own frames (493, not 495) and the line count matches the chunk count.
@@ -159,9 +237,7 @@ class FFmpegRead(ReadBuffer):
             "-f",
             "image2pipe",
             "-pix_fmt",
-            ("yuv420p10le" if not self.hdr_mode else "rgb48le") if self.high_bitdepth
-            else (self.input_pixel_format if self.yuv420pMOD else "rgb24"),
-            #"rgb48le" if self.hdr_mode else "rgb24",
+            output_pixel_format,
             "-vcodec",
             "rawvideo",
             "-s",
@@ -216,19 +292,9 @@ class FFmpegRead(ReadBuffer):
         chunk = self.readProcess.stdout.read(self.inputFrameChunkSize)
         if len(chunk) < self.inputFrameChunkSize:
             return None
-
-        if self.yuv420pMOD:
-            # Convert raw YUV420p data to RGB
-            # The data is Y plane, then U plane, then V plane, concatenated.
-            # cv2.COLOR_YUV420P2RGB expects a single channel image of shape (height * 3 // 2, width)
-            np_frame = np.frombuffer(chunk, dtype=np.uint8)
-            # Ensure height is an integer for reshape, Python 3 // operator already does this.
-            yuv_image_height = self.height * 3 // 2
-            yuv_image = np_frame.reshape((yuv_image_height, self.width))
-            rgb_image = cv2.cvtColor(yuv_image, cv2.COLOR_YUV2RGB_I420)
-            # cv2.imwrite("temp_rgb_image.png", rgb_image)  # Debugging line, can be removed
-            chunk = rgb_image.tobytes()
-        
+        # Raw pipe bytes exactly as ffmpeg emitted them: planar YUV when an intake was planned
+        # (the Frame carries `yuv_input` for the GPU/NumPy unpacker), else rgb24/rgb48le.
+        # There is no cv2 CPU I420 conversion on this path.
         return chunk
 
     def read_frames_into_queue(self):
@@ -245,7 +311,11 @@ class FFmpegRead(ReadBuffer):
                 break
             frame = Frame(self.backend, self.width, self.height, self.device, self.gpu_id, self.hdr_mode, self.dtype,
                           high_bitdepth=self.high_bitdepth)
-            frame.yuv10_input = bool(self.high_bitdepth and not self.hdr_mode)
+            intake = getattr(self, "intake", None)
+            frame.yuv_input = intake
+            # Compatibility alias only for the exact legacy yuv420p10le/bt709/tv contract; the
+            # descriptor above is authoritative for every planar layout/matrix/range.
+            frame.yuv10_input = legacy_yuv10_input_flag(intake)
             frame.set_frame_bytes(chunk)
             if self.stamp_pts:
                 # Paired AFTER the chunk was read: the line is buffered or imminent (stderr runs ahead), never late.

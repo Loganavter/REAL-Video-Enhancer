@@ -887,7 +887,11 @@ class Render:
         # The pipe packer's luma matrix follows the SOURCE's colour space, not the bit depth: "HDR mode" here is also
         # the 10-bit switch, and a 10-bit bt709 clip packed with bt2020 coefficients measured mean |d| 3.72 against the
         # rgb48 reference where bt709 measured 1.92 (2026-11-23, 1440x1080, 24 frames).
-        self.yuv10Matrix = "bt2020" if str(color_space or "").lower().startswith("bt2020") else "bt709"
+        # `matrix_for_colour_space` also gives untagged HDR its documented bt2020 default (the old
+        # startswith check returned bt709 while swscale defaulted to bt601).
+        from .utils.yuv_intake import matrix_for_colour_space
+
+        self.yuv10Matrix = matrix_for_colour_space(color_space, hdr_mode=bool(hdr_mode))
         # 8-bit packer matrix follows the same source declaration, canonicalised through YuvMatrices
         # (bt709 default; bt601 for smpte170m/bt470bg; bt2020 for bt2020/bt2020nc/bt2020c).
         self.yuv8Matrix = source_yuv8_matrix(color_space)
@@ -2064,7 +2068,7 @@ class Render:
         """Independent ffmpeg decode of ``count`` frames from a probe position, same path args."""
         if int(count) <= 0:
             return []
-        from .io.ffmpeg_read import FFmpegRead
+        from .io.ffmpeg_read import FFmpegRead, legacy_yuv10_input_flag
         from .utils.frame import Frame
         src = getattr(self, "readBuffer", None)
         if src is None:
@@ -2103,10 +2107,14 @@ class Render:
                     break
                 frame = Frame(src.backend, src.width, src.height, src.device, src.gpu_id,
                               src.hdr_mode, src.dtype, high_bitdepth=src.high_bitdepth)
-                frame.yuv10_input = bool(src.high_bitdepth and not src.hdr_mode)
-                frame.set_frame_bytes(chunk)
                 if getattr(src, "stamp_pts", False):
                     frame.pts = reader._take_pts()
+                # The probe reader planned the exact pipe contract: attach its descriptor
+                # rather than recomputing a boolean from bit depth/HDR flags.
+                intake = getattr(reader, "intake", None)
+                frame.yuv_input = intake
+                frame.yuv10_input = legacy_yuv10_input_flag(intake)
+                frame.set_frame_bytes(chunk)
                 frames.append(frame)
         finally:
             try:
@@ -2123,15 +2131,18 @@ class Render:
         The render loop runs restoration before both the gate and upscale; probe frames are
         independently decoded, so cloning keeps the source frame reusable for warm-up/timed
         calls and never touches ``readBuffer``/``_up_in`` queues or render PTS state.
-        ``Frame.clone()`` does not copy the reader's ``yuv10_input`` flag, so carry it over
-        explicitly: 10-bit SDR probe bytes are packed yuv420p10le and the first restoration
-        model's ``get_frame_tensor()`` must take that conversion path.
+        ``Frame.clone()`` carries the explicit ``yuv_input`` descriptor (W5b) and the legacy
+        ``yuv10_input`` flag; copy both explicitly as well so older probe stubs/containers keep
+        the same layout contract into the first restoration model.
         """
         source = frame
         clone = getattr(frame, "clone", None)
         if callable(clone):
             try:
                 frame = clone()
+                if hasattr(source, "yuv_input"):
+                    frame.yuv_input = source.yuv_input
+                    frame.yuv_chroma_kernel = getattr(source, "yuv_chroma_kernel", "swscale")
                 if hasattr(source, "yuv10_input"):
                     frame.yuv10_input = source.yuv10_input
             except Exception:
@@ -2218,9 +2229,31 @@ class Render:
         high = bool(getattr(src, "high_bitdepth", False))
         hdr = bool(getattr(src, "hdr_mode", False))
         try:
-            if high and hdr:
+            if hdr:
+                return None
+            descriptor = getattr(frame, "yuv_input", None)
+            if descriptor is not None:
+                depth = int(getattr(descriptor, "depth", 0) or 0)
+                samples = width * height
+                if depth == 10:
+                    if len(raw) < samples * 2:
+                        return None
+                    y = np.frombuffer(raw, dtype="<u2", count=samples)
+                    return y.reshape(height, width).astype(np.float32) * (255.0 / 1023.0)
+                if depth == 8:
+                    if len(raw) < samples:
+                        return None
+                    y = np.frombuffer(raw, dtype=np.uint8, count=samples)
+                    y = y.reshape(height, width).astype(np.float32)
+                    if str(getattr(descriptor, "range", "tv") or "tv").strip().lower() == "tv":
+                        return (y - 16.0) * (255.0 / 219.0)
+                    return y
                 return None
             if high:
+                # A high-bitdepth RGB fallback (rgb48le, 6 bytes/px) has no planar Y plane;
+                # only the legacy packed yuv420p10le probe payload (3 bytes/px) is readable here.
+                if len(raw) >= width * height * 6:
+                    return None
                 if len(raw) < width * height * 2:
                     return None
                 y = np.frombuffer(raw, dtype="<u2", count=width * height)
