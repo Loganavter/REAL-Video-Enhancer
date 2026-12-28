@@ -177,6 +177,82 @@ def test_tiling_hides_preset_and_clamps_fast(qapp, card_ready, monkeypatch):
     assert settings.settings["quality_preset"] == "best"
 
 
+def _fresh_settings(tmp_path, **lines):
+    from src.core.settings_store import Settings
+
+    path = tmp_path / "settings.txt"
+    if lines:
+        path.write_text("".join(f"{key},{value}\n" for key, value in lines.items()), encoding="utf-8")
+    return path, Settings(settings_file=str(path), default_output_folder="/fixed/Videos")
+
+
+def test_applicable_config_keeps_fresh_fast_selected(qapp, tmp_path, card_ready, monkeypatch):
+    """A fresh store starts Fast and the applicable applicability pass must leave combo and store on Fast."""
+    from src.ui.tabs.SettingsTab import apply_quality_preset_applicability
+
+    monkeypatch.setattr(
+        "src.models.ModelHandler.model_facts",
+        lambda kind, name, b: types.SimpleNamespace(arch="Compact", architecture=""),
+    )
+    path, settings = _fresh_settings(tmp_path)
+    assert settings.settings["quality_preset"] == "fast"
+    parent, row, combo = _parent(qapp, model_name="Compact model")
+    combo.setCurrentIndex(combo.findData(settings.settings["quality_preset"]))
+
+    available, reason = apply_quality_preset_applicability(parent, settings)
+
+    assert available and reason == ""
+    assert row.isHidden() is False
+    assert combo.currentData() == "fast"
+    assert settings.settings["quality_preset"] == "fast"
+    assert "quality_preset,fast\n" in path.read_text(encoding="utf-8")
+
+
+def test_unavailable_config_clamps_fresh_fast_to_best(qapp, tmp_path, card_ready, monkeypatch):
+    """When the row does not apply, the fresh fast still clamps to best and the Fast item stays reversible."""
+    from src.ui.tabs.SettingsTab import apply_quality_preset_applicability
+
+    monkeypatch.setattr(
+        "src.models.ModelHandler.model_facts",
+        lambda kind, name, b: types.SimpleNamespace(arch="Compact", architecture=""),
+    )
+    path, settings = _fresh_settings(tmp_path)
+    assert settings.settings["quality_preset"] == "fast"
+    parent, row, combo = _parent(qapp, model_name="Compact model", tiling=True)
+    combo.setCurrentIndex(combo.findData(settings.settings["quality_preset"]))
+
+    available, reason = apply_quality_preset_applicability(parent, settings)
+
+    assert not available and "tiling" in reason
+    assert row.isHidden() is True
+    assert combo.findData("fast") >= 0
+    assert combo.currentData() == "best"
+    assert settings.settings["quality_preset"] == "best"
+    assert "quality_preset,best\n" in path.read_text(encoding="utf-8")
+
+
+def test_explicit_best_is_preserved_on_an_applicable_config(qapp, tmp_path, card_ready, monkeypatch):
+    """An existing file's explicit Best is the user's choice, not the default to overwrite on refresh."""
+    from src.ui.tabs.SettingsTab import apply_quality_preset_applicability
+
+    monkeypatch.setattr(
+        "src.models.ModelHandler.model_facts",
+        lambda kind, name, b: types.SimpleNamespace(arch="Compact", architecture=""),
+    )
+    path, settings = _fresh_settings(tmp_path, quality_preset="best")
+    assert settings.settings["quality_preset"] == "best"
+    parent, row, combo = _parent(qapp, model_name="Compact model")
+    combo.setCurrentIndex(combo.findData(settings.settings["quality_preset"]))
+
+    available, reason = apply_quality_preset_applicability(parent, settings)
+
+    assert available and reason == ""
+    assert row.isHidden() is False
+    assert combo.currentData() == "best"
+    assert settings.settings["quality_preset"] == "best"
+    assert "quality_preset,best\n" in path.read_text(encoding="utf-8")
+
+
 def test_signal_burst_coalesces_into_one_applicability_refresh(qapp, monkeypatch):
     """Model/backend repopulation emits many signals in one turn; refresh only once after it settles."""
     from src.ui.tabs import SettingsTab as settings_tab_module

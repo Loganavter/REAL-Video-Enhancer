@@ -453,6 +453,28 @@ def _settings(**values):
     )
 
 
+def test_from_render_options_defaults_missing_quality_preset_to_fast_and_clamps_unknown_to_best():
+    from src.ui.pages.general_settings import PipelineFacts
+
+    options = types.SimpleNamespace(
+        interpolateModelFile=None, interpolateTimes=1,
+        decompressModelFile=None, denoiseModelFile=None, deblurModelFile=None,
+        upscaleModelFile=None, overrideUpscaleScale=None, modelScale=1,
+        backend="pytorch (cuda)", sloMoMode=False, ensemble=False, dynamicScaleOpticalFlow=False,
+    )
+    missing = types.SimpleNamespace(
+        settings={"temporal_reuse": "True", "temporal_reuse_statistic": "auto"},
+        allowedSettings={"quality_preset": ("best", "fast")},
+    )
+    unknown = types.SimpleNamespace(
+        settings={"quality_preset": "placebo", "temporal_reuse": "True", "temporal_reuse_statistic": "auto"},
+        allowedSettings={"quality_preset": ("best", "fast")},
+    )
+
+    assert PipelineFacts.from_render_options(options, settings=missing).preset == "fast"
+    assert PipelineFacts.from_render_options(options, settings=unknown).preset == "best"
+
+
 def test_the_feed_reads_the_same_settings_the_command_reads():
     from src.ui.tabs.ProcessTab import ProcessTab
 
@@ -476,8 +498,17 @@ def test_the_feed_reads_the_same_settings_the_command_reads():
     assert (off_by_key["Upscale"].enabled, off_by_key["Upscale"].model, off_by_key["Upscale"].factor) == (
         False, "", None)
 
-    # The store's own rules, the same ones `build_command` applies: an unknown preset is "best", and `by cel` is the
-    # coarse statistic only while reuse is on (reuse off means the command passes no statistic at all).
+    # The store's own rules, the same ones `build_command` applies: a missing key means the store default (Fast), an
+    # unknown preset is "best", and `by cel` is the coarse statistic only while reuse is on (reuse off means the
+    # command passes no statistic at all).
+    missing = tab.pipeline_facts(
+        general=_general(),
+        settings=types.SimpleNamespace(
+            settings={"temporal_reuse": "True", "temporal_reuse_statistic": "coarse"},
+            allowedSettings={"quality_preset": ("best", "fast")},
+        ),
+    )
+    assert missing.preset == "fast"
     odd = tab.pipeline_facts(general=_general(), settings=_settings(quality_preset="placebo"))
     assert odd.preset == "best"
     no_reuse = tab.pipeline_facts(general=_general(),

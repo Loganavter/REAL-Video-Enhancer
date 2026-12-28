@@ -56,7 +56,8 @@ def test_a_zero_length_file_recovers_the_previous_values_from_the_backup(tmp_pat
     """A crash that loses the temporary leaves an empty file; the copy taken before the last replace is the way back."""
     settings = make(tmp_path)
     settings.writeSetting("precision", "float32")
-    settings.writeSetting("quality_preset", "fast")  # the backup holds the content BEFORE this write
+    # Default is Fast now; choose Best here so the backup still holds the pre-write value (Fast).
+    settings.writeSetting("quality_preset", "best")  # the backup holds the content BEFORE this write
     path = tmp_path / "settings.txt"
     backup = tmp_path / "settings.txt.bak"
     path.write_bytes(b"")
@@ -64,7 +65,7 @@ def test_a_zero_length_file_recovers_the_previous_values_from_the_backup(tmp_pat
     reread = make(tmp_path)
 
     assert reread.settings["precision"] == "float32"
-    assert reread.settings["quality_preset"] == "best", "the backup predates the last write and must be read as such"
+    assert reread.settings["quality_preset"] == "fast", "the backup predates the last write and must be read as such"
     assert reread.settings["encoder"] == "libx264"
     assert reread.recoveredFromBackup == str(backup), "the recovery was not recorded"
     assert path.read_bytes() == b"", "a read path must not rewrite the file it could not use"
@@ -73,7 +74,7 @@ def test_a_zero_length_file_recovers_the_previous_values_from_the_backup(tmp_pat
     reread.writeSetting("encoder", "libx265")
     restored = values(path)
     assert restored["precision"] == "float32"
-    assert restored["quality_preset"] == "best"
+    assert restored["quality_preset"] == "fast"
     assert restored["encoder"] == "libx265"
 
 
