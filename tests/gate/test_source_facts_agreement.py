@@ -251,6 +251,27 @@ def test_ffprobe_copies_agree_on_public_constants_and_pure_parsers() -> None:
     for value in ("tv", "limited", "pc", "full", "jpeg", "unknown", "", None, "TV"):
         assert core_probe.normalize_color_range(value) == backend_probe.normalize_color_range(value), value
 
+    chroma_locations = (
+        (None, None),
+        ("", None),
+        (" ", None),
+        ("unknown", None),
+        ("unspecified", None),
+        ("left", "left"),
+        ("center", "center"),
+        ("topleft", "topleft"),
+        ("top", "top"),
+        ("bottomleft", "bottomleft"),
+        ("bottom", "bottom"),
+        ("LEFT", "left"),
+        (" Topleft ", "topleft"),
+        ("reserved", None),
+    )
+    for value, expected in chroma_locations:
+        assert core_probe.normalize_chroma_location(value) == expected, value
+        assert backend_probe.normalize_chroma_location(value) == expected, value
+        assert core_probe.normalize_chroma_location(value) == backend_probe.normalize_chroma_location(value), value
+
     for pix_fmt in (
         "yuv420p", "yuv420p10le", "yuv444p", "yuv422p", "nv12", "nv24", "gray10",
         "p010le", "p416le", "rgb24", "gbrp", None, "",
@@ -299,6 +320,7 @@ def test_ffprobe_copies_agree_on_document_snapshots() -> None:
                     "avg_frame_rate": "24000/1001", "nb_frames": "59", "duration": "2.500000",
                     "bit_rate": "350000", "color_range": "limited", "color_space": "bt2020nc",
                     "color_primaries": "bt2020", "color_transfer": "smpte2084",
+                    "chroma_location": "topleft",
                 },
                 {
                     "codec_type": "audio", "codec_name": "aac", "channels": 2, "sample_rate": "48000",
@@ -326,6 +348,16 @@ def test_ffprobe_copies_agree_on_document_snapshots() -> None:
                 },
             ],
         },
+        {
+            "format": {"format_name": "matroska,webm", "duration": "1.000000"},
+            "streams": [
+                {
+                    "codec_type": "video", "codec_name": "h264", "width": 640, "height": 360,
+                    "pix_fmt": "yuv420p", "r_frame_rate": "30/1", "avg_frame_rate": "30/1",
+                    "chroma_location": "unspecified",
+                },
+            ],
+        },
     )
     for document in documents:
         core_snapshot = core_probe.parse_probe_document(document, probe_version="test")
@@ -337,6 +369,13 @@ def test_ffprobe_copies_agree_on_document_snapshots() -> None:
         assert core_snapshot.video_stream == backend_snapshot.video_stream
         assert core_snapshot.format == backend_snapshot.format
         assert core_snapshot.probe_version == backend_snapshot.probe_version
+    for document, expected_chroma_location in zip(documents, ("topleft", None, None)):
+        core_snapshot = core_probe.parse_probe_document(document, probe_version="test")
+        backend_snapshot = backend_probe.parse_probe_document(document, probe_version="test")
+        assert core_snapshot is not None and backend_snapshot is not None
+        assert core_snapshot.fields["chroma_location"] == expected_chroma_location
+        assert backend_snapshot.fields["chroma_location"] == expected_chroma_location
+        assert core_snapshot.fields["chroma_location"] == backend_snapshot.fields["chroma_location"]
     assert core_probe.parse_probe_document(None) is None
     assert backend_probe.parse_probe_document(None) is None
 
