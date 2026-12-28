@@ -39,6 +39,9 @@ WINDOW = (1163, 900)
 #: A path as long as the app's own auto-generated one - the string that used to set the pane's minimum width.
 LONG_OUTPUT_PATH = "/workspace/clip_1440_20s_2x_general_model(1).pth_24.0fps_2880x2160_(6).mkv"
 
+#: A long Russian catalogue-style upscale model name: longer than the 20-character reservation.
+LONG_MODEL = "Nomos8k (реалистичная) (источник высокого качества) (4X) (быстрая)"
+
 #: The stack the nav pages live in, in `PAGE_NAMES` order (`src/ui/pages/handles.py`).
 PAGES = ("home", "more", "proc", "settings", "download")
 
@@ -308,104 +311,140 @@ def test_the_queue_button_is_as_wide_as_its_own_text(shell, qapp):
         _settle(qapp)
 
 
-def test_opening_snapshot_carries_the_settled_model_combo_width(shell, qapp):
-    """The first composited frame of the Upscale card must not squeeze the model combo to an ellipsis.
+
+def _opening_page(qapp):
+    """A standalone General page at 900x1200 in ru with long model items added BEFORE the page is shown.
+
+    This ordering reproduces the opening-snapshot stale cap: the hidden/placeholder row lays the combo out at its
+    initial narrow cap before the stage card attaches, so a grab taken before the row re-lays out paints the field
+    squeezed to an ellipsis. The full-shell fixture leaves the panel already settled and cannot show this.
+    """
+    from src.ui.pages.general_settings import GeneralSettingsPage
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot, toolkit_theme
+    from sli_ui_toolkit.managers import UiScale
+
+    scale = UiScale.get_instance()
+    factor_before = scale.factor()
+    language_before = i18n.current_language()
+    scale.set_factor(1.0)
+    toolkit_boot.ensure()
+    toolkit_theme.install(qapp)
+    i18n.configure_i18n("ru")
+    page = GeneralSettingsPage()
+    root = page.build()
+    i18n.install(root)
+    combo = page.upscaleModelComboBox
+    combo.addItems([LONG_MODEL, "4x_Nomos2.pth"])
+    combo.setCurrentIndex(0)
+    root.resize(900, 1200)
+    root.show()
+    _settle(qapp)
+    page._test_root = root
+    page._test_language = language_before
+    page._test_factor = factor_before
+    return page
+
+
+def test_opening_snapshot_carries_the_settled_model_combo_width(qapp):
+    """The first composited opening frame of the Upscale card must carry the settled model combo width.
 
     The deck snapshots the open stage body once (`DeckTile._grab_body`) and composites that picture until the morph
     settles. The row width cap moves `maximumWidth`; while that write only posted a LayoutRequest, a grab taken in the
-    same turn painted the combo at the width of the hidden/small layout pass (45 px, a lone ellipsis) and the stage
+    same turn painted the combo at the width of the hidden/small layout pass (37 px, a lone ellipsis) and the stage
     showed that stale picture for the whole opening animation. The opening frame must carry the settled row geometry
-    and paint the same field text as the settled panel.
+    and paint the same field text/pixels as the settled panel.
     """
     from PySide6.QtCore import QPoint
-    from sli_ui_toolkit.managers import scaled_px
+    from sli_ui_toolkit.managers import scaled_px, UiScale
     from sli_ui_toolkit.ui.managers.ui_font import paint_font
     from sli_ui_toolkit.ui.widgets.text.elide import elide_to_width
 
-    _shell, window, page = shell
-    general = page.generalSettings_page
-    combo = general.upscaleModelComboBox
-    label = general.label_7
-    long_model = "Nomos8k (реалистичная) (источник высокого качества) (4X) (быстрая)"
-    combo.clear()
-    combo.addItems([long_model, "4x_Nomos2.pth"])
-    combo.setCurrentIndex(0)
-    _settle(qapp)
-
-    tile = general.pipelineDeck.tile("upscale")
-    grabs: list[dict] = []
-    original_grab = tile._grab_body
-
-    def record_grab():
-        field = combo.field_row_rect()
-        text_width = max(
-            0,
-            field.width() - scaled_px(combo.TEXT_HORIZONTAL_PADDING) - scaled_px(combo.ARROW_AREA),
-        )
-        shown, elided = elide_to_width(combo.currentText(), paint_font(combo), text_width)
-        pixmap = original_grab()
-        grabs.append({
-            "cache_key": pixmap.cacheKey(),
-            "scroll_size": tile.scroll_area().size().toTuple(),
-            "combo_width": combo.width(),
-            "combo_geometry": combo.geometry().getRect(),
-            "label_width": label.width(),
-            "shown": shown,
-            "elided": elided,
-        })
-        return pixmap
-
-    tile._grab_body = record_grab
+    page = _opening_page(qapp)
+    combo = page.upscaleModelComboBox
+    label = page.label_7
     try:
-        general.pipelineDeck.open("upscale")
-        frame = tile._snapshot_frame
-        assert frame is not None and not frame.isNull(), "the opening flight captured no panel snapshot"
-        scroll = tile.scroll_area()
-        assert frame.deviceIndependentSize().toSize() == scroll.size(), (
-            "the captured opening frame is not the stage body it will be composited into")
+        deck = page.pipelineDeck
+        tile = deck.tile("upscale")
+        grabs: list[dict] = []
+        original_grab = tile._grab_body
 
-        settled_width = combo.width()
-        settled_label_width = label.width()
-        assert settled_width == min(combo.maximumWidth(), combo.sizeHint().width()), (
-            f"the settled combo is {settled_width} px for a {combo.maximumWidth()} px cap and "
-            f"{combo.sizeHint().width()} px content hint")
+        def record_grab():
+            field = combo.field_row_rect()
+            text_width = max(
+                0,
+                field.width() - scaled_px(combo.TEXT_HORIZONTAL_PADDING) - scaled_px(combo.ARROW_AREA),
+            )
+            shown, elided = elide_to_width(combo.currentText(), paint_font(combo), text_width)
+            pixmap = original_grab()
+            grabs.append({
+                "cache_key": pixmap.cacheKey(),
+                "scroll_size": tile.scroll_area().size().toTuple(),
+                "combo_width": combo.width(),
+                "combo_geometry": combo.geometry().getRect(),
+                "label_width": label.width(),
+                "shown": shown,
+                "elided": elided,
+            })
+            return pixmap
 
-        record = next(g for g in grabs if g["cache_key"] == frame.cacheKey())
-        assert record["scroll_size"] == frame.deviceIndependentSize().toSize().toTuple()
-        assert record["combo_width"] == settled_width, (
-            f"the opening snapshot grabbed the model combo at {record['combo_width']} px "
-            f"({record['combo_geometry']}) while the settled field is {settled_width} px: the model text is "
-            "squeezed to an ellipsis during the animation")
-        assert record["label_width"] == settled_label_width, (
-            f"the model caption width at grab time was {record['label_width']} px, not its settled "
-            f"{settled_label_width} px")
-        assert settled_label_width >= label.minimumWidth(), (
-            f"the model caption settled at {settled_label_width} px below its {label.minimumWidth()} px floor")
+        tile._grab_body = record_grab
+        try:
+            deck.open("upscale")
+            frame = tile._snapshot_frame
+            assert frame is not None and not frame.isNull(), "the opening flight captured no panel snapshot"
+            scroll = tile.scroll_area()
+            assert frame.deviceIndependentSize().toSize() == scroll.size(), (
+                "the captured opening frame is not the stage body it will be composited into")
 
-        field = combo.field_row_rect()
-        text_width = max(
-            0,
-            field.width() - scaled_px(combo.TEXT_HORIZONTAL_PADDING) - scaled_px(combo.ARROW_AREA),
-        )
-        settled_shown, _ = elide_to_width(combo.currentText(), paint_font(combo), text_width)
-        assert record["shown"] == settled_shown, (
-            f"the opening snapshot painted {record['shown']!r} instead of the settled {settled_shown!r}")
-        assert record["shown"] not in ("", "…"), "the model field painted only an ellipsis in the opening frame"
+            settled_width = combo.width()
+            settled_label_width = label.width()
+            assert settled_width == min(combo.maximumWidth(), combo.sizeHint().width()), (
+                f"the settled combo is {settled_width} px for a {combo.maximumWidth()} px cap and "
+                f"{combo.sizeHint().width()} px content hint")
 
-        _settle(qapp)
-        live = original_grab()
-        panel = tile.panel()
-        at = combo.mapTo(panel, QPoint(0, 0))
-        first_image = frame.toImage().convertToFormat(frame.toImage().Format.Format_RGB32)
-        live_image = live.toImage().convertToFormat(live.toImage().Format.Format_RGB32)
-        field_diff = [
-            (x, y)
-            for y in range(at.y(), min(at.y() + combo.height(), first_image.height(), live_image.height()))
-            for x in range(at.x(), min(at.x() + combo.width(), first_image.width(), live_image.width()))
-            if first_image.pixel(x, y) != live_image.pixel(x, y)
-        ]
-        assert not field_diff, (
-            f"the opening snapshot's model field differs from the settled paint in {len(field_diff)} pixels "
-            f"(first {field_diff[:8]}): the combo was snapshotted before its row cap reached the field")
+            record = next(g for g in grabs if g["cache_key"] == frame.cacheKey())
+            assert record["scroll_size"] == frame.deviceIndependentSize().toSize().toTuple()
+            assert record["combo_width"] == settled_width, (
+                f"the opening snapshot grabbed the model combo at {record['combo_width']} px "
+                f"({record['combo_geometry']}) while the settled field is {settled_width} px: the model text is "
+                "squeezed to an ellipsis during the animation")
+            assert record["label_width"] == settled_label_width, (
+                f"the model caption width at grab time was {record['label_width']} px, not its settled "
+                f"{settled_label_width} px")
+            assert settled_label_width >= label.minimumWidth(), (
+                f"the model caption settled at {settled_label_width} px below its {label.minimumWidth()} px floor")
+
+            field = combo.field_row_rect()
+            text_width = max(
+                0,
+                field.width() - scaled_px(combo.TEXT_HORIZONTAL_PADDING) - scaled_px(combo.ARROW_AREA),
+            )
+            settled_shown, _ = elide_to_width(combo.currentText(), paint_font(combo), text_width)
+            assert record["shown"] == settled_shown, (
+                f"the opening snapshot painted {record['shown']!r} instead of the settled {settled_shown!r}")
+            assert record["shown"] not in ("", "…"), "the model field painted only an ellipsis in the opening frame"
+
+            _settle(qapp)
+            live = original_grab()
+            panel = tile.panel()
+            at = combo.mapTo(panel, QPoint(0, 0))
+            first_image = frame.toImage().convertToFormat(frame.toImage().Format.Format_RGB32)
+            live_image = live.toImage().convertToFormat(live.toImage().Format.Format_RGB32)
+            field_diff = [
+                (x, y)
+                for y in range(at.y(), min(at.y() + combo.height(), first_image.height(), live_image.height()))
+                for x in range(at.x(), min(at.x() + combo.width(), first_image.width(), live_image.width()))
+                if first_image.pixel(x, y) != live_image.pixel(x, y)
+            ]
+            assert not field_diff, (
+                f"the opening snapshot's model field differs from the settled paint in {len(field_diff)} pixels "
+                f"(first {field_diff[:8]}): the combo was snapshotted before its row cap reached the field")
+        finally:
+            tile._grab_body = original_grab
     finally:
-        tile._grab_body = original_grab
+        page._test_root.close()
+        from src.ui.text import i18n
+        i18n.configure_i18n(page._test_language)
+        UiScale.get_instance().set_factor(page._test_factor)
+        _settle(qapp)
