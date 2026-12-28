@@ -4,7 +4,10 @@ Pure-NumPy tests run on the torch-less worker interpreter: 8/10-bit 4:2:0 / 4:2:
 H.273 matrices (bt709/bt2020/smpte170m/bt470bg), limited/full range, ceil chroma geometry,
 explicit descriptor vs length sniffing, plane-preserving resize, clone and scene-detect
 consumers.  ffmpeg-gated parity tests compare against the system ffmpeg when present and
-skip with an explicit reason otherwise.
+skip with an explicit reason otherwise.  Torch-gated parity tests compare
+`TorchUtils.yuv_planar_to_tensor` against `unpack_planar_yuv_np` (`chroma_kernel="swscale"`)
+for bytes and 1-D tensor payloads on CPU and (when available) CUDA; each test calls
+`pytest.importorskip("torch")` inside the test so collection works on a torch-less worker.
 
 Kernel contract (documented in backend/rve_backend/utils/frame.py):
   * `swscale` (default for intake descriptors): 4:2:0 `left` siting = horizontal left
@@ -761,3 +764,114 @@ def test_ffmpeg_parity_matrices_and_ranges_on_444(
     error = np.abs(ours - reference) * 255.0
     assert float(error.mean()) < 1.5
     assert float(error.max()) < 5.0
+
+
+# ---------------------------------------------------------------------------------------
+# Torch-gated parity: TorchUtils.yuv_planar_to_tensor vs unpack_planar_yuv_np (W5b)
+# ---------------------------------------------------------------------------------------
+
+
+_TORCH_PLANAR_LAYOUTS = (
+    (8, 2, 2, "yuv420p"),
+    (8, 2, 1, "yuv422p"),
+    (8, 1, 1, "yuv444p"),
+    (10, 2, 2, "yuv420p10le"),
+    (10, 2, 1, "yuv422p10le"),
+    (10, 1, 1, "yuv444p10le"),
+)
+
+
+def _torch_planar_utils(width: int, height: int, device_type: str):
+    from backend.rve_backend.pytorch.torch_utils import TorchUtils
+
+    utils = TorchUtils.__new__(TorchUtils)
+    utils.width = width
+    utils.height = height
+    utils.device_type = device_type
+    return utils
+
+
+def _torch_planar_payload(torch, raw: bytes, depth: int):
+    """1-D CPU tensor payload: raw uint16 samples for 10-bit, uint8 samples for 8-bit."""
+    dtype = torch.uint16 if depth == 10 else torch.uint8
+    return torch.frombuffer(bytearray(raw), dtype=dtype)
+
+
+def _assert_torch_planar_parity(
+        torch, *, width, height, depth, hsub, vsub, pixel_format, matrix, range_name,
+        device, dtype, tolerance):
+    intake = PlanarIntake(pixel_format, depth, hsub, vsub, matrix, range_name)
+    y, u, v = _random_planes(
+        depth, width, height, hsub, vsub,
+        seed=width * 131 + height * 17 + depth, limited=range_name == "tv",
+    )
+    raw = _pack_planes(y, u, v)
+    reference = unpack_planar_yuv_np(
+        raw, width, height, intake=intake, chroma_kernel="swscale")
+    assert reference.shape == (height, width, 3) and reference.dtype == np.float32
+
+    utils = _torch_planar_utils(width, height, "cuda" if device == "cuda" else "cpu")
+    for kind, payload in (
+        ("bytes", raw),
+        ("tensor", _torch_planar_payload(torch, raw, depth)),
+    ):
+        kwargs = dict(intake=intake, chroma_kernel="swscale", device=device)
+        if dtype is not None:
+            kwargs["dtype"] = dtype
+        out = utils.yuv_planar_to_tensor(payload, width, height, **kwargs)
+        assert tuple(out.shape) == (1, 3, height, width), (kind, tuple(out.shape))
+        assert out.device.type == device, (kind, out.device)
+        assert out.dtype == (torch.float16 if dtype is None else dtype), (kind, out.dtype)
+        got = out.detach().to(device="cpu", dtype=torch.float32).numpy()[0].transpose(1, 2, 0)
+        delta = float(np.abs(got - reference).max())
+        assert delta <= tolerance, (
+            kind, pixel_format, matrix, range_name, f"{width}x{height}", device, dtype, delta)
+
+
+@pytest.mark.parametrize("depth,hsub,vsub,pixel_format", _TORCH_PLANAR_LAYOUTS)
+@pytest.mark.parametrize("matrix", ["bt709", "bt601", "bt2020"])
+@pytest.mark.parametrize("range_name", ["tv", "pc"])
+def test_torch_planar_unpack_float32_matches_numpy_on_cpu(
+        depth, hsub, vsub, pixel_format, matrix, range_name):
+    torch = pytest.importorskip("torch")
+    for width, height in ((8, 6), (7, 9)):
+        _assert_torch_planar_parity(
+            torch,
+            width=width, height=height, depth=depth, hsub=hsub, vsub=vsub,
+            pixel_format=pixel_format, matrix=matrix, range_name=range_name,
+            device="cpu", dtype=torch.float32, tolerance=1e-4,
+        )
+
+
+@pytest.mark.parametrize("depth,hsub,vsub,pixel_format", _TORCH_PLANAR_LAYOUTS)
+@pytest.mark.parametrize("matrix", ["bt709", "bt601", "bt2020"])
+@pytest.mark.parametrize("range_name", ["tv", "pc"])
+def test_torch_planar_unpack_default_fp16_matches_numpy_on_cpu(
+        depth, hsub, vsub, pixel_format, matrix, range_name, monkeypatch):
+    torch = pytest.importorskip("torch")
+    monkeypatch.delenv("RVE_YUV_UNPACK_FP32", raising=False)
+    for width, height in ((8, 6), (7, 9)):
+        _assert_torch_planar_parity(
+            torch,
+            width=width, height=height, depth=depth, hsub=hsub, vsub=vsub,
+            pixel_format=pixel_format, matrix=matrix, range_name=range_name,
+            device="cpu", dtype=None, tolerance=2e-3,
+        )
+
+
+@pytest.mark.parametrize("depth,hsub,vsub,pixel_format", _TORCH_PLANAR_LAYOUTS)
+@pytest.mark.parametrize("matrix", ["bt709", "bt601", "bt2020"])
+@pytest.mark.parametrize("range_name", ["tv", "pc"])
+def test_torch_planar_unpack_matches_numpy_on_cuda(
+        depth, hsub, vsub, pixel_format, matrix, range_name, monkeypatch):
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable in this interpreter")
+    monkeypatch.delenv("RVE_YUV_UNPACK_FP32", raising=False)
+    for dtype, tolerance in ((torch.float32, 1e-4), (None, 2e-3)):
+        _assert_torch_planar_parity(
+            torch,
+            width=7, height=9, depth=depth, hsub=hsub, vsub=vsub,
+            pixel_format=pixel_format, matrix=matrix, range_name=range_name,
+            device="cuda", dtype=dtype, tolerance=tolerance,
+        )

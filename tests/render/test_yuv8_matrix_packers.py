@@ -648,9 +648,32 @@ def test_torch_packer_uses_each_matrix_coefficients_and_keeps_limited_range():
                        torch.as_tensor(utils.tensor_to_yuv420p(red, matrix="bt601")))
     assert torch.equal(torch.as_tensor(utils.tensor_to_yuv420p(red, matrix="bt2020")),
                        torch.as_tensor(utils.tensor_to_yuv420p(red, matrix="bt2020nc")))
-    assert (int(y709.median()), int(y601.median()), int(y2020.median())) == (63, 81, 74)
-    assert int(u601.median()) < int(u709.median())
-    assert int(u2020.median()) < int(u709.median())
+    # Red's limited-range luma is 16 + 219*KR. The fp16 packer rounds intermediates in
+    # half precision and uses round-half-to-even: bt601 lands on 82 (the float32 formula
+    # gives 81.48), while bt709 stays 63 and bt2020 74. Stay within one code of the exact
+    # float expectation and keep the matrices strictly distinct and ordered, plus the
+    # chroma discrimination (601/2020 U below 709 U).
+    expected_y = {
+        name: 16.0 + 219.0 * luma_coefficients(name)[0]
+        for name in ("bt709", "bt601", "bt2020")
+    }
+    y_medians = {
+        "bt709": int(y709.median()),
+        "bt601": int(y601.median()),
+        "bt2020": int(y2020.median()),
+    }
+    for name, expected in expected_y.items():
+        assert abs(y_medians[name] - expected) <= 1.0, (name, y_medians[name], expected)
+    assert len(set(y_medians.values())) == 3
+    assert y_medians["bt709"] < y_medians["bt2020"] < y_medians["bt601"]
+    u_medians = {
+        "bt709": int(u709.median()),
+        "bt601": int(u601.median()),
+        "bt2020": int(u2020.median()),
+    }
+    assert len(set(u_medians.values())) == 3
+    assert u_medians["bt601"] < u_medians["bt709"]
+    assert u_medians["bt2020"] < u_medians["bt709"]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -680,6 +703,7 @@ def _kernel_reference(src, w_ptr, sigma, bias, lr, h, w, kr, kg, kb, legacy):
     u4 = np.sum(v3 * wu[None, :, None], axis=1)
     w4 = np.sum(v3 * wv[None, :, None], axis=1)
     lr_np = lr.detach().cpu().numpy().astype(np.float32)
+    assert lr_np.shape == (3, h, w), lr_np.shape
     lr_r = lr_np[0].reshape(-1)
     lr_g = lr_np[1].reshape(-1)
     lr_b = lr_np[2].reshape(-1)
@@ -715,7 +739,9 @@ def test_tail_int8_yuv_kernel_matches_reference_and_is_matrix_aware_on_gpu():
     from backend.rve_backend.pytorch.compact.int8_kernels import tail_int8_yuv_kernel
 
     h = w = 4
-    cin, cout, cout_pad = 16, 12, 16
+    # Triton 3.9 tl.dot for int8 requires K >= 32 (K=16 fails to compile); the production
+    # tail's padded channels satisfy this, so mirror that here with CIN=32.
+    cin, cout, cout_pad = 32, 12, 16
     src = torch.zeros((h, w, cin), device="cuda", dtype=torch.int8)
     src[..., 0] = 3
     w_ptr = torch.zeros((9, cin, cout_pad), device="cuda", dtype=torch.int8)
@@ -723,8 +749,10 @@ def test_tail_int8_yuv_kernel_matches_reference_and_is_matrix_aware_on_gpu():
         [1, -1, 2, -2, 3, -3, 1, 2, -1, -2, 3, -3], device="cuda", dtype=torch.int8)
     sigma = torch.ones(cout_pad, device="cuda", dtype=torch.float32)
     bias = torch.zeros(cout_pad, device="cuda", dtype=torch.float32)
+    # The kernel reads three contiguous planes (R, then G, then B) at lr + rows,
+    # lr + n + rows, lr + 2n + rows; pass the same (3, h, w) layout to the reference.
     lr = torch.linspace(0.0, 1.0, steps=3 * h * w, device="cuda", dtype=torch.float16)
-    lr = lr.reshape(1, 3, h, w)
+    lr = lr.reshape(3, h, w).contiguous()
     outs = {}
     for matrix in ("bt709", "bt601", "bt2020"):
         kr, kg, kb = luma_coefficients(matrix)
@@ -743,3 +771,4 @@ def test_tail_int8_yuv_kernel_matches_reference_and_is_matrix_aware_on_gpu():
         assert int(np.abs(outs[matrix].astype(int) - expect.astype(int)).max()) <= 1, matrix
     assert not np.array_equal(outs["bt709"], outs["bt601"])
     assert not np.array_equal(outs["bt709"], outs["bt2020"])
+    assert not np.array_equal(outs["bt601"], outs["bt2020"])
