@@ -186,9 +186,7 @@ def test_resolve_pipe_pixel_format_keeps_rgb24_for_unsupported_or_unknown_matrix
 
 @pytest.mark.parametrize("kwargs,needle", [
     (dict(env={"RVE_YUV8": "0"}), "RVE_YUV8=0"),
-    (dict(env={}, override_upscale_scale=True), "override_upscale_scale"),
-    (dict(env={}, torch_stage=False), "no torch stage"),
-    (dict(env={}, backend="ncnn"), "no torch stage"),
+    (dict(env={}, payload_exists=False), "no frame payload exists"),
     (dict(env={}, yuv8_matrix="darwin"), "unsupported yuv8_matrix"),
 ])
 def test_resolve_pipe_pixel_format_rgb24_refusals_are_named(kwargs, needle, monkeypatch):
@@ -200,6 +198,24 @@ def test_resolve_pipe_pixel_format_rgb24_refusals_are_named(kwargs, needle, monk
     got = FB.resolve_pipe_pixel_format(backend=backend, **common)
     assert got == "rgb24"
     assert any("NOT packing yuv420p" in line and needle in line for line in lines), lines
+
+
+@pytest.mark.parametrize("kwargs,needle", [
+    (dict(override_upscale_scale=True), "override_upscale_scale"),
+    (dict(torch_stage=False), "generic NumPy packer"),
+    (dict(backend="ncnn"), "generic NumPy packer"),
+])
+def test_resolve_pipe_pixel_format_generic_and_override_paths_select_yuv420p_named(
+        kwargs, needle, monkeypatch):
+    """No-torch/non-pytorch and override paths pack via the generic packer, with a named log."""
+    lines = _record_logs(monkeypatch)
+    common = dict(high_bitdepth=False, backend="pytorch", torch_stage=True,
+                  declared_color_space="bt709", env={})
+    common.update(kwargs)
+    backend = common.pop("backend")
+    got = FB.resolve_pipe_pixel_format(backend=backend, **common)
+    assert got == "yuv420p"
+    assert any("packing yuv420p" in line and needle in line for line in lines), lines
 
 
 def test_resolve_pipe_pixel_format_keeps_the_10bit_formats():
@@ -235,7 +251,8 @@ def test_ensure_pipe_output_frame_sets_the_8bit_matrix_with_default_and_position
     frame = _FrameStub()
     FB.ensure_pipe_output_frame(frame, False, "yuv420p")
     assert frame.yuv8_output is True and frame.yuv8_matrix == "bt709"
-    assert frame.tensor_reads == 1 and frame.tensor_sets == 1
+    assert frame.tensor_reads == 0 and frame.tensor_sets == 0
+    assert frame._bytes == b"rgb"
 
     aliased = _FrameStub()
     FB.ensure_pipe_output_frame(aliased, False, "yuv420p", "bt709", "smpte170m")

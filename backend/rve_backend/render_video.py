@@ -918,8 +918,9 @@ class Render:
         # bit-exactly in isolation, yet a full render through hevc_nvenc diverges from the
         # planar reference (31 dB). An opt-in, not a default, until that is explained.
         # The 8-bit planar YUV pipe (`RVE_YUV8`, on by default) halves the per-frame D2H
-        # (24.9 -> 12.4 MB at 4K) and removes ffmpeg's CPU scale filter; only a torch stage
-        # can pack, so everything else keeps rgb24 (see resolve_pipe_pixel_format).
+        # (24.9 -> 12.4 MB at 4K) and removes ffmpeg's CPU scale filter; torch stages pack on
+        # the GPU and every other path (no model, ncnn/onnx, override resize) uses the generic
+        # NumPy packer (see resolve_pipe_pixel_format).
         torch_stage = bool(self.upscaleModel or extraRestorationModels or interpolateModel)
         self.pipePixelFormat = resolve_pipe_pixel_format(
             high_bitdepth,
@@ -3636,6 +3637,108 @@ class Render:
             self._close_early_reader()
             raise
 
+    def _pipe_high_bitdepth(self) -> bool:
+        return bool(getattr(self, "high_bitdepth", bool(getattr(self, "hdr_mode", False))))
+
+    def _effective_pipe_pixel_format(self) -> str:
+        forced = os.environ.get("RVE_PIPE")
+        if forced:
+            return str(forced).strip().lower()
+        return str(getattr(self, "pipePixelFormat", None) or "").strip().lower()
+
+    def _should_mark_pipe_frame(self) -> bool:
+        # 10-bit upscaler frames already carry their own flags (and RVE_PIPE=rgb48le turns
+        # them off deliberately), so the unconditional pass is for the 8-bit generic path
+        # and for the existing no-upscaler call site.
+        return (not self._pipe_high_bitdepth()) or (not getattr(self, "upscaleModel", None))
+
+    def _model_output_geometry(self):
+        scale = getattr(self, "modelScale", None)
+        if not scale:
+            scale = getattr(self, "upscaleTimes", 1) or 1
+        width = int(getattr(self, "width", 0) or 0)
+        height = int(getattr(self, "height", 0) or 0)
+        try:
+            return int(round(width * float(scale))), int(round(height * float(scale)))
+        except (TypeError, ValueError):
+            return width, height
+
+    def _raw_frame_geometry_candidates(self):
+        width = int(getattr(self, "width", 0) or 0)
+        height = int(getattr(self, "height", 0) or 0)
+        candidates = []
+        if width > 0 and height > 0:
+            candidates.append((width, height))
+        for attribute in ("modelScale", "upscaleTimes", "override_upscale_scale"):
+            scale = getattr(self, attribute, None)
+            if not scale:
+                continue
+            try:
+                pair = (int(round(width * float(scale))), int(round(height * float(scale))))
+            except (TypeError, ValueError):
+                continue
+            if pair[0] > 0 and pair[1] > 0 and pair not in candidates:
+                candidates.append(pair)
+        return candidates
+
+    def _infer_raw_frame_geometry(self, payload_bytes: int):
+        for width, height in self._raw_frame_geometry_candidates():
+            if payload_bytes == width * height * 3:
+                return width, height
+            if self._pipe_high_bitdepth() and payload_bytes == width * height * 6:
+                return width, height
+        return None
+
+    def _raw_bytes_to_frame(self, payload, width, height, pts=None):
+        from .utils.frame import Frame
+        if not isinstance(payload, bytes):
+            payload = bytes(payload)
+        frame = Frame(
+            backend="other",
+            width=int(width),
+            height=int(height),
+            device=getattr(self, "device", "cpu"),
+            gpu_id=0,
+            hdr_mode=bool(getattr(self, "hdr_mode", False)),
+            dtype=getattr(self, "precision", "float32"),
+            high_bitdepth=self._pipe_high_bitdepth(),
+        )
+        frame.set_frame_bytes(payload)
+        if pts is not None:
+            frame.pts = pts
+        return frame
+
+    def _prepare_pipe_frame(self, frame, width=None, height=None, pts=None):
+        """Wrap raw stage bytes with geometry and mark the frame for the writer's pipe.
+
+        Every stage that can hand back raw RGB `bytes` (ncnn/directml upscalers or
+        interpolators, a no-model loop) goes through here, so a yuv420p pipe never receives
+        RGB bytes. A Frame keeps its object identity until the optional override resize.
+        """
+        if frame is None:
+            return None
+        if isinstance(frame, (bytes, bytearray, memoryview)):
+            if width is None or height is None:
+                inferred = self._infer_raw_frame_geometry(len(frame))
+                if inferred is not None:
+                    width, height = inferred
+            if width is None or height is None:
+                if self._effective_pipe_pixel_format() == "yuv420p":
+                    raise ValueError(
+                        f"raw {len(frame)}-byte frame payload on a yuv420p pipe has no "
+                        f"known geometry for this render")
+                return frame
+            frame = self._raw_bytes_to_frame(frame, width, height, pts=pts)
+        if not self._should_mark_pipe_frame():
+            return frame
+        return ensure_pipe_output_frame(
+            frame,
+            self._pipe_high_bitdepth(),
+            getattr(self, "pipePixelFormat", None),
+            getattr(self, "yuv10Matrix", "bt709"),
+            getattr(self, "yuv8Matrix", "bt709"),
+        )
+
     def _keep_held_payload(self, frame, payload):
         """The picture a CFR pad would repeat for the frame just queued, or None when it cannot be held.
 
@@ -3705,6 +3808,9 @@ class Render:
             if not self.informationHandler.get_is_paused():
                 _t_read = _perf_counter()
                 frame = self._take_frame()
+                if isinstance(frame, (bytes, bytearray, memoryview)):
+                    frame = self._raw_bytes_to_frame(
+                        frame, getattr(self, "width", 0), getattr(self, "height", 0))
                 #: The SOURCE of this output frame, captured before any model touches `frame`: the pair's original
                 #: half travels with the display publication (`_publish_display`), so the compare needs no second block.
                 source_frame = frame
@@ -3714,8 +3820,13 @@ class Render:
                     pending = getattr(self.upscaleOption, "flush", None)
                     if pending is not None:
                         for f in pending():
+                            if f is None:
+                                continue
+                            f = self._prepare_pipe_frame(f)
                             self.informationHandler.setFramesRendered(frames_rendered)
-                            self.writeBuffer.writeQueue.put(f.get_frame_bytes())
+                            payload = (f if isinstance(f, (bytes, bytearray, memoryview))
+                                       else f.get_frame_bytes())
+                            self.writeBuffer.writeQueue.put(payload)
                             self._note_written_pts(self._last_source_pts)
                             frames_rendered += int(self.ceilInterpolateFactor)
                     self.informationHandler.stopWriting()
@@ -3775,7 +3886,13 @@ class Render:
 
                 if not top_reuse:
                     for extraRestoration in self.extraRestorationModels:
+                        restored_pts = getattr(frame, "pts", None)
                         frame = extraRestoration(frame)
+                        if isinstance(frame, (bytes, bytearray, memoryview)):
+                            inferred = self._infer_raw_frame_geometry(len(frame))
+                            if inferred is not None:
+                                frame = self._raw_bytes_to_frame(
+                                    frame, inferred[0], inferred[1], pts=restored_pts)
 
                     if self.interpolateModel:
                         sceneDetect = self.sceneDetect.detect(frame)
@@ -3789,18 +3906,30 @@ class Render:
                             return frames_rendered
                     
                         for interpolated_frame in interpolated_frames:
-
+                            frame_pts = getattr(interpolated_frame, "pts", None)
+                            if isinstance(interpolated_frame, (bytes, bytearray, memoryview)):
+                                interpolated_frame = self._raw_bytes_to_frame(
+                                    interpolated_frame,
+                                    getattr(self, "width", 0),
+                                    getattr(self, "height", 0),
+                                    pts=frame_pts,
+                                )
                             if self.upscaleModel:
                                 interpolated_frame = self.upscaleOption(
                                     interpolated_frame
                                 )
+                                if isinstance(interpolated_frame, (bytes, bytearray, memoryview)):
+                                    out_w, out_h = self._model_output_geometry()
+                                    interpolated_frame = self._raw_bytes_to_frame(
+                                        interpolated_frame, out_w, out_h, pts=frame_pts)
+                                interpolated_frame = self._prepare_pipe_frame(
+                                    interpolated_frame)
                             else:
-                                interpolated_frame = ensure_pipe_output_frame(
+                                interpolated_frame = self._prepare_pipe_frame(
                                     interpolated_frame,
-                                    getattr(self, "high_bitdepth", bool(getattr(self, "hdr_mode", False))),
-                                    getattr(self, "pipePixelFormat", None),
-                                    getattr(self, "yuv10Matrix", "bt709"),
-                                    getattr(self, "yuv8Matrix", "bt709"),
+                                    getattr(self, "width", None),
+                                    getattr(self, "height", None),
+                                    pts=frame_pts,
                                 )
                             if self.override_upscale_scale:
                                 interpolated_frame = resize_frame_bytes(
@@ -3892,12 +4021,17 @@ class Render:
                             self._profile["wait_copy"] = self._profile.get("wait_copy", 0.0) + \
                                 (_perf_counter() - _t_wait) * 1000.0
                             _t_up = _perf_counter()
+                            source_pts_after_model = getattr(frame, "pts", None)
                             frame = self.upscaleOption(
                                 frame
                             )
                             if frame is None:
                                 # pipelined inference: this frame will come out a call later
                                 continue
+                            if isinstance(frame, (bytes, bytearray, memoryview)):
+                                out_w, out_h = self._model_output_geometry()
+                                frame = self._raw_bytes_to_frame(
+                                    frame, out_w, out_h, pts=source_pts_after_model)
                             self._profile["up_wall"] += (_perf_counter() - _t_up) * 1000.0
                             _t_up_end = _perf_counter()
                             _t_opt = _perf_counter()
@@ -3939,14 +4073,11 @@ class Render:
                 # export's own frame counter (`frames_rendered` counts output frames, so the interpolation factor
                 # divides it out): an unnamed picture cannot be checked against a seek, and leaving it unnamed hid
                 # which frame the render actually drew (2026-11-24).
-                if not self.upscaleModel:
-                    frame = ensure_pipe_output_frame(
-                        frame,
-                        getattr(self, "high_bitdepth", bool(getattr(self, "hdr_mode", False))),
-                        getattr(self, "pipePixelFormat", None),
-                        getattr(self, "yuv10Matrix", "bt709"),
-                        getattr(self, "yuv8Matrix", "bt709"),
-                    )
+                frame = self._prepare_pipe_frame(
+                    frame,
+                    None if self.upscaleModel else getattr(self, "width", None),
+                    None if self.upscaleModel else getattr(self, "height", None),
+                )
                 source_pts = getattr(frame, "pts", None)
                 named = float(source_pts) if (self.stamped_frames and source_pts is not None) else \
                     self._stream_media_time(frames_rendered)

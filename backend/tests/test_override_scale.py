@@ -398,6 +398,65 @@ def test_a_yuv10_frame_is_resized_in_its_own_packing(util, fake_cv2):
     assert [call[0] for call in fake_cv2.calls] == [(120, 160), (60, 80), (60, 80)]
 
 
+def test_a_real_yuv8_frame_packs_rgb_bytes_then_resizes_planes(util, fake_cv2):
+    """The generic Frame packer runs BEFORE the override resize, so the plane-wise path sees yuv420p."""
+    from backend.rve_backend.utils.Yuv420pPacker import pack_rgb24_to_yuv420p
+    from backend.rve_backend.utils.YuvMatrices import luma_coefficients
+    from backend.rve_backend.utils.frame import Frame
+
+    width, height = 160, 120
+    rgb = np.arange(height * width * 3, dtype=np.int64).astype(np.uint8).reshape(height, width, 3)
+    raw = rgb.tobytes()
+    frame = Frame(backend="onnx", width=width, height=height, device="cpu", gpu_id=0,
+                  hdr_mode=False, dtype="float32")
+    frame.set_frame_bytes(raw)
+    frame.yuv8_output = True
+    frame.yuv8_matrix = "bt601"
+    packed = pack_rgb24_to_yuv420p(raw, width, height, coeffs=luma_coefficients("bt601"))
+
+    out = util.resize_frame_bytes(frame, 320, 240, path="RenderVideo.render:override_upscale_scale")
+
+    assert len(out) == 320 * 240 + 2 * 160 * 120
+    assert [call[0] for call in fake_cv2.calls[:3]] == [(120, 160), (60, 80), (60, 80)]
+    assert [call[1] for call in fake_cv2.calls[:3]] == [(320, 240), (160, 120), (160, 120)]
+    expected = util.resize_yuv420_bytes(packed, width, height, 320, 240,
+                                        pixel_format="yuv420p", path="test")
+    assert out == expected
+
+
+def test_a_real_yuv8_numpy_frame_resizes_from_the_generic_packer(util, fake_cv2):
+    from backend.rve_backend.utils.Yuv420pPacker import pack_rgb24_to_yuv420p
+    from backend.rve_backend.utils.YuvMatrices import luma_coefficients
+    from backend.rve_backend.utils.frame import Frame
+
+    width, height = 32, 24
+    rgb = np.arange(height * width * 3, dtype=np.int64).astype(np.uint8).reshape(height, width, 3)
+    frame = Frame(backend="onnx", width=width, height=height, device="cpu", gpu_id=0,
+                  hdr_mode=False, dtype="float32")
+    frame.set_frame_np(rgb)
+    frame.yuv8_output = True
+    frame.yuv8_matrix = "bt2020"
+    packed = pack_rgb24_to_yuv420p(rgb, width, height, coeffs=luma_coefficients("bt2020"))
+
+    out = util.resize_frame_bytes(frame, 64, 48, path="test")
+
+    assert len(out) == 64 * 48 + 2 * 32 * 24
+    assert out == util.resize_yuv420_bytes(packed, width, height, 64, 48,
+                                          pixel_format="yuv420p", path="test")
+
+
+def test_a_real_yuv8_frame_refuses_when_override_yuv_disabled(util, monkeypatch):
+    from backend.rve_backend.utils.frame import Frame
+
+    monkeypatch.setenv("RVE_OVERRIDE_YUV", "0")
+    frame = Frame(backend="onnx", width=16, height=12, device="cpu", gpu_id=0,
+                  hdr_mode=False, dtype="float32")
+    frame.set_frame_np(np.zeros((12, 16, 3), dtype=np.uint8))
+    frame.yuv8_output = True
+    with pytest.raises(ValueError, match="packed planar YUV"):
+        util.resize_frame_bytes(frame, 32, 24, path="test")
+
+
 def test_a_yuv_frame_already_at_the_target_is_returned_untouched(util, fake_cv2):
     """The live repro's no-op: a 320x240 frame with `--override_upscale_scale 2` on a 160x120 clip.
 
