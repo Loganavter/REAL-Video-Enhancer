@@ -2108,8 +2108,9 @@ def test_w3_restoration_prescan_fallback_when_restored_probes_ineligible(
 class _TenBitSdrProbeFrame(_RestorationProbeFrame):
     """Packed yuv420p10le 10-bit SDR probe frame whose clone() mirrors Frame.clone().
 
-    Like ``backend/rve_backend/utils/frame.py:644-665``, clone carries ``_bytes``/pts but resets
-    ``yuv10_input`` to False; the pre-scan helper must restore it explicitly.
+    W5b contract: ``Frame.clone()`` now carries ``yuv10_input`` (and the explicit intake
+    descriptor) so the clone decodes the same packed layout without length sniffing; the
+    pre-scan restoration helper keeps setting the tag explicitly for older stubs.
     """
 
     def __init__(self, y, trace, tag="source"):
@@ -2123,7 +2124,7 @@ class _TenBitSdrProbeFrame(_RestorationProbeFrame):
         clone = _TenBitSdrProbeFrame(self.y, self.trace, self.tag)
         clone._bytes = self._bytes
         clone._tensor = None
-        clone.yuv10_input = False
+        clone.yuv10_input = self.yuv10_input
         return clone
 
 
@@ -2162,9 +2163,13 @@ def test_w3_restoration_prescan_carries_yuv10_input_through_probe_clone(
         monkeypatch, fake_torch, capsys):
     """10-bit SDR packed probe frames keep yuv10_input=True into the first restoration model."""
     sanity = _TenBitSdrProbeFrame(_noir_y(0), [])
-    assert sanity.clone().yuv10_input is False, "stub mirrors Frame.clone() dropping yuv10_input"
+    assert sanity.clone().yuv10_input is True, "stub mirrors Frame.clone() carrying yuv10_input"
+    assert _ten_bit_sdr_luma(sanity.clone()).shape == (64, 64)
+    # A frame that genuinely lost the tag still fails instead of reshaping packed bytes as RGB16.
+    untagged = sanity.clone()
+    untagged.yuv10_input = False
     with pytest.raises(RuntimeError, match="frame_to_tensor"):
-        _ten_bit_sdr_luma(sanity.clone())
+        _ten_bit_sdr_luma(untagged)
 
     clock = iter([10.0, 11.014, 20.0, 20.45])
     video = _prescan_video()

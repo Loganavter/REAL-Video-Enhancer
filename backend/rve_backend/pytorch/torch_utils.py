@@ -79,6 +79,69 @@ def __getattr__(name):
 import numpy as np
 import os
 
+
+# --- Generalized planar-YUV unpacker helpers (W5b) -------------------------------------
+# Chroma upsampling matches the pure NumPy reference in `utils/frame.py`; see that file's
+# module comment for the swscale-compatible kernel measurements and the siting contract.
+
+def _cubic_weights_torch(distance):
+    """Keys cubic (B=0, C=0.6), libswscale's default bicubic filter."""
+    d = torch.clamp(distance, max=2.0)
+    inside = ((8.4 * d - 14.4) * d * d + 6.0) / 6.0
+    outside = (((-3.6 * d + 18.0) * d - 28.8) * d + 14.4) / 6.0
+    weight = torch.where(d < 1.0, inside, outside)
+    return torch.where(d < 2.0, weight, torch.zeros_like(weight))
+
+
+def _resample_axis_torch(plane, out_len: int, sub: int, offset: float, axis: int):
+    """Resample one plane axis to luma resolution with the swscale-compatible kernel."""
+    in_len = plane.shape[axis]
+    if sub == 1:
+        return plane
+    if sub != 2:
+        raise ValueError(f"swscale chroma kernel supports sub factors 1 or 2, got {sub}")
+    idx = torch.arange(out_len, dtype=torch.long, device=plane.device)
+    if offset == 0.0:
+        src = torch.clamp(idx // sub, 0, in_len - 1)
+        return plane.index_select(axis, src)
+    if offset == 1.0:
+        src = torch.clamp(torch.div(idx - 1, sub, rounding_mode="floor"), 0, in_len - 1)
+        return plane.index_select(axis, src)
+    if offset == 0.5:
+        pos = (idx.to(plane.dtype) - offset) / sub
+        base = torch.floor(pos).to(torch.long)
+        shape = [1] * plane.dim()
+        shape[axis] = out_len
+        result = None
+        for tap_offset in (-1, 0, 1, 2):
+            tap = base + tap_offset
+            dist = torch.abs(pos - tap.to(plane.dtype))
+            weight = _cubic_weights_torch(dist).reshape(shape)
+            term = plane.index_select(axis, torch.clamp(tap, 0, in_len - 1)) * weight
+            result = term if result is None else result + term
+        return result
+    raise ValueError(f"unsupported chroma siting offset {offset!r}")
+
+
+def _upsample_chroma_torch(plane, width: int, height: int, hsub: int, vsub: int,
+                           offset_x: float, offset_y: float, kernel: str, work_dtype):
+    """Upsample one chroma plane to (height, width); `plane` is native uint8/uint16."""
+    out = plane.to(work_dtype)
+    if hsub == 1 and vsub == 1:
+        return out
+    if kernel == "bilinear":
+        return F.interpolate(
+            out[None, None], size=(height, width), mode="bilinear", align_corners=False,
+        )[0, 0]
+    if kernel != "swscale":
+        raise ValueError(f"unsupported chroma kernel {kernel!r}; supported: swscale, bilinear")
+    if vsub != 1:
+        out = _resample_axis_torch(out, height, vsub, offset_y, axis=0)
+    if hsub != 1:
+        out = _resample_axis_torch(out, width, hsub, offset_x, axis=1)
+    return out
+
+
 def dummy_function(*args, **kwargs):
     """
     A dummy function that does nothing.
@@ -316,6 +379,190 @@ class TorchUtils:
             if stream is not None:
                 self.sync_stream(stream)
         return rgb
+
+    @torch.inference_mode()
+    def yuv_planar_to_tensor(
+        self, data, width: int | None = None, height: int | None = None, *,
+        intake=None, pixel_format: str | None = None, depth: int | None = None,
+        hsub: int | None = None, vsub: int | None = None, matrix: str = "bt709",
+        range_name: str = "tv", chroma_location: str | None = None,
+        chroma_kernel: str = "swscale", stream=None, device=None, dtype=None,
+    ) -> torch.Tensor:
+        """Packed planar YUV (8/10-bit, 4:2:0/4:2:2/4:4:4) -> ``(1, 3, H, W)`` RGB tensor.
+
+        Generalizes ``yuv420p10_to_tensor`` with an explicit contract: pass a ``PlanarIntake``
+        descriptor (``intake=``) or ``pixel_format``/``depth``/``hsub``/``vsub`` with
+        ``matrix`` (H.273: bt709/bt601/smpte170m/bt470bg/bt2020), ``range_name``
+        (``tv``/``pc``), ``chroma_location`` and ``chroma_kernel``.  ``chroma_kernel``
+        defaults to ``"swscale"`` (matches ffmpeg's chroma upsampling: 4:2:0 left-sited
+        horizontal replication + vertical 4-tap cubic; 4:2:2 nearest-left; 4:4:4 exact);
+        ``"bilinear"`` is the legacy torch interpolate kernel.  ``data`` accepts bytes /
+        bytearray / memoryview, a 1-D ``uint8``/``uint16`` tensor, or a 1-D numpy array.
+        The pure NumPy reference is ``utils.frame.unpack_planar_yuv_np``.
+
+        With a ``dtype`` of float32 (or ``RVE_YUV_UNPACK_FP32=1``) the arithmetic runs in
+        float32; otherwise float16 like the legacy path.  Legacy callers keep using
+        ``yuv420p10_to_tensor`` for the exact old BT.709 limited-range bilinear output.
+        """
+        from ..utils.frame import _resolve_planar_contract
+        from ..utils.yuv_intake import chroma_siting
+
+        if width is None:
+            width = self.width
+        if height is None:
+            height = self.height
+        (
+            width, height, depth, hsub, vsub, matrix, range_value, location, label, coefficients,
+        ) = _resolve_planar_contract(
+            width, height, intake, pixel_format=pixel_format, depth=depth, hsub=hsub,
+            vsub=vsub, matrix=matrix, range_name=range_name, chroma_location=chroma_location,
+        )
+        if chroma_kernel not in ("swscale", "bilinear"):
+            raise ValueError(
+                f"unsupported chroma kernel {chroma_kernel!r}; supported: swscale, bilinear"
+            )
+        luma_samples = width * height
+        chroma_width = (width + hsub - 1) // hsub
+        chroma_height = (height + vsub - 1) // vsub
+        chroma_samples = chroma_width * chroma_height
+        total_samples = luma_samples + 2 * chroma_samples
+        bytes_per_sample = 2 if depth == 10 else 1
+        expected_bytes = total_samples * bytes_per_sample
+        sample_dtype = torch.uint16 if depth == 10 else torch.uint8
+
+        def _length_error(got: str) -> ValueError:
+            return ValueError(
+                f"{label} payload for {width}x{height}: expected {total_samples} samples "
+                f"({expected_bytes} bytes), got {got}"
+            )
+
+        if isinstance(data, torch.Tensor):
+            raw = data
+            if raw.dim() != 1:
+                raise ValueError(
+                    f"{label} payload for {width}x{height}: expected a 1-D tensor, "
+                    f"got shape {tuple(raw.shape)}"
+                )
+            if depth == 10:
+                if raw.dtype == torch.uint16:
+                    if raw.numel() != total_samples:
+                        raise _length_error(f"{raw.numel()} uint16 samples")
+                elif raw.dtype == torch.uint8:
+                    if raw.numel() != expected_bytes:
+                        raise _length_error(f"{raw.numel()} uint8 samples ({raw.numel()} bytes)")
+                    raw = raw.contiguous().view(torch.uint16)
+                else:
+                    raise ValueError(
+                        f"{label} payload for {width}x{height}: expected uint16 or raw uint8, "
+                        f"got dtype {raw.dtype}"
+                    )
+            else:
+                if raw.dtype != torch.uint8:
+                    raise ValueError(
+                        f"{label} payload for {width}x{height}: expected uint8, got dtype {raw.dtype}"
+                    )
+                if raw.numel() != total_samples:
+                    raise _length_error(f"{raw.numel()} uint8 samples ({raw.numel()} bytes)")
+        elif isinstance(data, np.ndarray):
+            arr = data
+            if arr.ndim != 1:
+                raise ValueError(
+                    f"{label} payload for {width}x{height}: expected a 1-D array, "
+                    f"got shape {arr.shape}"
+                )
+            if depth == 10:
+                if arr.dtype == np.uint16 or arr.dtype == np.dtype("<u2"):
+                    if arr.size != total_samples:
+                        raise _length_error(f"{arr.size} uint16 samples")
+                    raw = torch.frombuffer(bytearray(arr.tobytes()), dtype=torch.uint16)
+                elif arr.dtype == np.uint8:
+                    if arr.size != expected_bytes:
+                        raise _length_error(f"{arr.size} uint8 samples ({arr.size} bytes)")
+                    raw = torch.frombuffer(bytearray(arr.tobytes()), dtype=torch.uint16)
+                else:
+                    raise ValueError(
+                        f"{label} payload for {width}x{height}: expected uint16 or raw uint8, "
+                        f"got dtype {arr.dtype}"
+                    )
+            else:
+                if arr.dtype != np.uint8:
+                    raise ValueError(
+                        f"{label} payload for {width}x{height}: expected uint8, got dtype {arr.dtype}"
+                    )
+                if arr.size != total_samples:
+                    raise _length_error(f"{arr.size} uint8 samples ({arr.size} bytes)")
+                raw = torch.frombuffer(bytearray(arr.tobytes()), dtype=torch.uint8)
+        elif isinstance(data, (bytes, bytearray, memoryview)):
+            nbytes = memoryview(data).nbytes
+            if nbytes != expected_bytes:
+                raise _length_error(f"{nbytes} bytes")
+            if depth == 10 and nbytes % 2:
+                raise ValueError(
+                    f"{label} payload for {width}x{height}: 10-bit payload must have an even "
+                    f"byte count, got {nbytes}"
+                )
+            raw = torch.frombuffer(data, dtype=sample_dtype)
+        else:
+            raise TypeError(
+                f"{label} payload for {width}x{height}: expected bytes, bytearray, memoryview, "
+                f"a 1-D numpy array or a 1-D tensor, got {type(data).__name__}"
+            )
+
+        if intake is not None:
+            offset_x, offset_y = chroma_siting(intake.chroma_location if chroma_location is None else chroma_location)
+        else:
+            offset_x, offset_y = chroma_siting(chroma_location)
+
+        if dtype is None:
+            dtype = torch.float16
+        if device is None:
+            device = self.device_type if self.device_type in ("cpu", "cuda", "xpu", "mps") else "cpu"
+        work_dtype = (
+            torch.float32
+            if (dtype == torch.float32 or os.environ.get("RVE_YUV_UNPACK_FP32"))
+            else torch.float16
+        )
+
+        def _unpack() -> torch.Tensor:
+            raw_dev = raw.to(device=device, non_blocking=True)
+            y = raw_dev[:luma_samples].view(height, width).to(work_dtype)
+            u = raw_dev[luma_samples:luma_samples + chroma_samples].view(
+                chroma_height, chroma_width)
+            v = raw_dev[luma_samples + chroma_samples:].view(chroma_height, chroma_width)
+            u = _upsample_chroma_torch(
+                u, width, height, hsub, vsub, offset_x, offset_y, chroma_kernel, work_dtype)
+            v = _upsample_chroma_torch(
+                v, width, height, hsub, vsub, offset_x, offset_y, chroma_kernel, work_dtype)
+            if depth == 8:
+                if range_value == "tv":
+                    y_off, y_span, c_off, c_span = 16.0, 219.0, 128.0, 224.0
+                else:
+                    y_off, y_span, c_off, c_span = 0.0, 255.0, 128.0, 255.0
+            else:
+                if range_value == "tv":
+                    y_off, y_span, c_off, c_span = 64.0, 876.0, 512.0, 896.0
+                else:
+                    y_off, y_span, c_off, c_span = 0.0, 1023.0, 512.0, 1023.0
+            y = (y - y_off) / y_span
+            u = (u - c_off) / c_span
+            v = (v - c_off) / c_span
+            kr, _kg, kb = coefficients
+            d = 1.0 - kr - kb
+            rgb = torch.empty((1, 3, height, width), dtype=work_dtype, device=device)
+            torch.add(y, v, alpha=2.0 * (1.0 - kr), out=rgb[0, 0])
+            torch.add(y, u, alpha=2.0 * (1.0 - kb), out=rgb[0, 2])
+            torch.mul(v, -2.0 * kr * (1.0 - kr) / d, out=rgb[0, 1])
+            rgb[0, 1].add_(y)
+            rgb[0, 1].add_(u, alpha=-2.0 * kb * (1.0 - kb) / d)
+            rgb.clamp_(0.0, 1.0)
+            return rgb.to(dtype=dtype)
+
+        if stream is not None:
+            with self.run_stream(stream):
+                rgb = _unpack()
+                self.sync_stream(stream)
+            return rgb
+        return _unpack()
 
     @torch.inference_mode()
     def frame_to_tensor(self, frame, stream: torch.Stream, device: torch.device, dtype: torch.dtype) -> torch.Tensor: # stream might be None

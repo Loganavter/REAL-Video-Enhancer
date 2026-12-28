@@ -83,6 +83,350 @@ def _yuv420p10_to_rgb_np(data: bytes, width: int, height: int) -> np.ndarray:
     return (np.clip(rgb, 0.0, 1.0) * 65535.0 + 0.5).astype(np.uint16)
 
 
+# ---------------------------------------------------------------------------------------
+# Generalized planar YUV unpacker (NumPy reference; no torch needed)
+#
+# W5b adds layout-preserving planar intake for 8/10-bit 4:2:0 / 4:2:2 / 4:4:4 with an
+# explicit `PlanarIntake` descriptor.  The pure NumPy implementation here is the host
+# reference and is also the CPU path for `_bytes_to_np()` / `resize_frame()`; the torch
+# counterpart lives in `TorchUtils.yuv_planar_to_tensor`.
+#
+# Chroma upsampling kernels:
+#
+# * `"swscale"` (default for explicit intake descriptors) reproduces the kernel measured
+#   on ffmpeg n9.1 / libswscale 10 for the reader-scale conversion (`scale=w=iw*sar:h=ih`):
+#   4:2:0 with the default `left` siting replicates chroma horizontally (left sample) and
+#   applies a 4-tap Keys cubic (B=0, C=0.6) vertically at phase 0.25 (weights 0.871875,
+#   0.240625, -0.084375, -0.028125), which matches the measured ffmpeg weights
+#   (~0.8685/0.2394/-0.0842/-0.0280).  4:2:2 replicates horizontally and is exact
+#   vertically; 4:4:4 is exact.  `chroma_location` moves the siting: a half-sample offset
+#   on an axis selects the cubic kernel there, an integer offset selects nearest /
+#   replicated placement (`top/topleft` replicate down/right, `bottom/bottomleft` place
+#   the sample at the bottom/right luma row).
+# * `"bilinear"` is the legacy `torch.nn.functional.interpolate(..., align_corners=False)`
+#   kernel (centre-sited) used by the old `yuv420p10_to_tensor` path so existing callers
+#   keep bit-compatible output.
+# ---------------------------------------------------------------------------------------
+
+_PLANAR_TARGETS = {
+    (8, 2, 2): "yuv420p",
+    (8, 2, 1): "yuv422p",
+    (8, 1, 1): "yuv444p",
+    (10, 2, 2): "yuv420p10le",
+    (10, 2, 1): "yuv422p10le",
+    (10, 1, 1): "yuv444p10le",
+}
+
+
+def _positive_int(value, name: str) -> int:
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)):
+        raise ValueError(f"{name} must be a positive integer, got {value!r}")
+    result = int(value)
+    if result <= 0:
+        raise ValueError(f"{name} must be a positive integer, got {value!r}")
+    return result
+
+
+def _resolve_planar_contract(
+    width, height, intake=None, *, pixel_format=None, depth=None, hsub=None, vsub=None,
+    matrix="bt709", range_name="tv", chroma_location=None,
+):
+    """Validate geometry/layout and return `(width, height, depth, hsub, vsub, matrix, range, location, label)`."""
+    # Imported lazily so importing Frame stays free of the intake/matrix modules (startup
+    # import guard baseline); these run once per decoded frame, not per pixel.
+    from .YuvMatrices import luma_coefficients
+    from .yuv_intake import (
+        PlanarIntake,
+        normalize_chroma_location,
+        pixel_format_layout,
+        range_name as normalise_range_name,
+    )
+    width = _positive_int(width, "width")
+    height = _positive_int(height, "height")
+    if intake is not None:
+        if not isinstance(intake, PlanarIntake):
+            raise TypeError(f"intake must be a PlanarIntake, got {type(intake).__name__}")
+        depth = intake.depth
+        hsub = intake.hsub
+        vsub = intake.vsub
+        matrix = intake.matrix
+        range_value = intake.range
+        location = intake.chroma_location if chroma_location is None else chroma_location
+        label = intake.pixel_format
+    else:
+        if pixel_format is not None:
+            pf_depth, pf_hsub, pf_vsub = pixel_format_layout(pixel_format)
+            if depth is None:
+                depth = pf_depth
+            if hsub is None:
+                hsub = pf_hsub
+            if vsub is None:
+                vsub = pf_vsub
+            if (int(depth), int(hsub), int(vsub)) != (pf_depth, pf_hsub, pf_vsub):
+                raise ValueError(
+                    f"pixel_format {pixel_format!r} implies depth={pf_depth}, "
+                    f"hsub={pf_hsub}, vsub={pf_vsub}; got depth={depth}, hsub={hsub}, vsub={vsub}"
+                )
+        if depth is None or hsub is None or vsub is None:
+            raise ValueError("planar unpacker needs pixel_format or explicit depth/hsub/vsub")
+        range_value = range_name
+        location = chroma_location
+        label = pixel_format or _PLANAR_TARGETS.get(
+            (int(depth), int(hsub), int(vsub)),
+            f"yuv{hsub}x{vsub}p{depth if depth != 8 else ''}",
+        )
+    if isinstance(depth, (bool, np.bool_)) or depth not in (8, 10):
+        raise ValueError(f"depth must be 8 or 10, got {depth!r}")
+    if isinstance(hsub, (bool, np.bool_)) or hsub not in (1, 2):
+        raise ValueError(f"hsub must be 1 or 2, got {hsub!r}")
+    if isinstance(vsub, (bool, np.bool_)) or vsub not in (1, 2):
+        raise ValueError(f"vsub must be 1 or 2, got {vsub!r}")
+    coefficients = luma_coefficients(matrix)  # validates the matrix name
+    range_value = normalise_range_name(range_value)
+    location = normalize_chroma_location(location)
+    return (
+        width, height, int(depth), int(hsub), int(vsub), matrix, range_value,
+        location, label, coefficients,
+    )
+
+
+def _raw_planar_samples(data, depth: int, expected_samples: int, label: str,
+                        width: int, height: int):
+    """1-D bytes / uint8 / uint16 input -> flat sample array of the right dtype."""
+    bytes_per_sample = 2 if depth == 10 else 1
+    expected_bytes = expected_samples * bytes_per_sample
+    if isinstance(data, np.ndarray):
+        arr = data
+        if arr.ndim != 1:
+            raise ValueError(f"{label} payload for {width}x{height}: expected a 1-D array, got shape {arr.shape}")
+        if depth == 10:
+            if arr.dtype == np.uint16:
+                raw = arr
+            elif arr.dtype == np.uint8:
+                if arr.size != expected_bytes:
+                    raise ValueError(
+                        f"{label} payload for {width}x{height}: expected {expected_samples} uint16 samples "
+                        f"({expected_bytes} bytes), got {arr.size} uint8 samples ({arr.size} bytes)"
+                    )
+                raw = np.frombuffer(np.ascontiguousarray(arr).tobytes(), dtype="<u2")
+            else:
+                raise ValueError(
+                    f"{label} payload for {width}x{height}: expected uint16 (or raw uint8 bytes), "
+                    f"got dtype {arr.dtype}"
+                )
+        else:
+            if arr.dtype != np.uint8:
+                raise ValueError(
+                    f"{label} payload for {width}x{height}: expected uint8 samples, got dtype {arr.dtype}"
+                )
+            raw = arr
+    elif isinstance(data, (bytes, bytearray, memoryview)):
+        view = memoryview(data)
+        if view.nbytes != expected_bytes:
+            raise ValueError(
+                f"{label} payload for {width}x{height}: expected {expected_samples} samples "
+                f"({expected_bytes} bytes), got {view.nbytes} bytes"
+            )
+        if depth == 10:
+            if view.nbytes % 2:
+                raise ValueError(
+                    f"{label} payload for {width}x{height}: 10-bit payload must have an even byte count, "
+                    f"got {view.nbytes}"
+                )
+            raw = np.frombuffer(view, dtype="<u2")
+        else:
+            raw = np.frombuffer(view, dtype=np.uint8)
+    else:
+        raise TypeError(
+            f"{label} payload for {width}x{height}: expected bytes, bytearray, memoryview or a 1-D "
+            f"numpy array, got {type(data).__name__}"
+        )
+    if raw.size != expected_samples:
+        raise ValueError(
+            f"{label} payload for {width}x{height}: expected {expected_samples} samples "
+            f"({expected_bytes} bytes), got {raw.size} samples ({raw.size * bytes_per_sample} bytes)"
+        )
+    return raw
+
+
+def split_planar_yuv_np(
+    data, width: int, height: int, intake=None, *, pixel_format=None, depth=None,
+    hsub=None, vsub=None, matrix="bt709", range_name="tv", chroma_location=None,
+):
+    """Validate and split packed planar YUV bytes/array into ``(Y, U, V)`` plane views.
+
+    The planes keep the payload dtype (``uint8`` for depth 8, ``uint16`` for depth 10)
+    and use ceil chroma geometry: ``ceil(width / hsub) x ceil(height / vsub)``.
+    """
+    width, height, depth, hsub, vsub, _matrix, _range, _loc, label, _coeffs = (
+        _resolve_planar_contract(
+            width, height, intake, pixel_format=pixel_format, depth=depth, hsub=hsub,
+            vsub=vsub, matrix=matrix, range_name=range_name, chroma_location=chroma_location,
+        )
+    )
+    luma_samples = width * height
+    chroma_width = (width + hsub - 1) // hsub
+    chroma_height = (height + vsub - 1) // vsub
+    chroma_samples = chroma_width * chroma_height
+    expected_samples = luma_samples + 2 * chroma_samples
+    raw = _raw_planar_samples(data, depth, expected_samples, label, width, height)
+    y = raw[:luma_samples].reshape(height, width)
+    u = raw[luma_samples:luma_samples + chroma_samples].reshape(chroma_height, chroma_width)
+    v = raw[luma_samples + chroma_samples:].reshape(chroma_height, chroma_width)
+    return y, u, v
+
+
+def _cubic_weights_np(distance):
+    """Keys cubic kernel (B=0, C=0.6), the libswscale default bicubic filter."""
+    d = np.asarray(distance, dtype=np.float32)
+    inside = ((8.4 * d - 14.4) * d * d + 6.0) / 6.0
+    outside = (((-3.6 * d + 18.0) * d - 28.8) * d + 14.4) / 6.0
+    weight = np.where(d < 1.0, inside, outside)
+    return np.where(d < 2.0, weight, 0.0).astype(np.float32)
+
+
+def _take_axis_np(plane, indices, axis: int):
+    return np.take(plane, indices, axis=axis)
+
+
+def _resample_axis_np(plane: np.ndarray, out_len: int, sub: int, offset: float,
+                      kernel: str, axis: int) -> np.ndarray:
+    """Resample one plane axis from ceil(luma/sub) samples to luma resolution."""
+    in_len = plane.shape[axis]
+    if sub == 1:
+        return plane
+    if kernel == "bilinear":
+        coords = (np.arange(out_len, dtype=np.float32) + 0.5) * (in_len / out_len) - 0.5
+        base = np.floor(coords).astype(np.int32)
+        frac = (coords - base).astype(np.float32)
+        lo = np.clip(base, 0, in_len - 1)
+        hi = np.clip(base + 1, 0, in_len - 1)
+        shape = [1] * plane.ndim
+        shape[axis] = out_len
+        w = frac.reshape(shape)
+        return _take_axis_np(plane, lo, axis) * (1.0 - w) + _take_axis_np(plane, hi, axis) * w
+    if kernel != "swscale":
+        raise ValueError(f"unsupported chroma kernel {kernel!r}; supported: swscale, bilinear")
+    if sub != 2:
+        raise ValueError(f"swscale chroma kernel supports sub factors 1 or 2, got {sub}")
+    idx = np.arange(out_len, dtype=np.int64)
+    if offset == 0.0:
+        src = np.clip(idx // sub, 0, in_len - 1)
+        return _take_axis_np(plane, src, axis)
+    if offset == 1.0:
+        src = np.clip((idx - 1) // sub, 0, in_len - 1)
+        return _take_axis_np(plane, src, axis)
+    if offset == 0.5:
+        pos = (idx.astype(np.float32) - np.float32(offset)) / np.float32(sub)
+        base = np.floor(pos).astype(np.int64)
+        shape = [1] * plane.ndim
+        shape[axis] = out_len
+        result = None
+        for tap_offset in (-1, 0, 1, 2):
+            tap = base + tap_offset
+            weight = _cubic_weights_np(np.abs(pos - tap.astype(np.float32))).reshape(shape)
+            term = _take_axis_np(plane, np.clip(tap, 0, in_len - 1), axis) * weight
+            result = term if result is None else result + term
+        return result
+    raise ValueError(f"unsupported chroma siting offset {offset!r}")
+
+
+def _upsample_chroma_np(plane: np.ndarray, width: int, height: int, hsub: int,
+                        vsub: int, offset_x: float, offset_y: float,
+                        kernel: str) -> np.ndarray:
+    out = plane.astype(np.float32, copy=False)
+    if vsub != 1:
+        out = _resample_axis_np(out, height, vsub, offset_y, kernel, axis=0)
+    if hsub != 1:
+        out = _resample_axis_np(out, width, hsub, offset_x, kernel, axis=1)
+    return out
+
+
+def unpack_planar_yuv_np(
+    data, width: int, height: int, intake=None, *, pixel_format=None, depth=None,
+    hsub=None, vsub=None, matrix="bt709", range_name="tv", chroma_location=None,
+    chroma_kernel: str = "swscale",
+) -> np.ndarray:
+    """Packed planar YUV (8/10-bit, 4:2:0/4:2:2/4:4:4) -> ``(H, W, 3)`` float32 RGB in [0, 1].
+
+    Pure NumPy reference / CPU path; requires no torch.  ``intake`` is a ``PlanarIntake``
+    descriptor; alternatively pass ``pixel_format`` or ``depth``/``hsub``/``vsub`` plus
+    ``matrix`` / ``range_name`` / ``chroma_location``.  ``chroma_kernel`` is ``"swscale"``
+    (default, ffmpeg-compatible chroma upsampling) or ``"bilinear"`` (legacy torch path).
+    """
+    (
+        width, height, depth, hsub, vsub, matrix, range_value, location, label, coefficients,
+    ) = _resolve_planar_contract(
+        width, height, intake, pixel_format=pixel_format, depth=depth, hsub=hsub,
+        vsub=vsub, matrix=matrix, range_name=range_name, chroma_location=chroma_location,
+    )
+    if chroma_kernel not in ("swscale", "bilinear"):
+        raise ValueError(f"unsupported chroma kernel {chroma_kernel!r}; supported: swscale, bilinear")
+    from .yuv_intake import chroma_siting
+
+    y_raw, u_raw, v_raw = split_planar_yuv_np(
+        data, width, height, intake, pixel_format=pixel_format, depth=depth, hsub=hsub,
+        vsub=vsub, matrix=matrix, range_name=range_value, chroma_location=location,
+    )
+    offset_x, offset_y = chroma_siting(location)
+    kernel = "swscale" if chroma_kernel == "swscale" else "bilinear"
+    if depth == 10:
+        y_raw = y_raw & np.uint16(0x3FF)
+        u_raw = u_raw & np.uint16(0x3FF)
+        v_raw = v_raw & np.uint16(0x3FF)
+    # For the legacy bilinear kernel the coordinates are centre-sited; offsets are unused.
+    u_up = _upsample_chroma_np(u_raw, width, height, hsub, vsub, offset_x, offset_y, kernel)
+    v_up = _upsample_chroma_np(v_raw, width, height, hsub, vsub, offset_x, offset_y, kernel)
+
+    if depth == 8:
+        y_off, y_span, c_off, c_span = (16.0, 219.0, 128.0, 224.0) if range_value == "tv" else (0.0, 255.0, 128.0, 255.0)
+    else:
+        y_off, y_span, c_off, c_span = (64.0, 876.0, 512.0, 896.0) if range_value == "tv" else (0.0, 1023.0, 512.0, 1023.0)
+    y = (y_raw.astype(np.float32) - np.float32(y_off)) * np.float32(1.0 / y_span)
+    u = (u_up - np.float32(c_off)) * np.float32(1.0 / c_span)
+    v = (v_up - np.float32(c_off)) * np.float32(1.0 / c_span)
+
+    kr, _kg, kb = coefficients
+    d = 1.0 - kr - kb
+    rgb = np.empty((height, width, 3), dtype=np.float32)
+    rgb[..., 0] = y + np.float32(2.0 * (1.0 - kr)) * v
+    rgb[..., 2] = y + np.float32(2.0 * (1.0 - kb)) * u
+    rgb[..., 1] = (
+        y
+        - np.float32(2.0 * kr * (1.0 - kr) / d) * v
+        - np.float32(2.0 * kb * (1.0 - kb) / d) * u
+    )
+    np.clip(rgb, 0.0, 1.0, out=rgb)
+    return rgb
+
+
+def planar_yuv_to_rgb_np(
+    data, width: int, height: int, intake=None, *, pixel_format=None, depth=None,
+    hsub=None, vsub=None, matrix="bt709", range_name="tv", chroma_location=None,
+    chroma_kernel: str = "swscale",
+) -> np.ndarray:
+    """Packed planar YUV -> ``(H, W, 3)`` full-range RGB (uint8 at 8-bit, uint16 at 10-bit).
+
+    The RGB dtype matches the frame's data path so ``Frame.get_np_sdr()`` scales a 10-bit
+    SDR frame by /65535 exactly as it did for the old ``_yuv420p10_to_rgb_np`` output, and
+    an 8-bit planar frame yields plain uint8 RGB.
+    """
+    (
+        width, height, depth, hsub, vsub, matrix, range_value, location, label, coefficients,
+    ) = _resolve_planar_contract(
+        width, height, intake, pixel_format=pixel_format, depth=depth, hsub=hsub,
+        vsub=vsub, matrix=matrix, range_name=range_name, chroma_location=chroma_location,
+    )
+    rgb = unpack_planar_yuv_np(
+        data, width, height, intake, pixel_format=pixel_format, depth=depth, hsub=hsub,
+        vsub=vsub, matrix=matrix, range_name=range_value, chroma_location=location,
+        chroma_kernel=chroma_kernel,
+    )
+    if depth == 10:
+        return (np.clip(rgb, 0.0, 1.0) * 65535.0 + 0.5).astype(np.uint16)
+    return (np.clip(rgb, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+
+
 def _init_pytorch(device, gpu_id, dtype, width, height, hdr_mode, high_bitdepth=None):
     global _pytorch_device, _pytorch_dtype, _torch_utils, _torch, _pytorch_stream
     if _torch_utils is None:
@@ -316,8 +660,15 @@ class Frame:
         self.yuv8_output = False
         #: Luma coefficients the 8-bit packer must use (`bt709` default, `bt601`, `bt2020`).
         self.yuv8_matrix = "bt709"
-        # set by the reader: the incoming bytes are packed yuv420p10le, not RGB
+        # set by the reader: the incoming bytes are packed yuv420p10le, not RGB (legacy
+        # boolean contract; superseded by an explicit `yuv_input` PlanarIntake descriptor)
         self.yuv10_input = False
+        #: Explicit layout-preserving planar-YUV intake descriptor (`PlanarIntake`) set by
+        #: the reader for the generalized 8/10-bit 4:2:0/4:2:2/4:4:4 path. Takes precedence
+        #: over the legacy `yuv10_input` flag; `None` keeps the legacy / RGB behaviour.
+        self.yuv_input = None
+        #: Chroma upsampling kernel for `yuv_input` frames (`swscale` matches ffmpeg).
+        self.yuv_chroma_kernel = "swscale"
         #: The SOURCE frame's presentation time in seconds, when the reader can name it (`stamp_pts`). The renderer
         #: publishes THIS as the picture's media time. A counter names the frame the PIPE emitted, and the pipe may be
         #: CFR-converted (495 frames from a 493-frame container, measured 2026-11-25) - from the first gap on, the
@@ -416,7 +767,16 @@ class Frame:
         if self._tensor is None:
             Frame.conversions = getattr(Frame, "conversions", 0) + 1
             if self._bytes is not None:
-                if getattr(self, "yuv10_input", False):
+                descriptor = getattr(self, "yuv_input", None)
+                if descriptor is not None:
+                    self._tensor = _torch_utils.yuv_planar_to_tensor(
+                        self._bytes, self.width, self.height,
+                        intake=descriptor,
+                        chroma_kernel=getattr(self, "yuv_chroma_kernel", "swscale"),
+                        stream=_pytorch_stream, device=_pytorch_device,
+                        dtype=_pytorch_dtype,
+                    )
+                elif getattr(self, "yuv10_input", False):
                     self._tensor = _torch_utils.yuv420p10_to_tensor(
                         self._bytes, _pytorch_stream, _pytorch_device, _pytorch_dtype,
                     )
@@ -492,6 +852,7 @@ class Frame:
             getattr(self, "yuv8_output", False)
             and not getattr(self, "yuv10_output", False)
             and not getattr(self, "yuv10_input", False)
+            and getattr(self, "yuv_input", None) is None
         )
 
     def _pack_generic_yuv8(self, source: Any) -> bytes:
@@ -725,22 +1086,25 @@ class Frame:
     def _is_packed_yuv_bytes(self, data: bytes) -> bool:
         """True when the byte payload is packed planar YUV, not interleaved RGB/BGR.
 
-        The reader tags 10-bit SDR frames ``yuv10_input=True``. ``Frame.clone()`` does not
-        copy that flag by contract (see ``render_video._apply_calibration_probe_restoration``),
-        so the exact payload length is also checked: 10-bit planar yuv420p10le is 3 bytes/px
-        while RGB16 is 6 bytes/px, so the two can never be confused at the same geometry.
+        The decision keys off an EXPLICIT descriptor only: an intake ``PlanarIntake``
+        (``yuv_input``) or the legacy ``yuv10_input`` tag.  Payload length is never sniffed:
+        an 8-bit 4:4:4 planar frame is ``3*w*h`` bytes, exactly an RGB24 frame, so a length
+        heuristic would decode it as three channels of garbage.  ``Frame.clone()`` carries
+        the descriptor/flag across so cloned probe frames keep decoding the same layout.
         """
-        if getattr(self, "yuv10_input", False):
+        if getattr(self, "yuv_input", None) is not None:
             return True
-        if not self.high_bitdepth:
-            return False
-        rgb_bytes = self.width * self.height * 6
-        packed_bytes = _packed_yuv420_sample_count(self.width, self.height) * 2
-        return len(data) == packed_bytes and len(data) != rgb_bytes
+        return bool(getattr(self, "yuv10_input", False))
 
     def _bytes_to_np(self, data: bytes) -> Any:
+        descriptor = getattr(self, "yuv_input", None)
+        if descriptor is not None:
+            return planar_yuv_to_rgb_np(
+                data, self.width, self.height, intake=descriptor,
+                chroma_kernel=getattr(self, "yuv_chroma_kernel", "swscale"),
+            )
         if self._is_packed_yuv_bytes(data):
-            # 10-bit SDR read pipe: packed planar yuv420p10le, not raw RGB/BGR bytes.
+            # Legacy 10-bit SDR read pipe: packed planar yuv420p10le, not raw RGB/BGR bytes.
             return _yuv420p10_to_rgb_np(data, self.width, self.height)
         # Assuming raw RGB/BGR bytes
         channels = 3
@@ -763,8 +1127,25 @@ class Frame:
                 self._np, new_width, new_height
             )
         if self._bytes is not None:
-            if self._is_packed_yuv_bytes(self._bytes):
-                # Resize in the packed domain so yuv10_input stays valid for get_frame_tensor().
+            descriptor = getattr(self, "yuv_input", None)
+            if descriptor is not None:
+                # Resize each plane layout-preservingly with ceil target chroma geometry;
+                # the explicit descriptor stays valid for get_frame_tensor()/get_frame_np().
+                y, u, v = split_planar_yuv_np(
+                    self._bytes, self.width, self.height, intake=descriptor,
+                )
+                target_cw = (new_width + descriptor.hsub - 1) // descriptor.hsub
+                target_ch = (new_height + descriptor.vsub - 1) // descriptor.vsub
+                ny = resize_image_np(y, new_width, new_height)
+                nu = resize_image_np(u, target_cw, target_ch)
+                nv = resize_image_np(v, target_cw, target_ch)
+                out_dtype = np.dtype("<u2") if descriptor.depth == 10 else np.dtype(np.uint8)
+                self._bytes = np.concatenate(
+                    (ny.reshape(-1), nu.reshape(-1), nv.reshape(-1))
+                ).astype(out_dtype, copy=False).tobytes()
+                self._bytes_need_yuv8 = False
+            elif self._is_packed_yuv_bytes(self._bytes):
+                # Legacy path: resize in the packed domain so yuv10_input stays valid.
                 y, u, v = _packed_yuv420p10_planes(self._bytes, self.width, self.height)
                 ny = resize_image_np(y, new_width, new_height)
                 nu = resize_image_np(u, (new_width + 1) // 2, (new_height + 1) // 2)
@@ -797,8 +1178,9 @@ class Frame:
         if np_frame.dtype.kind == "f":
             # Tensor-backed frame: already in [0, 1], independent of high_bitdepth.
             np_frame = (np.clip(np_frame.astype(np.float32), 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
-        elif np_frame.dtype == np.uint16 or self.high_bitdepth:
+        elif np_frame.dtype == np.uint16:
             # 16-bit data path (HDR uint16 or 10-bit SDR decoded to uint16 RGB).
+            # A uint8 array is already 0..255 even on a high_bitdepth frame (8-bit planar intake).
             np_frame = (np.clip(np_frame.astype(np.float32) / 65535.0, 0, 1) * 255).astype(np.uint8)
         elif np_frame.dtype != np.uint8:
             np_frame = (np.clip(np_frame.astype(np.float32), 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
@@ -845,6 +1227,12 @@ class Frame:
         new_frame.yuv10_matrix = getattr(self, "yuv10_matrix", "bt709")
         new_frame.yuv8_output = getattr(self, "yuv8_output", False)
         new_frame.yuv8_matrix = getattr(self, "yuv8_matrix", "bt709")
+        # W5b contract change: clone carries the explicit planar intake descriptor (and the
+        # legacy yuv10_input tag for old callers/probe frames) so cloned frames decode the
+        # exact same layout instead of relying on length sniffing.
+        new_frame.yuv10_input = getattr(self, "yuv10_input", False)
+        new_frame.yuv_input = getattr(self, "yuv_input", None)
+        new_frame.yuv_chroma_kernel = getattr(self, "yuv_chroma_kernel", "swscale")
         new_frame.carry_identity_from(self)
         return new_frame
     
