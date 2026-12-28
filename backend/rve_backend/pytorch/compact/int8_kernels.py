@@ -270,18 +270,24 @@ def tail_int8_shuffle_kernel(x_ptr, w_ptr, sigma_ptr, bias_ptr, lr_ptr, y_ptr, H
 @triton.jit
 def tail_int8_yuv_kernel(x_ptr, w_ptr, sigma_ptr, bias_ptr, lr_ptr, y_ptr, H, W, BLOCK_M: tl.constexpr,
                          CIN: tl.constexpr, COUT: tl.constexpr, COUT_PAD: tl.constexpr,
-                         SCALE: tl.constexpr):
+                         SCALE: tl.constexpr, KR: tl.constexpr, KG: tl.constexpr, KB: tl.constexpr,
+                         LEGACY_BT709: tl.constexpr = 0):
     """Tail conv + shuffle + residual + colour conversion, writing packed yuv420p directly.
 
     PixelShuffle(2) turns the 12 tail channels into a 2x2 output block per input pixel, and 4:2:0 chroma averages
     over exactly that block - so the four Y and the single U and V of a position are all produced from one input
     pixel, with no cross-lane work. Y, Cb and Cr are each LINEAR in (R, G, B), which is why each is a weighted sum
-    over the channel axis of the reshaped tile. Weights, with BT.709 and limited range:
+    over the channel axis of the reshaped tile. `KR/KG/KB` are the luma coefficients of the selected matrix
+    (`YuvMatrices.luma_coefficients`, constexpr so each matrix compiles its own kernel); the weights follow the
+    10-bit sibling:
 
-        Y  =  0.2126 R + 0.7152 G + 0.0722 B          -> Yq = round(219 Y + 16),    clamp 16..235
-        Cb = (B - Y) * 0.5/(1-0.0722) = -0.11459 R - 0.38547 G + 0.50000 B
-        Cr = (R - Y) * 0.5/(1-0.2126) =  0.50000 R - 0.45419 G - 0.04585 B
-        Uq = round(224 mean(Cb) + 128), Vq likewise,  clamp 16..240
+        Y  = KR R + KG G + KB B                        -> Yq = round(219 Y + 16),    clamp 16..235
+        Cb = (B - Y) * uf,  uf = 0.5/(1-KB)            -> Uq = round(224 mean(Cb) + 128), clamp 16..240
+        Cr = (R - Y) * vf,  vf = 0.5/(1-KR)            -> Vq likewise
+
+    `LEGACY_BT709=1` keeps the pre-matrix BT.709 chroma literals (-0.11459 / -0.38547 / -0.45419 / -0.04585),
+    which round the exact derived weights by up to 4.2e-5; it is passed only for bt709 so the default path stays
+    byte-identical to the shipped kernel. Every other matrix uses the exact derived weights.
 
     Output: 6 bytes per input pixel - four Y in the 2H x 2W plane, then U and V in two H x W planes.
 
@@ -292,6 +298,8 @@ def tail_int8_yuv_kernel(x_ptr, w_ptr, sigma_ptr, bias_ptr, lr_ptr, y_ptr, H, W,
     rows = pid * BLOCK_M + tl.arange(0, BLOCK_M)
     h = rows // W
     w = rows % W
+    n_pix = H * W
+    row_mask = rows < n_pix
     li = tl.arange(0, CIN)
     lo = tl.arange(0, COUT_PAD)
     acc = tl.zeros((BLOCK_M, COUT_PAD), dtype=tl.int32)
@@ -300,26 +308,44 @@ def tail_int8_yuv_kernel(x_ptr, w_ptr, sigma_ptr, bias_ptr, lr_ptr, y_ptr, H, W,
         dx = tap % 3 - 1
         yy = h + dy
         xx = w + dx
-        inside = (yy >= 0) & (yy < H) & (xx >= 0) & (xx < W)
+        inside = row_mask & (yy >= 0) & (yy < H) & (xx >= 0) & (xx < W)
         a = tl.load(x_ptr + ((yy * W + xx)[:, None] * CIN + li[None, :]), mask=inside[:, None], other=0)
         b = tl.load(w_ptr + tap * CIN * COUT_PAD + li[:, None] * COUT_PAD + lo[None, :])
         acc += tl.dot(a, b, out_dtype=tl.int32)
     v = acc.to(tl.float32) * tl.load(sigma_ptr + lo)[None, :] + tl.load(bias_ptr + lo)[None, :]
     v3 = tl.reshape(v, (BLOCK_M, 4, SCALE * SCALE))     # [channel][subpixel], torch's pixel_shuffle order
     ch = tl.arange(0, 4)
-    wy = tl.where(ch == 0, 0.2126, tl.where(ch == 1, 0.7152, tl.where(ch == 2, 0.0722, 0.0)))
-    wu = tl.where(ch == 0, -0.11459, tl.where(ch == 1, -0.38547, tl.where(ch == 2, 0.50000, 0.0)))
-    wv = tl.where(ch == 0, 0.50000, tl.where(ch == 1, -0.45419, tl.where(ch == 2, -0.04585, 0.0)))
+    wy = tl.where(ch == 0, KR, tl.where(ch == 1, KG, tl.where(ch == 2, KB, 0.0)))
+    uf = 0.5 / (1.0 - KB)
+    vf = 0.5 / (1.0 - KR)
+    if LEGACY_BT709:
+        # The shipped BT.709 literals (rounded approximations of the derived weights) for byte identity.
+        wu = tl.where(ch == 0, -0.11459, tl.where(ch == 1, -0.38547, tl.where(ch == 2, 0.50000, 0.0)))
+        wv = tl.where(ch == 0, 0.50000, tl.where(ch == 1, -0.45419, tl.where(ch == 2, -0.04585, 0.0)))
+    else:
+        wu = tl.where(ch == 0, -KR * uf, tl.where(ch == 1, -KG * uf, tl.where(ch == 2, 0.5, 0.0)))
+        wv = tl.where(ch == 0, 0.5, tl.where(ch == 1, -KG * vf, tl.where(ch == 2, -KB * vf, 0.0)))
     y4 = tl.sum(v3 * wy[None, :, None], 1)              # (BLOCK_M, 4)
     u4 = tl.sum(v3 * wu[None, :, None], 1)
     w4 = tl.sum(v3 * wv[None, :, None], 1)
     # the residual adds the SAME LR pixel to all four subpixels: one value per position, per output channel
-    lr_r = tl.load(lr_ptr + rows)
-    lr_g = tl.load(lr_ptr + (H * W) + rows)
-    lr_b = tl.load(lr_ptr + 2 * (H * W) + rows)
-    y_res = lr_r * 0.2126 + lr_g * 0.7152 + lr_b * 0.0722
-    u_res = lr_r * -0.11459 + lr_g * -0.38547 + lr_b * 0.5
-    v_res = lr_r * 0.5 + lr_g * -0.45419 + lr_b * -0.04585
+    lr_r_raw = tl.load(lr_ptr + rows, mask=row_mask, other=0.0)
+    lr_g_raw = tl.load(lr_ptr + n_pix + rows, mask=row_mask, other=0.0)
+    lr_b_raw = tl.load(lr_ptr + 2 * n_pix + rows, mask=row_mask, other=0.0)
+    if LEGACY_BT709:
+        lr_r = lr_r_raw
+        lr_g = lr_g_raw
+        lr_b = lr_b_raw
+        y_res = lr_r * KR + lr_g * KG + lr_b * KB
+        u_res = lr_r * -0.11459 + lr_g * -0.38547 + lr_b * 0.5
+        v_res = lr_r * 0.5 + lr_g * -0.45419 + lr_b * -0.04585
+    else:
+        lr_r = lr_r_raw.to(tl.float32)
+        lr_g = lr_g_raw.to(tl.float32)
+        lr_b = lr_b_raw.to(tl.float32)
+        y_res = lr_r * KR + lr_g * KG + lr_b * KB
+        u_res = (lr_b - y_res) * uf
+        v_res = (lr_r - y_res) * vf
     yq = tl.minimum(tl.maximum(tl.floor((y4 + y_res[:, None]) * 219.0 + 16.0 + 0.5), 16.0), 235.0)
     uq = tl.minimum(tl.maximum(tl.floor((tl.sum(u4, 1) / 4.0 + u_res) * 224.0 + 128.0 + 0.5), 16.0), 240.0)
     vq = tl.minimum(tl.maximum(tl.floor((tl.sum(w4, 1) / 4.0 + v_res) * 224.0 + 128.0 + 0.5), 16.0), 240.0)
@@ -327,10 +353,9 @@ def tail_int8_yuv_kernel(x_ptr, w_ptr, sigma_ptr, bias_ptr, lr_ptr, y_ptr, H, W,
     sy = sub // SCALE
     sx = sub % SCALE
     y_idx = (h[:, None] * SCALE + sy[None, :]) * (W * SCALE) + (w[:, None] * SCALE + sx[None, :])
-    tl.store(y_ptr + y_idx, yq.to(tl.uint8))
-    n = H * W
-    tl.store(y_ptr + 4 * n + rows, uq.to(tl.uint8))
-    tl.store(y_ptr + 5 * n + rows, vq.to(tl.uint8))
+    tl.store(y_ptr + y_idx, yq.to(tl.uint8), mask=row_mask[:, None])
+    tl.store(y_ptr + 4 * n_pix + rows, uq.to(tl.uint8), mask=row_mask)
+    tl.store(y_ptr + 5 * n_pix + rows, vq.to(tl.uint8), mask=row_mask)
 
 
 @triton.jit
@@ -339,10 +364,10 @@ def tail_int8_yuv10_kernel(x_ptr, w_ptr, sigma_ptr, bias_ptr, lr_ptr, y_ptr, H, 
                            SCALE: tl.constexpr, KR: tl.constexpr, KG: tl.constexpr, KB: tl.constexpr):
     """Tail conv + shuffle + residual + 10-bit limited-range colour, writing planar yuv420p10le.
 
-    The 8-bit `tail_int8_yuv_kernel` writes uint8 BT.709 limited-range yuv420p. This is its 10-bit sibling:
+    The 8-bit `tail_int8_yuv_kernel` writes uint8 matrix-aware limited-range yuv420p. This is its 10-bit sibling:
     each input pixel still produces a 2x2 block whose four luma samples and one averaged chroma sample are
     register-local, and the output is three uint16 planes (Y: 4n samples, U/V: n samples each; 12 bytes per
-    input pixel). The luma coefficients are constexprs so bt709 and bt2020 compile to separate kernels; the
+    input pixel). The luma coefficients are constexprs so bt709/bt601/bt2020 compile to separate kernels; the
     limited-range scale/offset/clamp match `TorchUtils.tensor_to_yuv420p10` (876/64/64..940 and
     896/512/64..960).
 

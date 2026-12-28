@@ -100,6 +100,19 @@ def remove_shared_memory_block(name):
         print(f"Error removing shared memory block '{name}': {e}")
 
 
+def source_yuv8_matrix(color_space: str | None) -> str:
+    """Canonical 8-bit packer matrix for a probed source colour space (default bt709)."""
+    from .utils.YuvMatrices import normalize_matrix
+    return normalize_matrix(color_space) or "bt709"
+
+
+def frame_payload_matrix(frame) -> str:
+    """Luma matrix a frame's packed pipe payload carries (8-bit matrix vs 10-bit matrix)."""
+    if getattr(frame, "yuv8_output", False) and not getattr(frame, "yuv10_output", False):
+        return str(getattr(frame, "yuv8_matrix", "bt709") or "bt709").lower()
+    return str(getattr(frame, "yuv10_matrix", "bt709") or "bt709").lower()
+
+
 def resolve_int8_fit(int8_fit: str | None, quality_preset: str) -> str:
     """The Best/Fast switch picks the body's precision; an explicit --int8_fit wins over it.
 
@@ -875,6 +888,9 @@ class Render:
         # the 10-bit switch, and a 10-bit bt709 clip packed with bt2020 coefficients measured mean |d| 3.72 against the
         # rgb48 reference where bt709 measured 1.92 (2026-11-23, 1440x1080, 24 frames).
         self.yuv10Matrix = "bt2020" if str(color_space or "").lower().startswith("bt2020") else "bt709"
+        # 8-bit packer matrix follows the same source declaration, canonicalised through YuvMatrices
+        # (bt709 default; bt601 for smpte170m/bt470bg; bt2020 for bt2020/bt2020nc/bt2020c).
+        self.yuv8Matrix = source_yuv8_matrix(color_space)
         color_primaries = videoInfo.get_color_primaries()
         color_transfer = videoInfo.get_color_transfer()
         try:
@@ -912,6 +928,7 @@ class Render:
             override_upscale_scale=bool(override_upscale_scale),
             declared_color_space=color_space,
             encoder_tag=video_encoder.getPresetTag(),
+            yuv8_matrix=getattr(self, "yuv8Matrix", "bt709"),
         )
         audio_encoder = EncoderSettings(audio_encoder_preset, type="audio")
         subtitle_encoder = EncoderSettings(subtitle_encoder_preset, type="subtitle")
@@ -1011,6 +1028,8 @@ class Render:
                     if extraRestoration:
                         if hasattr(extraRestoration, "yuv10_matrix"):
                             extraRestoration.yuv10_matrix = getattr(self, "yuv10Matrix", "bt709")
+                        if hasattr(extraRestoration, "yuv8_matrix"):
+                            extraRestoration.yuv8_matrix = getattr(self, "yuv8Matrix", "bt709")
                         log("Using Extra Restoration Model: " + model)
                         self.extraRestorationModels.append(extraRestoration)
                         extraRestoration.hotUnload()  # unload model to free up memory for trt enging building
@@ -2738,9 +2757,11 @@ class Render:
         """
         if height <= 0 or width <= 0:
             raise ValueError(f"invalid packed YUV dimensions {height}x{width}")
-        key = str(matrix).strip().lower().replace(".", "").replace("-", "").replace("_", "")
-        if key not in ("bt709", "bt2020") or (not high_bitdepth and key != "bt709"):
+        from .utils.YuvMatrices import luma_coefficients, normalize_matrix
+        key = normalize_matrix(matrix)
+        if key is None:
             raise ValueError(f"unsupported packed YUV matrix/depth: {matrix!r}/{high_bitdepth}")
+        kr, kg, kb = luma_coefficients(key)
         ch = (height + 1) // 2
         cw = (width + 1) // 2
         expected = height * width + 2 * ch * cw
@@ -2765,10 +2786,6 @@ class Render:
             y = (y_plane - 16.0) / 219.0
             cb = (u_plane - 128.0) / 224.0
             cr = (v_plane - 128.0) / 224.0
-        if key == "bt2020":
-            kr, kg, kb = 0.2627, 0.6780, 0.0593
-        else:
-            kr, kg, kb = 0.2126, 0.7152, 0.0722
         r = y + 2.0 * (1.0 - kr) * cr
         b = y + 2.0 * (1.0 - kb) * cb
         g = (y - kr * r - kb * b) / kg
@@ -2786,13 +2803,15 @@ class Render:
         """
         try:
             from .utils.CalibrationYuv import packed_yuv_to_rgb8
+            from .utils.YuvMatrices import normalize_matrix
 
             high_bitdepth = tensor.dtype == getattr(torch, "uint16", None)
-            matrix = str(getattr(hr_frame, "yuv10_matrix", None)
-                         or ("bt2020" if (high_bitdepth and getattr(self, "hdr_mode", False))
-                             else "bt709")).lower()
-            if not high_bitdepth and matrix != "bt709":
-                matrix = "bt709"
+            if high_bitdepth:
+                matrix = str(getattr(hr_frame, "yuv10_matrix", None)
+                             or ("bt2020" if getattr(self, "hdr_mode", False) else "bt709")).lower()
+            else:
+                matrix = str(getattr(hr_frame, "yuv8_matrix", None) or "bt709").lower()
+            matrix = normalize_matrix(matrix) or "bt709"
             height, width = int(hr_frame.height), int(hr_frame.width)
             tensor_type = getattr(torch, "Tensor", None)
             if tensor_type is not None and isinstance(tensor, tensor_type):
@@ -3234,6 +3253,7 @@ class Render:
         frame.yuv10_matrix = getattr(cached, "yuv10_matrix", "bt709")
         frame.yuv10_format = getattr(cached, "yuv10_format", "yuv420p10le")
         frame.yuv8_output = cached.yuv8_output
+        frame.yuv8_matrix = getattr(cached, "yuv8_matrix", "bt709")
         frame.carry_identity_from(cached)
         # same stream as the correction's ops, so the ordering is preserved without a device barrier
         frame.set_frame_tensor(corrected, sync=False)
@@ -3780,6 +3800,7 @@ class Render:
                                     getattr(self, "high_bitdepth", bool(getattr(self, "hdr_mode", False))),
                                     getattr(self, "pipePixelFormat", None),
                                     getattr(self, "yuv10Matrix", "bt709"),
+                                    getattr(self, "yuv8Matrix", "bt709"),
                                 )
                             if self.override_upscale_scale:
                                 interpolated_frame = resize_frame_bytes(
@@ -3887,9 +3908,8 @@ class Render:
                                     if seed_hr is None:
                                         seed_hr = frame.get_frame_tensor()
                                     # the payload corrector needs the luma matrix the tail wrote with (bt709 SDR /
-                                    # bt2020 HDR); image pairs ignore it
-                                    self.temporalCorrection.payload_matrix = str(
-                                        getattr(frame, "yuv10_matrix", "bt709") or "bt709").lower()
+                                    # bt2020 HDR / bt601 8-bit); image pairs ignore it
+                                    self.temporalCorrection.payload_matrix = frame_payload_matrix(frame)
                                     if not controller.seed(frame, frame_tensor, seed_hr):
                                         self.temporalCorrection = None  # packed yuv payload: not a pair, it said why
                                 except Exception as _corr_exc:      # never let the correction break a render
@@ -3925,6 +3945,7 @@ class Render:
                         getattr(self, "high_bitdepth", bool(getattr(self, "hdr_mode", False))),
                         getattr(self, "pipePixelFormat", None),
                         getattr(self, "yuv10Matrix", "bt709"),
+                        getattr(self, "yuv8Matrix", "bt709"),
                     )
                 source_pts = getattr(frame, "pts", None)
                 named = float(source_pts) if (self.stamped_frames and source_pts is not None) else \
@@ -4402,6 +4423,9 @@ class Render:
             self.modelScale = self.upscaleOption.getScale()
             if hasattr(self.upscaleOption, "yuv10_matrix"):
                 self.upscaleOption.yuv10_matrix = getattr(self, "yuv10Matrix", "bt709")
+            if hasattr(self.upscaleOption, "yuv8_matrix"):
+                self.upscaleOption.yuv8_matrix = getattr(self, "yuv8Matrix", "bt709")
+
             # The render thread can build the body before this method finishes (observed: "int8: start
             # ... int8Fit=<unset>" logged before the probe's assignment), so a FORCED verdict has to
             # reach the option here, at creation, not after the probe.
@@ -4652,8 +4676,7 @@ class FrameReuseController:
             seed_hr = getattr(final_frame, "_tensor", None)
             if seed_hr is None:
                 seed_hr = final_frame.get_frame_tensor()
-        self.corrector.payload_matrix = str(
-            getattr(final_frame, "yuv10_matrix", "bt709") or "bt709").lower()
+        self.corrector.payload_matrix = frame_payload_matrix(final_frame)
         return bool(self.corrector.seed(seed_hr, lr_tensor))
 
     def seed(self, final_frame, lr_tensor, seed_hr=None) -> bool:

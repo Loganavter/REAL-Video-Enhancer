@@ -25,11 +25,13 @@ def pipe_is_yuv8(high_bitdepth: bool, pipe_pixel_format: str) -> bool:
     The WRITER's answer is `FFmpegBuffers._pipe_input_pixel_format()`, and it reads the same string, so
     this must be derived from the pipe format and nothing else. It used to be derived from the bit depth
     alone (`RVE_YUV8 != 0 and not high_bitdepth`), which diverges on exactly one combination: an 8-bit
-    source that DECLARES a non-bt709 matrix. `RenderVideo` then keeps rgb24 (so ffmpeg applies the
-    source's own matrix instead of the packer's BT.709) while the packer still packed yuv - 1.5 bytes per
-    pixel on a pipe the writer read as 3, i.e. a torn frame with nothing failing loudly (found 2026-11-20,
-    row rve-yuv8-flag-divergence-2026-11-20; the same class as the P010/planar mismatch, ledger C4).
-    `RVE_YUV8=0` still opts out: it leaves the pipe at `yuv420p10le`, which this reads as "not yuv8".
+    source whose declared matrix the packer cannot honour. `RenderVideo` keeps rgb24 for that case while
+    a bit-depth-only packer still packed yuv - 1.5 bytes per pixel on a pipe the writer read as 3, i.e.
+    a torn frame with nothing failing loudly (found 2026-11-20, row
+    rve-yuv8-flag-divergence-2026-11-20; the same class as the P010/planar mismatch, ledger C4).
+    Since the 8-bit packer is matrix-aware, supported declarations (bt709/bt601/bt2020) use the
+    `yuv420p` pipe; `RVE_YUV8=0` or an unsupported matrix leaves the pipe non-yuv420p and this reads
+    "not yuv8".
     """
     return (not high_bitdepth) and pipe_pixel_format == "yuv420p"
 
@@ -205,6 +207,9 @@ class UpscalePytorch:
         #: bt709 clip packed with bt2020 coefficients measured mean |d| 3.72 against the rgb48 reference where bt709
         #: measured 1.92).
         self.yuv10_matrix = None
+        #: Luma matrix for the 8-bit packer, set by the renderer from the source's colour space
+        #: (`bt709` default, `bt601`, `bt2020`); output frames and the int8 tail carry it.
+        self.yuv8_matrix = None
         # 8-bit planar YUV pipe, ON by default since 2026-11-18 (RVE_YUV8=0 reverts to rgb24).
         # Half the host traffic of rgb24 and no ffmpeg scale filter; the A/B that cleared it is in
         # harness/docs/PERFORMANCE.md (two titles: mean |delta| 0.12-0.17 levels, worst frame 1 px over the
@@ -845,6 +850,7 @@ class UpscalePytorch:
         retFrame.yuv10_output = bool(self.high_bitdepth) and self._pack_yuv()
         retFrame.yuv10_matrix = self._pipe_matrix()
         retFrame.yuv8_output = self.yuv8_output
+        retFrame.yuv8_matrix = self._pipe_matrix8()
         retFrame.set_frame_tensor(result)
         return retFrame
 
@@ -856,6 +862,11 @@ class UpscalePytorch:
     def _pipe_matrix(self) -> str:
         """The luma coefficients for the 10-bit packer: the source's own, else bt709 (SDR) / bt2020 (HDR)."""
         return str(self.yuv10_matrix or ("bt2020" if self.hdr_mode else "bt709")).lower()
+
+    def _pipe_matrix8(self) -> str:
+        """The luma coefficients for the 8-bit packer: the source's canonical matrix, else bt709."""
+        from ..utils.YuvMatrices import normalize_matrix
+        return normalize_matrix(self.yuv8_matrix) or "bt709"
 
     @torch.inference_mode()
     def flush(self):
@@ -871,6 +882,7 @@ class UpscalePytorch:
             f.yuv10_output = bool(self.high_bitdepth) and self._pack_yuv()
             f.yuv10_matrix = self._pipe_matrix()
             f.yuv8_output = self.yuv8_output
+            f.yuv8_matrix = self._pipe_matrix8()
             f.set_frame_tensor(result)
             frames.append(f)
         return frames
@@ -989,6 +1001,7 @@ class UpscalePytorch:
             retFrame.yuv10_output = bool(self.high_bitdepth) and self._pack_yuv()
             retFrame.yuv10_matrix = self._pipe_matrix()
             retFrame.yuv8_output = self.yuv8_output
+            retFrame.yuv8_matrix = self._pipe_matrix8()
             retFrame.yuv10_format = self.pipe_pixel_format
             
             retFrame.set_frame_tensor(output, sync=False)
@@ -1057,15 +1070,16 @@ class UpscalePytorch:
                         and pipe_is_yuv10(self.high_bitdepth, self.pipe_pixel_format)
                         and str(os.environ.get("RVE_YUV10_CHROMA", "avg")).lower() == "avg")
                     body.yuv10_matrix = self._pipe_matrix() if body.out_yuv10 else None
+                    body.yuv8_matrix = self._pipe_matrix8() if body.out_yuv else "bt709"
                     # Log the DECISION, not the flag. With RVE_TAIL_YUV=1 by default, a gate that refuses
-                    # silently makes an A/B on 10-bit (or non-bt709) material read two identical arms - and
-                    # the honest conclusion from that is "the optimisation does nothing", which is wrong.
-                    log("int8 tail output: %s (RVE_TAIL_YUV=%s -> tail_yuv=%s, yuv8_output=%s, pipe=%s; "
-                        "RVE_TAIL_YUV10=%s -> tail_yuv10=%s, out_yuv10=%s, matrix=%s)",
+                    # silently makes an A/B on 10-bit material read two identical arms - and the honest
+                    # conclusion from that is "the optimisation does nothing", which is wrong.
+                    log("int8 tail output: %s (RVE_TAIL_YUV=%s -> tail_yuv=%s, yuv8_output=%s, pipe=%s, "
+                        "matrix8=%s; RVE_TAIL_YUV10=%s -> tail_yuv10=%s, out_yuv10=%s, matrix=%s)",
                         "yuv420p payload" if body.out_yuv else
                         ("yuv420p10le payload" if body.out_yuv10 else "fp16 RGB tensor"),
                         os.environ.get("RVE_TAIL_YUV", "1"), getattr(body, "tail_yuv", None),
-                        self.yuv8_output, self.pipe_pixel_format,
+                        self.yuv8_output, self.pipe_pixel_format, body.yuv8_matrix,
                         os.environ.get("RVE_TAIL_YUV10", "1"), getattr(body, "tail_yuv10", None),
                         body.out_yuv10, body.yuv10_matrix)
                     log("int8: built (supports=%s)", Int8Body.supports(model))

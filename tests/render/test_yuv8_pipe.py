@@ -117,11 +117,12 @@ def test_the_default_8bit_pipe_is_still_rgb24():
 # packer and writer must agree about what is on the wire
 #
 # Two places decide the 8-bit pipe: `RenderVideo` chooses `pipePixelFormat` from the source's DECLARED
-# matrix (keeping rgb24 when the source declares bt601/smpte170m, so ffmpeg applies the source's matrix
-# rather than the packer's BT.709), and the packer decides whether to emit yuv420p bytes. The packer used
-# to decide from the bit depth alone, so an 8-bit source declaring bt601 got 1.5 bytes/pixel of yuv on a
-# pipe the writer read as 3 bytes/pixel of rgb. Nothing fails loudly: ffmpeg reads a torn frame - the
-# class of the P010/planar mismatch that cost 12.7 dB (ledger C4).
+# matrix (packing supported bt709/bt601/bt2020 declarations with the matching coefficients, and keeping
+# rgb24 only for an unsupported/unknown matrix, RVE_YUV8=0 or a non-torch path), and the packer decides
+# whether to emit yuv420p bytes from the pipe format. The packer used to decide from the bit depth alone,
+# so an 8-bit source whose matrix could not be honoured got 1.5 bytes/pixel of yuv on a pipe the writer
+# read as 3 bytes/pixel of rgb. Nothing fails loudly: ffmpeg reads a torn frame - the class of the
+# P010/planar mismatch that cost 12.7 dB (ledger C4).
 # ======================================================================================
 
 
@@ -147,15 +148,19 @@ def test_the_packer_emits_what_the_writer_reads():
     assert not pipe_is_yuv8(True, "yuv420p")
 
 
-def test_an_8bit_source_declaring_another_matrix_does_not_pack_yuv():
-    """The case that motivated the invariant: RenderVideo keeps rgb24 for a non-bt709 declaration, so the
-    packer must not pack. (Before the fix this read True - the packer followed the bit depth only.)"""
+def test_an_8bit_source_declaring_another_matrix_packs_with_its_own_pipe_matrix():
+    """Matrix-aware contract: a supported non-bt709 declaration uses the yuv420p pipe and the packer
+    writes its own coefficients. A pipe that is not yuv420p (rgb24 sentinel or 10-bit) never packs yuv8."""
+    from backend.rve_backend.io.ffmpeg_write import resolve_pipe_pixel_format
     from backend.rve_backend.pytorch.upscale_torch import pipe_is_yuv8
 
-    assert pipe_is_yuv8(False, "yuv420p"), "the bt709 8-bit pipe is the one that packs"
+    assert pipe_is_yuv8(False, "yuv420p"), "the 8-bit yuv420p pipe is the one that packs"
     assert not pipe_is_yuv8(False, "yuv420p10le"), \
-        "8-bit source, non-bt709 declaration: the pipe is rgb24, so nothing may be packed"
+        "an 8-bit source on a non-yuv420p pipe (rgb24 / 10-bit) must not pack"
     assert not pipe_is_yuv8(True, "yuv420p10le"), "10-bit: the 10-bit packer owns the pipe"
+    common = dict(high_bitdepth=False, backend="pytorch", torch_stage=True, env={})
+    for declared in ("bt709", "", None, "bt601", "smpte170m", "bt470bg", "bt2020nc"):
+        assert resolve_pipe_pixel_format(declared_color_space=declared, **common) == "yuv420p", declared
 
 
 def test_the_tail_yuv10_gate_matches_the_planar_10bit_pipe_only():
