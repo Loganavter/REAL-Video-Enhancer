@@ -358,6 +358,63 @@ def test_the_upload_bundle_normalises_by_the_code_maximum_not_by_65535():
     assert (235.0 / 255.0) * eight_bit_x + yuv_uniform_floats("bt709", "tv", depth=8)[1] == pytest.approx(1.0)
 
 
+@pytest.mark.parametrize("fmt,depth", [
+    ("yuv420p", 8), ("yuv420p10le", 10),
+    ("yuv422p", 8), ("yuv422p10le", 10),
+    ("yuv444p", 8), ("yuv444p10le", 10),
+])
+def test_yuv_uniform_chroma_uv_scale_is_one_for_even_dimensions(fmt, depth):
+    from src.preview.widgets.preview_renderer import yuv_uniform_floats
+
+    params = yuv_uniform_floats("bt709", "tv", depth=depth, width=160, height=90, pixel_format=fmt)
+    assert params[6] == 1.0 and params[7] == 1.0
+    plain = yuv_uniform_floats("bt709", "tv", depth=depth)
+    assert plain[6] == 1.0 and plain[7] == 1.0
+    assert len(plain) == 20
+    assert params == plain, "an even picture has the same uniform block as the no-size default"
+
+
+@pytest.mark.parametrize("fmt,depth,expected", [
+    ("yuv420p", 8, (161 / 162, 91 / 92)),
+    ("yuv420p10le", 10, (161 / 162, 91 / 92)),
+    ("yuv422p", 8, (161 / 162, 1.0)),
+    ("yuv422p10le", 10, (161 / 162, 1.0)),
+    ("yuv444p", 8, (1.0, 1.0)),
+    ("yuv444p10le", 10, (1.0, 1.0)),
+])
+def test_yuv_uniform_chroma_uv_scale_follows_odd_plane_geometry(fmt, depth, expected):
+    from src.preview.widgets.preview_renderer import yuv_uniform_floats
+
+    params = yuv_uniform_floats("bt709", "tv", depth=depth, width=161, height=91, pixel_format=fmt)
+    assert params[6] == expected[0], "chroma uv x stretches by W/(hsub*cw) for odd subsampled widths"
+    assert params[7] == expected[1], "chroma uv y stretches by H/(vsub*ch) for odd subsampled heights"
+    if expected[0] != 1.0:
+        assert params[6] != 1.0
+    if expected[1] != 1.0:
+        assert params[7] != 1.0
+
+
+def test_yuv_uniform_block_carries_the_chroma_uv_scale_for_an_odd_frame():
+    pytest.importorskip("PySide6")
+    import struct
+
+    from src.preview.widgets.preview_renderer import (
+        PreviewFrame,
+        PreviewRenderer,
+        yuv_uniform_floats,
+    )
+
+    frame = PreviewFrame(format="yuv422p10le", width=161, height=91,
+                         color_space="bt709", color_range="tv")
+    block = PreviewRenderer._yuv_uniform_block(frame, (0.0,) * 16, (1.0, 1.0, 1.0, 1.0))
+    tail = struct.unpack("<20f", block[80:])
+    expected = yuv_uniform_floats("bt709", "tv", depth=10, width=161, height=91,
+                                  pixel_format="yuv422p10le")
+    assert tail == pytest.approx(expected)
+    assert tail[6] == pytest.approx(161 / 162)
+    assert tail[7] == pytest.approx(1.0)
+
+
 def test_a_file_tagged_bt2020_gets_its_own_matrix():
     from src.preview.widgets.preview_renderer import yuv_uniform_floats
 
