@@ -5,10 +5,11 @@ User report (2026-12-05), screenshot of the two "Select Model (...)" buttons sid
 shipped width, but the arrow walk treated it as a column.
 
 Measured 2026-12-05 on this clone (offscreen, real `ToolbarRowsSection` + `decorate_navigation`, the same two
-declarations the shell reads): `TileDeck.nav_rows()` returns one element per focusable control, so
-`AutoNavigationSection` makes each its own row - Right from the PyTorch button did nothing and Down moved to the NCNN
-button. The page folds the pair into one row while `group_visual_rows` puts the buttons in one band (`_deck_nav_rows`);
-when the narrow card stacks them, they stay two rows.
+declarations the shell reads): `TileDeck.nav_rows()` used to return one element per focusable control, so
+`AutoNavigationSection` made each its own row - Right from the PyTorch button did nothing and Down moved to the NCNN
+button. The deck now returns grouped visual bands itself (a side-by-side pair is one row while a stacked narrow pair
+is two rows, using the smallest leaf height as its band tolerance); the old page-side `_deck_nav_rows` folding shim
+was removed 2026-12-29.
 
 What this pins, at factor 1.0 and offscreen only:
 
