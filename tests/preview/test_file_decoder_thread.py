@@ -199,6 +199,9 @@ class _ProbeDecoder(VideoDecoder):
 @pytest.fixture(autouse=True)
 def _use_probe_decoder(monkeypatch):
     monkeypatch.setattr(decode_module, "VideoDecoder", _ProbeDecoder)
+    # `_ProbeDecoder` synthesises a 10-bit 4:2:0 stream, so the bridge's format probe must name it as such;
+    # the fake path on disk has no container header to read.
+    monkeypatch.setattr("src.preview.transport.frames.probe_stream_format", lambda path: "yuv420p10le")
 
 
 def _wait_until(qapp, predicate, timeout: float = 5.0) -> bool:
