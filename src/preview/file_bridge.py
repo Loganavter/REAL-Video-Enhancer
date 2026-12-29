@@ -394,17 +394,26 @@ class _FileFollower(QObject):
 
     # -- pane capability: planar planes for the shader, RGB for the raster pixmap label -----------------
 
-    def _pane_surface_format(self) -> str:
-        """`yuv420p10le` for the GPU surface (the shader converts planes), `rgb24` for the raster label.
+    def _pane_surface_format(self, path: str | None = None) -> str:
+        """The decoder's pixel format for this pane and this file: native 4:2:0 planes on the GPU, `rgb24` otherwise.
 
         The raster fallback (`ImageLabel`) has only `setPixmap`; a planar FrameRef painted there as RGB888
         was garbage. Handing it an RGB24 frame makes the worker thread do the colour conversion (pack_frame ->
         rgb24_buffer), so the GUI only wraps bytes in a QImage and the GPU path stays planar.
+
+        On a GPU pane the stream decides: 4:2:0 stays planar at its native depth (`yuv420p` / `yuv420p10le`,
+        the shader converts the planes), while 4:2:2 / 4:4:4 / packed RGB / unknown or absent tags get `rgb24`
+        rather than a silent lossy subsample to 4:2:0. The probe reads the container header only and returns
+        `None` when PyAV is absent or the file does not exist; `choose_pixel_format` then keeps the safe `rgb24`
+        default for anything but a known 4:2:0 stream. The same selector is used by `compare.py` and
+        `queue_pane.py`, so the tail, the finished file and the source half cannot disagree on a format.
         """
+        from .transport.frames import choose_pixel_format, probe_stream_format
+
         pane = self.pane()
-        if pane is not None and not (hasattr(pane, "set_frame") or hasattr(pane, "set_result")):
-            return "rgb24"
-        return "yuv420p10le"
+        prefer_planar = pane is not None and (hasattr(pane, "set_frame") or hasattr(pane, "set_result"))
+        stream_format = probe_stream_format(str(path)) if (prefer_planar and path) else None
+        return choose_pixel_format(stream_format, prefer_planar=prefer_planar)
 
     # -- the bridge's own fields, with the harness seam ------------------------------------------------
 
@@ -623,7 +632,7 @@ class TailBridge(_FileFollower):
             # smear even when the target/pan are exact (live finding 2026-12-14). The shader downsamples at fit and
             # samples the native picture at 1:1/5x; the sibling app's canvas uploads 1:1 for the same reason.
             tail = LiveTailThread(path, paused=self.paused(), target_size=None,
-                                  pixel_format=self._pane_surface_format())
+                                  pixel_format=self._pane_surface_format(path))
             # The live tail is a RESULT: it follows the render's own output. Its INSTANCE id is issued here, where
             # the tail is born, and never changes. A frame a replaced tail emitted before the successor existed is
             # refused by the instance gate in `on_frame`, never by a generation that mints per press.
@@ -827,7 +836,7 @@ class FileBridge(_FileFollower):
             # of the 1:1 contract; the decode tier is recorded in the device-pixel target plan.
             # One frame per tick: the decoder runs on its own QThread now, and one per tick still leaves the
             # pane a paint between frames rather than painting only the last of a burst.
-            decoder = VideoDecoder(pixel_format=self._pane_surface_format(), content_time=True,
+            decoder = VideoDecoder(pixel_format=self._pane_surface_format(str(path)), content_time=True,
                                    max_size=None, max_frames_per_tick=1)
             if (QCoreApplication.instance() is not None and callable(getattr(decoder, "moveToThread", None))
                     and callable(getattr(decoder, "thread", None))):
