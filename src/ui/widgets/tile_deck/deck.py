@@ -2419,7 +2419,13 @@ class TileDeck(QWidget):
                           # and the card could not be walked past it (measured 2026-12-04).
                           and not callable(getattr(child, "verticalScrollBar", None))]
                 if leaves:
-                    return group_visual_rows(leaves)
+                    # The band tolerance comes from the SMALLEST leaf, not the median height across the card:
+                    # `group_visual_rows`'s default (median / 2) widened to 16.5 px when a 33 px combo sat in the
+                    # same card and merged the 22 px stacked pair whose centres are 16 px apart, so Down skipped
+                    # the second button to the next row (measured 2026-12-29). The smallest height/2 still bands a
+                    # taller control beside a button (centres differ by a few px) and splits a vertical stack.
+                    tolerance = max(4, min(max(1, leaf.height()) for leaf in leaves) // 2)
+                    return group_visual_rows(leaves, tolerance=tolerance)
                 return [[tile]]
             if panel is not None and panel.isVisible():
                 return [[panel]]
