@@ -208,6 +208,43 @@ def test_option_value_reads_both_spellings():
     assert FB.option_value(None, "-colorspace") is None
 
 
+@pytest.mark.parametrize("pipe,high", [
+    ("yuv420p", False),
+    ("yuv422p", False),
+    ("yuv444p", False),
+    ("yuv420p10le", True),
+    ("yuv422p10le", True),
+    ("yuv444p10le", True),
+    ("p010le", True),
+])
+def test_pc_source_tag_clamps_to_tv_on_every_packed_yuv_pipe(monkeypatch, pipe, high):
+    """The writer packs limited-range samples for every planar pipe, including 4:2:2/4:4:4."""
+    notices: list[str] = []
+    monkeypatch.setattr(FB, "log", notices.append)
+    writer = _writer(color_space="bt709", color_primaries="bt709", color_transfer="bt709",
+                     color_range="pc", high_bitdepth=high, pipe=pipe)
+    command = writer.command()
+    input_tags = command[:command.index("-i")]
+    assert input_tags[input_tags.index("-color_range") + 1] == "tv"
+    assert _values(command, "-color_range") == ["tv"]
+    assert writer._source_colour_tags()["-color_range"] == "tv"
+    assert any("packed YUV pipe" in line for line in notices), notices
+    # A packed YUV input pipe must never get the RGB->YUV scale filter either.
+    assert not any("scale=" in token for token in command)
+
+
+@pytest.mark.parametrize("pipe,high", [("rgb24", False), ("rgb48le", True)])
+def test_pc_source_tag_remains_pc_on_rgb_fallback_pipes(pipe, high):
+    """An RGB fallback pipe really is full-range, so its source tag and output tag stay pc."""
+    writer = _writer(color_space="bt709", color_primaries="bt709", color_transfer="bt709",
+                     color_range="pc", high_bitdepth=high, pipe=pipe)
+    command = writer.command()
+    input_tags = command[:command.index("-i")]
+    assert input_tags[input_tags.index("-color_range") + 1] == "pc"
+    assert _values(command, "-color_range") == ["pc"]
+    assert writer._source_colour_tags()["-color_range"] == "pc"
+
+
 def test_the_source_description_falls_back_to_sdr_defaults():
     """A partially declared source fills only the missing fields, and SDR declarations never become HDR."""
     tags = FB.source_colour_description("bt709", None, None, None, False)
