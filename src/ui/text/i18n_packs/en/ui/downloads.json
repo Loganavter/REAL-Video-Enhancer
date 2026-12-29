@@ -12,7 +12,7 @@
       "label_install_recommended": "Install Recommended Dependencies",
       "label_ncnn_vulkan": "NCNN Vulkan (All GPUs, slower inference, small download)",
       "label_pytorch": "PyTorch (NVIDIA/CUDA, AMD/ROCm (Linux Only), INTEL/xpu, MacOS/MPS)",
-      "label_tensorrt": "TensorRT: NVIDIA RTX 20 series and up. Two stacks: standard TensorRT (fastest per-frame inference, largest download) and TensorRT-RTX (faster engine builds, smaller engine).",
+      "label_tensorrt": "TensorRT: NVIDIA RTX 20 series and up. Two stacks: standard TensorRT and TensorRT-RTX.",
       "label_directml": "DirectML - NOT IMPLEMENTED YET (All DirectX12 capable GPUs, faster inference, small download, Windows only)",
       "tooltip_tensorrt_stacks_title": "TensorRT stacks",
       "tooltip_tensorrt_stacks_standard": "- standard TensorRT: full TensorRT engine with the fastest per-frame inference; best for long clips (largest download).",

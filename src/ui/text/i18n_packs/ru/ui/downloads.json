@@ -12,7 +12,7 @@
       "label_install_recommended": "Установить зависимости",
       "label_ncnn_vulkan": "NCNN Vulkan (любые GPU, медленнее, небольшая загрузка)",
       "label_pytorch": "PyTorch (NVIDIA/CUDA, AMD/ROCm только Linux, INTEL/xpu, MacOS/MPS)",
-      "label_tensorrt": "TensorRT: NVIDIA RTX 20 и новее. Два стека: стандартный TensorRT (самый быстрый покадровый вывод, самая большая загрузка) и TensorRT-RTX (быстрее собирает движок, компактнее).",
+      "label_tensorrt": "TensorRT: NVIDIA RTX 20 и новее. Два стека: стандартный TensorRT и TensorRT-RTX.",
       "label_directml": "DirectML — пока НЕ РЕАЛИЗОВАНО (любые GPU с DirectX12, быстрее, небольшая загрузка, только Windows)",
       "tooltip_tensorrt_stacks_title": "Стеки TensorRT",
       "tooltip_tensorrt_stacks_standard": "- стандартный TensorRT: полный движок TensorRT с самым быстрым покадровым выводом; лучше для длинных роликов (самая большая загрузка).",
