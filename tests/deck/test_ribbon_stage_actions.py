@@ -566,12 +566,13 @@ def test_the_header_picture_keeps_playing_when_the_pointer_leaves(language, qapp
     face = page._tile_previews["denoise"]
     header = page._header_previews["denoise"]
 
-    assert header._hovered, "the open stage's header was not started with the page"
+    assert header.always_play and header.playing, "the open stage's header was not started with the page"
+    assert not header._hovered, "always-play is a play gate, not pointer hover"
     tile.hovered_changed.emit(True)
-    assert face._hovered
+    assert face._hovered and face.playing
     tile.hovered_changed.emit(False)
-    assert not face._hovered, "the face must rest when the pointer leaves"
-    assert header._hovered, "the header was paused by the pointer leaving the card"
+    assert not face._hovered and not face.playing, "the face must rest when the pointer leaves"
+    assert header.always_play and header.playing, "the header was paused by the pointer leaving the card"
 
     # And it really advances: the clock's own step moves the header, while the resting face stays on frame 0.
     if header._movie is not None and header.isVisible():
@@ -584,4 +585,4 @@ def test_the_header_picture_keeps_playing_when_the_pointer_leaves(language, qapp
 
     # Pointing at ANOTHER card does not touch this one's header either.
     page.pipelineDeck.tile("interpolate").hovered_changed.emit(True)
-    assert header._hovered, "a pointer on another card paused this stage's header"
+    assert header.always_play and header.playing, "a pointer on another card paused this stage's header"

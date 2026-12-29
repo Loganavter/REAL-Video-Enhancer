@@ -161,8 +161,13 @@ class TilePreview(QWidget):
         self._accum = 0.0
         self._running = True
         self._still = False
-        #: Player state: the card plays only while the pointer is over it and rests on the FIRST frame otherwise.
+        #: Pointer truth only: whether the pointer is over the card. Never a playback gate of its own.
         self._hovered = False
+        #: Explicit playback gate. None keeps the face's default hover-gated behaviour (`playing == hovered`);
+        #: True/False override it so an always-playing header is not encoded as "hovered".
+        self._play_gate: bool | None = None
+        #: True when the host asked for always-play (the open stage's header), independent of pointer events.
+        self._always_play = False
         self._accent = QColor(*_DEFAULT_ACCENT_RGB)
         self._plate = QColor(*_PLATE_RGB)
         #: Corner radius in DESIGN px; the deck restates it per slot (face 16, header 12) - a
@@ -318,9 +323,26 @@ class TilePreview(QWidget):
         self._running = bool(running)
         self.update()
 
+    @property
+    def hovered(self) -> bool:
+        """Whether the pointer is over the card."""
+        return bool(self._hovered)
+
+    @property
+    def always_play(self) -> bool:
+        """Whether the host started this preview with ``set_always_play()`` (the open-stage header)."""
+        return bool(self._always_play)
+
+    @property
+    def playing(self) -> bool:
+        """The effective play gate: explicit gate/always-play when set, else pointer hover (the face)."""
+        if self._play_gate is not None:
+            return bool(self._play_gate)
+        return bool(self._hovered)
+
     def advance(self, seconds: float) -> None:
-        """Advance this tile by the page's ``dt``. No-op when paused, still or hidden."""
-        if self._still or not self._hovered or not self._running or self._movie is None or not self.isVisible():
+        """Advance this tile by the page's ``dt``. No-op when not playing, still, paused or hidden."""
+        if self._still or not self.playing or not self._running or self._movie is None or not self.isVisible():
             return
         step = float(seconds)
         if step <= 0.0 or not math.isfinite(step):
@@ -344,18 +366,36 @@ class TilePreview(QWidget):
             self.update()
 
     def set_hovered(self, hovered: bool) -> None:
-        """Play only while the pointer is over the card; rest on the FIRST frame otherwise.
+        """Record pointer hover for a hover-gated face preview.
 
-        (measured 2026-12-04)
-        the card, and from the beginning. Entering rewinds to frame 0, leaving rewinds back to it, so a resting card is
-        always the same picture. Reduced motion outranks this: a still tile never plays.
+        (measured 2026-12-04) A face plays only while the pointer is over the card, and starts from the beginning.
+        Entering rewinds to frame 0 and leaving rewinds back to it, so a resting card is always the same picture. When
+        an explicit play gate is set (`set_playing` / `set_always_play`), this method records pointer truth only and
+        never pauses or rewinds playback. Reduced motion outranks both: a still tile never plays.
         """
         hovered = bool(hovered)
         if hovered == self._hovered:
             return
         self._hovered = hovered
-        if self._movie is not None and not self._still:
+        if self._play_gate is None and self._movie is not None and not self._still:
             self._rewind_to_first_frame()
+        self.update()
+
+    def set_playing(self, playing: bool) -> None:
+        """Set the explicit play gate, separate from pointer hover.
+
+        A face leaves this unset so pointer hover gates its playback; an always-playing header calls
+        ``set_always_play()`` (or ``set_playing(True)``). False pauses playback without touching pointer state.
+        """
+        self._play_gate = bool(playing)
+        if not playing:
+            self._always_play = False
+        self.update()
+
+    def set_always_play(self) -> None:
+        """Tell the preview to play regardless of pointer hover (the open stage's header)."""
+        self._always_play = True
+        self._play_gate = True
         self.update()
 
     def _rewind_to_first_frame(self) -> None:
@@ -375,7 +415,7 @@ class TilePreview(QWidget):
             # jumpToFrame() returns False on this plugin; rewind by restarting the movie, then step.
             self._seek_to_frame(STILL_FRAME)
         self._still = still
-        if not still and not self._hovered:
+        if not still and not self.playing:
             self._rewind_to_first_frame()
         self.update()
 
@@ -433,7 +473,8 @@ class TilePreview(QWidget):
             "frame_null": bool(self._frame_pixmap.isNull()),
             "still": self._still,
             "running": self._running,
-            "hovered": self._hovered,
+            "hovered": bool(self._hovered),
+            "playing": bool(self.playing),
         }
 
     # ---- Qt events --------------------------------------------------------------------------

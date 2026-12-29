@@ -1136,15 +1136,18 @@ class VideoPreviewSurface(QRhiWidget):
         return max(0.0, min(1.0, 1.0 - (moment - left) / DIVIDER_FADE_S))
 
     def _divider_hovered(self, position) -> bool:
-        if not self._grabs_split(position):
-            return False
-        # The pointer is on the divider: it is fully visible and the fade is cancelled.
-        self._divider_left_at = None
-        self._stop_divider_fade()
-        return True
+        """Pure predicate: is the pointer in the split divider's grab band?"""
+        return self._grabs_split(position)
 
-    def _start_divider_fade(self) -> None:
-        """Begin (or keep) the fade after the pointer leaves the divider; repaints until the rest alpha is reached."""
+    def _set_divider_hovered(self, hovered: bool) -> None:
+        """The ONE writer of `_divider_left_at` and the widget-local fade timer.
+
+        Hover cancels the fade and keeps the rule at full alpha; leaving starts the fade when the pane is in `split`.
+        """
+        if hovered:
+            self._divider_left_at = None
+            self._stop_divider_fade()
+            return
         if self._view_mode != "split" or self._divider_left_at is not None:
             return
         self._divider_left_at = time.monotonic()
@@ -1159,17 +1162,44 @@ class VideoPreviewSurface(QRhiWidget):
         if not self._divider_timer.isActive():
             self._divider_timer.start()
 
+    def _start_divider_fade(self) -> None:
+        """Begin (or keep) the fade after the pointer leaves the divider; repaints until the rest alpha is reached."""
+        self._set_divider_hovered(False)
+
     def _tick_divider_fade(self) -> None:
         self.update()
         if self._divider_left_at is not None and self.divider_alpha() <= 0.0:
             self._stop_divider_fade()
 
     def _stop_divider_fade(self, *, reset: bool = False) -> None:
+        if reset:
+            self._set_divider_hovered(True)
+            return
         timer = self._divider_timer
         if timer is not None:
             timer.stop()
-        if reset:
-            self._divider_left_at = None
+
+    def _sync_pointer_cursor(self, position=None) -> None:
+        """The ONE cursor authority; idempotent from explicit gesture state and pointer position.
+
+        Priority: split drag > pan > divider hover > default. `position=None` means the pointer is not over the widget
+        (leave / stolen grab), so hover is false. The fade timer follows the same divider-hover decision, keeping its
+        role purely visual and widget-local.
+        """
+        if self._dragging_split:
+            self._set_divider_hovered(True)
+            self.setCursor(Qt.CursorShape.SizeHorCursor)
+            return
+        if self._panning:
+            self._set_divider_hovered(False)
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            return
+        hovered = position is not None and self._divider_hovered(position)
+        self._set_divider_hovered(hovered)
+        if hovered:
+            self.setCursor(Qt.CursorShape.SizeHorCursor)
+        else:
+            self.unsetCursor()
 
     def view_mode(self) -> str:
         """Which surfaces the pane shows: "single", "sbs" or "split"."""
@@ -1464,7 +1494,7 @@ class VideoPreviewSurface(QRhiWidget):
             self._pan_anchor = position
             # The hand belongs to the GESTURE, not to one button: a middle-button pan that kept the arrow read as
             # "the picture did not take the press" (measured 2026-12-04).
-            self._set_pan_cursor(True)
+            self._sync_pointer_cursor(position)
             self.panStarted.emit()
             event.accept()
             return
@@ -1473,7 +1503,7 @@ class VideoPreviewSurface(QRhiWidget):
             # happen before the compare consumption below, or the divider can never be moved (measured 2026-11-26).
             if self._divider_hovered(position):
                 self._dragging_split = True
-                self.setCursor(Qt.CursorShape.SizeHorCursor)
+                self._sync_pointer_cursor(position)
                 event.accept()
                 return
             # A compare mode has nothing to "flash" - the source already stands beside the result - and there the
@@ -1485,7 +1515,7 @@ class VideoPreviewSurface(QRhiWidget):
                     return
                 self._panning = True
                 self._pan_anchor = position
-                self._set_pan_cursor(True)
+                self._sync_pointer_cursor(position)
                 self.panStarted.emit()
                 event.accept()
                 return
@@ -1519,6 +1549,7 @@ class VideoPreviewSurface(QRhiWidget):
             # because while the RESULT is still the picture on screen a plate saying ORIGINAL would be a lie.
             self._update_original_badge(ask)
             self.originalRequested.emit(ask)
+            self._sync_pointer_cursor(position)
             self.update()
             event.accept()
             return
@@ -1526,15 +1557,7 @@ class VideoPreviewSurface(QRhiWidget):
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt spelling
         position = event.position()
-        if not self._dragging_split and not self._panning and self._left_press is None:
-            # The divider's own hover: full alpha while the pointer is on it, a fade once it leaves. The cursor says
-            # "this can be dragged" before the press does. Skipped while a drag runs: the drag's own cursor is the truth
-            # then, and re-deriving it from the pointer's position cleared the hand mid-pan.
-            if self._divider_hovered(position):
-                self.setCursor(Qt.CursorShape.SizeHorCursor)
-            elif self._view_mode == "split":
-                self.unsetCursor()
-                self._start_divider_fade()
+        self._sync_pointer_cursor(position)
         if self._dragging_split:
             picture = self._frame_rect()
             if not picture.isEmpty() and picture.width() > 0.0:
@@ -1545,10 +1568,9 @@ class VideoPreviewSurface(QRhiWidget):
             if not (event.buttons() & (Qt.MouseButton.LeftButton | Qt.MouseButton.MiddleButton)):
                 # A LOST RELEASE: the gesture ended outside the widget and no release will arrive. Without this the next
                 # move over the pane kept panning (and showed the hand) with no button down.
-                self._end_pan()
+                self._end_pan(position=position)
                 event.accept()
                 return
-            self._set_pan_cursor(True)
             delta = position - self._pan_anchor
             self._pan_anchor = position
             # ACCUMULATE, do not apply: the mouse reports at up to ~85 Hz while the pane paints at 6-17 Hz under
@@ -1571,7 +1593,7 @@ class VideoPreviewSurface(QRhiWidget):
                 # geometry is shared, so the result appears where the drag left the picture.
                 self._left_press = None
                 self._panning = True
-                self._set_pan_cursor(True)
+                self._sync_pointer_cursor(position)
                 self._pan_anchor = position
                 self.panStarted.emit()
                 # The distance already travelled counts: without this the first move of every drag was a dead zone,
@@ -1591,14 +1613,11 @@ class VideoPreviewSurface(QRhiWidget):
         duration (0:00) and the next presses changed nothing (measured 2026-12-02). If the button is no longer down, the hold
         ends with the pointer.
         """
-        if not self._dragging_split:
-            # The gesture owns the cursor while it runs: unsetting it here left a pan in flight with an arrow (and
-            # `_panning` still armed). A pan whose button is already up has ended - the release happened outside.
-            if self._panning and not self._mouse_held():
-                self._end_pan()
-            elif not self._panning:
-                self.unsetCursor()
-            self._start_divider_fade()
+        # The gesture owns the cursor while it runs: a pan whose button is already up has ended (the release happened
+        # outside), while a live pan or a split drag keeps its own cursor through the one authority.
+        if not self._dragging_split and self._panning and not self._mouse_held():
+            self._end_pan()
+        self._sync_pointer_cursor(None)
         if self._showing_original and not self._panning and not self._mouse_held():
             self._showing_original = False
             self._update_original_badge()
@@ -1619,11 +1638,11 @@ class VideoPreviewSurface(QRhiWidget):
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt spelling
         if event.button() == Qt.MouseButton.LeftButton and self._dragging_split:
             self._dragging_split = False
-            self.unsetCursor()
+            self._sync_pointer_cursor(event.position())
             event.accept()
             return
         if event.button() in (Qt.MouseButton.MiddleButton, Qt.MouseButton.LeftButton) and self._panning:
-            self._end_pan()
+            self._end_pan(position=event.position())
             if self._showing_original:
                 # The drag KEEPS the compare on (it inspects the original), so the release is what ends it. Without
                 # this the pane stayed on the original for ever: `_panning` took the early return above, and the only
@@ -1646,6 +1665,7 @@ class VideoPreviewSurface(QRhiWidget):
                 # A mouse button is not a register size (`held`): it gets its own name.
                 telemetry.event("hold off", why="release", mouse_held=int(self._mouse_held()))
                 self.set_original(None)   # one frame is held at a time; the next press asks again
+            self._sync_pointer_cursor(event.position())
             event.accept()
             return
         super().mouseReleaseEvent(event)
@@ -1813,27 +1833,21 @@ class VideoPreviewSurface(QRhiWidget):
         super().changeEvent(event)
 
     def _set_pan_cursor(self, panning: bool) -> None:
-        """The pan's cursor, in one place: the hand while the gesture runs, the pointer's own cursor after it.
+        """Compatibility entry for the pan cursor; every write routes through `_sync_pointer_cursor`."""
+        del panning
+        self._sync_pointer_cursor()
 
-        Two bugs came from setting it ad hoc (measured 2026-12-04): a middle-button pan never took the hand at all, and
-        a hold that ended OUTSIDE the widget left `_panning` armed - the next move over the pane then painted a hand
-        with no button down and moved the picture under it.
-        """
-        if panning:
-            self.setCursor(Qt.CursorShape.ClosedHandCursor)
-        else:
-            self.unsetCursor()
-
-    def _end_pan(self) -> None:
+    def _end_pan(self, position=None) -> None:
         """Stop the gesture: the flag, the anchor and the cursor together, so no half can outlive the other."""
         if not self._panning:
+            self._sync_pointer_cursor(position)
             return
         # THE LAST MOTION IS NOT LOST: a gesture that ends before the next pass still owes its delta, and dropping it
         # would make the picture stop short of where the hand was when it let go.
         self._apply_pending_pan()
         self._panning = False
         self._left_press = None
-        self._set_pan_cursor(False)
+        self._sync_pointer_cursor(position)
 
     def pan_motion(self, dx: float, dy: float) -> None:
         """One motion event's pan: accumulated, applied by the next pass (`_apply_pending_pan`).

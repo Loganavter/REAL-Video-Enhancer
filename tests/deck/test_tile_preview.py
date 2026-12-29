@@ -412,6 +412,81 @@ def test_the_wide_header_keeps_the_wide_loop(qapp):
     assert (src.width(), src.height()) == (240, 160)
 
 
+def test_face_playback_is_gated_by_pointer_hover_and_reports_both_fields(qapp):
+    """B7: a face plays only while hovered; scrub_report names hover and play truthfully and separately."""
+    tile = _tile("denoise")
+    report = tile.scrub_report()
+    assert report["hovered"] is False and report["playing"] is False, report
+    before = _frame(tile)
+    tile.advance(0.25)
+    assert _frame(tile) == before, "a resting face must not advance"
+
+    tile.set_hovered(True)
+    report = tile.scrub_report()
+    assert report["hovered"] is True and report["playing"] is True, report
+    tile.advance(0.25)
+    assert _frame(tile) > before, "a hovered face must advance"
+
+    tile.set_hovered(False)
+    report = tile.scrub_report()
+    assert report["hovered"] is False and report["playing"] is False, report
+    rested = _frame(tile)
+    tile.advance(0.25)
+    assert _frame(tile) == rested, "leaving rewinds and stops the face"
+
+
+def test_always_play_header_keeps_advancing_when_hover_leaves(qapp):
+    """B7: the open-stage header's play gate is explicit and independent of pointer hover."""
+    tile = _tile("interpolation")
+    tile.set_always_play()
+    assert tile.always_play is True and tile.playing is True
+    tile.set_hovered(True)
+    tile.advance(0.25)
+    before = _frame(tile)
+    assert before > 0
+    tile.set_hovered(False)
+    report = tile.scrub_report()
+    assert report["hovered"] is False, "the field is the pointer truth, not the play gate"
+    assert report["playing"] is True, "always-play survives the pointer leaving"
+    tile.advance(0.25)
+    assert _frame(tile) > before, "an always-play header keeps stepping after hover leaves"
+
+    explicit = _tile("deblur")
+    explicit.set_playing(True)
+    assert explicit.playing is True and explicit.scrub_report()["hovered"] is False
+    explicit.set_playing(False)
+    assert explicit.playing is False
+
+
+def test_the_page_never_uses_set_hovered_for_header_playback():
+    """B7 AST guard: the open-stage header must use the always-play API, not set_hovered(True)."""
+    import ast
+    from pathlib import Path
+
+    from src.ui.pages import general_settings as gs
+
+    tree = ast.parse(Path(gs.__file__).read_text(encoding="utf-8"))
+    offenders = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "set_hovered"):
+            continue
+        if any(isinstance(arg, ast.Constant) and arg.value is True for arg in node.args):
+            offenders.append(node.lineno)
+    assert offenders == [], (
+        f"general_settings.py starts playback with set_hovered(True) at lines {offenders}; "
+        "use set_always_play() / set_playing()")
+
+
+def test_open_stage_headers_use_the_always_play_api(qapp):
+    page = _general_page(qapp)
+    for tile_id, header in page._header_previews.items():
+        report = header.scrub_report()
+        assert header.always_play is True, f"{tile_id}: the header must use the always-play gate"
+        assert report["playing"] is True, f"{tile_id}: the header must play without hover: {report}"
+        assert report["hovered"] is False, f"{tile_id}: no pointer is on the header: {report}"
+
+
 def test_hover_leave_cycle_changes_no_face_geometry(qapp):
     """Playing and resting must use the same fit: a hover/leave cycle cannot shift or re-crop the face."""
     tile = TilePreview("deblur")

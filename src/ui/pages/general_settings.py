@@ -1372,10 +1372,10 @@ class GeneralSettingsPage:
             tile.set_header_picture(header)
             # The header is the OPEN stage's artwork and the page clock must never pause it ((measured 2026-12-04):
             # *"анимацию сверху нельзя прерывать даже когда курсор убран или направление на кнопку другой карточки"*).
-            # It is told ONCE that it is playing; `advance` still skips it while its stage is hidden or reduced motion
-            # is on, so a closed tile costs nothing. The pointer rule belongs to the FACE alone (connected to the tile's
-            # hovered_changed signal below).
-            header.set_hovered(True)
+            # It is told ONCE that it always plays (an explicit play gate, not pointer hover); `advance` still skips it
+            # while its stage is hidden or reduced motion is on, so a closed tile costs nothing. The pointer rule
+            # belongs to the FACE alone (connected to the tile's hovered_changed signal below).
+            header.set_always_play()
             # The artwork PLAYS only while the card is pointed at (measured 2026-12-04), and starts from its first frame;
             # the tile reports the pointer for both pictures of this stage. The face connects directly to the toolkit
             # signal — no page-level hover state manager (the header is started once below and never paused).

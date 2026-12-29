@@ -1267,6 +1267,76 @@ def test_the_bar_shows_hover_and_the_active_control_as_a_darkening(controls, rve
     assert checked_fill.lightness() < idle_fill.lightness(), "the active control darkens, never lightens"
 
 
+@pytest.mark.parametrize("look", ("light", "dark"))
+def test_bar_member_hover_has_one_source_the_live_token_resolver(controls, rve_look, look):
+    """B2: hover is decided by the member variant's resolver, not by a literal wash beside it.
+
+    The palette resolver derives hover from live tokens (surface.page blended toward dialog.text); the old
+    `set_hover_color(QColor(0,0,0,40))` sat on top of it, so the toolkit painted a second, literal hover plate while
+    the resolver only answered CHECKED/HOVERED. Painted pixels in BOTH looks must equal the resolver's HOVERED plate.
+    """
+    from sli_ui_toolkit.theme import ThemeManager
+    from sli_ui_toolkit.widgets import ButtonState
+    from src.preview.widgets.actions import (
+        BAR_MEMBER_VARIANT,
+        SOFT_BAR_MEMBER_VARIANT,
+        _bar_member_plate,
+        _soft_bar_member_plate,
+    )
+
+    app = QApplication.instance() or QApplication([])
+    rve_look.set_theme(look, app, await_ripples=False)
+    _app().processEvents()
+    tm = ThemeManager.get_instance()
+    expected_hover = _bar_member_plate(frozenset({ButtonState.HOVERED}), tm)
+    assert _soft_bar_member_plate(frozenset({ButtonState.HOVERED}), tm) == expected_hover, (
+        "the soft member's hover must be the hard member's resolver plate")
+
+    bar = controls.top_bar
+    idle, hovered = controls.button("mode_split"), controls.button("mode_sbs")
+    for button in (controls.button("mode_single"), idle, hovered):
+        button.setHoverActive(False)
+    _app().processEvents()
+
+    def fill(image, button):
+        origin = button.mapTo(bar, QPoint(0, 0))
+        return image.pixelColor(origin.x() + 3, origin.y() + button.height() // 2)
+
+    idle_fill = fill(bar.grab().toImage(), idle)
+    hovered.setHoverActive(True)
+    hovered._update_hover_region(QPointF(hovered.rect().center()))   # noqa: SLF001 - toolkit hover entry
+    _app().processEvents()
+    hover_fill = fill(bar.grab().toImage(), hovered)
+    assert _contrast(hover_fill, idle_fill) >= 1.05, (
+        f"{look}: the resolver hover wash is invisible: {hover_fill.name()} vs idle {idle_fill.name()}")
+    for channel, expected in (("red", expected_hover.red()), ("green", expected_hover.green()),
+                              ("blue", expected_hover.blue())):
+        painted = getattr(hover_fill, channel)()
+        assert abs(painted - expected) <= 2, (
+            f"{look}: hovered member painted {hover_fill.name()} where the resolver's "
+            f"{expected_hover.name()} was expected ({channel} {painted} != {expected})")
+    # Both member variants stay on the same resolver path for their interactive states.
+    assert BAR_MEMBER_VARIANT != SOFT_BAR_MEMBER_VARIANT
+
+
+def test_controls_has_no_literal_hover_colour_override_for_members():
+    """B2 AST guard: the member variant resolver is the ONLY hover-colour source in the preview controls."""
+    import ast
+    import pathlib
+
+    from src.preview.widgets import controls as controls_module
+
+    tree = ast.parse(pathlib.Path(controls_module.__file__).read_text(encoding="utf-8"))
+    offenders = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "set_hover_color"):
+            offenders.append(node.lineno)
+    assert offenders == [], (
+        f"controls.py states a second hover colour via set_hover_color at lines {offenders}; "
+        "the member variant's resolve_bg owns hover")
+
+
 def test_the_checked_wash_is_a_light_step_not_a_black_plate(controls, rve_look, monkeypatch):
     """(2026-12-08) the active member's wash was too heavy: at alpha 34 over the member's own fill the checked control
     painted a near-black plate beside beige neighbours.
