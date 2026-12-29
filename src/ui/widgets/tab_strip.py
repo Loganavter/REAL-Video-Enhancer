@@ -1,10 +1,11 @@
 """RVE's tab strips: one style, shared by every page that has tabs.
 
-The process and settings pages paint their strips with the toolkit's painted-tab path (`painted_tabs=True`, no per-tab
-child Button widgets); `TabStyle` states their plates, inks and geometry. `tab_button`/`TabButtonFactory` remain the
-child-button compatibility path for the queue-properties dialog and the legacy strip tests. The strip's geometry
-answer (`fit_tab_strip`), overflow policy (`overflow_style`) and host (`TabStripHost`) live here too, so no page owns
-a private copy.
+The process/settings pages and the queue-properties dialog paint their strips with the toolkit's painted-tab path
+(`painted_tabs=True`, no per-tab child Button widgets); `TabStyle` states their plates, inks and geometry.
+`tab_button`/`TabButtonFactory` remain the child-button compatibility path for legacy strip tests, with plates owned by
+a registered `top_tab`-like variant resolver (selected/hover composition from the style's tokens, never a manual
+override plus `bg_locked` pair). The strip's geometry answer (`fit_tab_strip`), overflow policy (`overflow_style`) and
+host (`TabStripHost`) live here too, so no page owns a private copy.
 """
 
 from __future__ import annotations
@@ -56,11 +57,15 @@ def tab_style() -> TabStyle:
 
 
 def tab_button(text: str, tab_height: int, style) -> Button:
-    """A tab as a plain toolkit button: rounded plate, its own checked state, its own height."""
+    """A tab as a plain toolkit button: rounded plate, its own checked state, its own height.
+
+    The plate and its state composition come from the registered tab variant (`_tab_plate_variant`), so the button
+    needs no knowledge of which tab is selected and no manual hover lock.
+    """
     tab = Button(
         text=text or " ",
         toggle=True,
-        variant="surface",
+        variant=_tab_plate_variant(style),
         size=(0, max(1, tab_height - TAB_INSET)),
         corner_radius=8,
         content_padding=(12, 4, 12, 4),
@@ -93,6 +98,61 @@ TAB_INK_TOKEN = "dialog.text"
 TAB_SELECTED_INK_TOKEN = "accent"
 #: WCAG AA for body text: the bar a tab's word is held to (a 12 pt label, not a decoration).
 TAB_TEXT_BAR = 4.5
+
+#: The style token table -> registered variant name. One variant per distinct token triple, idempotent per process.
+_TAB_PLATE_VARIANTS: dict[tuple[str, str, str], str] = {}
+
+
+def _tab_plate_tokens(style) -> tuple[str, str, str]:
+    """The selected/resting/hover token names of a strip style, with the shared RVE defaults."""
+    return (
+        getattr(style, "selected_token", None) or "button.dialog.default.background.pressed",
+        getattr(style, "resting_token", None) or TAB_RESTING_PLATE_TOKEN,
+        getattr(style, "hover_token", None) or "button.dialog.default.background.hover",
+    )
+
+
+def _tab_plate_variant(style) -> str:
+    """Register (or reuse) the checked+hover-aware variant that paints this style's tab plates.
+
+    The toolkit's state layers append a hover wash on top of a button override, which is why the legacy child-button
+    strip used to pair `set_override_bg_color` with `set_bg_locked(selected)`. A variant resolver is called with the
+    full state set: CHECKED returns the selected token (including CHECKED|HOVERED, so the selected plate is not a hover
+    target), otherwise HOVERED/PRESSED use the hover token and the resting state uses the resting token. Tokens are
+    read from the live theme manager on every paint, so a theme switch needs no button bookkeeping.
+    """
+    tokens = _tab_plate_tokens(style)
+    existing = _TAB_PLATE_VARIANTS.get(tokens)
+    if existing is not None:
+        return existing
+    from sli_ui_toolkit.widgets import ButtonState, VariantSpec, register_variant
+
+    selected_token, resting_token, hover_token = tokens
+    name = f"rve_tab_plate_{len(_TAB_PLATE_VARIANTS)}"
+
+    def resolve_bg(states, theme_manager):
+        if ButtonState.CHECKED in states:
+            token = selected_token
+        elif ButtonState.HOVERED in states or ButtonState.PRESSED in states:
+            token = hover_token
+        else:
+            token = resting_token
+        colour = theme_manager.try_get_color(token)
+        if colour is None:
+            colour = theme_manager.try_get_color(resting_token)
+        return colour
+
+    register_variant(VariantSpec(name, "button.dialog.default", resolve_bg=resolve_bg))
+    _TAB_PLATE_VARIANTS[tokens] = name
+    try:
+        # Keep the light look's control hairline on legacy tabs: the theme's border filter only sweeps variants it
+        # knows, and this one paints through the same `button.dialog.default` family.
+        from ..theme.toolkit_theme import BORDERED_VARIANTS
+
+        BORDERED_VARIANTS.setdefault(name, "button.dialog.default.border")
+    except Exception:                     # pragma: no cover - a theme facade without the filter still paints plates
+        pass
+    return name
 
 
 def _luminance(rgb) -> float:
@@ -236,8 +296,9 @@ class TabStripHost(QObject):
     * **the answer** - `strip_fit()` reports whether the labels fit and how much does not (`fit_tab_strip`);
     * **reach** - a resize checks the cached need against the new width (never remeasuring hints per pixel); an
       overflowing strip keeps the SELECTED tab in view and a strip that fits drops any stale offset;
-    * **the selection's colour** - child mode: the host sets each button's plate/ink from tokens with the readable
-      guard; painted mode: `TabStyle`'s resting/hover/selected tokens and contrast fallback own it in the bar.
+    * **the selection's colour** - child mode: the registered tab variant paints each button's resting/hover/selected
+      plate from the style's tokens and the host writes the guarded ink; painted mode: `TabStyle` owns both plates
+      and ink in the bar.
     """
 
     def __init__(self, host, style, factory: TabButtonFactory | None = None) -> None:
@@ -381,15 +442,18 @@ class TabStripHost(QObject):
     # -- the selection's colour -------------------------------------------------------------------
 
     def _paint_selection(self) -> None:
-        """The selected tab's plate is the host's token, read now (not a colour frozen at build time).
+        """Re-ink the legacy child-button strip's words; the plates are the variant resolver's.
 
-        The tab's WORD is the host's too. `TopTabBar._sync_tab_chrome` writes `accent` into a selected tab's widget style
+        The tab's WORD is the host's. `TopTabBar._sync_tab_chrome` writes `accent` into a selected tab's widget style
         and clears the rest, which leaves the ink owned by a colour resolved once and by whichever theme was in force at
         that moment - and `accent` is RVE's FILL token (a progress chunk), not a text token. Both inks are therefore
         re-resolved from the palette here, on every refresh (`theme_changed` is connected to it), and the selected one
         is held to the text bar against the plate it is about to sit on (`readable_ink`). A chip can then never paint its
         word in the colour of the chip, whatever a palette says - the defect the Settings strip showed in the light
         theme.
+
+        The plate - resting, hover, selected and the selected+hover composition - belongs to the button's registered
+        tab variant (`_tab_plate_variant`); this path never writes an override colour or a hover lock.
         """
         if self._painted:
             return  # the toolkit's painted path resolves its own token plates/ink (style states them)
@@ -397,7 +461,6 @@ class TabStripHost(QObject):
         from PySide6.QtGui import QColor
 
         plate_colour = None
-        resting_plate = None
         resting_ink = None
         selected_ink = None
         try:
@@ -405,40 +468,23 @@ class TabStripHost(QObject):
 
             manager = ThemeManager.get_instance()
             plate_colour = manager.try_get_color(self._style.selected_token)
-            resting_plate = manager.try_get_color(TAB_RESTING_PLATE_TOKEN)
             resting_ink = manager.try_get_color(TAB_INK_TOKEN)
             selected_ink = manager.try_get_color(TAB_SELECTED_INK_TOKEN)
         except Exception:
-            plate_colour = resting_plate = resting_ink = selected_ink = None
+            plate_colour = resting_ink = selected_ink = None
         current = self._host.currentIndex()
         buttons = self._factory.live()
         selection_key = (
             current,
             tuple(id(button) for button in buttons),
             tuple(None if colour is None else int(colour.rgba())
-                  for colour in (plate_colour, resting_plate, resting_ink, selected_ink)),
+                  for colour in (plate_colour, resting_ink, selected_ink)),
         )
         if selection_key == self._selection_key:
             return
         self._selection_key = selection_key
         for index, button in enumerate(buttons):
             selected = index == current
-            # `set_override_bg_color` is the toolkit's exact-base-fill spelling: the selected tab's plate is the host's
-            # token, read now rather than frozen at build time.
-            # The SELECTED chip wears the host's plate token; a resting one wears the resting plate (the original's
-            # `QTabBar::tab` colour), so the strip keeps its dark chip on a lighter column in both looks.
-            if selected and plate_colour is not None:
-                button.set_override_bg_color(QColor(plate_colour))
-            elif not selected and resting_plate is not None:
-                button.set_override_bg_color(QColor(resting_plate))
-            else:
-                button.set_override_bg_color(None)
-            # ... and the plate is the tab's STATE, not a hover target: without this the variant's hover layer is
-            # appended ON TOP of the override and the active tab loses its plate under the pointer (measured 2026-12-02). `bg_locked` returns the base only, so the
-            # selected tab keeps the plate while an INACTIVE tab still answers hover. The toolkit's `top_tab` variant
-            # solved the same symptom for its own bars by composing checked+hover in the resolver - RVE's strip is a
-            # `surface` button with an override, so the composition has to be stopped here instead.
-            button.set_bg_locked(bool(selected))
             button.setForegroundColor(self._tab_ink(bool(selected), plate_colour, resting_ink, selected_ink,
                                                     readable_ink))
             button.update()

@@ -207,9 +207,14 @@ def test_a_widened_strip_drops_its_offset(narrow_strip, qapp):
     assert bar.scroll_offset() == 0, "a strip that fits again must not leave its first tabs pushed out of the bar"
 
 
-def _plate(button):
-    """The exact fill the toolkit's painter uses for this button (its override channel), or None."""
-    colour = button._override_bg_color
+def _plate(button, states=None):
+    """The fill the tab variant resolver paints for this button in ``states`` (its live checked state by default)."""
+    from sli_ui_toolkit.theme import ThemeManager
+    from sli_ui_toolkit.widgets import ButtonState, get_variant, resolve_background
+
+    if states is None:
+        states = {ButtonState.CHECKED} if button.isChecked() else set()
+    colour = resolve_background(get_variant(button.getVariant()), frozenset(states), ThemeManager.get_instance())
     return colour.name() if colour is not None else None
 
 
@@ -417,10 +422,10 @@ def test_the_selected_tab_keeps_its_plate_under_the_pointer(qapp):
     regrouped and the file order changed).
 
     (2026-12-02) two screenshots of the strip: the active tab is a light plate at rest and turns dark - "hover
-    removes the activation effect" - the moment the pointer is over it. The strip is a `surface` button whose selected
-    plate is an exact override, and `resolve_button_background` appends the hover layer on top of an override; the fix
-    is `bg_locked` on the selected tab only (the toolkit's own `top_tab` variant composes checked+hover in its resolver,
-    which an override cannot use). Red before: the centre colour changes on hover.
+    removes the activation effect" - the moment the pointer is over it. The legacy child-button strip now registers a
+    `top_tab`-like variant whose resolver returns the selected plate for CHECKED (including CHECKED|HOVERED), so the
+    hover layer is never composed over the selection; the painted path gets the same answer from `TabStyle`. Red
+    before: the centre colour changes on hover.
     """
     from src.ui.theme import toolkit_boot
     from src.ui.theme import toolkit_theme
@@ -471,8 +476,74 @@ def test_the_selected_tab_keeps_its_plate_under_the_pointer(qapp):
             qapp.processEvents()
         assert ButtonState.HOVERED in inactive.region_states("_main"), (
             "an inactive tab stopped answering hover")
-        # The selected tab DOES receive HOVERED (the coordinator lights whatever the pointer is on); what keeps its
-        # plate is `bg_locked` on its region, which the colour comparison above already proved unchanged.
+        # The selected tab DOES receive HOVERED (the coordinator lights whatever the pointer is on); the variant
+        # resolver returns the selected plate for CHECKED|HOVERED, which the colour comparison above already proved.
+        assert active.is_bg_locked() is False, "hover suppression must come from the resolver, not bg_locked"
+        assert getattr(active, "_override_bg_color", None) is None, "the plate is a variant colour, not an override"
     finally:
         tk.set_factor(_stored_factor)
         window.close()
+
+
+def test_the_legacy_tab_plates_come_from_a_state_aware_variant(qapp):
+    """Selection and hover are resolved by a variant from TabStyle's tokens - no override/bg_locked hover pair."""
+    from sli_ui_toolkit.theme import ThemeManager
+    from sli_ui_toolkit.widgets import ButtonState, get_variant, resolve_background_layers
+
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
+    from src.ui.widgets.tab_strip import tab_style
+
+    toolkit_boot.ensure()
+    toolkit_theme.install(qapp, "dark")
+    manager = ThemeManager.get_instance()
+    style = tab_style()
+    host, strip, factory, window = _build_strip(qapp, 502, style)
+    try:
+        host.setCurrentIndex(1)
+        for _ in range(6):
+            qapp.processEvents()
+        selected, resting = factory.buttons[1], factory.buttons[0]
+        assert selected.isChecked() and not resting.isChecked(), "the legacy strip lost its selection"
+        for button in factory.buttons:
+            assert button.is_bg_locked() is False, "a tab button still suppresses hover with bg_locked"
+            assert getattr(button, "_override_bg_color", None) is None, (
+                "a tab button still carries an override plate instead of a variant resolver")
+        spec = get_variant(selected.getVariant())
+        assert spec.name != "surface", "a plain surface variant cannot state the RVE resting/selected plates"
+
+        def plate(token):
+            colour = manager.try_get_color(token)
+            assert colour is not None, f"theme lacks {token}"
+            return colour.name()
+
+        assert _plate(resting) == plate(style.resting_token), "a resting tab must resolve TabStyle.resting_token"
+        assert _plate(resting, {ButtonState.HOVERED}) == plate(style.hover_token), (
+            "an unselected tab must resolve TabStyle.hover_token")
+        assert _plate(selected, {ButtonState.CHECKED}) == plate(style.selected_token), (
+            "the selected tab must resolve TabStyle.selected_token")
+        selected_hover = resolve_background_layers(
+            spec, frozenset({ButtonState.CHECKED, ButtonState.HOVERED}), manager)
+        assert [colour.name() for colour in selected_hover] == [plate(style.selected_token)], (
+            "selected+hover stacked a hover layer over the selected plate")
+    finally:
+        window.close()
+
+
+def test_tab_strip_selection_never_locks_or_overrides_the_plate():
+    """AST guard: the scoped tab-strip module must not use the manual plate/hover coupling again."""
+    import ast
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / "src" / "ui" / "widgets" / "tab_strip.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    offenders = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+        if called in {"set_bg_locked", "set_override_bg_color"}:
+            offenders.append(f"tab_strip.py:{node.lineno}: {ast.unparse(node)}")
+    assert not offenders, (
+        "tab plates belong to the variant/TabStyle resolver, not to set_bg_locked/set_override_bg_color:\n"
+        + "\n".join(offenders))
