@@ -130,6 +130,63 @@ def test_reader_plans_layout_preserving_target_and_ceil_chunk(
         reader.close()
 
 
+def test_reader_plans_full_range_pc_target_and_command(monkeypatch):
+    """Full-range sources plan a layout-preserving `pc` planar intake (no RGB fallback)."""
+    cases = [
+        ("yuvj420p", None, PlanarIntake("yuv420p", 8, 2, 2, "bt709", "pc")),
+        ("yuvj422p", None, PlanarIntake("yuv422p", 8, 2, 1, "bt709", "pc")),
+        ("yuvj444p", None, PlanarIntake("yuv444p", 8, 1, 1, "bt709", "pc")),
+        ("yuv420p", "pc", PlanarIntake("yuv420p", 8, 2, 2, "bt709", "pc")),
+        ("yuv422p", "full", PlanarIntake("yuv422p", 8, 2, 1, "bt709", "pc")),
+        ("yuv444p", "jpeg", PlanarIntake("yuv444p", 8, 1, 1, "bt709", "pc")),
+        ("yuv420p10le", "pc", PlanarIntake("yuv420p10le", 10, 2, 2, "bt709", "pc")),
+        ("yuv422p10le", "pc", PlanarIntake("yuv422p10le", 10, 2, 1, "bt709", "pc")),
+        ("yuv444p10le", "pc", PlanarIntake("yuv444p10le", 10, 1, 1, "bt709", "pc")),
+    ]
+    for source, color_range, expected in cases:
+        high = expected.depth == 10
+        reader = _fake_reader(
+            monkeypatch, width=15, height=9, input_pixel_format=source,
+            high_bitdepth=high, color_space="bt709", color_range=color_range)
+        try:
+            assert reader.intake == expected, (source, color_range)
+            assert reader.inputFrameChunkSize == packed_yuv_bytes(expected, 15, 9)
+            command = reader.command()
+            assert _pix_fmt_arg(command) == expected.pixel_format
+            vf = _filter(command)
+            assert "crop=15:9:0:0:exact=1,scale=w=iw*sar:h=ih" in vf
+            assert ":in_range=pc:out_range=pc" in vf
+            assert "in_color_matrix" not in vf
+            assert "-s" not in command
+        finally:
+            reader.close()
+
+    # Explicit tv/limited on a yuvj* name still plans limited.
+    reader = _fake_reader(
+        monkeypatch, width=15, height=9, input_pixel_format="yuvj420p",
+        high_bitdepth=False, color_space="bt709", color_range="tv")
+    try:
+        assert reader.intake == PlanarIntake("yuv420p", 8, 2, 2, "bt709", "tv")
+        assert ":in_range=tv:out_range=tv" in _filter(reader.command())
+    finally:
+        reader.close()
+
+
+def test_reader_pc_planar_intake_disabled_by_env_keeps_rgb_fallback(monkeypatch):
+    monkeypatch.setenv(fr.PLANAR_INTAKE_ENV, "0")
+    reader = _fake_reader(
+        monkeypatch, width=16, height=10, input_pixel_format="yuvj420p",
+        high_bitdepth=False, color_space="bt709", color_range=None)
+    try:
+        assert reader.intake is None
+        assert reader.inputFrameChunkSize == 16 * 10 * 3
+        assert _pix_fmt_arg(reader.command()) == "rgb24"
+        vf = _filter(reader.command())
+        assert ":in_range=pc:out_range=pc" in vf
+    finally:
+        reader.close()
+
+
 @pytest.mark.parametrize("source,high,expected_fmt,chunk_factor", [
     ("rgb24", False, "rgb24", 3),
     ("gray", False, "rgb24", 3),
@@ -137,19 +194,13 @@ def test_reader_plans_layout_preserving_target_and_ceil_chunk(
     ("yuv420p10le", False, "rgb24", 3),          # 10-bit source on the 8-bit path
     ("bgr24", True, "rgb48le", 6),
     ("yuv420p12le", True, "rgb48le", 6),
-    ("yuv420p10le", True, "rgb48le", 6),         # untagged/full-range winner below uses pc
+    ("gray10le", True, "rgb48le", 6),
 ])
 def test_reader_fallback_targets_and_chunk_sizes(
         monkeypatch, source, high, expected_fmt, chunk_factor):
-    if source == "yuv420p10le" and high:
-        # Supported limited 10-bit 4:2:0 is planar; tested above. Use pc range to force fallback.
-        reader = _fake_reader(
-            monkeypatch, width=17, height=11, input_pixel_format=source,
-            high_bitdepth=True, color_space="bt709", color_range="pc")
-    else:
-        reader = _fake_reader(
-            monkeypatch, width=17, height=11, input_pixel_format=source,
-            high_bitdepth=high, color_space="bt709", color_range="tv")
+    reader = _fake_reader(
+        monkeypatch, width=17, height=11, input_pixel_format=source,
+        high_bitdepth=high, color_space="bt709", color_range="tv")
     try:
         assert reader.intake is None
         assert reader.inputFrameChunkSize == 17 * 11 * chunk_factor
@@ -196,10 +247,10 @@ def test_reader_command_has_no_output_size_option_on_both_branches(monkeypatch):
 @pytest.mark.parametrize("kwargs,source,reason", [
     (dict(input_pixel_format="yuv420p", color_space="bt2020c", color_range="tv",
           high_bitdepth=False), "yuv420p", "unsupported matrix"),
-    (dict(input_pixel_format="yuv420p", color_space="bt709", color_range="pc",
-          high_bitdepth=False), "yuv420p", "full-range pc"),
-    (dict(input_pixel_format="yuvj420p", color_space="bt709", color_range=None,
-          high_bitdepth=False), "yuvj420p", "yuvj default pc"),
+    (dict(input_pixel_format="yuv420p12le", color_space="bt709", color_range="pc",
+          high_bitdepth=False), "yuv420p12le", "12-bit source"),
+    (dict(input_pixel_format="rgb24", color_space="bt709", color_range="pc",
+          high_bitdepth=False), "rgb24", "packed RGB"),
     (dict(input_pixel_format="yuv420p10le", color_space="fcc", color_range="tv",
           high_bitdepth=True, hdr_mode=True), "yuv420p10le", "unsupported matrix HDR"),
 ])
@@ -221,7 +272,7 @@ def test_reader_named_fallback_logs_and_rgb_filter(monkeypatch, kwargs, source, 
             assert "in_color_matrix=bt709" in vf
         if kwargs.get("color_space") == "bt2020c":
             assert "in_color_matrix=bt2020" in vf and "bt2020c" not in vf
-        if source == "yuvj420p" and kwargs.get("color_range") is None:
+        if source in ("yuv420p12le", "rgb24") and kwargs.get("color_range") == "pc":
             assert ":in_range=pc:out_range=pc" in vf
     finally:
         reader.close()
@@ -475,6 +526,7 @@ def test_ensure_pipe_output_frame_8bit_descriptor_gate():
         (PlanarIntake("yuv420p", 8, 2, 2, "bt709", "tv"), "bt2020"),
         (PlanarIntake("yuv422p", 8, 2, 1, "bt709", "tv"), "bt709"),
         (PlanarIntake("yuv444p", 8, 1, 1, "bt709", "tv"), "bt709"),
+        (PlanarIntake("yuv420p", 8, 2, 2, "bt709", "pc"), "bt709"),
     ]:
         frame = _FrameStub(yuv_input=descriptor, bytes_payload=b"wrong8")
         fw.ensure_pipe_output_frame(frame, False, "yuv420p", yuv8_matrix=matrix8)
@@ -508,6 +560,46 @@ def test_ensure_pipe_output_frame_8bit_mismatch_uses_host_numpy_fallback_without
     assert frame.yuv_input is None and frame.yuv10_input is False
     assert frame._bytes == bytes([77]) * (2 * 3 * 3)
     assert frame.yuv8_output and frame.yuv8_matrix == "bt709"
+
+
+def test_ensure_pipe_output_frame_pc_descriptor_repacks_to_limited_pipe(monkeypatch):
+    """A full-range reader payload goes through decode/repack and comes out limited-range."""
+    from backend.rve_backend.utils import frame as frame_module
+
+    monkeypatch.setattr(frame_module, "_torch", None)
+    monkeypatch.setattr(frame_module, "_torch_utils", None)
+    width, height = 16, 10
+
+    y10, u10, v10 = _random_planes(10, width, height, 2, 2, seed=81, limited=False)
+    raw10 = _pack_planes(y10, u10, v10)
+    frame10 = Frame("onnx", width, height, "cpu", 0, False, "float32", high_bitdepth=True)
+    frame10.yuv_input = PlanarIntake("yuv420p10le", 10, 2, 2, "bt709", "pc")
+    frame10.set_frame_bytes(raw10)
+    fw.ensure_pipe_output_frame(frame10, True, "yuv420p10le", "bt709")
+    payload10 = frame10.get_frame_bytes()
+    assert frame10.yuv10_output and frame10.yuv10_format == "yuv420p10le"
+    assert frame10.yuv_input is not None and frame10.yuv_input.range == "tv"
+    assert payload10 != raw10, "full-range codes must be repacked, not raw-passed"
+    samples10 = np.frombuffer(payload10, dtype="<u2")
+    n10 = width * height
+    assert int(samples10[:n10].min()) >= 64 and int(samples10[:n10].max()) <= 940
+    assert int(samples10[n10:].min()) >= 64 and int(samples10[n10:].max()) <= 960
+
+    y8, u8, v8 = _random_planes(8, width, height, 1, 1, seed=82, limited=False)
+    raw8 = _pack_planes(y8, u8, v8)
+    frame8 = Frame("onnx", width, height, "cpu", 0, False, "float32", high_bitdepth=False)
+    frame8.yuv_input = PlanarIntake("yuv444p", 8, 1, 1, "bt709", "pc")
+    frame8.set_frame_bytes(raw8)
+    fw.ensure_pipe_output_frame(frame8, False, "yuv420p", yuv8_matrix="bt709")
+    payload8 = frame8.get_frame_bytes()
+    assert frame8.yuv8_output and frame8.yuv8_matrix == "bt709"
+    assert frame8.yuv_input is None, "repacked bytes are RGB->limited yuv420p, not the source layout"
+    assert len(payload8) == width * height + 2 * (height // 2) * (width // 2)
+    out8 = np.frombuffer(payload8, dtype=np.uint8)
+    assert int(out8[:width * height].min()) >= 16
+    assert int(out8[:width * height].max()) <= 235
+    assert int(out8[width * height:].min()) >= 16
+    assert int(out8[width * height:].max()) <= 240
 
 
 def _writer_stub(*, color_space="bt709", color_range="tv", pipe="yuv420p",
@@ -838,28 +930,64 @@ def test_ffmpeg_reader_bt2020c_rgb_fallback_canonicalizes_matrix_and_decodes(tmp
 
 
 @ffmpeg_gated
-def test_ffmpeg_reader_full_range_pc_uses_rgb_fallback_and_preserves_codes(tmp_path):
-    width, height = 24, 12
-    y, u, v = _random_planes(8, width, height, 1, 1, seed=720, limited=False)
+@pytest.mark.parametrize("source_fmt,target_fmt,depth,hsub,vsub,color_range", [
+    ("yuvj420p", "yuv420p", 8, 2, 2, None),
+    ("yuvj422p", "yuv422p", 8, 2, 1, None),
+    ("yuvj444p", "yuv444p", 8, 1, 1, None),
+    ("yuv422p", "yuv422p", 8, 2, 1, "pc"),
+    ("yuv444p", "yuv444p", 8, 1, 1, "pc"),
+    ("yuv420p10le", "yuv420p10le", 10, 2, 2, "pc"),
+    ("yuv422p10le", "yuv422p10le", 10, 2, 1, "pc"),
+    ("yuv444p10le", "yuv444p10le", 10, 1, 1, "pc"),
+])
+def test_ffmpeg_reader_full_range_pc_plans_planar_and_preserves_codes(
+        tmp_path, source_fmt, target_fmt, depth, hsub, vsub, color_range):
+    width, height = 32, 18
+    y, u, v = _random_planes(depth, width, height, hsub, vsub,
+                             seed=720 + depth, limited=False)
     raw = _pack_planes(y, u, v)
-    clip = _write_nut_clip(tmp_path / "pc444.nut", raw, width, height, "yuv444p")
+    clip = _write_nut_clip(tmp_path / "pc.nut", raw, width, height, source_fmt)
     reader = _reader_at_clip(
-        clip, width, height, "yuv444p", depth=8, color_range="pc", color_space="bt709")
+        clip, width, height, source_fmt, depth=depth,
+        color_range=color_range, color_space="bt709")
     frame = _read_one_frame(reader)
-    assert frame.yuv_input is None
-    assert reader.intake is None
-    assert len(frame._bytes) == width * height * 3
-    command = reader.command()
-    assert _pix_fmt_arg(command) == "rgb24"
-    vf = _filter(command)
-    assert "in_range=pc:out_range=pc" in vf
+    expected = PlanarIntake(target_fmt, depth, hsub, vsub, "bt709", "pc")
+    assert reader.intake == expected
+    assert frame.yuv_input == expected
+    assert frame._bytes == raw, "full-range codes must pass through, never rescale to tv"
 
+    command = reader.command()
+    assert _pix_fmt_arg(command) == target_fmt
+    vf = _filter(command)
+    assert ":in_range=pc:out_range=pc" in vf
+    assert "in_color_matrix" not in vf
+    assert "-s" not in command
+
+    decoded = frame.get_frame_np()
+    assert decoded.shape == (height, width, 3)
+    assert decoded.dtype == (np.uint16 if depth == 10 else np.uint8)
+    expected_scale = 65535.0 if depth == 10 else 255.0
+    np.testing.assert_allclose(
+        decoded.astype(np.float32) / expected_scale,
+        unpack_planar_yuv_np(raw, width, height, intake=expected),
+        atol=2.0 / expected_scale)
+
+    out_pix_fmt = "rgb48le" if depth == 10 else "rgb24"
     reference = _ffmpeg_rgb_reference(
-        tmp_path, raw, width, height, "yuv444p", "rgb24", "bt709", "pc")
-    got = np.frombuffer(frame._bytes, dtype=np.uint8).reshape(height, width, 3).astype(np.float32) / 255.0
-    error = np.abs(got - reference) * 255.0
-    assert float(error.mean()) < 1.5
-    assert float(error.max()) < 5.0
+        tmp_path, raw, width, height, source_fmt, out_pix_fmt, "bt709", "pc")
+    ours = decoded.astype(np.float32) / expected_scale
+    error = np.abs(ours - reference) * 255.0
+    if depth == 8 and target_fmt == "yuv420p":
+        topleft = dataclasses.replace(expected, chroma_location="topleft")
+        top_rgb = unpack_planar_yuv_np(raw, width, height, intake=topleft)
+        top_error = np.abs(top_rgb - reference) * 255.0
+        assert float(top_error.mean()) < 1.5
+        assert float(top_error.max()) < 5.0
+        assert float(error.mean()) > 2.0, "the left-sited kernel delta is expected to remain visible"
+    else:
+        assert float(error.mean()) < 1.5, f"{target_fmt} mean {error.mean():.3f}"
+        assert float(np.percentile(error, 99)) < 6.0
+        assert float(error.max()) < (12.0 if target_fmt == "yuv420p10le" else 5.0)
 
 
 @ffmpeg_gated

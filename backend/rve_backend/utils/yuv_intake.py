@@ -16,14 +16,18 @@ set is:
 * unknown, empty or ambiguous pixel-format names;
 * 12-bit and 16-bit sources (`yuv420p12le`, `yuv420p16le`, `p012le`, `p016le`,
   `rgb48le`, ...);
-* full-range (`pc`) sources are fallback `None` until a measured path exists.
-  `yuvj*` names carry a full-range (`pc`) default, so an untagged `yuvj420p`
-  falls back; an explicit `tv`/`limited` tag makes it a supported intake.
-  `PlanarIntake.range` and `range_name` still carry the `"pc"` contract for
-  W5b/W5c when a full-range path is measured;
 * unsupported or chroma-subsampled matrices (`bt2020c`, `fcc`, `smpte240m`,
   `ycgco`, ...), which answer `None` instead of silently using a different matrix;
 * chroma layouts other than 4:2:0 / 4:2:2 / 4:4:4 (for example 4:1:0 / 4:4:0).
+
+Full-range (`pc`) sources are supported: a supported planar format plans
+`range="pc"` instead of falling back to RGB. `yuvj*` names carry a full-range
+(`pc`) default, so an untagged `yuvj420p` plans `pc`; an explicit
+`tv`/`limited` tag overrides that default, and an explicit
+`pc`/`full`/`jpeg`/`full-range` tag plans `pc` on any supported format. The
+reader carries the planned range through ffmpeg
+(`in_range=pc:out_range=pc`), the unpackers decode samples with that range, and
+the writer's output packers always emit limited-range samples.
 
 4:4:4 and 4:2:2 layouts are preserved as-is: a 4:2:2 or 4:4:4 source is never
 silently subsampled into 4:2:0.
@@ -243,9 +247,12 @@ def plan_intake(
     Depth follows the SOURCE format (8-bit names stay 8-bit, 10-bit names stay
     10-bit); a 10-bit source needs `high_bitdepth=True` because an 8-bit data path
     cannot carry it, and falls back otherwise. `hdr_mode` selects the untagged
-    matrix default and never invents a tag for a tagged source. A full-range
-    (`pc`) source falls back `None` until a measured full-range path exists, so
-    `yuvj*` needs an explicit `tv`/`limited` tag to plan.
+    matrix default and never invents a tag for a tagged source. Full-range
+    sources plan `range="pc"`: `yuvj*` names default to `pc` when the range tag
+    is unset, an explicit `pc`/`full`/`jpeg`/`full-range` tag plans `pc` on any
+    supported format, and an explicit `tv`/`limited` tag overrides a `yuvj*`
+    default to `tv`. The planar unpackers decode with the planned range, while
+    the writer's output packers always emit limited-range samples.
     """
     name = _normalise_token(input_pixel_format)
     entry = SUPPORTED_FORMATS.get(name)
@@ -261,8 +268,6 @@ def plan_intake(
         range_value = "pc"
     else:
         range_value = range_name(color_range)
-    if range_value == "pc":
-        return None
     return PlanarIntake(
         pixel_format=target,
         depth=depth,

@@ -1,9 +1,9 @@
 """Pure planar-YUV intake planning tables (W5a, stdlib only, no torch/Qt/ffmpeg).
 
-Covers every mapped 8/10-bit YUV family with layout preservation, every fallback
-family (packed RGB, grey, unknown, 12/16-bit, unsupported matrices), the
-matrix/range alias contracts, untagged HDR/SDR defaults and ceil chroma geometry
-for odd and even sizes.
+Covers every mapped 8/10-bit YUV family with layout preservation (including
+full-range `pc`/`yuvj*` plans), every fallback family (packed RGB, grey, unknown,
+12/16-bit, unsupported matrices), the matrix/range alias contracts, untagged
+HDR/SDR defaults and ceil chroma geometry for odd and even sizes.
 """
 
 from __future__ import annotations
@@ -43,11 +43,12 @@ def test_8bit_420_families_map_to_yuv420p(fmt):
     assert _plan(fmt) == PlanarIntake("yuv420p", 8, 2, 2, "bt709", "tv")
 
 
-def test_yuvj420p_defaults_to_full_range_fallback_unless_tagged_tv():
-    assert _plan("yuvj420p", rng=None) is None
-    assert _plan("yuvj420p", rng="unknown") is None
-    assert _plan("yuvj420p", rng="pc") is None
-    assert _plan("yuvj420p", rng="full") is None
+def test_yuvj420p_defaults_to_full_range_pc_and_explicit_tags_override():
+    full = PlanarIntake("yuv420p", 8, 2, 2, "bt709", "pc")
+    assert _plan("yuvj420p", rng=None) == full
+    assert _plan("yuvj420p", rng="unknown") == full
+    assert _plan("yuvj420p", rng="pc") == full
+    assert _plan("yuvj420p", rng="full") == full
     assert _plan("yuvj420p", rng="tv") == PlanarIntake("yuv420p", 8, 2, 2, "bt709", "tv")
     assert _plan("yuvj420p", rng="limited") == PlanarIntake("yuv420p", 8, 2, 2, "bt709", "tv")
 
@@ -62,13 +63,19 @@ def test_8bit_444_families_map_to_yuv444p(fmt):
     assert _plan(fmt) == PlanarIntake("yuv444p", 8, 1, 1, "bt709", "tv")
 
 
-@pytest.mark.parametrize("fmt,expected", [
-    ("yuvj422p", PlanarIntake("yuv422p", 8, 2, 1, "bt709", "tv")),
-    ("yuvj444p", PlanarIntake("yuv444p", 8, 1, 1, "bt709", "tv")),
+@pytest.mark.parametrize("fmt,expected_pc,expected_tv", [
+    ("yuvj422p", PlanarIntake("yuv422p", 8, 2, 1, "bt709", "pc"),
+     PlanarIntake("yuv422p", 8, 2, 1, "bt709", "tv")),
+    ("yuvj444p", PlanarIntake("yuv444p", 8, 1, 1, "bt709", "pc"),
+     PlanarIntake("yuv444p", 8, 1, 1, "bt709", "tv")),
 ])
-def test_jpeg_422_444_variants_fallback_untagged_and_keep_layout_when_tagged_tv(fmt, expected):
-    assert _plan(fmt, rng=None) is None
-    assert _plan(fmt, rng="tv") == expected
+def test_jpeg_422_444_variants_default_to_pc_and_keep_layout_when_tagged_tv(
+        fmt, expected_pc, expected_tv):
+    assert _plan(fmt, rng=None) == expected_pc
+    assert _plan(fmt, rng="pc") == expected_pc
+    assert _plan(fmt, rng="full") == expected_pc
+    assert _plan(fmt, rng="tv") == expected_tv
+    assert _plan(fmt, rng="limited") == expected_tv
 
 
 # --- 10-bit mappings ------------------------------------------------------------------------------
@@ -191,15 +198,36 @@ def test_range_aliases(tag, expected):
     assert range_name(tag) == expected
 
 
-def test_full_range_sources_are_fallback_until_measured():
-    assert _plan("yuv420p", rng="pc") is None
-    assert _plan("yuv420p", rng="full") is None
-    assert _plan("yuv420p", rng="full-range") is None
-    assert _plan("yuv420p", rng="jpeg") is None
-    assert _plan("yuv444p", rng="pc") is None
-    assert _plan("yuv420p10le", high=True, rng="pc") is None
+@pytest.mark.parametrize("fmt,target,depth,hsub,vsub", [
+    ("yuv420p", "yuv420p", 8, 2, 2),
+    ("yuv422p", "yuv422p", 8, 2, 1),
+    ("yuv444p", "yuv444p", 8, 1, 1),
+    ("yuv420p10le", "yuv420p10le", 10, 2, 2),
+    ("yuv422p10le", "yuv422p10le", 10, 2, 1),
+    ("yuv444p10le", "yuv444p10le", 10, 1, 1),
+])
+@pytest.mark.parametrize("tag", ["pc", "full", "jpeg", "full-range"])
+def test_full_range_tags_plan_pc_on_all_supported_formats(fmt, target, depth, hsub, vsub, tag):
+    expected = PlanarIntake(target, depth, hsub, vsub, "bt709", "pc")
+    assert _plan(fmt, high=depth == 10, rng=tag) == expected
+
+
+@pytest.mark.parametrize("fmt", ["yuv420p10le", "yuv422p10le", "yuv444p10le"])
+def test_10bit_full_range_still_requires_the_high_bitdepth_path(fmt):
+    assert _plan(fmt, high=False, rng="pc") is None
+    assert _plan(fmt, high=False, rng="full") is None
+    assert _plan(fmt, high=True, rng="pc").range == "pc"
+
+
+def test_full_range_range_keeps_remaining_fallbacks_and_tv_tag():
     assert _plan("yuv420p", rng="limited").range == "tv"
     assert PlanarIntake("yuv420p", 8, 2, 2, "bt709", "pc").range == "pc"
+    # Full-range tags do not turn unsupported formats/matrices into plans.
+    assert _plan("rgb24", rng="pc") is None
+    assert _plan("gray", rng="pc") is None
+    assert _plan("yuv420p12le", high=True, rng="pc") is None
+    assert _plan("yuv420p", cs="bt2020c", rng="pc") is None
+    assert _plan("yuv420p10le", high=True, cs="fcc", rng="pc") is None
 
 
 # --- geometry -------------------------------------------------------------------------------------
