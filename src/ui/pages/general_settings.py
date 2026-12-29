@@ -39,7 +39,6 @@ from src.ui.pages.row_controls import row_checkbox
 from ..layout.scale_follower import ScaleFollower
 from ..text import i18n
 from ..theme.toolkit_boot import MONO_ROLE
-from ..theme.toolkit_theme import BARE_VARIANT
 from ..layout.layout_metrics import scale_layout
 from ..theme.icons import themed_lazy
 
@@ -297,11 +296,6 @@ def _deck_trace_enabled() -> bool:
 #: The map read backwards: deck tile id -> ribbon stage key (the deck's signals name tiles, the page's stages are keyed
 #: by the catalogue key). Derived once from the map above, so the two directions cannot drift.
 INFO_TILE_STAGE_KEYS = {tile_id: key for key, tile_id in INFO_STAGE_TILE_IDS.items()}
-
-#: The palette tokens a stage cell's hover plate is resolved from, in order: the wash this page's own list rows use,
-#: then the dialog control's plate. Resolved per pointer entry, never cached (`_token_color`), so a theme switch cannot
-#: leave a stale QColor on the next hover.
-INFO_STAGE_HOVER_TOKENS = ("list_item.background.hover", "button.dialog.default.background")
 
 #: The ribbon footer's one fact (measured 2026-12-01): the preset and reuse switches stay on the settings rows, but their
 #: duplicated summary is gone from the footer. The key is a catalogue entry, like the stage names.
@@ -689,33 +683,6 @@ class _CustomModelRowFilter(QObject):
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
         if event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
             self._page._reflow_custom_model_row()
-        return False
-
-
-class _RibbonStageHoverFilter(QObject):
-    """The pointer plate of ONE stage cell, and nothing outside it.
-
-    `bare` is the right variant for these cells - it paints no fill in any state, which is what stopped the toolkit's
-    ghost washing a plate over all five at once (2026-12-02) - but a cell still has to answer the pointer (owner,
-    2026-12-04: *"нужно у этих 5ти кнопко вернуть ховер"*). So the wash is stated by the page instead of a variant:
-    Enter paints this cell's `main` region (the group's fill is the united cell rect, so the track band comes with
-    it), Leave restores the exact colour the region carried before the pointer arrived.
-
-    ONE object per cell, parented to the page widget like `_ThemeRepaintRelay`/`_RibbonReflowFilter`, so Qt
-    disconnects it when the page goes. It is built once with the cell - never per repaint, never per event.
-    """
-
-    def __init__(self, page: "GeneralSettingsPage", stage_key: str) -> None:
-        super().__init__(page.generalSettings)
-        self._page = page
-        self._stage_key = stage_key
-
-    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
-        kind = event.type()
-        if kind == QEvent.Type.Enter:
-            self._page._set_stage_hovered(self._stage_key, True)
-        elif kind == QEvent.Type.Leave:
-            self._page._set_stage_hovered(self._stage_key, False)
         return False
 
 
@@ -1406,12 +1373,13 @@ class GeneralSettingsPage:
             # The header is the OPEN stage's artwork and the page clock must never pause it ((measured 2026-12-04):
             # *"анимацию сверху нельзя прерывать даже когда курсор убран или направление на кнопку другой карточки"*).
             # It is told ONCE that it is playing; `advance` still skips it while its stage is hidden or reduced motion
-            # is on, so a closed tile costs nothing. The pointer rule belongs to the FACE alone (`_set_tile_hovered`).
+            # is on, so a closed tile costs nothing. The pointer rule belongs to the FACE alone (connected to the tile's
+            # hovered_changed signal below).
             header.set_hovered(True)
             # The artwork PLAYS only while the card is pointed at (measured 2026-12-04), and starts from its first frame;
-            # the tile reports the pointer for both pictures of this stage.
-            tile.hovered_changed.connect(
-                lambda hovered, name=tile_id: self._set_tile_hovered(name, hovered))
+            # the tile reports the pointer for both pictures of this stage. The face connects directly to the toolkit
+            # signal — no page-level hover state manager (the header is started once below and never paused).
+            tile.hovered_changed.connect(face.set_hovered)
             # Escape is scoped to THIS panel and its children: a key press elsewhere in the window is not ours.
             escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), panel)
             escape.setObjectName(f"deckEscape_{tile_id}")
@@ -1792,31 +1760,22 @@ class GeneralSettingsPage:
         #: Reentrancy guard for `_apply_ribbon_rows`: its geometry propagation can deliver the card's Resize back into
         #: `_reflow_ribbon` before the height just stated has settled.
         self._ribbon_applying_rows = False
-        #: One pointer filter per cell, built with the cell and kept here so the list is inspectable (the parent keeps
-        #: them alive too). Never rebuilt: a reflow only re-places the buttons.
-        self._stage_hover_filters: list[_RibbonStageHoverFilter] = []
-        #: stage key -> the `main` region's `override_bg_color` from BEFORE the pointer entered it (`None` at rest). The
-        #: leave restores exactly that, so a future resting colour on `main` cannot be wiped by a hover.
-        self._stage_hover_restore: dict[str, QColor | None] = {}
         for stage_key, _share in INFO_STAGE_ORDER:
             # `Ignored` horizontally: a model name is long and a stage is ~80 px, so the button takes what the grid
             # gives it and its rows elide - its own text must never become the page's minimum width
             # (`test_general_tab_fit`). `Fixed` vertically because `_apply_ribbon_rows` states the height the cell needs
             # (the rail, its gap and the rows).
             narrow = QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            # `bare`, not `ghost` ((measured 2026-12-02), screenshot of the five cells: "вот тут 5 кнопок - нужно прозрачный
-            # сделать ховер"). A cell IS the card's surface - the rail, the rows and the chevron are painted regions of
-            # it - so a ghost hover washed a plate over all five cells under the pointer. `bare` paints no fill in any
-            # state; the hover is the PAGE's now (`_RibbonStageHoverFilter`): one cell under the pointer, never five.
-            button = Button(parent=ribbon_host, variant=BARE_VARIANT, size=(0, 0),
+            # The toolkit's own hover state paints the cell: `ghost` is transparent at rest and washes the
+            # pointed-at Button only. The page owns no pointer filters, no saved/restored colours and no hover
+            # overrides (removed 2026-12-29: the reimplemented state logic could leave two cells highlighted and
+            # had to mirror every toolkit change by hand).
+            button = Button(parent=ribbon_host, variant="ghost", size=(0, 0),
                             content_align=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
                             regions=self._stage_regions(stage_key))
             button.setObjectName(f"videoInfoStage{stage_key}")
             button.setSizePolicy(narrow)
             button.setMinimumWidth(0)
-            hover_filter = _RibbonStageHoverFilter(self, stage_key)
-            button.installEventFilter(hover_filter)
-            self._stage_hover_filters.append(hover_filter)
             # A click on the cell opens that stage's card (measured 2026-12-04). The tile id comes from the page's own
             # map (`INFO_STAGE_TILE_IDS`), never from the painted - and translated - caption; the lambda carries it so
             # the connection cannot read a label later.
@@ -2506,54 +2465,6 @@ class GeneralSettingsPage:
         from sli_ui_toolkit.theme import ThemeManager
 
         return ThemeManager.get_instance().try_get_color(token)
-
-    def _stage_hover_color(self) -> QColor | None:
-        """The plate a pointed-at stage cell paints: the list-row wash, then the dialog plate as the fallback.
-
-        Resolved on every pointer ENTRY, not cached: `_token_color` answers the live palette, so a theme switch costs
-        nothing here and a hover can never carry the previous theme's colour.
-        """
-        for token in INFO_STAGE_HOVER_TOKENS:
-            colour = self._token_color(token)
-            if colour is not None:
-                return colour
-        return None
-
-    def _set_stage_hovered(self, stage_key: str, hovered: bool) -> None:
-        """Wash ONE cell under the pointer; clear every sibling and restore this one on the way out.
-
-        `bare` paints no fill, so the plate is the page's statement: `main` carries the `override_bg_color`, and because
-        the two regions share one `group=` the toolkit paints that fill as the UNITED cell rect - the track band comes
-        with the rows. Only the pointed-at cell may carry it: entering a cell clears the others (a missed
-        `Leave` cannot leave a plate behind), and leaving restores exactly the colour `main` had before the pointer
-        arrived (`_stage_hover_restore`, `None` at rest).
-        """
-        widgets = self.infoStages.get(stage_key)
-        if widgets is None:
-            return
-        button = widgets["button"]
-        if hovered:
-            for other_key, other in self.infoStages.items():
-                if other_key != stage_key:
-                    self._clear_stage_hover(other_key)
-            colour = self._stage_hover_color()
-            if colour is None:
-                return
-            self._stage_hover_restore[stage_key] = button.region(INFO_STAGE_MAIN_REGION).override_bg_color
-            button.update_region(INFO_STAGE_MAIN_REGION, override_bg_color=colour)
-            return
-        self._clear_stage_hover(stage_key)
-
-    def _clear_stage_hover(self, stage_key: str) -> None:
-        """Put `main` back to the colour it carried before the pointer arrived, and forget the saved one."""
-        widgets = self.infoStages.get(stage_key)
-        if widgets is None:
-            return
-        if stage_key not in self._stage_hover_restore:
-            return
-        button = widgets["button"]
-        button.update_region(INFO_STAGE_MAIN_REGION,
-                             override_bg_color=self._stage_hover_restore.pop(stage_key))
 
     def _toggle_stage_card(self, tile_id: str) -> None:
         """A click on a stage cell opens that stage's card - and closes it again on the next click.
@@ -3478,18 +3389,6 @@ class GeneralSettingsPage:
             # (motionPreference / KDE factor) into its one-pass path.
             self.pipelineDeck.set_animated(not reduced)
             self._deck_motion_disabled = reduced
-
-    def _set_tile_hovered(self, tile_id: str, hovered: bool) -> None:
-        """The FACE picture's pointer state, for the card that was pointed at - and only the face.
-
-        The header is the open stage's artwork: it is told `set_hovered(True)` once at build and the page clock advances
-        it while its stage is visible, so leaving the card (or pointing at a different one) cannot rewind it. Those were
-        one call until 2026-12-04, when the paused header read as a broken animation (owner: *"анимацию сверху нельзя
-        прерывать"*).
-        """
-        preview = self._tile_previews.get(tile_id)
-        if preview is not None:
-            preview.set_hovered(bool(hovered))
 
     def _ensure_deck_visible(self) -> None:
         """Bring the opened stage into view - the deck, not the page top (see `_deck_opened`)."""

@@ -635,25 +635,7 @@ def test_a_language_switch_keeps_the_stage_order_and_the_bands(language, qapp):
 
 
 def test_a_hover_plates_the_cell_under_the_pointer_only(language, qapp):
-    """ONE cell, ONE control: the pointer lands on its region, and the PAGE washes that cell - no neighbour.
-
-    The history is the reason the assertions read the way they do (three user decisions in three weeks):
-
-    * the first cut put four widgets in a cell and lit only the three rows, so the rail and the chevron read as two
-      pieces of furniture next to a button;
-    * the second cut made the cell ONE `Button` whose regions are the rail, the rows and the chevron, and had the ghost
-      variant wash a plate over all three - but a ghost hover on the shared parent washed ALL FIVE cells at once
-      ((2026-12-02) );
-    * the cell therefore wears RVE's `bare` variant (`toolkit_theme.BARE_VARIANT`, `test_bare_variant.py`), which paints
-      no fill in ANY state - and the user's correction of 2026-12-04 (*"нужно у этих 5ти кнопко вернуть ховер"*) is
-      that the pointer must still SEE a plate, just on the one cell it is on.
-
-    So the plate is the PAGE's now (`_RibbonStageHoverFilter` -> `main`'s `override_bg_color`, see
-    `test_ribbon_stage_actions.py`), and this test pins the two halves that belong to the ribbon itself: the toolkit's
-    hover state still lands on the region under the pointer and lights the group (a hover that stopped reaching the cell
-    would pass for the wrong reason), while `bare` alone moves no pixel. Then a real Enter paints the whole pointed-at
-    cell - rows, the gap under the rail and the chevron column - and leaves the four neighbours exactly as they were.
-    """
+    """ONE cell, ONE control: the toolkit ghost Button paints the pointed-at cell and no neighbour."""
     from PySide6.QtCore import QEvent, QPointF
     from PySide6.QtGui import QEnterEvent
     from PySide6.QtWidgets import QApplication
@@ -670,25 +652,22 @@ def test_a_hover_plates_the_cell_under_the_pointer_only(language, qapp):
     neighbours = {key: _pixels(page, key) for key, _share in INFO_STAGE_ORDER if key != "Interpolate"}
     assert rest["rows"] != rest["rail"], "the track dot and the plate must be distinguishable at rest"
 
-    # The toolkit's own hover still lands on its region and lights the group - and `bare` moves no pixel by itself.
+    # The toolkit hover lands on the pointed region and lights the whole ghost Button cell.
     for part, point in (("accent", dot_point), ("main", QPointF(main.right() - 6, main.center().y()))):
         assert _hover(page, "Interpolate", point) == part, f"the pointer on the {part} did not land on its region"
         _settle(qapp)
-        assert _pixels(page, "Interpolate") == rest, (
-            f"the `bare` variant painted a plate from its own hover state (the {part})")
         states = {region: button.region_states(region) for region in (MAIN_REGION, ACCENT_REGION)}
         for region, held in states.items():
             assert any(state.name == "HOVERED" for state in held), (
                 f"a hover on the {part} left the {region} region unlit: {sorted(s.name for s in held)}")
 
-    # THE PLATE IS THE PAGE'S: a real Enter on the cell paints the whole cell, and only this one.
+    # A real Enter paints the pointed cell through the toolkit state and leaves the four neighbours untouched.
     point = QPointF(main.right() - 6, main.center().y())
     QApplication.sendEvent(button, QEnterEvent(point, point, point))
     _settle(qapp)
     lit = _pixels(page, "Interpolate")
     assert lit["rows"] != rest["rows"], (
-        f"the pointed-at cell was not washed as one plate: rest {rest['rows']} -> rows {lit['rows']}")
-    assert lit["rail"] == rest["rail"], "the track's own colour was repainted as a plate"
+        f"the pointed-at cell was not washed: rest {rest['rows']} -> rows {lit['rows']}")
     for key, was in neighbours.items():
         assert _pixels(page, key) == was, f"{key} was washed by a pointer that is on Interpolate"
 
