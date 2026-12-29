@@ -158,11 +158,17 @@ def palette(theme: str = DEFAULT_THEME) -> dict[str, QColor]:
     base = FLUENT_LIGHT if name == "light" else FLUENT_DARK
     overlay = TOKENS_LIGHT if name == "light" else TOKENS
     resolved = {token: QColor(value) for token, value in base.items()}
-    unknown = sorted(set(overlay) - set(resolved))
+    owned = set(theme_data.RVE_OWNED_TOKENS)
+    # RVE-owned tokens (deck.plate) live only in themes.json: they are not required from the toolkit base
+    # palette, so the app keeps its own colours when the toolkit drops them.
+    unknown = sorted(set(overlay) - set(resolved) - owned)
     if unknown:
         raise ValueError(f"tokens not in the toolkit palette: {unknown}")
     for token, hex_value in overlay.items():
         resolved[token] = QColor(hex_value)
+    missing_owned = sorted(owned - set(resolved))
+    if missing_owned:
+        raise ValueError(f"RVE-owned tokens missing from themes.json: {missing_owned}")
     return resolved
 
 
