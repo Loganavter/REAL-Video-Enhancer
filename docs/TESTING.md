@@ -44,7 +44,7 @@ the files on disk).
 | type | what it owns | command | files |
 | --- | --- | --- | --- |
 | preview | preview pane, transport, compare, pair and session state | `pytest tests -m preview -q` | 80 |
-| queue | render queue model, rows, menu, properties dialog and run cards | `pytest tests -m queue -q` | 33 |
+| queue | render queue model, rows, menu, properties dialog and run cards | `pytest tests -m queue -q` | 34 |
 | render | render command, job lifecycle, output naming and failure reporting | `pytest tests -m render -q` | 29 |
 | control | capture-server control verbs and channel wiring | `pytest tests -m control -q` | 16 |
 | video | frame transport, decoder, tail, shared memory and pixel formats | `pytest tests -m video -q` | 25 |
