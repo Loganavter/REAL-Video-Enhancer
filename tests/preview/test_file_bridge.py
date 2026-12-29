@@ -361,33 +361,117 @@ def test_the_raster_fallback_renders_planar_yuv_as_rgb(qapp, fmt):
         f"{(colour.red(), colour.green(), colour.blue())}")
 
 
-def test_a_raster_pane_asks_the_finished_file_decoder_for_rgb_while_the_gpu_pane_stays_planar(monkeypatch):
+@pytest.mark.parametrize("stream_format,expected", [
+    ("yuv420p10le", "yuv420p10le"),
+    ("p010le", "yuv420p10le"),
+    ("yuv420p", "yuv420p"),
+    ("yuvj420p", "yuv420p"),
+    ("yuv422p", "rgb24"),
+    ("yuv422p10le", "rgb24"),
+    ("yuv444p", "rgb24"),
+    ("yuv444p10le", "rgb24"),
+    ("rgb24", "rgb24"),
+    ("something-else", "rgb24"),
+    (None, "rgb24"),
+])
+def test_finished_file_decoder_format_follows_the_probed_stream(monkeypatch, stream_format, expected):
     _Decoder.made = []
     monkeypatch.setattr(decode_module, "VideoDecoder", _Decoder)
+    probed = []
+    monkeypatch.setattr("src.preview.transport.frames.probe_stream_format",
+                        lambda path: probed.append(path) or stream_format)
     host, _, file = _host_with_followers()
 
     file.start("/out/gpu.mkv")
-    assert _Decoder.made[-1].kwargs["pixel_format"] == "yuv420p10le", (
-        "the GPU surface converts planes in the shader; it must stay planar")
+
+    assert probed == ["/out/gpu.mkv"], "the finished file's own path is probed once"
+    assert _Decoder.made[-1].kwargs["pixel_format"] == expected, (
+        f"stream {stream_format!r} on a GPU pane must be decoded as {expected!r}")
     file.stop()
 
-    host.pane_obj = _RasterPane()
-    file.start("/out/raster.mkv")
-    assert _Decoder.made[-1].kwargs["pixel_format"] == "rgb24", (
-        "the raster label cannot use planes: the worker must convert to RGB24")
 
-
-def test_the_live_tail_also_asks_a_raster_pane_for_rgb(monkeypatch):
+@pytest.mark.parametrize("stream_format,expected", [
+    ("yuv420p10le", "yuv420p10le"),
+    ("p010le", "yuv420p10le"),
+    ("yuv420p", "yuv420p"),
+    ("yuvj420p", "yuv420p"),
+    ("yuv422p", "rgb24"),
+    ("yuv422p10le", "rgb24"),
+    ("yuv444p", "rgb24"),
+    ("yuv444p10le", "rgb24"),
+    ("rgb24", "rgb24"),
+    ("something-else", "rgb24"),
+    (None, "rgb24"),
+])
+def test_live_tail_format_follows_the_probed_stream(monkeypatch, stream_format, expected):
     monkeypatch.setattr(tail_module, "LiveTailThread", _Tail)
+    probed = []
+    monkeypatch.setattr("src.preview.transport.frames.probe_stream_format",
+                        lambda path: probed.append(path) or stream_format)
     host, tail, _ = _host_with_followers()
 
     tail.start("/out/gpu.mkv")
     tail.ensure()
-    assert tail._field("_live_tail").pixel_format == "yuv420p10le"
+
+    assert probed == ["/out/gpu.mkv"], "the live tail's own path is probed once"
+    assert tail._field("_live_tail").pixel_format == expected, (
+        f"stream {stream_format!r} on a GPU pane must be decoded as {expected!r}")
     tail.stop()
 
+
+@pytest.mark.parametrize("stream_format", ["yuv420p10le", "yuv422p", None])
+def test_raster_pane_asks_both_decoders_for_rgb_and_skips_the_probe(monkeypatch, stream_format):
+    _Decoder.made = []
+    monkeypatch.setattr(decode_module, "VideoDecoder", _Decoder)
+    monkeypatch.setattr(tail_module, "LiveTailThread", _Tail)
+    probed = []
+    monkeypatch.setattr("src.preview.transport.frames.probe_stream_format",
+                        lambda path: probed.append(path) or stream_format)
+    host, tail, file = _host_with_followers()
     host.pane_obj = _RasterPane()
-    tail.start("/out/raster.mkv")
+
+    file.start("/out/gpu.mkv")
+    assert _Decoder.made[-1].kwargs["pixel_format"] == "rgb24"
+    file.stop()
+
+    tail.start("/out/gpu.mkv")
+    tail.ensure()
+    assert tail._field("_live_tail").pixel_format == "rgb24"
+    tail.stop()
+
+    assert probed == [], "a raster pane never probes: rgb24 is requested by construction"
+
+
+def test_absent_probe_keeps_the_safe_rgb24_default_for_both_paths(monkeypatch):
+    """Without PyAV (or on a nonexistent path) `probe_stream_format` returns None -> rgb24, never lossy 420."""
+    _Decoder.made = []
+    monkeypatch.setattr(decode_module, "VideoDecoder", _Decoder)
+    monkeypatch.setattr(tail_module, "LiveTailThread", _Tail)
+    monkeypatch.setattr("src.preview.transport.frames.probe_stream_format", lambda path: None)
+    host, tail, file = _host_with_followers()
+
+    file.start("/out/not-there.mkv")
+    assert _Decoder.made[-1].kwargs["pixel_format"] == "rgb24"
+    file.stop()
+
+    tail.start("/out/not-there.mkv")
+    tail.ensure()
+    assert tail._field("_live_tail").pixel_format == "rgb24"
+    tail.stop()
+
+
+def test_real_probe_on_a_nonexistent_path_stays_rgb24_for_both_paths(monkeypatch):
+    """The real `probe_stream_format` (with or without PyAV) returns None for a missing path."""
+    _Decoder.made = []
+    monkeypatch.setattr(decode_module, "VideoDecoder", _Decoder)
+    monkeypatch.setattr(tail_module, "LiveTailThread", _Tail)
+    host, tail, file = _host_with_followers()
+
+    file.start("/out/a-path-that-does-not-exist.mkv")
+    assert _Decoder.made[-1].kwargs["pixel_format"] == "rgb24"
+    file.stop()
+
+    tail.start("/out/a-path-that-does-not-exist.mkv")
     tail.ensure()
     assert tail._field("_live_tail").pixel_format == "rgb24"
     tail.stop()
