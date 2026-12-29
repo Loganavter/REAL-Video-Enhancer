@@ -51,7 +51,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QRectF, QSize  # noqa: E402
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter  # noqa: E402
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa: E402
 
 from src.ui.shell.rhi_surface import configure_rhi_widget  # noqa: E402
 from src.preview.widgets.video_preview import VIEW_MODES, VideoPreviewSurface  # noqa: E402
@@ -199,6 +199,12 @@ def _build_pane(app: QApplication, mode: str) -> tuple[QWidget, VideoPreviewSurf
         "on a 32:9 pane whose halves are each the frame's own 16:9 (so no sample lands in a letterbox band)")
     surface.set_view_mode(mode)
     _settle(app, turns=2)
+    # The pane's QLabel plates (the ORIGINAL badge, a scale plate) are chrome painted OVER the picture rect. A
+    # composited `QWidget.grab()` includes them, and the badge at the top-left (QRect(10, 10, 89, 22) in the live
+    # gate) covered the sbs/split left source samples - a pre-existing harness defect, identical on the base commit.
+    # Hide every label child so the sampled grid sees picture content only; every colour/rect assertion stays intact.
+    for label in surface.findChildren(QLabel):
+        label.setVisible(False)
     return window, surface
 
 
@@ -215,6 +221,9 @@ def _grab_frame(app: QApplication, surface: VideoPreviewSurface) -> QImage:
         pytest.skip("no QRhi on this platform - run on a lease display")
     for _ in range(2):
         app.processEvents()
+    # Re-hide after the event drain in case a queued plate update re-showed a label over the picture rect.
+    for label in surface.findChildren(QLabel):
+        label.setVisible(False)
     image = surface.grab().toImage()
     image.setDevicePixelRatio(float(surface.devicePixelRatioF() or 1.0))
     assert not image.isNull(), "QWidget.grab() returned a null pane - nothing to sample"

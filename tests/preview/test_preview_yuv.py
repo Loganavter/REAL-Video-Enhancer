@@ -73,14 +73,105 @@ class _ArrayFrame:
         return self._array
 
 
-def test_the_two_planar_formats_exist_and_10_bit_is_two_bytes_a_sample():
+def test_the_planar_formats_exist_and_10_bit_is_two_bytes_a_sample():
     assert set(PLANAR_FORMATS) <= set(FORMATS)
-    assert SAMPLE_BYTES == {"yuv420p": 1, "yuv420p10le": 2}
+    assert SAMPLE_BYTES == {
+        "yuv420p": 1, "yuv420p10le": 2,
+        "yuv422p": 1, "yuv444p": 1,
+        "yuv422p10le": 2, "yuv444p10le": 2,
+    }
 
 
 def test_plane_geometry_halves_the_chroma_and_rounds_odd_sizes_up():
     assert plane_geometry(3840, 2160) == ((3840, 2160), (1920, 1080))
     assert plane_geometry(5, 3) == ((5, 3), (3, 2)), "cel-legal odd sizes: chroma is ceil(w/2) x ceil(h/2)"
+
+
+def test_plane_sizes_follow_the_format_layout_and_round_odd_chroma_up():
+    from src.preview.transport.frames import plane_sizes, planar_depth
+
+    assert plane_sizes("yuv420p", 5, 3) == ((5, 3), (3, 2))
+    assert plane_sizes("yuv422p", 5, 3) == ((5, 3), (3, 3)), "4:2:2 halves width only; chroma keeps full height"
+    assert plane_sizes("yuv444p", 5, 3) == ((5, 3), (5, 3)), "4:4:4 keeps full size on both axes"
+    assert plane_sizes("yuv422p10le", 3840, 2160) == ((3840, 2160), (1920, 2160))
+    assert plane_sizes("yuv444p10le", 3840, 2160) == ((3840, 2160), (3840, 2160))
+    assert plane_sizes("p210le", 9, 5) == ((9, 5), (5, 5))
+    assert plane_sizes("p410le", 9, 5) == ((9, 5), (9, 5))
+    for fmt in PLANAR_FORMATS:
+        depth = planar_depth(fmt)
+        assert depth in (8, 10)
+        assert SAMPLE_BYTES[fmt] == (2 if depth > 8 else 1)
+
+
+@pytest.mark.parametrize("fmt,width,height,sample_bytes,chroma_w,chroma_h", [
+    ("yuv422p", 9, 4, 1, 5, 4),
+    ("yuv444p", 5, 3, 1, 5, 3),
+    ("yuv422p10le", 5, 3, 2, 3, 3),
+    ("yuv444p10le", 5, 3, 2, 5, 3),
+])
+def test_pack_planes_uses_the_format_chroma_geometry_for_422_and_444(
+        fmt, width, height, sample_bytes, chroma_w, chroma_h):
+    luma = bytes([7]) * (width * height * sample_bytes)
+    chroma = bytes([9]) * (chroma_w * chroma_h * sample_bytes)
+    frame = _FrameStub(width, height, (
+        _PlaneStub(luma, width * sample_bytes),
+        _PlaneStub(chroma, chroma_w * sample_bytes),
+        _PlaneStub(chroma, chroma_w * sample_bytes),
+    ), format_name=fmt)
+
+    planes, strides = pack_planes(frame, fmt)
+
+    assert strides == (width * sample_bytes, chroma_w * sample_bytes, chroma_w * sample_bytes)
+    assert bytes(planes[0]) == luma and bytes(planes[1]) == chroma == bytes(planes[2])
+    assert planes[0].obj is frame.planes[0], "a direct plane view is still not copied"
+
+
+@pytest.mark.parametrize("fmt,width,height,chroma_w,chroma_h,dtype", [
+    ("yuv422p", 6, 4, 3, 4, "uint8"),
+    ("yuv444p", 4, 3, 4, 3, "uint8"),
+    ("yuv422p10le", 6, 4, 3, 4, "uint16"),
+    ("yuv444p10le", 4, 3, 4, 3, "uint16"),
+])
+def test_the_array_fallback_slices_422_and_444_planes(fmt, width, height, chroma_w, chroma_h, dtype):
+    numpy = pytest.importorskip("numpy")
+    kind = getattr(numpy, dtype)
+    rows = height + 2 * chroma_h
+    array = numpy.zeros((rows, width), dtype=kind)
+    array[:height, :width] = 10
+    array[height:height + chroma_h, :chroma_w] = 20
+    array[height + chroma_h:height + 2 * chroma_h, :chroma_w] = 30
+    frame = _ArrayFrame(width, height, array)
+
+    planes, strides = pack_planes(frame, fmt)
+
+    sample_bytes = 1 if dtype == "uint8" else 2
+    assert frame.formats == [fmt], "the request is passed through, never assumed"
+    assert strides == (width * sample_bytes, chroma_w * sample_bytes, chroma_w * sample_bytes)
+    assert bytes(planes[0]) == numpy.asarray(10, dtype=kind).tobytes() * (width * height)
+    assert bytes(planes[1]) == numpy.asarray(20, dtype=kind).tobytes() * (chroma_w * chroma_h)
+    assert bytes(planes[2]) == numpy.asarray(30, dtype=kind).tobytes() * (chroma_w * chroma_h)
+
+
+@pytest.mark.parametrize("fmt,width,height,chroma_w,chroma_h", [
+    ("yuv422p", 6, 4, 3, 4),
+    ("yuv444p", 4, 3, 4, 3),
+    ("yuv422p10le", 6, 4, 3, 4),
+    ("yuv444p10le", 4, 3, 4, 3),
+])
+def test_pack_frame_stacks_422_and_444_planes_with_layout_sizes(fmt, width, height, chroma_w, chroma_h):
+    numpy = pytest.importorskip("numpy")
+    sample_bytes = SAMPLE_BYTES[fmt]
+    kind = numpy.uint8 if sample_bytes == 1 else numpy.uint16
+    array = numpy.zeros((height + 2 * chroma_h, width), dtype=kind)
+
+    packed = pack_frame(_ArrayFrame(width, height, array), index=2, pixel_format=fmt,
+                        color_space="bt709", color_range="tv")
+
+    assert packed.format == fmt and packed.index == 2
+    assert packed.stride == width * sample_bytes
+    assert len(packed.buffer) == (width * height + 2 * chroma_w * chroma_h) * sample_bytes
+    assert packed.planes is not None and len(packed.planes) == 3
+    assert packed.strides == (width * sample_bytes, chroma_w * sample_bytes, chroma_w * sample_bytes)
 
 
 def test_pack_planes_reads_pyav_planes_directly_with_their_own_strides():
@@ -267,6 +358,63 @@ def test_the_upload_bundle_normalises_by_the_code_maximum_not_by_65535():
     assert (235.0 / 255.0) * eight_bit_x + yuv_uniform_floats("bt709", "tv", depth=8)[1] == pytest.approx(1.0)
 
 
+@pytest.mark.parametrize("fmt,depth", [
+    ("yuv420p", 8), ("yuv420p10le", 10),
+    ("yuv422p", 8), ("yuv422p10le", 10),
+    ("yuv444p", 8), ("yuv444p10le", 10),
+])
+def test_yuv_uniform_chroma_uv_scale_is_one_for_even_dimensions(fmt, depth):
+    from src.preview.widgets.preview_renderer import yuv_uniform_floats
+
+    params = yuv_uniform_floats("bt709", "tv", depth=depth, width=160, height=90, pixel_format=fmt)
+    assert params[6] == 1.0 and params[7] == 1.0
+    plain = yuv_uniform_floats("bt709", "tv", depth=depth)
+    assert plain[6] == 1.0 and plain[7] == 1.0
+    assert len(plain) == 20
+    assert params == plain, "an even picture has the same uniform block as the no-size default"
+
+
+@pytest.mark.parametrize("fmt,depth,expected", [
+    ("yuv420p", 8, (161 / 162, 91 / 92)),
+    ("yuv420p10le", 10, (161 / 162, 91 / 92)),
+    ("yuv422p", 8, (161 / 162, 1.0)),
+    ("yuv422p10le", 10, (161 / 162, 1.0)),
+    ("yuv444p", 8, (1.0, 1.0)),
+    ("yuv444p10le", 10, (1.0, 1.0)),
+])
+def test_yuv_uniform_chroma_uv_scale_follows_odd_plane_geometry(fmt, depth, expected):
+    from src.preview.widgets.preview_renderer import yuv_uniform_floats
+
+    params = yuv_uniform_floats("bt709", "tv", depth=depth, width=161, height=91, pixel_format=fmt)
+    assert params[6] == expected[0], "chroma uv x stretches by W/(hsub*cw) for odd subsampled widths"
+    assert params[7] == expected[1], "chroma uv y stretches by H/(vsub*ch) for odd subsampled heights"
+    if expected[0] != 1.0:
+        assert params[6] != 1.0
+    if expected[1] != 1.0:
+        assert params[7] != 1.0
+
+
+def test_yuv_uniform_block_carries_the_chroma_uv_scale_for_an_odd_frame():
+    pytest.importorskip("PySide6")
+    import struct
+
+    from src.preview.widgets.preview_renderer import (
+        PreviewFrame,
+        PreviewRenderer,
+        yuv_uniform_floats,
+    )
+
+    frame = PreviewFrame(format="yuv422p10le", width=161, height=91,
+                         color_space="bt709", color_range="tv")
+    block = PreviewRenderer._yuv_uniform_block(frame, (0.0,) * 16, (1.0, 1.0, 1.0, 1.0))
+    tail = struct.unpack("<20f", block[80:])
+    expected = yuv_uniform_floats("bt709", "tv", depth=10, width=161, height=91,
+                                  pixel_format="yuv422p10le")
+    assert tail == pytest.approx(expected)
+    assert tail[6] == pytest.approx(161 / 162)
+    assert tail[7] == pytest.approx(1.0)
+
+
 def test_a_file_tagged_bt2020_gets_its_own_matrix():
     from src.preview.widgets.preview_renderer import yuv_uniform_floats
 
@@ -297,6 +445,18 @@ def _planes_for(width: int, height: int, *, fill: int = 0) -> tuple[tuple[bytes,
               bytes([fill]) * (chroma_w * chroma_h * 2),
               bytes([fill]) * (chroma_w * chroma_h * 2))
     strides = (width * 2, chroma_w * 2, chroma_w * 2)
+    return planes, strides
+
+
+def _planes_for_format(fmt: str, width: int, height: int, *, fill: int = 0):
+    from src.preview.transport.frames import plane_sizes
+
+    sample_bytes = SAMPLE_BYTES[fmt]
+    (luma_w, luma_h), (chroma_w, chroma_h) = plane_sizes(fmt, width, height)
+    planes = (bytes([fill]) * (luma_w * luma_h * sample_bytes),
+              bytes([fill]) * (chroma_w * chroma_h * sample_bytes),
+              bytes([fill]) * (chroma_w * chroma_h * sample_bytes))
+    strides = (luma_w * sample_bytes, chroma_w * sample_bytes, chroma_w * sample_bytes)
     return planes, strides
 
 
@@ -392,6 +552,110 @@ def test_a_10_bit_plane_set_uploads_three_bytes_a_pixel_and_rgba_uploads_four():
     assert PreviewRenderer._pixel_bytes(ten_bit) == 320 * 180 * 3
     assert PreviewRenderer._pixel_bytes(eight_bit) == 320 * 180 * 3 // 2
     assert PreviewRenderer._pixel_bytes(rgba) == 320 * 180 * 4
+
+
+@pytest.mark.parametrize("fmt,width,height,expected", [
+    ("yuv422p", 320, 180, 320 * 180 * 2),
+    ("yuv444p", 320, 180, 320 * 180 * 3),
+    ("yuv422p10le", 320, 180, 320 * 180 * 4),
+    ("yuv444p10le", 320, 180, 320 * 180 * 6),
+])
+def test_pixel_bytes_follow_the_layout_for_422_and_444(fmt, width, height, expected):
+    pytest.importorskip("PySide6")
+    from src.preview.widgets.preview_renderer import PreviewFrame, PreviewRenderer
+
+    frame = PreviewFrame(format=fmt, width=width, height=height)
+    assert PreviewRenderer._pixel_bytes(frame) == expected
+
+
+@pytest.mark.parametrize("fmt,width,height", [
+    ("yuv422p", 9, 5),
+    ("yuv444p", 5, 4),
+    ("yuv422p10le", 9, 5),
+    ("yuv444p10le", 5, 4),
+])
+def test_renderer_check_frame_accepts_422_and_444_and_refuses_420_geometry(fmt, width, height):
+    pytest.importorskip("PySide6")
+    from src.preview.widgets.preview_renderer import PreviewFrame, PreviewRenderer
+
+    planes, strides = _planes_for_format(fmt, width, height, fill=17)
+    frame = PreviewFrame(format=fmt, width=width, height=height,
+                         planes=tuple(memoryview(plane) for plane in planes), strides=strides)
+    PreviewRenderer._check_frame(frame)
+
+    # A 4:2:0-shaped chroma plane is too short for 4:2:2/4:4:4 (full chroma height, and width for 4:4:4).
+    from src.preview.transport.frames import plane_geometry
+
+    sample_bytes = SAMPLE_BYTES[fmt]
+    (luma_w, luma_h), (chroma_w, chroma_h) = plane_geometry(width, height)
+    bad_planes = (bytes([17]) * (luma_w * luma_h * sample_bytes),
+                  bytes([17]) * (chroma_w * chroma_h * sample_bytes),
+                  bytes([17]) * (chroma_w * chroma_h * sample_bytes))
+    bad_strides = (luma_w * sample_bytes, chroma_w * sample_bytes, chroma_w * sample_bytes)
+    bad = PreviewFrame(format=fmt, width=width, height=height,
+                       planes=tuple(memoryview(plane) for plane in bad_planes), strides=bad_strides)
+    with pytest.raises(ValueError):
+        PreviewRenderer._check_frame(bad)
+
+
+@pytest.mark.parametrize("fmt,depth", [
+    ("yuv422p", 8),
+    ("yuv444p", 8),
+    ("yuv422p10le", 10),
+    ("yuv444p10le", 10),
+])
+def test_yuv_uniform_block_uses_the_formats_depth_for_422_and_444(fmt, depth):
+    pytest.importorskip("PySide6")
+    import struct
+
+    from src.preview.widgets.preview_renderer import PreviewFrame, PreviewRenderer, yuv_uniform_floats
+
+    frame = PreviewFrame(format=fmt, width=8, height=8, color_space="bt709", color_range="tv")
+    block = PreviewRenderer._yuv_uniform_block(frame, (0.0,) * 16, (1.0, 1.0, 1.0, 1.0))
+    assert len(block) == 160
+    tail = struct.unpack("<20f", block[80:])
+    assert tail == pytest.approx(yuv_uniform_floats("bt709", "tv", depth=depth))
+    other = yuv_uniform_floats("bt709", "tv", depth=8 if depth == 10 else 10)
+    assert tail[0] != pytest.approx(other[0]), "the depth must choose the matching affine table"
+
+
+class _PlaneRhi:
+    """The two QRhi calls `_ensure_plane_textures` makes for a new plane-texture set."""
+
+    def __init__(self) -> None:
+        self.textures = []
+
+    def newTexture(self, fmt, size, levels):  # noqa: N802 - QRhi spelling
+        texture = _FakeTexture(fmt, size, plane=True)
+        self.textures.append(texture)
+        return texture
+
+
+@pytest.mark.parametrize("fmt,width,height,r16,sizes", [
+    ("yuv420p10le", 5, 3, True, ((5, 3), (3, 2), (3, 2))),
+    ("yuv422p", 9, 5, False, ((9, 5), (5, 5), (5, 5))),
+    ("yuv444p", 5, 4, False, ((5, 4), (5, 4), (5, 4))),
+    ("yuv422p10le", 9, 5, True, ((9, 5), (5, 5), (5, 5))),
+    ("yuv444p10le", 5, 4, True, ((5, 4), (5, 4), (5, 4))),
+])
+def test_plane_textures_use_the_formats_depth_and_chroma_size(fmt, width, height, r16, sizes):
+    pytest.importorskip("PySide6")
+    from PySide6.QtGui import QRhiTexture
+
+    from src.preview.widgets.preview_renderer import PreviewFrame, PreviewRenderer
+
+    renderer = PreviewRenderer()
+    renderer._rhi = _PlaneRhi()
+    renderer._yuv_uniforms = _Handle()
+    renderer._build_plane_bindings = lambda: None
+    frame = PreviewFrame(format=fmt, width=width, height=height)
+    renderer._ensure_plane_textures(frame, original=False)
+
+    expected_fmt = QRhiTexture.Format.R16 if r16 else QRhiTexture.Format.R8
+    got = renderer._plane_textures
+    assert len(got) == 3
+    assert all(texture.format() == expected_fmt for texture in got)
+    assert tuple((texture.pixelSize().width(), texture.pixelSize().height()) for texture in got) == sizes
 
 
 # -- the pass, against a fake RHI (offscreen has no QRhi at all) -----------------------------------

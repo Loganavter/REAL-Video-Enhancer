@@ -48,43 +48,66 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-#: The formats a ``FrameRef`` can carry today: packed 8-bit RGB, or the three YUV420 planes - 8-bit
-#: (``yuv420p``, 1 byte/sample) and 10-bit little-endian (``yuv420p10le``, 2 bytes/sample, the code
+#: The formats a ``FrameRef`` can carry today: packed 8-bit RGB, or the three planar YUV planes at
+#: 4:2:0, 4:2:2 or 4:4:4 - 8-bit (1 byte/sample) and 10-bit little-endian (2 bytes/sample, the code
 #: value in the low 10 bits - exactly what PyAV hands over and what the writer emits for 10-bit).
-FORMATS = ("rgb24", "yuv420p", "yuv420p10le")
+#: The chroma plane geometry of each name comes from ``_PLANAR_LAYOUTS`` below (one table).
+FORMATS = (
+    "rgb24",
+    "yuv420p", "yuv420p10le",
+    "yuv422p", "yuv444p",
+    "yuv422p10le", "yuv444p10le",
+)
 
 #: Bytes per sample of the planar formats. A 10-bit sample occupies 16 bits; the shader divides by
 #: the code maximum (1023), not by 65535, which is the one arithmetic detail a plane upload gets wrong
 #: by default (an R16 texture samples ``code / 65535``).
-SAMPLE_BYTES = {"yuv420p": 1, "yuv420p10le": 2}
+SAMPLE_BYTES = {
+    "yuv420p": 1, "yuv420p10le": 2,
+    "yuv422p": 1, "yuv444p": 1,
+    "yuv422p10le": 2, "yuv444p10le": 2,
+}
 
 #: The planar formats, as a tuple, for callers that branch on "is this a planes frame".
-PLANAR_FORMATS = ("yuv420p", "yuv420p10le")
+PLANAR_FORMATS = (
+    "yuv420p", "yuv420p10le",
+    "yuv422p", "yuv444p",
+    "yuv422p10le", "yuv444p10le",
+)
 
-#: The 4:2:0 stream formats the planar GPU path can request, mapped to the decoder format whose layout
-#: matches the stream's depth. Everything else (4:2:2, 4:4:4, RGB, unknown) stays on `rgb24`: silently
-#: subsampling chroma to 4:2:0 would be a lossy conversion the user never asked for.
-_PLANAR_420_FORMATS = {
+#: Stream formats the planar GPU path can request, mapped to the decoder format whose layout and
+#: depth match the stream. The JPEG aliases carry their full range in the stream tags; the p0x0/p2x0/
+#: p4x0 aliases are 10-bit codes in the high bits and reformat to the little-endian planar twin.
+#: Everything else (packed RGB, unknown/absent tags) stays on `rgb24`.
+_PLANAR_STREAM_FORMATS = {
     "yuv420p": "yuv420p",
     "yuvj420p": "yuv420p",          # JPEG / full-range 8-bit 4:2:0: same layout, the range travels in the tags
     "yuv420p10le": "yuv420p10le",
     "p010le": "yuv420p10le",        # 10-bit 4:2:0 with high-bit codes; the reformat is a bit-shift, not a matrix
+    "yuv422p": "yuv422p",
+    "yuvj422p": "yuv422p",          # JPEG / full-range 8-bit 4:2:2: same layout, range in the tags
+    "yuv422p10le": "yuv422p10le",
+    "p210le": "yuv422p10le",        # 10-bit 4:2:2 with high-bit codes
+    "yuv444p": "yuv444p",
+    "yuvj444p": "yuv444p",          # JPEG / full-range 8-bit 4:4:4: same layout, range in the tags
+    "yuv444p10le": "yuv444p10le",
+    "p410le": "yuv444p10le",        # 10-bit 4:4:4 with high-bit codes
 }
 
 
 def choose_pixel_format(stream_format: str | None, *, prefer_planar: bool) -> str:
-    """Pick the decoder's `pixel_format` for a stream: planar 4:2:0 on a GPU pane, `rgb24` everywhere else.
+    """Pick the decoder's `pixel_format` for a stream: planar YUV on a GPU pane, `rgb24` everywhere else.
 
-    * GPU (`prefer_planar=True`) and a 4:2:0 YUV stream: `yuv420p` at 8 bits, `yuv420p10le` at 10 bits. A call site
-      that can only upload 10-bit planes may map both to `yuv420p10le`; this selector keeps the native depth because
-      the pane's `PreviewFrame` carries both (the renderer's `YUV_FORMATS`).
+    * GPU (`prefer_planar=True`) and a planar YUV stream (4:2:0, 4:2:2 or 4:4:4, 8 or 10 bits): the matching
+      ``yuv*`` format at the stream's native subsampling and depth (the renderer's `YUV_FORMATS`). The JPEG
+      aliases (`yuvj*`) and high-bit 10-bit aliases (`p010le`/`p210le`/`p410le`) map to their planar twin.
     * Raster pane (`prefer_planar=False`): always `rgb24` - the worker-side H.273 conversion already exists.
-    * 4:2:2 / 4:4:4 / packed RGB / unknown / absent stream tags: `rgb24`, never a silent lossy chroma subsample.
+    * Packed RGB / unknown / absent stream tags: `rgb24`, never a silent lossy chroma subsample.
     """
     if not prefer_planar:
         return "rgb24"
     name = str(stream_format or "").strip().lower()
-    return _PLANAR_420_FORMATS.get(name, "rgb24")
+    return _PLANAR_STREAM_FORMATS.get(name, "rgb24")
 
 
 def probe_stream_format(path: str) -> str | None:
@@ -183,7 +206,33 @@ _PLANAR_LAYOUTS = {
     "yuv422p10le": (2, 1, 10, 0),
     "yuv444p10le": (1, 1, 10, 0),
     "p010le": (2, 2, 10, 6),
+    "p210le": (2, 1, 10, 6),
+    "p410le": (1, 1, 10, 6),
 }
+
+
+def planar_layout(pixel_format: str) -> tuple[int, int, int, int]:
+    """The ``(hsub, vsub, depth, shift)`` layout of a planar pixel format, from the one table."""
+    layout = _PLANAR_LAYOUTS.get(str(pixel_format))
+    if layout is None:
+        raise ValueError(f"no planar layout for pixel format {pixel_format!r}")
+    return layout
+
+
+def planar_depth(pixel_format: str) -> int:
+    """The code depth (8 or 10) of a planar pixel format, from the layout table."""
+    return int(planar_layout(pixel_format)[2])
+
+
+def plane_sizes(pixel_format: str, width: int, height: int) -> tuple[tuple[int, int], tuple[int, int]]:
+    """The ``(luma, chroma)`` plane sizes of a planar format; odd sizes round the chroma grid up.
+
+    Derived from the format's ``_PLANAR_LAYOUTS`` entry: 4:2:0 halves both axes, 4:2:2 halves width only,
+    4:4:4 is full size on both.
+    """
+    hsub, vsub, _depth, _shift = planar_layout(pixel_format)
+    width, height = int(width), int(height)
+    return (width, height), ((width + hsub - 1) // hsub, (height + vsub - 1) // vsub)
 
 #: Source formats that are already packed RGB: asking the scaler for `rgb24` there is a copy, not a
 #: colour conversion, so it is not reported as a fallback.
@@ -219,14 +268,15 @@ class FrameRef:
 
     ``buffer`` is the whole picture: ``stride * height`` bytes for ``rgb24``, or
     ``stride * height + 2 * chroma_stride * chroma_height`` for the planar formats where the chroma
-    planes are stacked after the luma plane (``(width + 1) // 2`` columns each).
+    planes are stacked after the luma plane (sized by the format's layout: 4:2:0 halves both axes,
+    4:2:2 halves width, 4:4:4 is full size).
     ``pts`` is container time in seconds; ``index`` is the frame's number in the stream.
 
     For the planar formats ``planes``/``strides`` name the three planes as the GPU uploads them
-    (``Y`` full size, ``U``/``V`` half size in both axes) and ``stride`` is the LUMA ROW LENGTH IN
-    BYTES (``width`` for 8-bit, ``width * 2`` for 10-bit). ``color_space``/``color_range`` carry the
-    stream's own tags when the producer could read them (``"bt709"``/``"tv"``) - the renderer's
-    matrix comes from these, never from a hard-coded BT.709.
+    (``Y`` full size, ``U``/``V`` at the format's chroma geometry) and ``stride`` is the LUMA ROW
+    LENGTH IN BYTES (``width`` for 8-bit, ``width * 2`` for 10-bit). ``color_space``/``color_range``
+    carry the stream's own tags when the producer could read them (``"bt709"``/``"tv"``) - the
+    renderer's matrix comes from these, never from a hard-coded BT.709.
     """
 
     buffer: object
@@ -243,7 +293,11 @@ class FrameRef:
 
 
 def plane_geometry(width: int, height: int) -> tuple[tuple[int, int], tuple[int, int]]:
-    """The ``(luma, chroma)`` plane sizes of a 4:2:0 picture. Odd sizes are legal in YUV."""
+    """The ``(luma, chroma)`` plane sizes of a 4:2:0 picture. Odd sizes are legal in YUV.
+
+    Kept as the 4:2:0 default for callers that carry no format; format-aware callers use
+    :func:`plane_sizes`.
+    """
     width, height = int(width), int(height)
     return (width, height), ((width + 1) // 2, (height + 1) // 2)
 
@@ -268,10 +322,10 @@ def pack_frame(frame, index: int, pixel_format: str = "rgb24",
     ``rgb24`` asks for a packed RGB picture - through the H.273 arithmetic in :func:`rgb24_buffer`
     for a planar YUV frame at either depth (swscale's rgb24 output is flag-dependent at 8 bits and
     ~2.5 levels dark at 10), and through the scaler for a format that conversion does not cover; the
-    planar formats ask for the three planes instead, which is 1.5 bytes/pixel (8-bit) or 3 (10-bit)
-    against RGB's 4 at the same size, at the price of the colour conversion happening in the
-    fragment shader. Scaling stays in swscale (``size``), the matrix does not: a planar request never
-    makes the scaler convert colour, only resample.
+    planar formats (4:2:0, 4:2:2, 4:4:4 at 8/10 bits) ask for the three planes instead, sized by the
+    format's layout, at the price of the colour conversion happening in the fragment shader. Scaling
+    stays in swscale (``size``), the matrix does not: a planar request never makes the scaler convert
+    colour, only resample.
 
     ``pts`` overrides the frame's own timestamp; a caller uses it for a container that left the
     timestamp out (the caller knows the previous frame's time and the stream's interval).
@@ -544,8 +598,8 @@ def pack_planes(frame, pixel_format: str = "yuv420p10le") -> tuple[tuple[object,
     if _frame_format_name(frame) not in (None, pixel_format):
         frame = frame.reformat(format=pixel_format)
     width, height = int(frame.width), int(frame.height)
-    _, chroma = plane_geometry(width, height)
-    sizes = ((width, height), chroma, chroma)
+    luma, chroma = plane_sizes(pixel_format, width, height)
+    sizes = (luma, chroma, chroma)
 
     direct = _decoder_planes(frame, sizes, sample_bytes)
     if direct is not None:
@@ -591,8 +645,9 @@ def _array_planes(frame, pixel_format, sizes, sample_bytes):
     """The ``to_ndarray`` path: PyAV's planar array, sliced to the three planes and packed."""
     plane = frame.to_ndarray(format=pixel_format)
     (width, height), (chroma_w, chroma_h), _ = sizes
-    # Odd sizes are legal in YUV, so the chroma width is ceil(width / 2) and the rows are sliced to
-    # it (PyAV pads the array to the luma line size).
+    # Odd sizes are legal in YUV, so the chroma width is ceil(width / hsub) and the rows are sliced to
+    # it (PyAV pads the array to the luma line size). The stacked array is luma rows followed by the
+    # two chroma planes' rows; 4:2:2 keeps full chroma height and 4:4:4 full size on both axes.
     luma = plane[:height, :width]
     u = plane[height:height + chroma_h, :chroma_w]
     v = plane[height + chroma_h:height + 2 * chroma_h, :chroma_w]

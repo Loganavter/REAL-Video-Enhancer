@@ -257,6 +257,43 @@ def test_eight_bit_422_and_444_are_covered_too():
         assert frame.requested == [], f"{name} must be converted from its planes"
 
 
+def test_ten_bit_422_and_444_keep_their_own_chroma_geometry():
+    """10-bit 4:2:2 keeps full-height chroma rows; 4:4:4 keeps full-width columns too.
+
+    4:2:0's chroma shape (half height, half width) would drop the lower half of a 4:2:2 picture and upsample
+    a 4:4:4 picture it should have sampled one-to-one.
+    """
+    from src.preview.transport.frames import pack_frame
+
+    width, height = 8, 4
+    y = np.full((height, width), 502, np.uint16)
+    # 4:2:2: two vertical chroma bands; row 0 and row 3 must read different Cb values.
+    cb = np.full((height, width // 2), 200, np.uint16)
+    cb[height // 2:] = 800
+    cr = np.full((height, width // 2), 512, np.uint16)
+    frame = _PlanarFrame(y, cb, cr, format_name="yuv422p10le")
+
+    rgb = _rgb(pack_frame(frame, 0, "rgb24", color_space="bt709", color_range="tv"))
+    top = rgb[0, 0].astype(float)
+    bottom = rgb[-1, 0].astype(float)
+    assert top == pytest.approx(_textbook(502, 200, 512, depth=10), abs=1.0)
+    assert bottom == pytest.approx(_textbook(502, 800, 512, depth=10), abs=1.0)
+    assert frame.requested == [], "4:2:2 10-bit is converted from its planes"
+
+    # 4:4:4: left and right chroma bands across the full width; the last column keeps its own chroma.
+    cb444 = np.full((height, width), 200, np.uint16)
+    cb444[:, width // 2:] = 800
+    cr444 = np.full((height, width), 512, np.uint16)
+    frame444 = _PlanarFrame(y, cb444, cr444, format_name="yuv444p10le")
+
+    rgb444 = _rgb(pack_frame(frame444, 0, "rgb24", color_space="bt709", color_range="tv"))
+    left = rgb444[1, 0].astype(float)
+    right = rgb444[1, -1].astype(float)
+    assert left == pytest.approx(_textbook(502, 200, 512, depth=10), abs=1.0)
+    assert right == pytest.approx(_textbook(502, 800, 512, depth=10), abs=1.0)
+    assert frame444.requested == [], "4:4:4 10-bit is converted from its planes"
+
+
 def test_the_array_fallback_gives_the_same_pixel_as_the_plane_views():
     """A frame without PyAV's plane views takes the stacked-array path, at both depths."""
     from src.preview.transport.frames import pack_frame

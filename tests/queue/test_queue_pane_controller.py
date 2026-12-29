@@ -979,7 +979,10 @@ class _PlanarHost(_Host):
     ("yuv420p10le", "yuv420p10le"),
     ("yuv420p", "yuv420p"),
     ("p010le", "yuv420p10le"),
-    ("yuv422p", "rgb24"),
+    ("yuv422p", "yuv422p"),
+    ("yuv444p", "yuv444p"),
+    ("yuv444p10le", "yuv444p10le"),
+    ("p210le", "yuv422p10le"),
     (None, "rgb24"),
 ])
 def test_queue_decoder_requests_native_planar_planes_on_a_gpu_pane(monkeypatch, stream_format, expected):
@@ -1073,6 +1076,36 @@ def test_on_frame_routes_planar_frames_to_the_planes_path_without_building_a_q_i
     assert call["origin"] == "INPUT" and call["instance_id"] == 42
     assert controller.playhead() == pytest.approx(1.25)
     assert host.painted == [(1.25, 3)]
+
+
+@pytest.mark.parametrize("fmt,width,height,expected", [
+    ("yuv422p", 6, 4, (6, 3, 3)),
+    ("yuv422p10le", 6, 4, (12, 6, 6)),
+    ("yuv444p", 5, 3, (5, 5, 5)),
+    ("yuv444p10le", 5, 3, (10, 10, 10)),
+])
+def test_on_frame_planar_fallback_strides_follow_the_format_layout(fmt, width, height, expected):
+    """A planar frame without `strides` gets layout-derived fallback strides, not a hard-coded 4:2:0 pair."""
+    from src.preview.transport.frames import SAMPLE_BYTES, plane_sizes
+
+    host = _PlanarHost(jobs=[_job("/in/clip.mkv")], prefer_planes=True)
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller._queue_pane_path = "/in/clip.mkv"
+    producer = SimpleNamespace(origin="INPUT")
+    controller._queue_pane_decoder = producer
+    sample = SAMPLE_BYTES[fmt]
+    (luma_w, luma_h), (chroma_w, chroma_h) = plane_sizes(fmt, width, height)
+    planes = (bytes(luma_w * luma_h * sample), bytes(chroma_w * chroma_h * sample),
+              bytes(chroma_w * chroma_h * sample))
+    frame = SimpleNamespace(format=fmt, planes=planes, width=width, height=height,
+                            pts=1.25, index=2, color_space="bt709", color_range="tv")
+
+    controller.on_frame(frame, producer=producer, instance_id=7)
+
+    assert len(host.planes_calls) == 1, host.planes_calls
+    assert host.planes_calls[0]["strides"] == expected
 
 
 def test_a_planar_frame_from_a_replaced_decoder_is_refused_before_the_planes_path(monkeypatch):

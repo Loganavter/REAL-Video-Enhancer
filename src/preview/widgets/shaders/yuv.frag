@@ -17,9 +17,11 @@
 //      bt2020nc), supplied per frame from `PreviewFrame.color_space`. Nothing here assumes BT.709: a bt601 or a
 //      bt2020-tagged file gets its own coefficients, and an untagged file of this app's writer is bt709/tv.
 //
-// Chroma is sampled at the same uv as luma, with a LINEAR sampler even in the nearest view: 4:2:0 chroma is half the
-// picture's size, so every draw upsamples it 2x and a nearest tap there would replicate 2x2 colour blocks. Luma keeps
-// the view's rule (nearest is pixel-exact at 1:1 and above), the RGBA path's rule.
+// Chroma is sampled with a LINEAR sampler even in the nearest view: 4:2:0/4:2:2 chroma is smaller than the picture,
+// so every draw upsamples it and a nearest tap there would replicate colour blocks. Luma keeps the view's rule
+// (nearest is pixel-exact at 1:1 and above), the RGBA path's rule. The chroma uv is scaled by ubuf.chroma.zw: it is
+// exactly 1.0 for even dimensions, while an odd subsampled width/height has cw=ceil(W/hsub) chroma columns so the
+// texture coordinate is stretched by W/(hsub*cw) (and H/(vsub*ch)) to match the CPU triangle's sample grid.
 layout(location = 0) in vec2 v_uv;
 layout(location = 0) out vec4 fragColor;
 
@@ -31,7 +33,7 @@ layout(std140, binding = 0) uniform buf {
     mat4 mvp;      // unused here; kept byte-identical with yuv.vert
     vec4 tint;     // rgb = multiply tint, a = extra opacity (dims a stale frame during a seek)
     vec4 luma;     // (multiplier, offset)
-    vec4 chroma;   // (multiplier, offset)
+    vec4 chroma;   // (multiplier, offset, uv.x scale, uv.y scale)
     vec4 row0;
     vec4 row1;
     vec4 row2;
@@ -39,9 +41,10 @@ layout(std140, binding = 0) uniform buf {
 
 void main()
 {
+    vec2 chroma_uv = v_uv * ubuf.chroma.zw;
     float ycode = texture(yTex, v_uv).r;
-    float ucode = texture(uTex, v_uv).r;
-    float vcode = texture(vTex, v_uv).r;
+    float ucode = texture(uTex, chroma_uv).r;
+    float vcode = texture(vTex, chroma_uv).r;
 
     float y = ycode * ubuf.luma.x + ubuf.luma.y;
     float cb = ucode * ubuf.chroma.x + ubuf.chroma.y;

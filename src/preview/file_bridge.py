@@ -251,11 +251,13 @@ def _planar_frame_view(frame):
     """The FrameRef's planar picture in the shape `frames.rgb24_buffer` reads (PyAV's frame contract)."""
     from types import SimpleNamespace
 
+    from .transport.frames import SAMPLE_BYTES, plane_sizes
+
     name = str(frame.format)
     width, height = int(frame.width), int(frame.height)
-    depth = 2 if name == "yuv420p10le" else 1
-    row_bytes = width * depth
-    chroma_w, chroma_h = (width + 1) // 2, (height + 1) // 2
+    depth = int(SAMPLE_BYTES.get(name, 1))
+    (luma_w, _luma_h), (chroma_w, chroma_h) = plane_sizes(name, width, height)
+    row_bytes = luma_w * depth
     chroma_row = chroma_w * depth
     planes = getattr(frame, "planes", None)
     strides = getattr(frame, "strides", None)
@@ -363,7 +365,9 @@ class _FileFollower(QObject):
         if pane is None:
             pane = self.pane()
         if planes_frame is None:
-            planes_frame = str(getattr(frame, "format", "") or "") in ("yuv420p10le", "yuv420p")
+            from .transport.frames import PLANAR_FORMATS
+
+            planes_frame = str(getattr(frame, "format", "") or "") in PLANAR_FORMATS
         generation = epoch if epoch is not None else int(getattr(self._host, "_result_generation", 0) or 0)
         if planes_frame:
             setter = getattr(pane, "set_frame_planes", None)
@@ -395,18 +399,18 @@ class _FileFollower(QObject):
     # -- pane capability: planar planes for the shader, RGB for the raster pixmap label -----------------
 
     def _pane_surface_format(self, path: str | None = None) -> str:
-        """The decoder's pixel format for this pane and this file: native 4:2:0 planes on the GPU, `rgb24` otherwise.
+        """The decoder's pixel format for this pane and this file: native planar planes on the GPU, `rgb24` otherwise.
 
         The raster fallback (`ImageLabel`) has only `setPixmap`; a planar FrameRef painted there as RGB888
         was garbage. Handing it an RGB24 frame makes the worker thread do the colour conversion (pack_frame ->
         rgb24_buffer), so the GUI only wraps bytes in a QImage and the GPU path stays planar.
 
-        On a GPU pane the stream decides: 4:2:0 stays planar at its native depth (`yuv420p` / `yuv420p10le`,
-        the shader converts the planes), while 4:2:2 / 4:4:4 / packed RGB / unknown or absent tags get `rgb24`
-        rather than a silent lossy subsample to 4:2:0. The probe reads the container header only and returns
-        `None` when PyAV is absent or the file does not exist; `choose_pixel_format` then keeps the safe `rgb24`
-        default for anything but a known 4:2:0 stream. The same selector is used by `compare.py` and
-        `queue_pane.py`, so the tail, the finished file and the source half cannot disagree on a format.
+        On a GPU pane the stream decides: a planar YUV stream (4:2:0, 4:2:2 or 4:4:4 at its native depth) stays
+        planar and the shader converts the planes, while packed RGB / unknown or absent tags get `rgb24` rather
+        than a silent lossy subsample. The probe reads the container header only and returns `None` when PyAV is
+        absent or the file does not exist; `choose_pixel_format` then keeps the safe `rgb24` default. The same
+        selector is used by `compare.py` and `queue_pane.py`, so the tail, the finished file and the source half
+        cannot disagree on a format.
         """
         from .transport.frames import choose_pixel_format, probe_stream_format
 
@@ -511,7 +515,9 @@ class _FileFollower(QObject):
             return
         path_started = time.perf_counter()
         pane = self.pane()
-        planes_frame = str(getattr(frame, "format", "") or "") in ("yuv420p10le", "yuv420p")
+        from .transport.frames import PLANAR_FORMATS
+
+        planes_frame = str(getattr(frame, "format", "") or "") in PLANAR_FORMATS
         if hasattr(pane, "set_frame") or hasattr(pane, "set_result"):
             self.commit_planes(frame, source, (time.perf_counter() - path_started) * 1000.0,
                                pane=pane, planes_frame=planes_frame, epoch=epoch)

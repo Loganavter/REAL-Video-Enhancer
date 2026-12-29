@@ -458,21 +458,20 @@ class CompareController(QObject):
             self.stop_source_decoder()
         from PySide6.QtCore import QThread
 
-        from .transport.frames import choose_pixel_format, probe_stream_format
+        from .transport.frames import PLANAR_FORMATS, choose_pixel_format, probe_stream_format
         from .transport.relay import FrameRelay
         from .transport.decode import VideoDecoder
 
         path = self.source_path()
-        # THE GPU SOURCE PATH (wave B1): a pane that accepts `PreviewFrame` planes (`set_frame`/`set_original`) prefers
-        # the stream's native 4:2:0 planes - 8-bit -> `yuv420p`, 10-bit -> `yuv420p10le` - and uploads them without
-        # swscale, without rgb24 bytes, and WITHOUT a CPU box downscale (the shader scales native planes). A 4:2:2/4:4:4
-        # stream, an unknown format or a raster `ImageLabel` pane stays on `rgb24` with the pane-box scale, exactly as
-        # before: never force a lossy chroma subsample just to reach the planar path.
+        # THE GPU SOURCE PATH: a pane that accepts `PreviewFrame` planes (`set_frame`/`set_original`) prefers the
+        # stream's native planar planes (4:2:0, 4:2:2 or 4:4:4, 8/10-bit) and uploads them without swscale, without
+        # rgb24 bytes, and WITHOUT a CPU box downscale (the shader scales native planes). A packed-RGB stream, an
+        # unknown format or a raster `ImageLabel` pane stays on `rgb24` with the pane-box scale, exactly as before.
         pane = self.pane()
         prefer_planar = callable(getattr(pane, "set_frame", None))
         stream_format = probe_stream_format(path) if (prefer_planar and path) else None
         pixel_format = choose_pixel_format(stream_format, prefer_planar=prefer_planar)
-        planar = pixel_format in ("yuv420p", "yuv420p10le")
+        planar = pixel_format in PLANAR_FORMATS
         box = self._host._pane_display_box()
         max_size = None if planar else box
 

@@ -14,7 +14,7 @@ layout(std140, binding = 0) uniform buf {
     mat4 mvp;      // 64: unit quad -> the picture's rect
     vec4 tint;     // 16: rgb multiply, a = opacity
     vec4 luma;     // 16: (sample multiplier, offset) - range expansion, depth folded in
-    vec4 chroma;   // 16: (sample multiplier, offset) - the same, about chroma's centre
+    vec4 chroma;   // 16: (sample multiplier, offset, uv.x scale, uv.y scale) - affine plus odd-size chroma uv stretch
     vec4 row0;     // 16: (Y, Cb, Cr) -> R
     vec4 row1;     // 16: -> G
     vec4 row2;     // 16: -> B

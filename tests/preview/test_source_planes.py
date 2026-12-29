@@ -201,17 +201,24 @@ def test_publication_pair_still_builds_a_qimage_snapshot():
     ("yuvj420p", True, "yuv420p"),
     ("yuv420p10le", True, "yuv420p10le"),
     ("p010le", True, "yuv420p10le"),
-    ("yuv422p", True, "rgb24"),
-    ("yuv422p10le", True, "rgb24"),
-    ("yuv444p", True, "rgb24"),
-    ("yuv444p10le", True, "rgb24"),
+    ("yuv422p", True, "yuv422p"),
+    ("yuvj422p", True, "yuv422p"),
+    ("yuv422p10le", True, "yuv422p10le"),
+    ("p210le", True, "yuv422p10le"),
+    ("yuv444p", True, "yuv444p"),
+    ("yuvj444p", True, "yuv444p"),
+    ("yuv444p10le", True, "yuv444p10le"),
+    ("p410le", True, "yuv444p10le"),
     ("rgb24", True, "rgb24"),
     (None, True, "rgb24"),
     ("", True, "rgb24"),
+    ("nv12", True, "rgb24"),
     ("yuv420p10le", False, "rgb24"),
     ("yuv420p", False, "rgb24"),
+    ("yuv422p", False, "rgb24"),
+    ("yuv444p10le", False, "rgb24"),
 ])
-def test_choose_pixel_format_only_selects_planar_for_420_on_a_gpu_pane(stream_format, prefer_planar, expected):
+def test_choose_pixel_format_selects_planar_layouts_on_a_gpu_pane(stream_format, prefer_planar, expected):
     assert choose_pixel_format(stream_format, prefer_planar=prefer_planar) == expected
 
 
@@ -305,7 +312,9 @@ def _open_compare_decoder(monkeypatch, pane, stream_format):
 
 
 def test_compare_decoder_requests_planar_native_planes_on_a_gpu_pane(monkeypatch):
-    for stream_format, expected in (("yuv420p10le", "yuv420p10le"), ("yuv420p", "yuv420p")):
+    for stream_format, expected in (("yuv420p10le", "yuv420p10le"), ("yuv420p", "yuv420p"),
+                                    ("yuv422p", "yuv422p"), ("yuv422p10le", "yuv422p10le"),
+                                    ("yuv444p", "yuv444p"), ("yuv444p10le", "yuv444p10le")):
         controller, kwargs, probed = _open_compare_decoder(monkeypatch, _GpuPane(), stream_format)
         try:
             assert kwargs["pixel_format"] == expected
@@ -316,8 +325,8 @@ def test_compare_decoder_requests_planar_native_planes_on_a_gpu_pane(monkeypatch
             controller.stop_source_decoder()
 
 
-def test_compare_decoder_stays_rgb24_for_non_420_on_a_gpu_pane(monkeypatch):
-    for stream_format in ("yuv422p", "yuv444p10le", "rgb24", None):
+def test_compare_decoder_stays_rgb24_for_non_planar_on_a_gpu_pane(monkeypatch):
+    for stream_format in ("rgb24", None, "nv12"):
         controller, kwargs, _ = _open_compare_decoder(monkeypatch, _GpuPane(), stream_format)
         try:
             assert kwargs["pixel_format"] == "rgb24"
@@ -432,6 +441,76 @@ def test_cropped_planes_convert_to_the_same_pixels_as_a_qimage_crop(fmt, region)
         QImage.Format.Format_RGBA8888)
 
     assert actual.size() == expected.size()
+    assert actual.constBits().tobytes() == expected.constBits().tobytes()
+
+
+def _gradient_picture_for(width: int, height: int, fmt: str):
+    """A luma gradient with flat neutral chroma, sized by the format's layout."""
+    from src.preview.transport.frames import SAMPLE_BYTES, plane_sizes
+
+    sample_bytes = SAMPLE_BYTES[fmt]
+    (luma_w, luma_h), (chroma_w, chroma_h) = plane_sizes(fmt, width, height)
+    neutral = 128 if sample_bytes == 1 else 512
+    base = 16 if sample_bytes == 1 else 64
+    step = 2 if sample_bytes == 1 else 4
+
+    def enc(value: int) -> bytes:
+        return bytes([value & 0xFF]) if sample_bytes == 1 else struct.pack("<H", value)
+
+    y_rows = [b"".join(enc(base + (row * luma_w + col) * step) for col in range(luma_w))
+              for row in range(luma_h)]
+    y = b"".join(y_rows)
+    c_row = enc(neutral) * chroma_w
+    u = c_row * chroma_h
+    v = c_row * chroma_h
+    return (y, u, v), (luma_w * sample_bytes, chroma_w * sample_bytes, chroma_w * sample_bytes)
+
+
+@pytest.mark.parametrize("fmt", ["yuv422p", "yuv444p", "yuv422p10le", "yuv444p10le"])
+@pytest.mark.parametrize("region", [(2, 2, 4, 2), (1, 1, 3, 3), (0, 0, 5, 4), (3, 1, 2, 3)])
+def test_crop_planes_preserves_422_and_444_layouts_and_odd_regions(fmt, region):
+    from src.preview.transport.frames import SAMPLE_BYTES, planar_layout
+
+    width, height = 9, 6  # odd width exercises ceil(w/hsub) for 4:2:2
+    planes, strides = _gradient_picture_for(width, height, fmt)
+    x, y, w, h = region
+    out_planes, out_strides, out_w, out_h = crop_planes(
+        planes, strides, width, height, region, pixel_format=fmt)
+
+    hsub, vsub, _depth, _shift = planar_layout(fmt)
+    sample_bytes = SAMPLE_BYTES[fmt]
+    cw, ch = (w + hsub - 1) // hsub, (h + vsub - 1) // vsub
+    assert (out_w, out_h) == (w, h)
+    assert out_strides == (w * sample_bytes, cw * sample_bytes, cw * sample_bytes)
+    assert len(out_planes) == 3 and all(
+        len(p) == n for p, n in zip(out_planes, (w * h * sample_bytes, cw * ch * sample_bytes,
+                                                  cw * ch * sample_bytes)))
+    assert bytes(out_planes[0]) == _raw_plane_rows(planes[0], strides[0], h, w, sample_bytes, y, x)
+    cx, cy = x // hsub, y // vsub
+    for index in (1, 2):
+        assert bytes(out_planes[index]) == _raw_plane_rows(
+            planes[index], strides[index], ch, cw, sample_bytes, cy, cx)
+
+
+@pytest.mark.parametrize("fmt", ["yuv422p10le", "yuv444p10le"])
+def test_cropped_422_444_planes_convert_to_the_same_pixels_as_a_qimage_crop(fmt):
+    pytest.importorskip("numpy")
+    width, height = 8, 6
+    region = (2, 2, 4, 2)
+    planes, strides = _gradient_picture_for(width, height, fmt)
+    full = _PlanarStub(width, height, fmt, planes, strides)
+    full_rgb = rgb24_buffer(full, color_space="bt709", color_range="tv")
+    full_image = QImage(full_rgb, width, height, width * 3, QImage.Format.Format_RGB888).copy()
+    x, y, w, h = region
+    expected = full_image.copy(x, y, w, h).convertToFormat(QImage.Format.Format_RGBA8888)
+
+    cropped_planes, cropped_strides, out_w, out_h = crop_planes(
+        planes, strides, width, height, region, pixel_format=fmt)
+    cropped = _PlanarStub(out_w, out_h, fmt, cropped_planes, cropped_strides)
+    cropped_rgb = rgb24_buffer(cropped, color_space="bt709", color_range="tv")
+    actual = QImage(cropped_rgb, out_w, out_h, out_w * 3, QImage.Format.Format_RGB888).convertToFormat(
+        QImage.Format.Format_RGBA8888)
+
     assert actual.constBits().tobytes() == expected.constBits().tobytes()
 
 

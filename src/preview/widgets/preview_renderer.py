@@ -27,11 +27,12 @@ releasing the resources there unconditionally leaves the pane sampling an undraw
 pictures; new context -> release and rebuild.
 
 Frame ingestion is `PreviewFrame` (frozen): `format="rgba8"` with `image=`, or one of the planar formats
-(`yuv420p10le`, `yuv420p`) with `planes=`/`strides=`. The RGBA path is the fallback and is byte-identical to what it
-was; the planes path uploads three textures (Y full size, U/V half) in ONE resource-update batch and converts colour in
-the fragment shader (`yuv.frag`), with the matrix and the range taken from the frame's own tags (`color_space`,
-`color_range`) rather than from a constant. `yuv_code_to_rgb` below is the CPU mirror of that shader for tests and for
-the pixel gate's reference.
+(`yuv420p10le`, `yuv420p`, `yuv422p`, `yuv444p`, `yuv422p10le`, `yuv444p10le`) with `planes=`/`strides=`. The RGBA
+path is the fallback and is byte-identical to what it was; the planes path uploads three textures sized to the
+format's plane geometry (Y full size, U/V at the format's chroma size) in ONE resource-update batch and converts
+colour in the fragment shader (`yuv.frag`), with the matrix and the range taken from the frame's own tags
+(`color_space`, `color_range`) rather than from a constant. `yuv_code_to_rgb` below is the CPU mirror of that shader
+for tests and for the pixel gate's reference.
 """
 
 from __future__ import annotations
@@ -65,7 +66,7 @@ from PySide6.QtGui import (
 )
 
 from ..transport import telemetry
-from ..transport.frames import PLANAR_FORMATS, SAMPLE_BYTES, plane_geometry
+from ..transport.frames import PLANAR_FORMATS, SAMPLE_BYTES, plane_sizes, planar_depth, planar_layout
 
 SHADER_DIR = "shaders"
 
@@ -100,23 +101,37 @@ _RANGE_CODES = {
 
 
 def yuv_uniform_floats(color_space: str | None = None, color_range: str | None = None,
-                       *, depth: int = 10) -> tuple[float, ...]:
+                       *, depth: int = 10, width: int | None = None, height: int | None = None,
+                       pixel_format: str | None = None) -> tuple[float, ...]:
     """The 20 floats the YUV shader reads: luma/chroma affine, then the three matrix rows.
 
     Layout (std140, four `vec4`s after the mvp/tint): `luma = (multiplier, offset, 0, 0)`,
-    `chroma = (multiplier, offset, 0, 0)`, then `row0/row1/row2 = (Y, Cb, Cr, 0)`.
+    `chroma = (multiplier, offset, uv_x_scale, uv_y_scale)`, then `row0/row1/row2 = (Y, Cb, Cr, 0)`.
 
     The multipliers fold the sample normalisation IN: an R16 texture samples `code / 65535`, an R8
     texture `code / 255`, and the shader only ever writes `s * multiplier + offset`. So the one
     arithmetic trap of a 10-bit plane upload (dividing by 65535 instead of 1023) is answered here,
     once, where a test can read it.
+
+    `chroma.z`/`chroma.w` stretch the chroma texture coordinate for odd subsampled dimensions: the
+    chroma plane has `cw = ceil(W/hsub)` columns and `ch = ceil(H/vsub)` rows, so the normalized uv
+    must be sampled at ``v_uv * (W/(hsub*cw), H/(vsub*ch))``. For even dimensions both scales are
+    exactly 1.0; with no size/format given the default is also (1.0, 1.0).
     """
     matrix = YUV_MATRICES.get(str(color_space or DEFAULT_COLOR_SPACE), YUV_MATRICES[DEFAULT_COLOR_SPACE])
     rng = "pc" if str(color_range or DEFAULT_COLOR_RANGE).lower() in ("pc", "jpeg", "full") else "tv"
     (y_off, y_span), (c_off, c_span) = _RANGE_CODES[int(depth)][rng]
     sample_max = 65535.0 if int(depth) > 8 else 255.0
+    uv_x, uv_y = 1.0, 1.0
+    if width is not None and height is not None and pixel_format is not None:
+        hsub, vsub, _fmt_depth, _shift = planar_layout(pixel_format)
+        _, (chroma_w, chroma_h) = plane_sizes(pixel_format, int(width), int(height))
+        if chroma_w > 0:
+            uv_x = float(width) / float(hsub * chroma_w)
+        if chroma_h > 0:
+            uv_y = float(height) / float(vsub * chroma_h)
     luma = (sample_max / float(y_span), -float(y_off) / float(y_span), 0.0, 0.0)
-    chroma = (sample_max / float(c_span), -float(c_off) / float(c_span), 0.0, 0.0)
+    chroma = (sample_max / float(c_span), -float(c_off) / float(c_span), uv_x, uv_y)
     floats: list[float] = [*luma, *chroma]
     for row in matrix:
         floats.extend([float(row[0]), float(row[1]), float(row[2]), 0.0])
@@ -129,7 +144,9 @@ def yuv_code_to_rgb(y: float, u: float, v: float, *, color_space: str | None = N
 
     Same numbers the shader gets, applied in Python: the uniform floats are scaled back into "code
     space" by the sample maximum, which is exactly what `s * multiplier + offset` does when
-    `s = code / sample_max`. Used by the tests' reference and by the pixel gate's comparison.
+    `s = code / sample_max`. Used by the tests' reference and by the pixel gate's comparison. The
+    spatial chroma uv scale (`chroma.z`/`chroma.w`) is not used here: this mirror converts a code
+    triple, it does not sample a picture.
     """
     sample_max = 65535.0 if int(depth) > 8 else 255.0
     params = yuv_uniform_floats(color_space, color_range, depth=depth)
@@ -147,11 +164,12 @@ def plane_samplers(*, nearest: bool) -> tuple[bool, bool]:
     """Which of a planes picture's two sampler roles are NEAREST: `(luma, chroma)`.
 
     Luma follows the view's rule - `Nearest` is pixel-exact at 1:1 and above, exactly like the RGBA path. Chroma
-    never does: the chroma texture is half the picture's size, so every draw upsamples it 2x, and a nearest tap
-    replicates 2x2 colour blocks instead of interpolating. Measured at fit 1:1 on the 20 s preview (supervisor's
-    pixel gate + zimg, 2026-11-25): nearest chroma put 3.37% of pixels more than 8 levels off the RGBA path on
-    detailed frames against 1.43% for the filtered tap; against the independent H.273 reference (zimg) 0.50% vs
-    0.40%. The block edges are visible on detailed content, so the choice is not a matter of taste.
+    never does: on 4:2:0/4:2:2 the chroma texture is smaller than the picture, so every draw upsamples it, and a
+    nearest tap replicates colour blocks instead of interpolating. Measured at fit 1:1 on the 20 s preview
+    (supervisor's pixel gate + zimg, 2026-11-25): nearest chroma put 3.37% of pixels more than 8 levels off the RGBA
+    path on detailed frames against 1.43% for the filtered tap; against the independent H.273 reference (zimg) 0.50%
+    vs 0.40%. The block edges are visible on detailed content, so the choice is not a matter of taste; keeping chroma
+    linear for all planar formats is also the safe choice for 4:4:4 (nearest would be an optional optimisation there).
     """
     return bool(nearest), False
 
@@ -170,15 +188,16 @@ class PreviewFrame:
     """One picture to ingest: its pixel format, its size and its identity.
 
     `rgba8` carries the pixels as a `QImage` (already converted by the caller). The planar formats
-    (`yuv420p10le`, `yuv420p`) carry the three planes and their byte strides (`Y` full size, `U`/`V`
-    half size) plus the stream's colour tags, and the renderer converts colour in the shader.
+    (`yuv420p10le`, `yuv420p`, `yuv422p`, `yuv444p`, `yuv422p10le`, `yuv444p10le`) carry the three planes
+    and their byte strides (`Y` full size, `U`/`V` at the format's chroma geometry) plus the stream's
+    colour tags, and the renderer converts colour in the shader.
 
     `width`/`height` describe the PICTURE. For `rgba8` the texture is sized from the image itself
     (implicit-sharing cheap), so a descriptor that disagrees with its image still uploads what it
     draws.
     """
 
-    format: str                    # "rgba8" | "yuv420p10le" | "yuv420p"
+    format: str                    # "rgba8" | one of the planar YUV formats (YUV_FORMATS)
     width: int
     height: int
     pts: float | None = None
@@ -405,7 +424,7 @@ class PreviewRenderer:
                 raise ValueError(f"PreviewRenderer: a {frame.format!r} frame needs a positive size, got "
                                  f"{frame.width}x{frame.height}")
             sample_bytes = SAMPLE_BYTES[frame.format]
-            luma, chroma = plane_geometry(frame.width, frame.height)
+            luma, chroma = plane_sizes(frame.format, frame.width, frame.height)
             for index, (plane, stride, (plane_w, plane_h)) in enumerate(
                     zip(frame.planes, frame.strides, (luma, chroma, chroma))):
                 row_bytes = int(plane_w) * sample_bytes
@@ -1040,7 +1059,8 @@ class PreviewRenderer:
         self._original_uniforms = rhi.newBuffer(QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer,
                                                 64 + 16)
         self._original_uniforms.create()
-        # The planes' block: mvp + tint + the luma/chroma affine + three matrix rows (`yuv.frag`'s std140 layout).
+        # The planes' block: mvp + tint + the luma/chroma affine (with the odd-size chroma uv scale) + three matrix
+        # rows (`yuv.frag`'s std140 layout).
         # Kept apart from the RGBA block so the RGBA shaders stay byte-for-byte what they were.
         self._yuv_uniforms = rhi.newBuffer(QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer,
                                            YUV_UNIFORM_BYTES)
@@ -1227,10 +1247,11 @@ class PreviewRenderer:
 
     @staticmethod
     def _yuv_uniform_block(frame: PreviewFrame, mvp, tint) -> bytes:
-        """mvp + tint + the matrix affine, 160 bytes, packed once per draw."""
-        depth = 10 if frame.format == "yuv420p10le" else 8
+        """mvp + tint + the matrix affine and chroma uv scale, 160 bytes, packed once per draw."""
+        depth = planar_depth(frame.format)
         return _floats(list(mvp) + list(tint)) + _floats(
-            yuv_uniform_floats(frame.color_space, frame.color_range, depth=depth))
+            yuv_uniform_floats(frame.color_space, frame.color_range, depth=depth,
+                               width=frame.width, height=frame.height, pixel_format=frame.format))
 
     @staticmethod
     def _upload_planes(updates, frame: PreviewFrame, textures) -> None:
@@ -1354,8 +1375,8 @@ class PreviewRenderer:
             return
         attr = "_original_plane_textures" if original else "_plane_textures"
         existing = getattr(self, attr, None)
-        fmt = QRhiTexture.Format.R16 if frame.format == "yuv420p10le" else QRhiTexture.Format.R8
-        (luma_w, luma_h), (chroma_w, chroma_h) = plane_geometry(frame.width, frame.height)
+        fmt = QRhiTexture.Format.R16 if planar_depth(frame.format) > 8 else QRhiTexture.Format.R8
+        (luma_w, luma_h), (chroma_w, chroma_h) = plane_sizes(frame.format, frame.width, frame.height)
         sizes = (QSize(luma_w, luma_h), QSize(chroma_w, chroma_h), QSize(chroma_w, chroma_h))
         if (existing is not None and len(existing) == 3
                 and all(tex.format() == fmt and tex.pixelSize() == size
@@ -1421,11 +1442,11 @@ class PreviewRenderer:
     def _pixel_bytes(frame: PreviewFrame) -> int:
         """The bytes one uploaded picture costs, for the upload telemetry.
 
-        RGBA8888 is 4 per pixel; a 4:2:0 set is `width * height * 1.5` samples, each 1 byte (8-bit) or 2 (10-bit) -
-        which is the whole point of the plane path (3 B/px against 4 for 10-bit, 1.5 against 4 for 8-bit).
+        RGBA8888 is 4 per pixel; a planar set is the layout's three planes (4:2:0 = 1.5, 4:2:2 = 2, 4:4:4 = 3
+        samples/px), each 1 byte (8-bit) or 2 (10-bit) - which is the whole point of the plane path.
         """
         if frame.format in YUV_FORMATS:
-            (luma_w, luma_h), (chroma_w, chroma_h) = plane_geometry(frame.width, frame.height)
+            (luma_w, luma_h), (chroma_w, chroma_h) = plane_sizes(frame.format, frame.width, frame.height)
             samples = luma_w * luma_h + 2 * chroma_w * chroma_h
             return samples * SAMPLE_BYTES[frame.format]
         size = PreviewRenderer._frame_size(frame)
