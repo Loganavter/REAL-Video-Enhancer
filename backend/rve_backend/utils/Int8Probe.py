@@ -34,7 +34,7 @@ from __future__ import annotations
 import os
 
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 try:                      # the probe needs torch; without it the verdict is simply "no"
     import torch
@@ -47,6 +47,178 @@ FF = "ffmpeg"
 GATE_THRESHOLD = 5.0   # the render's temporalReuseThreshold default, in 8-bit levels.
 # NOTE: the auto tuner clamps its own choice to (2.0, 4.0), so a probe filtered at 5.0 certifies on pairs
 # the shipped gate can never serve - a superset. Callers that know the gate's threshold should pass it.
+
+#: Diagnostic opt-out: set to ``0`` to keep the legacy untagged rgb24 pipe for A/B comparisons.
+#: The default asks ffmpeg for the layout-preserving planar H.273 target planned by `plan_intake`
+#: (the same intake contract the render reader uses), and falls back to rgb24 with explicit
+#: matrix/range tags when the metadata is known but no planar target exists.
+PLANAR_INTAKE_ENV = "RVE_INT8_PLANAR"
+
+#: ffprobe placeholders that must not be treated as a declared range/pixel-format value.
+_UNSET_RANGE_WORDS = frozenset({"", "unknown", "unspecified", "reserved", "reserved0", "none"})
+_FULL_RANGE_DEFAULT_FORMATS = frozenset({"yuvj420p", "yuvj422p", "yuvj444p"})
+
+
+@dataclass(frozen=True)
+class StreamMetadata:
+    """The source facts that decide the probe's decode pipe (one ffprobe read)."""
+
+    pixel_format: str | None
+    color_space: str | None
+    color_range: str | None
+    chroma_location: str | None
+    bit_depth: int
+    hdr_mode: bool
+
+
+@dataclass(frozen=True)
+class DecodeContract:
+    """One decode pipe: planar H.273 when supported, else the rgb24 fallback."""
+
+    #: "planar", "rgb24" (metadata-known fallback with explicit tags) or "rgb24-legacy".
+    mode: str
+    pixel_format: str
+    video_filter: str
+    frame_bytes: int
+    intake: object | None = None       # PlanarIntake when mode == "planar"
+    matrix: str | None = None
+    in_range: str | None = None
+    chroma_location: str | None = None
+
+
+def _planar_intake_enabled() -> bool:
+    return str(os.environ.get(PLANAR_INTAKE_ENV, "1")).strip() != "0"
+
+
+def _probe_stream_metadata(clip, ffmpeg_path=None) -> StreamMetadata | None:
+    """Read the stream colour/depth facts through the shared ffprobe helper; None on any failure."""
+    try:
+        from .ffprobe import VideoProbe
+        from .pixel_depth import source_bit_depth
+
+        probe = VideoProbe(str(clip), ffmpeg_path=ffmpeg_path or FF)
+        snapshot = probe.snapshot()
+        if snapshot is None or not isinstance(snapshot.fields, dict):
+            return None
+        fields = snapshot.fields
+        pixel_format = fields.get("pixel_format")
+        bit_depth = fields.get("bit_depth")
+        if bit_depth is None:
+            bit_depth = source_bit_depth(pixel_format)
+        return StreamMetadata(
+            pixel_format=pixel_format,
+            color_space=fields.get("color_space"),
+            color_range=fields.get("color_range"),
+            chroma_location=fields.get("chroma_location"),
+            bit_depth=int(bit_depth),
+            hdr_mode=bool(fields.get("is_hdr")),
+        )
+    except Exception:  # noqa: BLE001 - metadata is optional; the legacy pipe must still work
+        return None
+
+
+def _legacy_decode_contract(width: int, height: int) -> DecodeContract:
+    return DecodeContract(
+        mode="rgb24-legacy",
+        pixel_format="rgb24",
+        video_filter=f"scale={width}:{height}",
+        frame_bytes=width * height * 3,
+    )
+
+
+def _plan_decode_contract(metadata: StreamMetadata, width: int, height: int) -> DecodeContract:
+    """Choose the decode pipe from one probed metadata record (pure; no process spawned)."""
+    from .YuvMatrices import normalize_matrix
+    from .yuv_intake import (
+        matrix_for_colour_space,
+        normalize_chroma_location,
+        packed_yuv_bytes,
+        plan_intake,
+        range_name,
+    )
+
+    intake = plan_intake(
+        metadata.pixel_format,
+        hdr_mode=bool(metadata.hdr_mode),
+        high_bitdepth=int(metadata.bit_depth) > 8,
+        color_space=metadata.color_space,
+        color_range=metadata.color_range,
+    )
+    if intake is not None:
+        try:
+            location = normalize_chroma_location(metadata.chroma_location)
+        except ValueError:
+            location = None
+        intake = replace(intake, chroma_location=location)
+        video_filter = (
+            f"scale={width}:{height}"
+            f":in_range={intake.range}:out_range={intake.range}"
+        )
+        return DecodeContract(
+            mode="planar",
+            pixel_format=intake.pixel_format,
+            video_filter=video_filter,
+            frame_bytes=packed_yuv_bytes(intake, width, height),
+            intake=intake,
+            matrix=intake.matrix,
+            in_range=intake.range,
+            chroma_location=location,
+        )
+
+    declared_space = str(metadata.color_space or "").strip()
+    matrix = normalize_matrix(declared_space) if declared_space else None
+    if matrix is None:
+        matrix = matrix_for_colour_space(None, hdr_mode=bool(metadata.hdr_mode))
+    raw_range = str(metadata.color_range or "").strip().lower()
+    pixel_format = str(metadata.pixel_format or "").strip().lower()
+    if raw_range in _UNSET_RANGE_WORDS and pixel_format in _FULL_RANGE_DEFAULT_FORMATS:
+        source_range = "pc"
+    else:
+        source_range = range_name(raw_range)
+    video_filter = (
+        f"scale={width}:{height}"
+        f":in_color_matrix={matrix}:in_range={source_range}:out_range=pc"
+    )
+    return DecodeContract(
+        mode="rgb24",
+        pixel_format="rgb24",
+        video_filter=video_filter,
+        frame_bytes=width * height * 3,
+        matrix=matrix,
+        in_range=source_range,
+    )
+
+
+def _decode_contract(clip, width: int, height: int, *, ffmpeg_path=None) -> DecodeContract:
+    """The one decode contract all three probe reads request for this clip."""
+    if not _planar_intake_enabled():
+        return _legacy_decode_contract(width, height)
+    metadata = _probe_stream_metadata(clip, ffmpeg_path=ffmpeg_path)
+    if metadata is None:
+        return _legacy_decode_contract(width, height)
+    try:
+        return _plan_decode_contract(metadata, width, height)
+    except Exception:  # noqa: BLE001 - a bad metadata record must not cost the calibration read
+        return _legacy_decode_contract(width, height)
+
+
+def _decode_frame(raw, contract: DecodeContract, width: int, height: int):
+    """One raw pipe frame -> float32 (h, w, 3) RGB in [0, 1] (pure NumPy; no torch)."""
+    if contract.intake is not None:
+        from .frame import unpack_planar_yuv_np
+
+        return unpack_planar_yuv_np(raw, width, height, contract.intake)
+    import numpy as np
+
+    img = np.frombuffer(raw, dtype=np.uint8)
+    return img.reshape(height, width, 3).astype("float32") / 255.0
+
+
+def _frame_tensor(img):
+    """float32 (h, w, 3) -> the probe's (1, 3, h, w) float32 tensor; torch is imported here only."""
+    import torch
+
+    return torch.from_numpy(img).permute(2, 0, 1)[None]
 
 
 @dataclass
@@ -97,29 +269,27 @@ def _read_pairs(clip, count, w, h):
     engine error on every title where the same clip measures 0.0086% - it would have returned a pass
     rate of zero and disabled the path everywhere.
     """
-    import numpy as np
-    import torch
-
+    contract = _decode_contract(clip, w, h)
     probe = subprocess.run([FF, "-hide_banner", "-i", clip], capture_output=True, text=True)
     line = [ln for ln in probe.stderr.splitlines() if "Duration" in ln]
     if not line:
         raise RuntimeError("cannot read duration")
     hh, mm, ss = line[0].split("Duration:")[1].split(",")[0].strip().split(":")
     duration = int(hh) * 3600 + int(mm) * 60 + float(ss)
-    size = w * h * 3
+    size = contract.frame_bytes
     out = []
     for i in range(count):
         t = duration * (i + 0.5) / count
         argv = [FF, "-hide_banner", "-loglevel", "error", "-ss", f"{t:.3f}", "-i", clip,
-                "-frames:v", "3", "-vf", f"scale={w}:{h}", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+                "-frames:v", "3", "-vf", contract.video_filter, "-pix_fmt", contract.pixel_format,
+                "-f", "rawvideo", "-"]
         raw = subprocess.run(argv, capture_output=True).stdout
         if len(raw) < 3 * size:
             continue
         pair = []
         for k in range(3):
-            img = np.frombuffer(raw[k * size:(k + 1) * size], dtype=np.uint8)
-            img = img.reshape(h, w, 3).astype("float32") / 255.0
-            pair.append(torch.from_numpy(img).permute(2, 0, 1)[None])
+            img = _decode_frame(raw[k * size:(k + 1) * size], contract, w, h)
+            pair.append(_frame_tensor(img))
         out.append(pair)
     return out
 
@@ -131,23 +301,19 @@ def _read_indices(clip, indices, w, h):
     the pipe's frame order, and 12 of 13 pairs came back as different frames (their measured share
     was above the gate's threshold, which is how it was caught). Counting the stream is exact.
     """
-    import subprocess
-
-    import numpy as np
-    import torch
-
     wanted = set(int(i) for i in indices)
     if not wanted:
         return {}
+    contract = _decode_contract(clip, w, h)
     last_needed = max(wanted)
-    size = w * h * 3
+    size = contract.frame_bytes
     # `-frames:v` makes ffmpeg stop after the last wanted frame. Before it, the probe closed
     # stdout as soon as it had its frames; ffmpeg was still muxing rawvideo into that closed
     # pipe and printed "Error submitting a packet to the muxer: Broken pipe" on every run
     # (measured 2026-12-22 on the user's SPAN render).
-    argv = [FF, "-hide_banner", "-loglevel", "error", "-i", clip, "-vf", f"scale={w}:{h}",
+    argv = [FF, "-hide_banner", "-loglevel", "error", "-i", clip, "-vf", contract.video_filter,
             "-frames:v", str(last_needed + 1),
-            "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+            "-pix_fmt", contract.pixel_format, "-f", "rawvideo", "-"]
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE)
     out, index = {}, -1
     try:
@@ -157,8 +323,8 @@ def _read_indices(clip, indices, w, h):
                 break
             index += 1
             if index in wanted:
-                img = np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 3).astype("float32") / 255.0
-                out[index] = torch.from_numpy(img).permute(2, 0, 1)[None]
+                img = _decode_frame(raw, contract, w, h)
+                out[index] = _frame_tensor(img)
                 wanted.discard(index)
     finally:
         # Drain to EOF before closing: the process is ending on its own at -frames:v, and
@@ -177,18 +343,14 @@ def _scan_reuse_events(clip, w, h, gate_threshold, max_chain, limit=64):
     The whole clip, low resolution, no model: the gate is cheap and the ranking is what the bar's
     worst frame lives on. Returns [(frame, reference, share)] worst first.
     """
-    import subprocess
-
-    import numpy as np
-    import torch
-
     from .TemporalReuse import ReferenceFrameGate
 
+    contract = _decode_contract(clip, w, h)
     gate = ReferenceFrameGate(threshold=gate_threshold, max_chain=max_chain,
                               statistic="channel_max_share")
-    size = w * h * 3
-    argv = [FF, "-hide_banner", "-loglevel", "error", "-i", clip, "-vf", f"scale={w}:{h}",
-            "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    size = contract.frame_bytes
+    argv = [FF, "-hide_banner", "-loglevel", "error", "-i", clip, "-vf", contract.video_filter,
+            "-pix_fmt", contract.pixel_format, "-f", "rawvideo", "-"]
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE)
     events, kept, index = [], None, -1
     while True:
@@ -196,8 +358,8 @@ def _scan_reuse_events(clip, w, h, gate_threshold, max_chain, limit=64):
         if len(raw) < size:
             break
         index += 1
-        img = np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 3).copy()
-        t = torch.from_numpy(img).permute(2, 0, 1)[None].float() / 255.0
+        img = _decode_frame(raw, contract, w, h)
+        t = _frame_tensor(img)
         duplicate = gate.is_duplicate(t)
         if duplicate:
             events.append((index, kept, float(gate.last_delta)))
