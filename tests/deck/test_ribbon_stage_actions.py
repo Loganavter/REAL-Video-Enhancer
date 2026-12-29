@@ -72,7 +72,6 @@ from sli_ui_toolkit.widgets import SurfacePanel  # noqa: E402
 
 from src.ui.text import i18n
 from src.ui.pages.general_settings import (  # noqa: E402
-    INFO_STAGE_HOVER_TOKENS,
     INFO_STAGE_MAIN_REGION,
     INFO_STAGE_ORDER,
     INFO_STAGE_TILE_IDS,
@@ -210,79 +209,77 @@ from qt_test_helpers import theme_token as _token
 # --- 1. the hover the user asked back ---------------------------------------------------------------
 
 
-def test_a_pointer_on_a_cell_paints_that_cell_and_no_neighbour(language, qapp):
-    """Enter paints ONE cell with the palette's wash; the other four stay untouched.
+def _hovered(page, key: str) -> bool:
+    """Whether the toolkit Button on this cell holds the HOVERED state (the only hover owner)."""
+    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
 
-    The plate is `main`'s, and because the rail / rows / chevron share one `group=` the toolkit fills the united cell
-    rect - so this single override is the whole cell the pointer is on, which is what the user's screenshot marked.
+    button = _button(page, key)
+    return any(
+        ButtonState.HOVERED in button.region_states(region)
+        for region in (INFO_STAGE_MAIN_REGION, "accent")
+    )
+
+
+def test_a_pointer_on_a_cell_hover_stays_in_the_toolkit_button(language, qapp):
+    """Enter hovers ONE toolkit Button; the page stores no hover colour, filter or restore map.
+
+    The page used to run one Enter/Leave event filter per cell and write `override_bg_color` on `main` itself - a
+    parallel hover state that could disagree with the toolkit and leave two cells lit (owner report 2026-12-29). The
+    cells are plain toolkit `ghost` buttons now; this test pins the toolkit's own HOVERED state as the one owner.
     """
-    page = _page(qapp, language)
-    wash = _token("list_item.background.hover")
-    assert wash is not None, "the list-row hover wash the page uses is gone from the palette"
-    assert _token(INFO_STAGE_HOVER_TOKENS[0]) is not None, (
-        "the first hover token must be the one the page resolves; the fallback is not supposed to be needed")
+    import inspect
+    from src.ui.pages import general_settings as gs
 
+    source = inspect.getsource(gs)
+    for banned in ("_RibbonStageHoverFilter", "_set_stage_hovered", "_clear_stage_hover",
+                   "_stage_hover_restore", "_set_tile_hovered", "INFO_STAGE_HOVER_TOKENS"):
+        assert banned not in source, f"the page re-implemented hover state again: {banned}"
+
+    page = _page(qapp, language)
     for key in KEYS:
-        assert _override(page, key) is None, f"{key} is plated before the pointer arrives"
+        assert not _hovered(page, key), f"{key} is hovered before the pointer arrives"
+        assert _button(page, key).region(INFO_STAGE_MAIN_REGION).override_bg_color is None, (
+            f"{key} carries a page-stated hover override")
 
     _pointer(page, "Denoise", True, qapp)
+    assert _hovered(page, "Denoise"), "the toolkit Button did not take HOVERED on Enter"
+    assert [key for key in KEYS if _hovered(page, key)] == ["Denoise"], "a hover must light one cell, not the ribbon"
+    assert _button(page, "Denoise").region(INFO_STAGE_MAIN_REGION).override_bg_color is None, (
+        "hover must not be re-implemented as a region colour override")
 
-    painted = _override(page, "Denoise")
-    assert painted is not None, "the pointer entered the cell but no plate was stated"
-    assert painted == wash, f"the cell used {painted.name()} instead of the palette's wash {wash.name()}"
-    assert painted.alpha() > 0, "the wash is transparent - a hover the user cannot see"
-    for key in KEYS:
-        if key == "Denoise":
-            continue
-        assert _override(page, key) is None, (
-            f"{key} was painted by a pointer that is on Denoise - a hover must light one cell, not the ribbon")
-
-    # Exactly one of the five answers a non-null hover colour: the count, not just the per-key reads above.
-    assert sum(1 for key in KEYS if _override(page, key) is not None) == 1
+    _pointer(page, "Denoise", False, qapp)
+    assert not _hovered(page, "Denoise"), "Leave did not clear the toolkit hover state"
+    assert _button(page, "Denoise").region(INFO_STAGE_MAIN_REGION).override_bg_color is None
 
 
 def test_leaving_the_cell_clears_the_plate(language, qapp):
-    """Leave restores the region's previous colour - `None` at rest - so no plate is left behind."""
+    """Leave clears the toolkit HOVERED state and leaves no page-side residue."""
     page = _page(qapp, language)
-    button = _button(page, "Interpolate")
-
     _pointer(page, "Interpolate", True, qapp)
-    assert button.region(INFO_STAGE_MAIN_REGION).override_bg_color is not None
-
+    assert _hovered(page, "Interpolate")
     _pointer(page, "Interpolate", False, qapp)
-    assert button.region(INFO_STAGE_MAIN_REGION).override_bg_color is None, (
-        "the pointer left the cell and the plate stayed behind")
-    assert page._stage_hover_restore == {}, "the saved rest colour was not forgotten on leave"
+    assert not _hovered(page, "Interpolate")
+    assert _override(page, "Interpolate") is None
 
 
-def test_entering_a_second_cell_clears_the_first_without_a_leave(language, qapp):
-    """A missed Leave cannot leave a plate: the Enter of the NEXT cell clears every sibling first."""
+def test_moving_between_cells_leaves_only_the_new_one_hovered(language, qapp):
+    """The real Qt order (Leave then Enter) leaves exactly one cell HOVERED."""
     page = _page(qapp, language)
-
     _pointer(page, "Interpolate", True, qapp)
-    assert _override(page, "Interpolate") is not None
-
-    # No Leave on Interpolate - the event order a fast pointer move (or a swallowed event) can produce.
+    assert _hovered(page, "Interpolate")
+    _pointer(page, "Interpolate", False, qapp)
     _pointer(page, "Upscale", True, qapp)
-    assert _override(page, "Upscale") is not None, "the second cell did not light"
-    assert _override(page, "Interpolate") is None, (
-        "the cell the pointer left kept its plate because its Leave never arrived")
-    assert sum(1 for key in KEYS if _override(page, key) is not None) == 1
+    assert [key for key in KEYS if _hovered(page, key)] == ["Upscale"]
 
 
-def test_one_filter_per_cell_is_installed_at_build(language, qapp):
-    """The pointer path exists on all five cells, built once with the button (never per repaint)."""
+def test_stage_buttons_are_plain_toolkit_ghost_variants(language, qapp):
+    """Every stage cell is the toolkit's own ghost Button with no page event filter or per-cell hover hook."""
     page = _page(qapp, language)
-    assert len(page._stage_hover_filters) == len(KEYS)
-    for key, hover_filter in zip(KEYS, page._stage_hover_filters):
-        assert hover_filter._stage_key == key
-        assert hover_filter.parent() is page.generalSettings, (
-            f"{key}'s pointer filter is not parented to the page widget - it would outlive the controls it paints")
-    # And the path answers for every cell: each Enter states a plate on its own button.
     for key in KEYS:
-        _pointer(page, key, True, qapp)
-        assert _override(page, key) is not None, f"{key} has no working pointer filter"
-        _pointer(page, key, False, qapp)
+        button = _button(page, key)
+        assert button._variant == "ghost"  # noqa: SLF001 - the toolkit's normal hover variant
+        assert not hasattr(page, "_stage_hover_filters")
+        assert button.region_states(INFO_STAGE_MAIN_REGION) is not None
 
 
 # --- 2. a click opens that stage's card ---------------------------------------------------------------
@@ -570,9 +567,9 @@ def test_the_header_picture_keeps_playing_when_the_pointer_leaves(language, qapp
     header = page._header_previews["denoise"]
 
     assert header._hovered, "the open stage's header was not started with the page"
-    page._set_tile_hovered("denoise", True)
+    tile.hovered_changed.emit(True)
     assert face._hovered
-    page._set_tile_hovered("denoise", False)
+    tile.hovered_changed.emit(False)
     assert not face._hovered, "the face must rest when the pointer leaves"
     assert header._hovered, "the header was paused by the pointer leaving the card"
 
@@ -581,10 +578,10 @@ def test_the_header_picture_keeps_playing_when_the_pointer_leaves(language, qapp
         before = header._phase
         header.advance(0.2)
         assert header._phase > before, "the header is marked playing but its frame never moves"
-    page._set_tile_hovered("denoise", True)
-    page._set_tile_hovered("denoise", False)
+    tile.hovered_changed.emit(True)
+    tile.hovered_changed.emit(False)
     assert face._phase == 0.0, "the face did not return to its first frame"
 
     # Pointing at ANOTHER card does not touch this one's header either.
-    page._set_tile_hovered("interpolate", True)
+    page.pipelineDeck.tile("interpolate").hovered_changed.emit(True)
     assert header._hovered, "a pointer on another card paused this stage's header"
