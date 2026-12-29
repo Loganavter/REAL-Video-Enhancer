@@ -646,3 +646,46 @@ def test_a_normal_run_prints_no_deck_trace(qapp, monkeypatch, capsys):
     page._safe_log_deck_placement("open", "upscale")
     out = capsys.readouterr().out
     assert "deck-" not in out, f"a normal run stayed silent, got {out!r}"
+
+
+# --- the upscale card's row rhythm (owner report 2026-12-29) ------------------------------------------
+
+
+@pytest.mark.parametrize("factor", [1.0, 1.5, 2.0])
+def test_quality_and_reuse_rows_share_the_section_gap_and_row_height(qapp, factor):
+    """The reuse card's two rows must breathe like the model rows, and each row is as tall as its whole row.
+
+    The Designer left `verticalLayout_qualityPreset` at spacing=2 design px and `_apply_scale` never updated it, so
+    Quality Preset and Frame Reuse collapsed together while the model/import rows used SECTION_GAP_PX (6). The row
+    height is the tallest member (the combobox), not the label on the left.
+    """
+    from sli_ui_toolkit.managers import UiScale, scaled_px
+    from src.ui.pages.general_settings import SECTION_GAP_PX
+
+    scale = UiScale.get_instance()
+    previous = scale.factor()
+    try:
+        page = _build(qapp)
+        _show(page, qapp)
+        page.pipelineDeck.set_animated(False)
+        page.pipelineDeck.open("upscale")
+        _settle(qapp)
+        scale.set_factor(factor)
+        page._apply_scale()
+        _settle(qapp)
+
+        layout = page.verticalLayout_qualityPreset
+        expected_gap = scaled_px(SECTION_GAP_PX)
+        assert layout.spacing() == expected_gap, (
+            f"Quality Preset / Frame Reuse gap is {layout.spacing()} px, expected the section gap {expected_gap} px")
+        assert page.qualityPresetRow.geometry().top() < page.reuseMode.geometry().top()
+        gap = page.reuseMode.geometry().top() - page.qualityPresetRow.geometry().bottom() - 1
+        assert abs(gap - expected_gap) <= 1, (
+            f"the rendered gap between the two reuse rows is {gap} px, not {expected_gap} px")
+
+        # Row height comes from the whole row (the combobox), never from the label alone.
+        assert page.qualityPresetRow.height() >= page.qualityPresetComboBox.height()
+        assert page.reuseMode.height() >= page.reuseModeLabel.sizeHint().height()
+        assert page.qualityPresetRow.height() == page.qualityPresetComboBox.height()
+    finally:
+        scale.set_factor(previous)
