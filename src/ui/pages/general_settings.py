@@ -1397,7 +1397,7 @@ class GeneralSettingsPage:
         self.qualityPresetContainer = QWidget(self.scrollAreaWidgetContents_4)
         self.qualityPresetContainer.setObjectName(u"qualityPresetContainer")
         self.verticalLayout_qualityPreset = QVBoxLayout(self.qualityPresetContainer)
-        scale_layout(self.verticalLayout_qualityPreset, spacing=2)
+        scale_layout(self.verticalLayout_qualityPreset, spacing=SECTION_GAP_PX)
         self.verticalLayout_qualityPreset.setObjectName(u"verticalLayout_qualityPreset")
         self.qualityPresetRow = QWidget(self.qualityPresetContainer)
         self.qualityPresetRow.setObjectName(u"qualityPresetRow")
@@ -3280,6 +3280,9 @@ class GeneralSettingsPage:
         self.verticalLayout_39.setSpacing(section_gap)
         self.verticalLayout_39.setContentsMargins(inset, inset, inset, inset)
         self.horizontalLayout_50.setSpacing(section_gap)
+        # The reuse card's two rows (Quality Preset / Frame Reuse) must breathe like the model rows above them:
+        # the Designer left this inner layout at 2 design px and it never scaled with the factor (owner report 2026-12-29).
+        scale_layout(self.verticalLayout_qualityPreset, spacing=SECTION_GAP_PX)
 
         # The custom-model pair's own two gaps and its wrap decision: the row's line spacing and the pair's gutter are
         # this page's design numbers, restated with the factor, and which line the second button sits on is measured
