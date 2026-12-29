@@ -53,6 +53,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..theme.weak_signals import connect_weak_slot
+
 from ...Util import log, subprocess_popen_without_terminal
 from ..layout.layout_metrics import scale_layout
 
@@ -526,8 +528,11 @@ class _ToastManager(ToastManager):
             return
         from sli_ui_toolkit.managers import UiMetrics
 
-        UiMetrics.get_instance().changed.connect(
-            self._restyle_toasts, Qt.ConnectionType.QueuedConnection
+        connect_weak_slot(
+            UiMetrics.get_instance().changed,
+            self,
+            "_restyle_toasts",
+            connection_type=Qt.ConnectionType.QueuedConnection,
         )
         self._restyle_wired = True
 

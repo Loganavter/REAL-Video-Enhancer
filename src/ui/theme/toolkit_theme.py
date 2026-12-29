@@ -40,6 +40,7 @@ from PySide6.QtCore import QEvent, QObject
 from PySide6.QtGui import QColor
 
 from . import theme_data
+from .weak_signals import connect_weak_slot
 
 #: The dimmed `QPalette` group per look, from `themes.json`. `ThemeManager._apply_theme_to_app_unlocked` writes every
 #: ENABLED role with `q_palette.setColor(role, colour)`, and that overload sets ALL colour groups - the Disabled one
@@ -342,7 +343,7 @@ def install(app, theme: str | None = None) -> list[str]:
     if getattr(app, "_rve_border_filter", None) is None:
         app._rve_border_filter = _SurfaceBorderFilter(app)      # noqa: SLF001 - one app, one filter
         app.installEventFilter(app._rve_border_filter)
-        theme_manager.theme_changed.connect(app._rve_border_filter.apply_all)
+        connect_weak_slot(theme_manager.theme_changed, app._rve_border_filter, "apply_all")
     app._rve_border_filter.apply_all()
     # Tooltips are the toolkit's own bubble: a rounded plate with a soft shadow painted from tokens
     # (`tooltip.background` / `tooltip.text`). The stock QToolTip paints a square, unshadowed rectangle on some

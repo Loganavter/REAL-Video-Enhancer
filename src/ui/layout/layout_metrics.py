@@ -23,6 +23,8 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QApplication, QLayout, QStyle, QWidget
 
+from ..theme.weak_signals import connect_weak_slot
+
 #: Qt's "this layout left the value to the style" answer, for both spacing and margins.
 #: The corner radius of a content plate - the frame around a page's content (the render queue's table, the log's
 #: console). These tables read as the same object on two tabs, so they take ONE number: the queue derived its plate
@@ -164,7 +166,7 @@ class _RelayoutOnScale(QObject):
         # starting at all (measured 2026-12-04: `ModuleNotFoundError: sli_ui_toolkit` at `QTcustom` import time).
         from sli_ui_toolkit.managers import UiScale
 
-        UiScale.get_instance().scale_changed.connect(self._on_scale_changed)
+        connect_weak_slot(UiScale.get_instance().scale_changed, self, "_on_scale_changed")
 
     def _on_scale_changed(self, _factor: float) -> None:
         _relayout_everything()

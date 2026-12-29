@@ -33,6 +33,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 from sli_ui_toolkit.managers import scaled_px
 from sli_ui_toolkit.widgets import Button, SurfacePanel
 from ..theme.scrollbar_policy import RVE_SCROLLBAR_POLICY
+from ..theme.weak_signals import connect_weak_slot
 
 from ..theme import toolkit_theme
 from ..text import i18n
@@ -928,7 +929,7 @@ class MainWindowShell:
         if relay is None:
             relay = _ShellThemeRelay(window, self.stackedWidget, getattr(self, "page_plate", None))
             window._shell_theme_relay = relay
-            manager.theme_changed.connect(relay.restate)
+            connect_weak_slot(manager.theme_changed, relay, "restate")
         else:
             # A shell rebuilt on the same window keeps ONE subscriber per window: only the gutter and plate moved.
             relay.retarget(self.stackedWidget, getattr(self, "page_plate", None))

@@ -38,6 +38,8 @@ from sli_ui_toolkit.widgets import SurfacePanel
 from sli_ui_toolkit.widgets import ButtonState, outline_width, rounded_rect_path
 from sli_ui_toolkit.widgets import Button, ButtonFamily, Layer, Text
 
+from ...ui.theme.weak_signals import connect_weak_slot
+
 from .actions import (
     ACTIONS,
     ActionSpec,
@@ -431,7 +433,7 @@ class UnprocessedScreen(QWidget):
         try:
             from sli_ui_toolkit.theme import ThemeManager
 
-            ThemeManager.get_instance().theme_changed.connect(self.update)
+            connect_weak_slot(ThemeManager.get_instance().theme_changed, self, "update")
         except Exception:
             pass
 
@@ -622,7 +624,7 @@ class PreviewControls(QWidget):
         try:
             from sli_ui_toolkit.theme import ThemeManager
 
-            ThemeManager.get_instance().theme_changed.connect(self._on_overlay_theme_changed)
+            connect_weak_slot(ThemeManager.get_instance().theme_changed, self, "_on_overlay_theme_changed")
         except Exception:
             pass
         self._overlay_compose_timer = QTimer(self)

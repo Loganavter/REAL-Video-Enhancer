@@ -17,6 +17,8 @@ from PySide6.QtWidgets import QSizePolicy
 
 from sli_ui_toolkit.widgets import Button, TabStyle
 
+from ..theme.weak_signals import connect_weak_slot
+
 #: Height of a strip's row. The button is `TAB_INSET` shorter, which is the air under the plate.
 TAB_HEIGHT = 34
 TAB_INSET = 4
@@ -262,13 +264,13 @@ class TabStripHost(QObject):
         try:
             from sli_ui_toolkit.theme import ThemeManager
 
-            ThemeManager.get_instance().theme_changed.connect(self.refresh)
+            connect_weak_slot(ThemeManager.get_instance().theme_changed, self, "refresh")
         except Exception:                     # a host without a theme manager still gets geometry
             pass
         try:
             from sli_ui_toolkit.managers import UiScale
 
-            UiScale.get_instance().scale_changed.connect(self._on_scale_changed)
+            connect_weak_slot(UiScale.get_instance().scale_changed, self, "_on_scale_changed")
         except Exception:                     # a host without the scale singleton still gets geometry
             pass
         self.refresh()

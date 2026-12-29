@@ -22,6 +22,7 @@ from sli_ui_toolkit.theme import ThemeManager
 from sli_ui_toolkit.managers import scaled_px
 
 from ..text import i18n
+from ..theme.weak_signals import connect_weak_slot
 
 #: Semantic JSON-pack key for the chart's fps unit (resolved through the i18n facade).
 FPS_KEY = "ui.queue.properties.fps"
@@ -163,7 +164,7 @@ class FpsChart(QWidget):
         self.setMinimumWidth(scaled_px(FPS_CHART_MIN_WIDTH_PX))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)
-        ThemeManager.get_instance().theme_changed.connect(self._on_theme_changed)
+        connect_weak_slot(ThemeManager.get_instance().theme_changed, self, "_on_theme_changed")
 
     def series(self) -> FpsSeries:
         """What this chart draws (the model's own copy, so a test can compare the two)."""

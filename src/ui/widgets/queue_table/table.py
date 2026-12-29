@@ -12,6 +12,7 @@ from sli_ui_toolkit.widgets import MarqueeBandWidget, MarqueeState
 from ...queue import queue_trace
 from ...queue.queue_previews import PREVIEW_PRIORITY_BACKGROUND, PREVIEW_PRIORITY_VISIBLE, QueuePreviewCache
 from ...layout.layout_metrics import scale_layout
+from ...theme.weak_signals import connect_weak_slot
 from .adapter import QueueRowSource
 from .colors import QueueRowColors, queue_row_colors
 from .constants import QUEUE_DRAG_EDGE_PX, QUEUE_DROP_LINE_PX, QUEUE_ROW_RADIUS_PX, QUEUE_THUMB_H_PX, QUEUE_THUMB_W_PX
@@ -166,7 +167,7 @@ class RenderQueueTable(QWidget):
         try:
             from sli_ui_toolkit.theme import ThemeManager
 
-            ThemeManager.get_instance().theme_changed.connect(self._on_theme_changed)
+            connect_weak_slot(ThemeManager.get_instance().theme_changed, self, "_on_theme_changed")
         except Exception:  # pragma: no cover - a double without a theme
             pass
         self._layout.addWidget(self._body, 1)

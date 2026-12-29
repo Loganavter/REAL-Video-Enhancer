@@ -322,3 +322,170 @@ def test_the_pane_plate_follows_the_theme_and_leaves_the_picture_untouched(qapp,
     assert plates[0] != plates[1], "the pane's clear did not follow the theme"
     assert plates[0] == plates[2], "returning to dark did not restore the pane's plate"
     assert pixels[0] == pixels[1] == pixels[2], "the picture's own pixels changed with the theme"
+
+
+# -- lifetime safety of singleton subscriptions ----------------------------------------------------
+
+
+def test_weak_slot_fires_while_alive_and_detaches_on_cpp_destruction(qapp):
+    """The helper's core contract: live callbacks fire, destroyed receivers are detached and GC-able.
+
+    Windows CI (runs 52300179873 / 52306160571 / 52406929083 / 52414022457) died intermittently with
+    `0xc0000374` in pytest-qt teardown around the pane tests: a bound method connected to a process-wide
+    singleton pins the receiver's Python wrapper, so the C++ QObject outlives its widget.
+    """
+    import gc
+    import weakref
+
+    from PySide6.QtCore import QEvent, QObject, Signal
+    from PySide6.QtWidgets import QWidget
+
+    from src.ui.theme.weak_signals import connect_weak_slot
+
+    class _Bus(QObject):
+        changed = Signal(str)
+
+    class _Relay(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.seen: list[str] = []
+
+        def on_changed(self, value: str) -> None:
+            self.seen.append(value)
+
+    bus = _Bus()
+    holder = QWidget()
+
+    def _build():
+        relay = _Relay(holder)
+        ref = weakref.ref(relay)
+        connect_weak_slot(bus.changed, relay, "on_changed")
+        bus.changed.emit("live")
+        assert relay.seen == ["live"]
+        relay.deleteLater()
+        return ref
+
+    ref = _build()
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QApplication.processEvents()
+    gc.collect()
+    assert ref() is None, "the singleton connection pinned the receiver's Python wrapper"
+    bus.changed.emit("after")  # must not raise on a dead receiver
+    assert bus.receivers("changed()") == 0, "the connection was not dropped with the receiver"
+
+
+def test_weak_slot_passes_signal_args_and_keeps_no_strong_reference_to_receiver():
+    """A fake signal proves the slot closure holds only a weakref, not a bound method.
+
+    This is the deterministic check that would fail on the old direct-bound connection: a bound method
+    holds a strong reference to the receiver inside the connection's closure cell.
+    """
+    import gc
+    import weakref
+
+    from PySide6.QtCore import QObject
+
+    from src.ui.theme.weak_signals import connect_weak_slot
+
+    class _Receiver(QObject):
+        def __init__(self):
+            super().__init__()
+            self.seen = []
+
+        def apply(self, *args, **kwargs):
+            self.seen.append((args, kwargs))
+
+    class _Signal:
+        def __init__(self):
+            self.slots = []
+            self.disconnected = []
+
+        def connect(self, slot, connection_type=None):
+            self.slots.append(slot)
+            return slot
+
+        def disconnect(self, connection):
+            self.slots.remove(connection)
+            self.disconnected.append(connection)
+
+    class _Destroyed:
+        def __init__(self):
+            self.slots = []
+
+        def connect(self, slot):
+            self.slots.append(slot)
+
+    receiver = _Receiver()
+    receiver.destroyed = _Destroyed()  # type: ignore[assignment] - fake signal for the closure audit
+    signal = _Signal()
+    ref = weakref.ref(receiver)
+
+    connect_weak_slot(signal, receiver, "apply")
+
+    # Walk every closure cell reachable from the connected slot: none may hold the receiver itself.
+    def _cells(obj, seen):
+        if id(obj) in seen:
+            return
+        seen.add(id(obj))
+        if hasattr(obj, "__closure__") and obj.__closure__:
+            for cell in obj.__closure__:
+                try:
+                    value = cell.cell_contents
+                except ValueError:
+                    continue
+                yield value
+                yield from _cells(value, seen)
+
+    reachable = []
+    for slot in signal.slots:
+        reachable.extend(_cells(slot, set()))
+    assert all(item is not receiver for item in reachable), "a strong reference to the receiver is reachable from the slot"
+
+    signal.slots[0]("dark", flag=True)
+    assert receiver.seen == [(("dark",), {"flag": True})]
+
+    for detach in receiver.destroyed.slots:  # type: ignore[attr-defined]
+        detach()
+    assert len(signal.disconnected) == 1, "destroyed did not drop the connection"
+    assert not signal.slots
+    del receiver
+    gc.collect()
+    assert ref() is None
+
+
+def test_preview_surface_cycles_do_not_pin_theme_singleton_subscribers(qapp, _rve_look):
+    """A real construction/destruction cycle of the pane widget that sits around the Windows CI crash.
+
+    The pane connects `_on_theme_changed` to `ThemeManager.theme_changed` in `__init__` (`video_preview.py`);
+    with a direct bound method each pane leaves one pinned wrapper on the singleton. Twenty panes built and
+    destroyed in a loop must leave zero subscribers on `theme_changed` and zero live Python wrappers.
+    """
+    import gc
+    import weakref
+
+    from PySide6.QtCore import QEvent
+
+    theme = ThemeManager.get_instance()
+    before = int(theme.receivers("theme_changed()"))
+    holder = QWidget()
+
+    def _cycle(index: int) -> weakref.ReferenceType:
+        surface = VideoPreviewSurface(holder)
+        surface.resize(320, 180)
+        ref = weakref.ref(surface)
+        if index == 0:
+            # A live subscriber still receives the theme switch.
+            _switch(_rve_look, qapp, "light")
+            assert surface._clear_colour == QColor(toolkit_theme.picture_surface_colour("light"))
+        surface.deleteLater()
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        QApplication.processEvents()
+        return ref
+
+    refs = [_cycle(index) for index in range(20)]
+
+    _switch(_rve_look, qapp, "dark")
+    gc.collect()
+    assert all(ref() is None for ref in refs), "destroyed panes are still pinned by the theme singleton"
+    after = int(theme.receivers("theme_changed()"))
+    assert after <= before, f"theme_changed grew from {before} to {after} subscribers after 20 pane cycles"
