@@ -31,6 +31,7 @@ _OWNED = (
     ROOT / "src/ui/widgets/queue_table/row.py",
     ROOT / "src/ui/tabs/ProcessTab.py",
     ROOT / "src/ui/pages/general_settings.py",
+    ROOT / "src/ui/widgets/tile_deck/deck.py",
     ROOT / "src/render/RenderQueue.py",
     ROOT / "src/render/render_failure.py",
     ROOT / "src/ui/queue/render_jobs.py",
