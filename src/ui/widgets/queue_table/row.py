@@ -397,11 +397,32 @@ class QueueRowButton(Button):
         #: The table that owns the selection and the row widgets. Set by `RenderQueueTable._on_rows_rebuilt`; a row
         #: built alone has no owner and simply leaves keys to Qt, which is the honest answer for a detached leaf.
         self._key_owner = None
+        #: The local point of the last right-button press/release on this row; the table's context-menu handler reads
+        #: it instead of asking the process-wide cursor where the pointer is.
+        self._right_click_local: QPointF | None = None
         self._restate(force=True)
 
     def set_key_owner(self, owner) -> None:
         """Hand the row the table it belongs to (the one place its Up/Down/Escape keys can be answered)."""
         self._key_owner = owner
+
+    def row_index(self) -> int:
+        """This row's model index (updated by `rebind` when the pool moves it to another job)."""
+        return int(self._index)
+
+    def last_right_click_position(self) -> QPointF | None:
+        """The point of the last right-button event on this row, in row-local coordinates, or None before one."""
+        return None if self._right_click_local is None else QPointF(self._right_click_local)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt API
+        if event.button() == Qt.MouseButton.RightButton:
+            self._right_click_local = QPointF(event.position())
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt API
+        if event.button() == Qt.MouseButton.RightButton:
+            self._right_click_local = QPointF(event.position())
+        super().mouseReleaseEvent(event)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
         """Walk the rows from the FOCUSED row; Up/Down at an edge and Escape with no selection leave."""
@@ -525,6 +546,7 @@ class QueueRowButton(Button):
         self._shown = None
         self._title_width = None
         self._stated_badge = None
+        self._right_click_local = None
         self.setToolTip(text.tooltip)
         self._restate_all()
 
