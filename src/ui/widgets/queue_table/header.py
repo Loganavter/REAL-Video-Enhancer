@@ -66,6 +66,8 @@ class QueueHeaderStrip(QWidget):
         self.set_captions_visible(False)
         self.setFixedHeight(self.heightHint())
         self._place()
+        # A lambda receiver survives the sender's C++ teardown where a bound method on `self` is disconnected first.
+        self.destroyed.connect(lambda *_args: self._on_destroyed())
 
     def set_reserve(self, width: int) -> None:
         """Keep `width` px of the band clear on the right - the fallback used while no row exists yet."""
@@ -224,31 +226,55 @@ class QueueHeaderStrip(QWidget):
 
     def _set_split_override_cursor(self, on: bool) -> None:
         """Hold (`True`) or release (`False`) the app-wide SplitH override cursor, restoring exactly once."""
-        if on is self._split_override_on:
+        if on:
+            if self._split_override_on:
+                return
+            QGuiApplication.setOverrideCursor(Qt.CursorShape.SplitHCursor)
+            self._split_override_on = True
             return
-        self._split_override_on = bool(on)
-        try:
-            if on:
-                QGuiApplication.setOverrideCursor(Qt.CursorShape.SplitHCursor)
-            else:
-                QGuiApplication.restoreOverrideCursor()
-        except Exception:
-            self._split_override_on = False
+        if not self._split_override_on:
+            return
+        QGuiApplication.restoreOverrideCursor()
+        self._split_override_on = False
 
     def _set_split_filter(self, on: bool) -> None:
         if on is self._split_filter_on:
             return
-        self._split_filter_on = bool(on)
         app = QCoreApplication.instance()
         if app is None:
             return
-        try:
-            if on:
-                app.installEventFilter(self)
-            else:
-                app.removeEventFilter(self)
-        except Exception:
-            self._split_filter_on = False
+        if on:
+            app.installEventFilter(self)
+        else:
+            app.removeEventFilter(self)
+        self._split_filter_on = bool(on)
+
+    def _release_split_gesture(self) -> None:
+        """Disarm the live drag without touching widget cursor state (safe from `destroyed`)."""
+        self._drag = None
+        self._set_split_filter(False)
+        self._set_split_override_cursor(False)
+
+    def cancel_split_drag(self) -> None:
+        """Abort a live boundary drag: remove the app filter and pop our override cursor exactly once.
+
+        Idempotent and safe from hide/destroy paths: a band or table hidden, destroyed or rebuilt mid-drag must not
+        leave the process-wide SplitH override on the cursor stack. No share pair was completed, so nothing is
+        announced; widget cursor state is cleared so Qt/parent resolve the hover shape again.
+        """
+        self._release_split_gesture()
+        self.unsetCursor()
+
+    def _on_destroyed(self, *_args) -> None:
+        # The widget C++ half may already be gone here; Qt drops the destroyed filter object itself, so only the
+        # process-wide override cursor and the Python flags need stating.
+        self._drag = None
+        self._split_filter_on = False
+        self._set_split_override_cursor(False)
+
+    def hideEvent(self, event) -> None:  # noqa: N802 - Qt API
+        self.cancel_split_drag()
+        super().hideEvent(event)
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt API
         if not self._split_filter_on or obj is self or self._drag is None:
@@ -290,16 +316,20 @@ class QueueHeaderStrip(QWidget):
         self._set_split_filter(False)
         self._set_split_override_cursor(False)
         # Hover shape for the widget itself (the override above owned the screen during the drag): if the
-        # pointer ends the drag on a boundary it stays SplitH, anywhere else it is the standard arrow again.
-        self.setCursor(Qt.CursorShape.SplitHCursor if self._hit_boundary(x) is not None
-                       else Qt.CursorShape.ArrowCursor)
+        # pointer ends the drag on a boundary it stays SplitH, anywhere else let Qt/parent resolve the cursor.
+        if self._hit_boundary(x) is not None:
+            self.setCursor(Qt.CursorShape.SplitHCursor)
+        else:
+            self.unsetCursor()
         self.split_changed.emit(pair[0], pair[1])
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt API
         x = float(event.position().x())
         if self._drag is None:
-            self.setCursor(Qt.CursorShape.SplitHCursor if self._hit_boundary(x) is not None
-                           else Qt.CursorShape.ArrowCursor)
+            if self._hit_boundary(x) is not None:
+                self.setCursor(Qt.CursorShape.SplitHCursor)
+            else:
+                self.unsetCursor()
             super().mouseMoveEvent(event)
             return
         if not (event.buttons() & Qt.MouseButton.LeftButton):

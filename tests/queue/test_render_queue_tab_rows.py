@@ -342,7 +342,7 @@ def test_a_right_click_opens_the_menu_for_the_row_under_the_cursor(qapp):
     opened: list = []
     table.customContextMenuRequested.connect(lambda point: opened.append(point))
 
-    table._on_row_right_clicked()
+    table._on_row_right_clicked(1)
     _settle(qapp)
 
     assert queue.selectedRows() == [1], "the right-clicked row is the one the menu acts on"

@@ -231,29 +231,39 @@ class QueueRowsView(SurfaceScrollArea):
         """Deliver a pointer event to the hidden renderer row, in its own local coordinates.
 
         Dispatched to the row's own handler rather than through `sendEvent`: Qt drops a synthetic MouseMove for a hidden
-        widget before its `mouseMoveEvent` runs, while the handler is the same one the widget path uses.
+        widget before its `mouseMoveEvent` runs, while the handler is the same one the widget path uses. A move
+        invalidates the WHOLE row cell; the view never reads toolkit-private hover state to decide repainting.
         """
         from PySide6.QtGui import QMouseEvent
 
         index, row, local = hit
-        before = getattr(row, "_hovered_region", None)
         forwarded = QMouseEvent(event.type(), local, QPointF(event.globalPosition()),
                                 event.button(), event.buttons(), event.modifiers())
         kind = event.type()
         if kind == QEvent.Type.MouseMove:
             row.mouseMoveEvent(forwarded)
+            self.invalidate_row(index)
         elif kind == QEvent.Type.MouseButtonPress:
             row.mousePressEvent(forwarded)
         elif kind == QEvent.Type.MouseButtonRelease:
             row.mouseReleaseEvent(forwarded)
         elif kind == QEvent.Type.MouseButtonDblClick:
             row.mouseDoubleClickEvent(forwarded)
-        after = getattr(row, "_hovered_region", None)
-        if kind == QEvent.Type.MouseMove and before != after:
-            self.invalidate_row(index)
+
+    def _send_row_enter(self, row, local) -> None:
+        """Forward the synthetic Enter to a newly hovered hidden row (paired with its Leave on exit)."""
+        from PySide6.QtGui import QEnterEvent
+
+        point = QPointF(local)
+        global_point = QPointF(row.mapToGlobal(point.toPoint()))
+        row.enterEvent(QEnterEvent(point, point, global_point))
 
     def _set_hover(self, hit) -> None:
-        """Move the row hover to the row under the pointer (or clear it over the air)."""
+        """Move the row hover to the row under the pointer (or clear it over the air).
+
+        Symmetric synthetic input: the previous row gets Leave once, the new row gets Enter once; repeated moves on the
+        same row or in the gap send neither again. The view's `_hover_index` is the single hover source of truth.
+        """
         new_index = hit[0] if hit is not None else None
         if new_index == self._hover_index:
             return
@@ -263,6 +273,10 @@ class QueueRowsView(SurfaceScrollArea):
             if old is not None:
                 old.leaveEvent(QEvent(QEvent.Type.Leave))
                 self.invalidate_row(old_index)
+        if hit is not None:
+            index, row, local = hit
+            self._send_row_enter(row, local)
+            self.invalidate_row(index)
 
     def _handle_pointer(self, event) -> bool:
         """Forward the painted path's pointer events to the row under the pointer; False lets the viewport have it."""

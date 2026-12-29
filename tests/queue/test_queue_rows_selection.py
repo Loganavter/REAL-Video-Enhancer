@@ -272,7 +272,7 @@ def test_a_right_click_inside_a_shift_selection_keeps_the_selection_for_the_menu
     opened: list = []
     tab_list.customContextMenuRequested.connect(lambda point: opened.append(point))
 
-    tab_list._on_row_right_clicked()
+    tab_list._on_row_right_clicked(1)
     _settle(qapp)
 
     assert opened, "the right click stopped asking for the context menu"
@@ -295,7 +295,7 @@ def test_a_right_click_outside_the_selection_still_moves_it_to_that_row(qapp):
     target = QPoint(20, tab_list.body().row_top(3) + tab_list.row_height() // 2)   # the FOURTH row: outside
     QCursor.setPos(body.mapToGlobal(target))
 
-    tab_list._on_row_right_clicked()
+    tab_list._on_row_right_clicked(3)
     _settle(qapp)
 
     assert queue.selectedRows() == [3], "a right click outside the selection must select the row under the cursor"

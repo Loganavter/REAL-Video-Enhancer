@@ -143,6 +143,7 @@ class RenderQueueTable(QWidget):
             # The band owns the gesture; the table owns the shares, the rows and the persistence.
             self._header.set_split_controller(self)
             self._header.split_changed.connect(self._on_split_drag_end)
+            self._header.destroyed.connect(self._on_header_destroyed)
         # The plate is THIS widget's (see the class docstring): the body is transparent so one rounded fill shows
         # behind the band and the rows instead of the body's own square one.
         self._surface_token = surface_token
@@ -1067,18 +1068,6 @@ class RenderQueueTable(QWidget):
                     self._marquee.start(pos)
                 # ... and a press ON a card ARMS the row drag: the platform's distance decides whether it was a click.
                 self._arm_drag(index, pos)
-            elif event.button() == Qt.MouseButton.RightButton:
-                # A right press outside the selection moves it to the row under the cursor (file-manager behaviour),
-                # so the menu acts on what the user pointed at - and, like the list this replaced, it does NOT
-                # announce a selection: a right click opens a menu, it does not open the file in the pane. A right
-                # press INSIDE a multi-selection must keep it: the menu's actions read `selectedRows`, and collapsing
-                # there left one row for Pause/Cancel/Remove (defect 5, 2026-12-08).
-                index = self._index_at(self._content_pos(event))
-                if index is not None and index not in self.selectedRows():
-                    self._current = index
-                    self._anchor = index
-                    self._selected = {index}
-                    self._body.restate()
             return False
         if etype == QEvent.Type.MouseButtonDblClick:
             index = self._index_at(self._content_pos(event))
@@ -1267,8 +1256,19 @@ class RenderQueueTable(QWidget):
             except RuntimeError:  # pragma: no cover - a ghost already collected with its window
                 pass
 
+    def _cancel_header_split_drag(self, *_args) -> None:
+        header = getattr(self, "_header", None)
+        if header is not None and callable(getattr(header, "cancel_split_drag", None)):
+            header.cancel_split_drag()
+
+    def _on_header_destroyed(self, *_args) -> None:
+        # The header's own `destroyed` hook has already restored its process cursor state; drop the dead reference so
+        # later relayout hooks cannot touch the deleted widget.
+        self._header = None
+
     def hideEvent(self, event) -> None:  # noqa: N802 - Qt API
-        # A page that goes away mid-drag must not leave the ghost and the line floating on the window.
+        # A page that goes away mid-drag must not leave the ghost, the line or the splitter override cursor behind.
+        self._cancel_header_split_drag()
         if self._dragging:
             self._drop_ghost()
             self._drop_line.hide()
@@ -1278,29 +1278,57 @@ class RenderQueueTable(QWidget):
             self._drag_landing = None
         super().hideEvent(event)
 
-    def _on_row_right_clicked(self) -> None:
-        """A right click on a row OPENS THE MENU FOR THAT ROW: the row under the cursor is selected first.
+    def _select_row_for_menu(self, index: int | None) -> None:
+        """The ONE right-click selection rule: move the subject to `index` unless it is already in the selection.
 
-        The menu's Pause/Cancel/Remove act on the selection (`queue_menu_entries` reads `selectedRows`), and a right
-        click used to arrive without touching it - so right-clicking an unselected row opened the menu with the
-        transport rows disabled and every action aimed at somebody else's row ((measured 2026-12-03)
-        rows "missing" from the menu). The card's `open_menu` always selected first; this is the tab's half of the
-        same rule.
+        A right click outside the selection moves it to the clicked row (file-manager behaviour), without announcing
+        a selection: a menu opens, it does not activate the row. A right click inside a multi-selection keeps the
+        block, because Pause/Cancel/Remove read `selectedRows` (defect 5, measured 2026-12-08).
         """
-        from PySide6.QtGui import QCursor
+        if index is None or not 0 <= int(index) < len(self._items):
+            return
+        index = int(index)
+        if index in self.selectedRows():
+            return
+        if self._model_list is not None and self._model_list is not self and self._source is not None:
+            self._source.select(index)
+            return
+        self._current = index
+        self._anchor = index
+        self._selected = {index}
+        self._body.restate()
 
-        point = self.mapFromGlobal(QCursor.pos())
-        try:
-            content = self._body.widget().mapFromGlobal(QCursor.pos())
-        except Exception:  # pragma: no cover - a body whose content widget is gone
-            content = point
-        index = self._index_at(content)
-        if index is not None and index not in self.selectedRows():
-            # Select ONLY a row that is not already part of the selection. A right click on one of several selected
-            # rows used to call `select(index)` unconditionally, which is a plain press and collapsed the block to
-            # the clicked row before the menu opened - so Pause/Cancel/Remove acted on one row, not the selection
-            # (defect 5, 2026-12-08). The menu reads `selectedRows`, so the selection is the menu's subject.
-            self.select(index)
+    def _on_row_right_clicked(self, row=None, point: QPoint | None = None) -> None:
+        """A right click on a row opens the menu for THAT row, using the emitting row's event point.
+
+        The row's `rightClicked` signal carries no arguments, so the connection is delivered by the row itself
+        (`sender()`) and the row records the press/release point for this slot; callers/tests may also pass the row,
+        its index, or a table-local point explicitly. No process-wide cursor position is read.
+        """
+        if row is None:
+            sender = self.sender()
+            if isinstance(sender, QueueRowButton):
+                row = sender
+        index: int | None = None
+        row_widget: QueueRowButton | None = None
+        if isinstance(row, int):
+            index = int(row)
+            row_widget = self.row_at(index)
+        elif isinstance(row, QueueRowButton):
+            row_widget = row
+            index = row.row_index()
+        if index is None or not 0 <= index < len(self._items):
+            return
+        if point is None:
+            local = row_widget.last_right_click_position() if row_widget is not None else None
+            if local is not None:
+                point = row_widget.mapTo(self, local.toPoint())
+            elif row_widget is not None:
+                point = row_widget.mapTo(self, row_widget.rect().center())
+            else:
+                point = QPoint(0, 0)
+        point = QPoint(point)
+        self._select_row_for_menu(index)
         # A right-click menu's subject is the SELECTION (the existing contract). Clear any kebab-row subject left by
         # an earlier "..." open so this request cannot inherit it.
         try:
