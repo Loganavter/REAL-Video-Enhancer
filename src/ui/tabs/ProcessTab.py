@@ -6706,8 +6706,10 @@ class ProcessTab:
                 pass
         from sli_ui_toolkit.theme import ThemeManager
 
+        from ..theme.weak_signals import connect_weak_slot
+
         relay = _ConsoleThemeRelay(self, console)
-        ThemeManager.get_instance().theme_changed.connect(relay.refresh)
+        connect_weak_slot(ThemeManager.get_instance().theme_changed, relay, "refresh")
         self._console_theme_relay = relay
 
     def _recolour_console(self) -> None:

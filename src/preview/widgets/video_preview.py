@@ -59,6 +59,7 @@ from sli_ui_toolkit.managers import scaled_px
 from ...ui.text import typography
 from ...ui.text.i18n import tr
 from ...ui.theme.toolkit_theme import picture_surface_colour
+from ...ui.theme.weak_signals import connect_weak_slot
 from ..transport import telemetry
 from .. import decision
 from ..pair import CommittedPair, Half, PairWriter
@@ -294,7 +295,7 @@ class VideoPreviewSurface(QRhiWidget):
         self.setMouseTracking(True)
         # The compare's seam/divider resolve their tokens at paint time (`strip_colours` in `_compare_boundary_rects`),
         # so a theme flip must repaint the pane.
-        ThemeManager.get_instance().theme_changed.connect(self._on_theme_changed)
+        connect_weak_slot(ThemeManager.get_instance().theme_changed, self, "_on_theme_changed")
         # The ORIGINAL plate is a visible word: a language switch restates it in place while it is shown.
         translatable_callback(self, self._retranslate_badge)
 

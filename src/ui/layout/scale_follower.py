@@ -24,6 +24,8 @@ from PySide6.QtCore import QObject
 
 from sli_ui_toolkit.managers import AXIS_SCALE, UiMetrics, UiScale
 
+from ..theme.weak_signals import connect_weak_slot
+
 
 class ScaleFollower(QObject):
     """Calls ``apply`` once now, on every `UiScale.scale_changed`, and once more on the coalesced bus.
@@ -41,8 +43,8 @@ class ScaleFollower(QObject):
     def __init__(self, parent: QObject, apply: Callable[[], None]) -> None:
         super().__init__(parent)
         self._apply = apply
-        UiScale.get_instance().scale_changed.connect(self._refresh)
-        UiMetrics.get_instance().changed.connect(self._on_metrics)
+        connect_weak_slot(UiScale.get_instance().scale_changed, self, "_refresh")
+        connect_weak_slot(UiMetrics.get_instance().changed, self, "_on_metrics")
         self._refresh()
 
     def _refresh(self, *_args) -> None:
