@@ -1094,10 +1094,10 @@ class QueuePropertiesDialog(ToolkitDialog):
 
         # The toolkit's folder-tab host, never a stock QTabWidget: the app's tabs are painted by the toolkit, and a
         # QTabWidget here would be the one stock strip in a window that is otherwise the toolkit's.
-        # The MAIN WINDOW's strip, not the toolkit default (measured 2026-11-24): `tab_style()` + `TabButtonFactory` are the one look the process and settings pages already share, and
-        # a dialog with the stock folder tabs would be the third strip look in one app - the exact drift
-        # `src/ui/widgets/tab_strip.py` exists to prevent.
-        from ..widgets.tab_strip import TabButtonFactory
+        # The MAIN WINDOW's strip, not the toolkit default (measured 2026-11-24): `tab_style()` on the same painted-tab
+        # path the process and settings pages use, so a dialog with the stock folder tabs cannot become the third strip
+        # look in one app - the exact drift `src/ui/widgets/tab_strip.py` exists to prevent. The painted bar resolves
+        # resting/hover/selected plates from TabStyle, with no child-button override or hover lock.
         from ..widgets.tab_strip import TAB_HEIGHT, tab_style
 
         self.tabs = TopTabHost(
@@ -1107,7 +1107,7 @@ class QueuePropertiesDialog(ToolkitDialog):
             pane_inset=(0, 0, 0, 0),
             chrome_inset=0,
             pane_fill_token=None,
-            tab_factory=TabButtonFactory(),
+            painted_tabs=True,
             tab_style=tab_style(),
         )
         self.documents: dict = {}
