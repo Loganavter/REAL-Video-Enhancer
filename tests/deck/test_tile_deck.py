@@ -1002,8 +1002,8 @@ def test_an_open_cards_composite_row_is_one_keyboard_row(qtbot):
 
     RED-BEFORE: `nav_rows()` returned the flat, y-then-x sorted leaf list, so `[left, right]` came back as two rows
     and Down stepped from one to the other - while `group_visual_rows([left, right])` answers one band. The card now
-    returns that grouping, so every composite row is one keyboard row and a stack is one row per control. The host's
-    forward-compatible shim (`GeneralSettingsPage._deck_nav_rows`) passes a grouped answer through unchanged.
+    returns that grouping, so every composite row is one keyboard row and a stack is one row per control. The host
+    consumes the grouped answer directly; no page-side folding shim remains.
     """
     deck = _deck(qtbot, 2, 900)
     panel = QWidget()
