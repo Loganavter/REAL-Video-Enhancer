@@ -29,6 +29,7 @@ from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, ComboBox, C
     OverlayScrollArea, ProgressBar, SurfacePanel, SurfaceScrollArea, Text)
 from src.ui.layout.combo_policy import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.layout.combo_policy import cap_combo_to_row
+from src.ui.widgets.tile_deck import TileDeck
 from src.ui.widgets.tile_preview import TilePreview
 from ..text.typography import apply, apply_control_fonts, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
 from ..theme.weak_signals import connect_weak_slot
@@ -1264,8 +1265,6 @@ class GeneralSettingsPage:
         # ten stacked rows, so "what is my pipeline" cost a scroll and an eye. A tile says the stage, whether it is on
         # and which model; the stage's own controls sit in the panel it opens into. Each panel holds the SAME widgets
         # the form had - they are reparented, so every handle, signal and test that reaches them keeps working.
-        from sli_ui_toolkit.widgets import TileDeck
-
         self.pipelineDeck = TileDeck(self.scrollAreaWidgetContents_4)
         # A click on a card or on its ribbon cell SWAPS the open stage; a stage that ADDS instead of replacing is the
         # rail card's own control (top-right, on hover), so the deck's `stacking` stays off: the click means "show me

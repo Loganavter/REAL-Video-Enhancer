@@ -30,8 +30,8 @@ pytest.importorskip("sli_ui_toolkit")
 from PySide6.QtCore import QRectF  # noqa: E402
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
-from sli_ui_toolkit.ui.widgets.composite.deck import (FACE_PAD_X, HEADER_PICTURE_H,  # noqa: E402
-                                                      HEADER_PICTURE_W, MINI_HEIGHT, MINI_SIZE)
+from src.ui.widgets.tile_deck import (FACE_PAD_X, HEADER_PICTURE_H,  # noqa: E402
+                                      HEADER_PICTURE_W, MINI_HEIGHT, MINI_SIZE)
 
 from src.ui.widgets import tile_preview as tp  # noqa: E402
 from src.ui.widgets.tile_preview import (  # noqa: E402

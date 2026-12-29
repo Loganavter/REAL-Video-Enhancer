@@ -245,7 +245,11 @@
         "state_paused": "Пауза",
         "state_failed": "Ошибка",
         "state_not_yet_started": "Ещё не начато",
-        "label_scale": "Масштаб"
+        "label_scale": "Масштаб",
+        "deck_accessible_description": "Enter открывает этап; стрелки перемещают между этапами",
+        "deck_close": "Закрыть",
+        "deck_add_another": "Добавить ещё карточку",
+        "deck_add": "Добавить"
       }
     },
     "render": {

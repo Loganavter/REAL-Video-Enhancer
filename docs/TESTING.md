@@ -59,7 +59,7 @@ the files on disk).
 | gate | gate scripts, audits and their self-test | `pytest tests -m gate -q` | 10 |
 | contracts | static source invariants and structural pins | `pytest tests -m contracts -q` | 17 |
 | inference | torch/ncnn models, int8, reuse and frame math | `pytest tests -m inference -q` | 21 |
-| deck | pipeline deck, stage cards and tiles | `pytest tests -m deck -q` | 6 |
+| deck | pipeline deck, stage cards and tiles | `pytest tests -m deck -q` | 10 |
 | assets | shipped binary assets and their licenses | `pytest tests -m assets -q` | 2 |
 | telemetry | log streams, telemetry record meanings and status | `pytest tests -m telemetry -q` | 6 |
 | tools | standalone CLI/dev tools checked without importing the app | `pytest tests -m tools -q` | 4 |

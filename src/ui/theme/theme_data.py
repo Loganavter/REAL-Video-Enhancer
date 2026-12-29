@@ -32,6 +32,12 @@ THEME_NAMES: tuple[str, ...] = ("dark", "light")
 #: The look used when no valid choice is given (also the theme-off fallback palette's look).
 DEFAULT_THEME: str = "dark"
 
+#: Tokens RVE owns itself - present in ``themes.json`` but NOT required from the toolkit's shipped palettes.
+#: ``deck.plate`` moved here with the tile deck package: the deck is product UI, so RVE's data supplies its
+#: colour even after the toolkit drops the token (W2b). ``toolkit_theme.palette()`` accepts these from the
+#: overlay without demanding a toolkit base entry.
+RVE_OWNED_TOKENS: tuple[str, ...] = ("deck.plate",)
+
 #: The data file sits next to this module so the frozen bundle resolves it via ``__file__``.
 DEFAULT_THEMES_PATH = Path(__file__).with_name("themes.json")
 
@@ -204,6 +210,11 @@ def validate_theme_data(data) -> dict:
             if token not in tokens:
                 raise ThemeDataError(
                     f"themes.{theme}.tokens: missing QPalette role token {token!r}"
+                )
+        for token in RVE_OWNED_TOKENS:
+            if token not in tokens:
+                raise ThemeDataError(
+                    f"themes.{theme}.tokens: missing RVE-owned token {token!r}"
                 )
 
     return {"schema": SCHEMA_VERSION, "themes": normalized_themes}

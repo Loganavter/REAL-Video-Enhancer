@@ -1,4 +1,6 @@
 # Unreleased
+### Changed
+ - The pipeline tile deck lives in the app (RVE owns its plate token).
 ### Fixed
  - Show paused render status and exclude pause time from FPS and ETA estimates.
 # RVE 2.4.1
