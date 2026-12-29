@@ -82,6 +82,8 @@ from sli_ui_toolkit.ui.widgets.helpers.token_overrides import (
     resolve_optional_token,
 )
 
+from ...text import i18n
+
 if TYPE_CHECKING:
     from sli_ui_toolkit.ui.widgets.buttons import Button
 
@@ -178,6 +180,12 @@ PANEL_ALPHA_START = 0.8
 PANEL_FADE_STEPS = 24
 MOTION_MIN_MS = 320
 MOTION_MAX_MS = 400
+
+#: Semantic catalogue keys for the deck chrome (RVE owns these strings with the tile deck).
+DECK_ACCESSIBLE_DESCRIPTION_KEY = "ui.process.general_settings.deck_accessible_description"
+DECK_CLOSE_KEY = "ui.process.general_settings.deck_close"
+DECK_ADD_ANOTHER_KEY = "ui.process.general_settings.deck_add_another"
+DECK_ADD_KEY = "ui.process.general_settings.deck_add"
 
 
 def _motion_curve(*, opening: bool = True) -> QEasingCurve:
@@ -421,7 +429,7 @@ class DeckTile(QWidget, TokenOverrideMixin):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         # The keymap is a fact about the control, not about its current title (timeline_widget does the same).
-        self.setAccessibleDescription("Enter opens the stage; arrows move between stages")
+        self.setAccessibleDescription(i18n.tr(DECK_ACCESSIBLE_DESCRIPTION_KEY))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         try:
@@ -429,6 +437,15 @@ class DeckTile(QWidget, TokenOverrideMixin):
         except Exception:  # pragma: no cover - a manager without a theme
             pass
         connect_ui_metrics(self, self._metrics_changed)
+
+    def retranslate(self, language: str | None = None) -> None:
+        """Restate the deck chrome's own strings after a language switch."""
+        self.setAccessibleDescription(i18n.translate(DECK_ACCESSIBLE_DESCRIPTION_KEY, language))
+        if self._close is not None:
+            self._close.setAccessibleName(i18n.translate(DECK_CLOSE_KEY, language))
+        if self._add is not None:
+            self._add.setAccessibleName(i18n.translate(DECK_ADD_ANOTHER_KEY, language))
+            self._add.setToolTip(i18n.translate(DECK_ADD_KEY, language))
 
     # -- content -------------------------------------------------------------------------------------
 
@@ -668,7 +685,7 @@ class DeckTile(QWidget, TokenOverrideMixin):
             # Square, not "as tall as the text": the button's own hint came out 34x32, which reads as a mistake.
             close.setFixedSize(scaled_px(CLOSE_SIZE), scaled_px(CLOSE_SIZE))
             close.setObjectName(f"deckClose_{self._id}")
-            close.setAccessibleName("Close")
+            close.setAccessibleName(i18n.tr(DECK_CLOSE_KEY))
             # Refuse a host tooltip STRUCTURALLY: the toolkit's filter skips widgets carrying this flag, so no parent
             # can make the card's own name surface over the cross (measured 2026-12-07).
             setattr(close, "_disable_custom_tooltip", True)
@@ -694,9 +711,9 @@ class DeckTile(QWidget, TokenOverrideMixin):
                          size=(ADD_SIZE, ADD_SIZE), icon_size=ADD_ICON, corner_radius=ADD_SIZE // 2)
             add.setFixedSize(scaled_px(ADD_SIZE), scaled_px(ADD_SIZE))
             add.setObjectName(f"deckAdd_{self._id}")
-            add.setAccessibleName("Add another card")
+            add.setAccessibleName(i18n.tr(DECK_ADD_ANOTHER_KEY))
             # A small glyph on artwork names itself; a host translates it through the control it reaches.
-            add.setToolTip("Add")
+            add.setToolTip(i18n.tr(DECK_ADD_KEY))
             add.clicked.connect(lambda _checked=False: self.add_requested.emit(self._id))
             add.installEventFilter(self)
             add.hide()

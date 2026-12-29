@@ -523,6 +523,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_psnr_report.py": "render",
     "test_quality_preset.py": "inference",
     "test_queue_header_strip.py": "queue",
+    "test_queue_hover_cursor_audit.py": "queue",
     "test_queue_menu.py": "queue",
     "test_queue_menu_toggle.py": "queue",
     "test_queue_pane.py": "queue",

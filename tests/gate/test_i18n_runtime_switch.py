@@ -79,7 +79,6 @@ KNOWN_STALE_CHANNELS: dict[tuple[str, str], str] = {}
 #: Unchanged raw prose channels in the real shell (exact text -> reason). Only toolkit-owned descriptions that the
 #: real offscreen snapshot still reports unchanged remain here; RVE-owned prose must come through the catalogue.
 KNOWN_UNTRANSLATED_TEXTS: dict[str, str] = {
-    "Enter opens the stage; arrows move between stages": "toolkit-owned DeckTile accessible description",
     "Tabs": "toolkit-owned TopTabBar accessible name",
 }
 

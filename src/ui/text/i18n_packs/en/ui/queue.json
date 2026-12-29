@@ -245,7 +245,11 @@
         "state_paused": "Paused",
         "state_failed": "Failed",
         "state_not_yet_started": "Not yet started",
-        "label_scale": "Scale"
+        "label_scale": "Scale",
+        "deck_accessible_description": "Enter opens the stage; arrows move between stages",
+        "deck_close": "Close",
+        "deck_add_another": "Add another card",
+        "deck_add": "Add"
       }
     },
     "render": {
