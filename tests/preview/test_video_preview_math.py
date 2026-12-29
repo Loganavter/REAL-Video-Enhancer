@@ -403,6 +403,105 @@ def test_the_divider_only_exists_in_split(surface):
     assert surface._split_divider_x() is None
 
 
+def _divider_point(surface, fraction=0.5, *, dx=0.0):
+    x = _split_at(surface, fraction)
+    picture = surface._frame_rect()
+    return QPointF(x + dx, picture.top() + picture.height() / 2.0)
+
+
+def _send_release(widget, point: QPointF, button) -> None:
+    event = QMouseEvent(QEvent.Type.MouseButtonRelease, QPointF(point), QPointF(point),
+                        button, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(widget, event)
+
+
+def test_divider_hovered_is_a_pure_predicate_with_one_fade_writer(surface):
+    """B3: `_divider_hovered` must only answer a question, never reset the fade state."""
+    point = _divider_point(surface)
+    surface._divider_left_at = 123.456
+    assert surface._divider_hovered(point) is True
+    assert surface._divider_left_at == 123.456, (
+        "_divider_hovered mutated `_divider_left_at`; the fade state belongs to one writer")
+
+    surface._sync_pointer_cursor(point)
+    assert surface._divider_left_at is None
+    assert surface.cursor().shape() == Qt.CursorShape.SizeHorCursor
+    surface._sync_pointer_cursor(point)
+    assert surface.cursor().shape() == Qt.CursorShape.SizeHorCursor, "cursor sync must be idempotent"
+
+
+def test_release_over_divider_keeps_the_split_cursor(surface):
+    """B3: releasing a split drag while still over the divider must not clear the SizeHor cursor."""
+    point = _divider_point(surface)
+    _send(surface, QEvent.Type.MouseMove, point, held=Qt.MouseButton.NoButton)
+    assert surface.cursor().shape() == Qt.CursorShape.SizeHorCursor
+    _send(surface, QEvent.Type.MouseButtonPress, point, held=Qt.MouseButton.LeftButton)
+    assert surface._dragging_split is True
+    _release_with_clip(surface, point)
+    assert surface._dragging_split is False
+    assert surface.cursor().shape() == Qt.CursorShape.SizeHorCursor, (
+        "release over the divider must keep the divider cursor, not clear it")
+
+
+def test_split_drag_wins_over_divider_hover_and_leave_resets(surface):
+    """B3: explicit drag state outranks hover; leaving the widget resets the cursor and starts the fade."""
+    point = _divider_point(surface)
+    away = QPointF(point.x() - surface._frame_rect().width() * 0.25, point.y())
+    _send(surface, QEvent.Type.MouseMove, point, held=Qt.MouseButton.NoButton)
+    _send(surface, QEvent.Type.MouseButtonPress, point, held=Qt.MouseButton.LeftButton)
+    assert surface._dragging_split is True
+    _send(surface, QEvent.Type.MouseMove, away, held=Qt.MouseButton.LeftButton)
+    assert surface.cursor().shape() == Qt.CursorShape.SizeHorCursor, "the split drag owns the cursor"
+    # The drag moved the divider to `away`, so release 40 px further left to be clear of its grab band.
+    clear = QPointF(away.x() - 40.0, away.y())
+    assert not surface._grabs_split(clear)
+    _release_with_clip(surface, clear)
+    assert surface._dragging_split is False
+    assert surface.cursor().shape() == Qt.CursorShape.ArrowCursor, "release away from divider returns to default"
+
+    _send(surface, QEvent.Type.MouseMove, _divider_point(surface), held=Qt.MouseButton.NoButton)
+    assert surface.cursor().shape() == Qt.CursorShape.SizeHorCursor
+    surface._divider_left_at = None
+    surface.leaveEvent(QEvent(QEvent.Type.Leave))
+    assert surface.cursor().shape() == Qt.CursorShape.ArrowCursor, "leave resets the divider cursor"
+    assert surface._divider_left_at is not None, "leaving the divider starts its visual fade"
+
+
+def test_pan_outranks_divider_hover_and_release_syncs_to_the_divider(surface):
+    """B3: priority is split drag > pan > divider hover > default, in move and on release."""
+    point = _divider_point(surface)
+    away = QPointF(point.x() - surface._frame_rect().width() * 0.25, point.y())
+    _send(surface, QEvent.Type.MouseButtonPress, away, held=Qt.MouseButton.MiddleButton)
+    assert surface._panning is True
+    assert surface.cursor().shape() == Qt.CursorShape.ClosedHandCursor
+    _send(surface, QEvent.Type.MouseMove, point, held=Qt.MouseButton.MiddleButton)
+    assert surface.cursor().shape() == Qt.CursorShape.ClosedHandCursor, "pan outranks divider hover"
+    _send_release(surface, point, Qt.MouseButton.MiddleButton)
+    assert surface._panning is False
+    assert surface.cursor().shape() == Qt.CursorShape.SizeHorCursor, (
+        "a pan released over the divider must settle on the divider cursor")
+
+
+def test_video_preview_has_one_cursor_writer():
+    """B3 AST guard: every cursor write in the pane lives in `_sync_pointer_cursor`."""
+    import ast
+    import pathlib
+
+    from src.preview.widgets import video_preview as vp
+
+    tree = ast.parse(pathlib.Path(vp.__file__).read_text(encoding="utf-8"))
+    writers = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for inner in ast.walk(node):
+            if (isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute)
+                    and inner.func.attr in ("setCursor", "unsetCursor")):
+                writers.append(node.name)
+    assert set(writers) == {"_sync_pointer_cursor"}, (
+        f"cursor writes escaped the one authority: {sorted(set(writers))}")
+
+
 def test_the_divider_fades_over_a_second_and_leaves_the_grip_at_twenty_percent(surface):
     """(2026-11-26) a rule that follows the pointer, then a 1 s fade that ends with only the grip at 20 %.
 

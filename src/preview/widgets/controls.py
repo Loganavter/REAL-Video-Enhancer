@@ -1047,11 +1047,6 @@ class PreviewControls(QWidget):
         source = spec.icon
         if source is not None and not source.isNull():
             button.setIcon(bar_glyph(spec, parent))
-        if spec.variant in MEMBER_VARIANTS:
-            # The toolkit's own hover for this variant is the base token's HOVER tint, which LIGHTENS the page ground
-            # (measured: #eeeadf over #ece7db - a 1.03 step nobody sees). A bar member states its own wash instead: a
-            # translucent black, which is a darkening on the paper ground AND on the dark one (measured 2026-12-07).
-            button.set_hover_color(QColor(0, 0, 0, 40))
         if outline_when_checked:
             # The ring follows the STATE, through one property the painter reads: `set_state` is its only writer.
             button.setProperty("outlineAllowed", False)

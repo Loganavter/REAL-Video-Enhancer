@@ -443,12 +443,13 @@ def test_the_card_pointer_gates_the_face_only(qapp):
     tile = page.pipelineDeck.tile("denoise")
     face = page._tile_previews["denoise"]
     header = page._header_previews["denoise"]
-    assert header._hovered, "the header is started with the page, not by the pointer"
+    assert header.always_play and header.playing, "the header is started with the page, not by the pointer"
+    assert not header._hovered, "always-play is a play gate, not pointer hover"
     tile.hovered_changed.emit(True)
-    assert face._hovered, "hovering the card must start its face"
+    assert face._hovered and face.playing, "hovering the card must start its face"
     tile.hovered_changed.emit(False)
-    assert not face._hovered, "leaving must rest the face"
-    assert header._hovered, "leaving must not pause the open stage's header"
+    assert not face._hovered and not face.playing, "leaving must rest the face"
+    assert header.always_play and header.playing, "leaving must not pause the open stage's header"
 
 
 def test_the_open_stage_survives_a_width_sweep(qapp):
