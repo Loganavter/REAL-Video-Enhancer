@@ -31,7 +31,7 @@ from ...render.render_log import (
     annotate_build_line,
     load_engine_build_history,
 )
-from ...preview.transport import telemetry
+from ...preview.transport import PLANAR_FORMATS, telemetry
 from ...ipc import shared_flag
 
 # No page animation handler: page switches and tile visibility are instant (see onTilingSwitch).
@@ -1291,7 +1291,7 @@ class ProcessTab:
         if pane is None:
             pane = self.pane()
         if planes_frame is None:
-            planes_frame = str(getattr(frame, "format", "") or "") in ("yuv420p10le", "yuv420p")
+            planes_frame = str(getattr(frame, "format", "") or "") in PLANAR_FORMATS
         if not (hasattr(pane, "set_frame") or hasattr(pane, "set_result")):
             return
         if planes_frame and hasattr(pane, "set_frame_planes"):
@@ -5934,7 +5934,7 @@ class ProcessTab:
         if pane is None:
             return
         plane_set = getattr(image, "planes", None)
-        if plane_set is not None and str(getattr(image, "format", "") or "") in ("yuv420p", "yuv420p10le"):
+        if plane_set is not None and str(getattr(image, "format", "") or "") in PLANAR_FORMATS:
             _pane_result_planes(self, pane, plane_set, tuple(getattr(image, "strides", ()) or ()),
                                 int(image.width), int(image.height), source=source, index=index,
                                 pts=moment, format=str(image.format),

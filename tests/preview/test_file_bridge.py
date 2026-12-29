@@ -361,15 +361,63 @@ def test_the_raster_fallback_renders_planar_yuv_as_rgb(qapp, fmt):
         f"{(colour.red(), colour.green(), colour.blue())}")
 
 
+@pytest.mark.parametrize("fmt,width,height", [
+    ("yuv422p", 5, 3),
+    ("yuv444p", 5, 3),
+    ("yuv422p10le", 5, 3),
+    ("yuv444p10le", 5, 3),
+])
+@pytest.mark.parametrize("stacked", [False, True])
+def test_planar_frame_view_uses_the_format_layout_for_422_and_444(fmt, width, height, stacked):
+    """The raster fallback's FrameRef->PyAV view must size/offset 4:2:2 and 4:4:4 chroma from the layout."""
+    from src.preview.file_bridge import _planar_frame_view
+    from src.preview.transport.frames import SAMPLE_BYTES, FrameRef, plane_sizes, rgb24_buffer
+
+    sample_bytes = SAMPLE_BYTES[fmt]
+    luma_code = 235 if sample_bytes == 1 else 940
+    chroma_code = 128 if sample_bytes == 1 else 512
+
+    def enc(code: int) -> bytes:
+        return bytes([code]) if sample_bytes == 1 else int(code).to_bytes(2, "little")
+
+    (luma_w, luma_h), (chroma_w, chroma_h) = plane_sizes(fmt, width, height)
+    luma = enc(luma_code) * (luma_w * luma_h)
+    chroma_u = enc(chroma_code) * (chroma_w * chroma_h)
+    chroma_v = enc(chroma_code) * (chroma_w * chroma_h)
+    luma_stride = luma_w * sample_bytes
+    chroma_stride = chroma_w * sample_bytes
+    if stacked:
+        frame = FrameRef(buffer=luma + chroma_u + chroma_v, width=width, height=height, format=fmt,
+                         stride=luma_stride, pts=0.5, index=1, planes=None, strides=None,
+                         color_space="bt709", color_range="tv")
+    else:
+        frame = FrameRef(buffer=luma + chroma_u + chroma_v, width=width, height=height, format=fmt,
+                         stride=luma_stride, pts=0.5, index=1, planes=(luma, chroma_u, chroma_v),
+                         strides=(luma_stride, chroma_stride, chroma_stride),
+                         color_space="bt709", color_range="tv")
+
+    view = _planar_frame_view(frame)
+
+    assert [bytes(plane) for plane in view.planes] == [luma, chroma_u, chroma_v]
+    assert [int(plane.line_size) for plane in view.planes] == [luma_stride, chroma_stride, chroma_stride]
+    rgb = rgb24_buffer(view, color_space="bt709", color_range="tv")
+    assert len(rgb) == width * height * 3
+    assert min(rgb) >= 250, f"{fmt} limited white must convert to white, got min {min(rgb)}"
+
+
 @pytest.mark.parametrize("stream_format,expected", [
     ("yuv420p10le", "yuv420p10le"),
     ("p010le", "yuv420p10le"),
     ("yuv420p", "yuv420p"),
     ("yuvj420p", "yuv420p"),
-    ("yuv422p", "rgb24"),
-    ("yuv422p10le", "rgb24"),
-    ("yuv444p", "rgb24"),
-    ("yuv444p10le", "rgb24"),
+    ("yuv422p", "yuv422p"),
+    ("yuvj422p", "yuv422p"),
+    ("yuv422p10le", "yuv422p10le"),
+    ("p210le", "yuv422p10le"),
+    ("yuv444p", "yuv444p"),
+    ("yuvj444p", "yuv444p"),
+    ("yuv444p10le", "yuv444p10le"),
+    ("p410le", "yuv444p10le"),
     ("rgb24", "rgb24"),
     ("something-else", "rgb24"),
     (None, "rgb24"),
@@ -395,10 +443,14 @@ def test_finished_file_decoder_format_follows_the_probed_stream(monkeypatch, str
     ("p010le", "yuv420p10le"),
     ("yuv420p", "yuv420p"),
     ("yuvj420p", "yuv420p"),
-    ("yuv422p", "rgb24"),
-    ("yuv422p10le", "rgb24"),
-    ("yuv444p", "rgb24"),
-    ("yuv444p10le", "rgb24"),
+    ("yuv422p", "yuv422p"),
+    ("yuvj422p", "yuv422p"),
+    ("yuv422p10le", "yuv422p10le"),
+    ("p210le", "yuv422p10le"),
+    ("yuv444p", "yuv444p"),
+    ("yuvj444p", "yuv444p"),
+    ("yuv444p10le", "yuv444p10le"),
+    ("p410le", "yuv444p10le"),
     ("rgb24", "rgb24"),
     ("something-else", "rgb24"),
     (None, "rgb24"),

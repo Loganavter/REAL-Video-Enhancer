@@ -565,7 +565,7 @@ class QueuePaneController(QObject):
         if callable(stale) and stale(getattr(frame, "pts", None), route="queue"):
             drop("stale-frame")
             return
-        from .transport.frames import SAMPLE_BYTES, PLANAR_FORMATS
+        from .transport.frames import SAMPLE_BYTES, PLANAR_FORMATS, plane_sizes
 
         frame_format = str(getattr(frame, "format", "") or "")
         planar_planes = getattr(frame, "planes", None)
@@ -612,8 +612,8 @@ class QueuePaneController(QObject):
             strides = getattr(frame, "strides", None)
             if not strides:
                 sample = int(SAMPLE_BYTES.get(frame_format, 1))
-                chroma_w = (width + 1) // 2
-                strides = (width * sample, chroma_w * sample, chroma_w * sample)
+                (luma_w, _luma_h), (chroma_w, _chroma_h) = plane_sizes(frame_format, width, height)
+                strides = (luma_w * sample, chroma_w * sample, chroma_w * sample)
             self.show_still_planes(
                 moment, planar_planes, strides, width, height,
                 index=getattr(frame, "index", None), format=frame_format,
