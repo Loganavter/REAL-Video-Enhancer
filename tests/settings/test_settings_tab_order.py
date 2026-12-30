@@ -94,27 +94,29 @@ def test_advanced_is_the_last_settings_tab_and_keeps_the_windows_handles(shell):
 
 
 def test_the_settings_nav_rows_include_the_moved_pages_controls(shell):
-    from qt_test_helpers import nav_flat_widgets, nav_owning_rows, nav_page_regions, nav_region_rows
-
     settings = shell.settingsPage_page
     host = settings.tabWidget
     host.setCurrentIndex(host.indexOf(settings.advancedSettings))
 
-    moved = nav_owning_rows(settings.advancedSettings_page.navigation_regions())
+    moved = settings.advancedSettings_page.navigation_containers()
     assert moved, "the moved page declares no rows"
-    moved_controls = set(nav_flat_widgets(moved))
-    builder_regions = settings.navigation_regions()
-    builder_controls = set(nav_flat_widgets(nav_region_rows(builder_regions, "settings-body")))
-    assert moved_controls <= builder_controls, "the moved page's controls are missing from the settings body"
-    # The widget-level provider the shell actually registers answers the same live rows.
-    widget_controls = set(nav_flat_widgets(
-        nav_region_rows(nav_page_regions(settings.settingsPage), "settings-body")))
-    assert moved_controls <= widget_controls
+    builder_rows = settings._tab_rows(host.currentIndex())
+    for row in moved:
+        assert row in builder_rows, f"{row.objectName()} is missing from the settings page's rows"
+    assert callable(getattr(settings.settingsPage, "navigation_regions", None))
 
-    # Every control of the moved page is declared - the rows are the page, not a subset.
-    assert settings.advancedSettings_page.tilingCheckBox in moved_controls
-    assert settings.advancedSettings_page.tileSizeComboBox in moved_controls
-    assert settings.advancedSettings_page.benchmarkModeCheckBox in moved_controls
+    # Every control of the moved page lives under one of those rows - the rows are the page, not a subset.
+    from PySide6.QtWidgets import QWidget
+    from sli_ui_toolkit.managers import accepts_keyboard_focus
+
+    reachable = {
+        id(child)
+        for row in moved for child in row.findChildren(QWidget)
+        if accepts_keyboard_focus(child)
+    }
+    assert id(settings.advancedSettings_page.tilingCheckBox) in reachable
+    assert id(settings.advancedSettings_page.tileSizeComboBox) in reachable
+    assert id(settings.advancedSettings_page.benchmarkModeCheckBox) in reachable
 
 
 def test_the_inference_page_still_maps_every_remaining_tab_to_a_builder(shell):

@@ -725,11 +725,6 @@ class PreviewTimeline(Slider):
         key = event.key()
         mods = event.modifiers()
         editing = self.is_editing()
-        if key in (Qt.Key.Key_Space, Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Home, Qt.Key.Key_End,
-                   Qt.Key.Key_Comma, Qt.Key.Key_Period, Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Escape,
-                   Qt.Key.Key_Up, Qt.Key.Key_Down):
-            _log(f"[nav-timeline] KeyPress key={_key_name(key)} mods={mods} value={int(self.value())}/{TRACK_STEPS} "
-                 f"seconds={self._seconds_at(int(self.value())):.3f} editing={editing} duration={self._duration:.3f}")
         if key in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown) and not editing:
             event.ignore()
             return

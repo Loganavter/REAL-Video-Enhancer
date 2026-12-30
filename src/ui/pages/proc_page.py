@@ -335,7 +335,7 @@ class ProcPagePage:
 
         #: The typed name for the RIGHT column as ONE navigable region. It contains the picture bar (transport/zoom/
         #: mode) and the time-code band; the page declares it as one row slot and walks its controls as a nested island,
-        #: so Right from the queue enters it and Left returns (see `nav_rows` / `preview_nav_rows`). It paints nothing:
+        #: so Right from the queue enters it and Left returns (see `navigation_regions` preview primaries). It paints nothing:
         #: the shell's page plate is the ground under it; the preview card itself wears `dialog.background` (measured 2026-12-09 - the previewer
         #: and the launch block used to paint their own plates and read as two cards on one page).
         self.previewColumn = self.processInfoContainer

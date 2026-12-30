@@ -577,14 +577,32 @@ class PreviewControls(QWidget):
         # Language switches restate the bars' words/descriptions in place (toolkit signal, widget lifetime).
         translatable_callback(self, self._retranslate_texts)
 
+    def _settle_navigation_layers(self) -> None:
+        """Refresh the host surface and drop stale widget base layers outside a key event."""
+        from sli_ui_toolkit.managers import NavigationManager
+
+        from sli_ui_toolkit.managers import NavigationManager
+        from PySide6.QtWidgets import QApplication
+
+        self._refresh_host_navigation()
+        app = QApplication.instance()
+        focused = app.focusWidget() if app is not None else None
+        _ = NavigationManager.get_instance().layers
+        if (focused is not None and focused.isVisible()
+                and app is not None and app.focusWidget() is not focused):
+            focused.setFocus(Qt.FocusReason.OtherFocusReason)
+
     def _refresh_host_navigation(self) -> None:
         """Put the owning page's canonical surface above toolkit widget base layers created with this overlay."""
         parent = self.parentWidget()
         while parent is not None:
-            if callable(getattr(parent, "navigation_regions", None)):
-                from ...ui.navigation.page_navigation import refresh_page_surface
+            getter = getattr(parent, "navigation_regions", None)
+            if callable(getter):
+                from sli_ui_toolkit.managers import NavigationManager
 
-                refresh_page_surface(parent)
+                manager = NavigationManager.get_instance()
+                if any(layer.owner is parent for layer in manager.layers):
+                    manager.declare_surface(parent, getter(), kind="base")
                 return
             parent = parent.parentWidget()
 
@@ -1644,8 +1662,10 @@ class PreviewControls(QWidget):
         """
         if self._has_state and self._controls_clock_only(self._state, state):
             self.apply_clock(state)
+            self._settle_navigation_layers()
             return
         self._apply_full_state(state)
+        self._settle_navigation_layers()
 
     @staticmethod
     def _controls_clock_only(previous: PreviewState, state: PreviewState) -> bool:

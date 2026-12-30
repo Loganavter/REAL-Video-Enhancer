@@ -115,59 +115,25 @@ def off_screen(window, widget) -> str:
 
 
 def _route(widget) -> str:
-    """`[section row]` for the focused control, from the DEEPEST section that owns it.
-
-    The page owns every control inside its nested islands too, so taking the first matching section named the page's
-    deck row for a control that lives three levels inside the card (`[page-proc 11]` on the quality combo). The island
-    is the section that actually routes the key - it must win.
-    """
+    """`[layer region row]` for the focused control, from the deepest canonical layer that owns it."""
     if widget is None:
         return ""
     try:
         from sli_ui_toolkit.managers import NavigationManager
+        from src.ui.navigation.page_navigation import resolve_region_rows
 
-        def depth(owner) -> int:
-            distance, node = 0, widget
-            while node is not None:
-                if node is owner:
-                    return distance
-                node = node.parentWidget()
-                distance += 1
-            return -1
-
-        best = None
-        for owner, spec in NavigationManager.get_instance()._sections:
-            candidates = [(owner, spec)]
-            try:
-                for _row, sub in spec._walk():
-                    island = getattr(sub, "_owner", None)
-                    if island is not None:
-                        candidates.append((island, sub))
-            except Exception:
-                pass
-            for island_owner, island_spec in candidates:
-                distance = depth(island_owner)
-                if distance < 0:
-                    continue
-                if best is None or distance < best[0]:
-                    best = (distance, island_spec)
-
-        if best is None:
-            return ""
-        spec = best[1]
-        tag = getattr(spec, "_tag", "") or "?"
-        slot = None
-        try:
-            walk = spec._walk()
-            slot_of = getattr(spec, "_slot_of", None)
-            if callable(slot_of):
-                slot = slot_of(walk, widget)
-            if slot is None:
-                slot = next((i for i, (row, _sub) in enumerate(walk)
-                             if row is not None and (row is widget or row.isAncestorOf(widget))), None)
-        except Exception:
-            slot = None
-        return f"[{tag} {slot}]" if slot is not None else f"[{tag}]"
+        manager = NavigationManager.get_instance()
+        for layer in reversed(list(manager.layers)):
+            for region in getattr(layer, "regions", ()):
+                for row_idx, row in enumerate(resolve_region_rows(region)):
+                    for control in row:
+                        owner_widget = control.widget
+                        try:
+                            if owner_widget is widget or owner_widget.isAncestorOf(widget):
+                                return f"[{layer.kind}:{layer.layer_id.rsplit(':', 1)[-1]} {region.id} {row_idx}]"
+                        except RuntimeError:
+                            continue
+        return ""
     except Exception:
         return ""
 

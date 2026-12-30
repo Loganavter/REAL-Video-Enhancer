@@ -1471,7 +1471,7 @@ class RenderQueueTable(QWidget):
     def move_current(self, index: int, *, extend: bool = False) -> None:
         """Move the cursor to `index` for a row's key, extending from the anchor when Shift is held.
 
-        Only the focused row calls this (see `_queue_row_key`). A mirrored table (the video-info card) has no
+        Only the focused row calls this (see the canonical row controls). A mirrored table (the video-info card) has no
         selection of its own - it asks the model's list through `select()`, exactly as a click does - so both hosts
         keep one selection path.
         """

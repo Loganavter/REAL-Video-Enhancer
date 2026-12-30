@@ -3014,4 +3014,3 @@ class TileDeck(QWidget):
             from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
 
             tile.setFocus(focus_reason())
-
