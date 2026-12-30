@@ -15,7 +15,9 @@ surface:
 * Tab/Backtab cycle only content controls -> close -> visible rail minis -> first content, and never
   visit the page, the open tile/panel wrapper or the scroll areas;
 * Escape from a deep panel child or from the rail restores the opener tile; clicks open/switch/close and
-  mouse-only focus does not paint the keyboard focus ring.
+  mouse-only focus does not paint the keyboard focus ring;
+* a mouse press outside the deck while a stage is open closes it immediately but still reaches the
+  clicked control (observe-only filter, no modal swallowing).
 
 Offscreen only: the live focus ring and real-window click sequence are left to the supervisor
 (``LIVE-PROOF WANTED`` in DONE.md).
@@ -519,6 +521,8 @@ def test_escape_deep_child_and_rail_restore_opener_and_clicks_work(qapp, nav_cle
     assert QApplication.focusWidget() is page.decompressCheckBox, (
         f"rail click focused {_name(QApplication.focusWidget())}, not the new card's first content"
     )
+    # ... and a click inside the deck never closes it: the rail click switched cards, the stage stayed open.
+    assert deck.current() == "decompress"
 
     # Mixed click + key: click opens, Left from content reaches rail, Down moves on rail, Right enters
     # the new card's first content, Tab stays confined, Escape restores the clicked opener tile.
@@ -539,6 +543,115 @@ def rail_mini(deck, tile_id: str):
     mini = deck.tile(tile_id)
     assert mini is not None and mini.state() == "mini", f"{tile_id} is not a rail mini"
     return mini
+
+
+# --- click outside an open stage closes it; the click still reaches its target -------------------
+
+
+def test_click_outside_open_stage_closes_and_click_reaches_target(qapp, nav_cleanup):
+    page, root, _section = _build_page(qapp, nav_cleanup)
+    deck = page.pipelineDeck
+    tile = deck.tile("upscale")
+    first = page.upscaleCheckBox
+
+    # Closed: a page-control click focuses it normally and opens nothing.
+    scenario = _scenario(qapp, page, root)
+    scenario.click(page.inputFileText, expect_focus=page.inputFileText,
+                   expect_state={"deck_open": None, "current": None})
+    _assert_clean(scenario.report())
+    assert deck.current() is None
+    assert QApplication.focusWidget() is page.inputFileText
+
+    # Open via Return, then click the page input: the outside press closes the stage, the click
+    # still reaches the input (focus moves there), and no keyboard ring stays on the opener/card.
+    _focus_widget(tile, qapp)
+    scenario2 = _scenario(qapp, page, root)
+    scenario2.key("Return", expect_focus=first, expect_state={"deck_open": "upscale"})
+    scenario2.click(page.inputFileText, expect_focus=page.inputFileText,
+                    expect_state={"deck_open": None, "current": None})
+    report = scenario2.report()
+    _assert_clean(report)
+    assert deck.current() is None, "click outside an open stage did not close it"
+    assert QApplication.focusWidget() is page.inputFileText, (
+        f"outside click did not reach the target: focus is {_name(QApplication.focusWidget())}"
+    )
+    assert tile._keyboard_focus is False, "outside click left a keyboard focus ring on the opener"
+    for record in report.trace:
+        state = record.get("state") or {}
+        if state.get("deck_open") is not None:
+            assert state.get("focus_inside_deck") is True, (
+                f"step {record['index']} {record['action']} left the open deck for {record['after']}"
+            )
+
+    # Open via click, then outside click again closes and still reaches the target.
+    scenario3 = _scenario(qapp, page, root)
+    scenario3.click(tile, expect_focus=first, expect_state={"deck_open": "upscale"})
+    scenario3.click(page.inputFileText, expect_focus=page.inputFileText,
+                    expect_state={"deck_open": None, "current": None})
+    _assert_clean(scenario3.report())
+    assert deck.current() is None
+    assert QApplication.focusWidget() is page.inputFileText
+    assert tile._keyboard_focus is False
+
+
+def test_click_outside_non_focusable_background_closes_without_keyboard_ring(qapp, nav_cleanup):
+    page, root, _section = _build_page(qapp, nav_cleanup)
+    deck = page.pipelineDeck
+    tile = deck.tile("upscale")
+    label = page.label_12
+    assert not (label.focusPolicy() & Qt.FocusPolicy.TabFocus), "label_12 must be non-focusable background"
+    assert label.isVisible() and label.isEnabled()
+
+    _focus_widget(tile, qapp)
+    scenario = _scenario(qapp, page, root)
+    scenario.key("Return", expect_focus=page.upscaleCheckBox, expect_state={"deck_open": "upscale"})
+    scenario.click(label, expect_state={"deck_open": None, "current": None})
+    _assert_clean(scenario.report())
+    assert deck.current() is None, "click on non-focusable background did not close the stage"
+    assert QApplication.focusWidget() is tile, (
+        f"background click should leave the restored opener focused, got {_name(QApplication.focusWidget())}"
+    )
+    assert tile._keyboard_focus is False, "mouse close on non-focusable background painted a keyboard ring"
+
+
+def test_outside_click_guard_ignores_other_window_and_inside_deck_clicks(qapp, nav_cleanup):
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QPushButton, QVBoxLayout
+
+    page, root, _section = _build_page(qapp, nav_cleanup)
+    deck = page.pipelineDeck
+    tile = deck.tile("upscale")
+    _focus_widget(tile, qapp)
+    scenario = _scenario(qapp, page, root)
+    scenario.key("Return", expect_focus=page.upscaleCheckBox, expect_state={"deck_open": "upscale"})
+    # A click INSIDE the deck switches the stage and keeps the card open (existing deck click behaviour).
+    scenario.click(rail_mini(deck, "decompress"),
+                   expect_state={"deck_open": "decompress", "current": "decompress"})
+    _assert_clean(scenario.report())
+    assert deck.current() == "decompress"
+    assert QApplication.focusWidget() is page.decompressCheckBox
+
+    # A press in ANOTHER top-level window is not an outside-press of this page's window.
+    other = QWidget()
+    other.setObjectName("outsideGuardOtherWindow")
+    other_layout = QVBoxLayout(other)
+    button = QPushButton("other", other)
+    button.setObjectName("outsideGuardOtherButton")
+    other_layout.addWidget(button)
+    clicked: list[bool] = []
+    button.clicked.connect(lambda _checked=False: clicked.append(True))
+    other.resize(200, 100)
+    other.show()
+    _settle(qapp, 4)
+    try:
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        _settle(qapp, 4)
+        assert clicked == [True], "the other window's button did not receive its click"
+        assert deck.current() == "decompress", "a press in another window closed this page's open card"
+    finally:
+        other.close()
+        other.deleteLater()
+        _settle(qapp, 2)
 
 
 # --- 2D layout map: closed grid rows/columns/nearest vs open card rail-left geometry -------------
@@ -657,22 +770,49 @@ def _deck_control_targets(deck, layout):
     return targets
 
 
+def _general_control_targets(page, deck, layout):
+    """Deck controls plus one safe non-focusable page target, so the monkey can click outside an open card.
+
+    The page label is non-mutating and takes no keyboard focus: after the outside click closes the card,
+    focus is restored to the opener tile (mouse modality) and the next key stays on the deck contract.
+    (A focusable text field is covered deterministically in the scenario click-outside tests instead; leaving
+    the monkey's random keys on a page line edit would insert text / clear focus outside the deck's contract.)
+    """
+    deck_targets = _deck_control_targets(deck, layout)
+
+    def targets():
+        return [*deck_targets(), page.label_12]
+
+    return targets
+
+
 def _deck_monkey_checks(deck):
-    def focus_inside_deck(ctx):
+    def focus_inside_deck_when_open(ctx):
+        state = ctx.get("state") or {}
+        if state.get("deck_open") is None:
+            return True
         focus = ctx.get("focus")
         if focus is None:
-            return False, "focus is None"
+            return False, "focus is None while a stage is open"
         if not (focus is deck or deck.isAncestorOf(focus)):
-            return False, f"focus left the deck for {ctx.get('after')}"
+            return False, f"focus left the open deck for {ctx.get('after')}"
         return True
 
-    return {"focus-inside-deck": focus_inside_deck}
+    return {"focus-inside-deck-when-open": focus_inside_deck_when_open}
 
 
 def _assert_monkey_geometry_clean(report, deck, *, seed, label):
     assert report.ok, f"monkey {label} seed {seed} failed: {report.summary()}\n{report.canonical()}"
     assert report.findings == [], f"monkey {label} seed {seed} recorded findings: {report.findings}"
     assert not [finding for finding in report.findings if finding.get("kind") == "spatial-jump"]
+    bad_violations = [
+        violation
+        for record in report.trace
+        for violation in record.get("violations", [])
+        if violation.get("kind") in ("focus-lost", "spatial-jump")
+        or str(violation.get("kind") or "").startswith("click-")
+    ]
+    assert not bad_violations, f"monkey {label} seed {seed} recorded violations: {bad_violations}"
     seen = {record.get("state", {}).get("deck_open") for record in report.trace}
     assert None in seen, f"seed {seed} never visited the closed state: {sorted(map(str, seen))}"
     assert any(value is not None for value in seen), (
@@ -684,9 +824,10 @@ def _assert_monkey_geometry_clean(report, deck, *, seed, label):
         state = record.get("state") or {}
         assert state.get("current") is None or state.get("current") in valid_ids
         assert state.get("deck_open") == state.get("current")
-        assert state.get("focus_inside_deck") is True, (
-            f"seed {seed} step {record['index']} {record['action']} left the deck for {record['after']}"
-        )
+        if state.get("deck_open") is not None:
+            assert state.get("focus_inside_deck") is True, (
+                f"seed {seed} step {record['index']} {record['action']} left the open deck for {record['after']}"
+            )
         arrow = (record.get("geometry") or {}).get("arrow")
         if arrow is not None:
             arrow_records.append(arrow)
@@ -768,6 +909,26 @@ def _build_bare_deck(qapp, nav_cleanup):
     return deck, root
 
 
+def _assert_outside_click_closed_open_card(report, page, *, initial_current, seed):
+    """The trace must contain an outside click on a page control that closed an open card."""
+    page_targets = {f"#{_name(page.label_12)}"}
+    previous_current = initial_current
+    for record in report.trace:
+        action = record.get("action") or {}
+        state = record.get("state") or {}
+        target = str(action.get("target") or "")
+        if (action.get("type") == "click"
+                and any(target.endswith(suffix) for suffix in page_targets)
+                and previous_current is not None
+                and state.get("current") is None):
+            return
+        previous_current = state.get("current")
+    raise AssertionError(
+        f"seed {seed} trace has no outside-click step on a page control that closed an open card: "
+        f"{[(r.get('action', {}).get('type'), r.get('action', {}).get('target'), (r.get('state') or {}).get('current')) for r in report.trace]}"
+    )
+
+
 @pytest.mark.parametrize("seed,start_open", [(7, True), (23, False)])
 def test_nav_monkey_open_card_both_states(qapp, nav_cleanup, seed, start_open):
     page, root, _section = _build_page(qapp, nav_cleanup)
@@ -786,12 +947,13 @@ def test_nav_monkey_open_card_both_states(qapp, nav_cleanup, seed, start_open):
     probe = NavProbe(QApplication.instance(), root, Qt, _qt_test())
     probe.quiesce()
     layout = LayoutMap(root, window=root)
+    initial_current = deck.current()
     monkey = NavMonkey(
         probe,
         root=root,
         state=_state_for(page, deck),
         checks={**_deck_checks(page, deck), **_deck_monkey_checks(deck)},
-        targets=_deck_control_targets(deck, layout),
+        targets=_general_control_targets(page, deck, layout),
         layout=layout,
         geometry_checks=True,
         # The closed grid's Up/Down and Tab/Backtab edges yield to the page by contract, so this page-scoped
@@ -803,6 +965,9 @@ def test_nav_monkey_open_card_both_states(qapp, nav_cleanup, seed, start_open):
     )
     report = monkey.run(seed=seed, steps=90)
     _assert_monkey_geometry_clean(report, deck, seed=seed, label=f"general(start_open={start_open})")
+    _assert_outside_click_closed_open_card(
+        report, page, initial_current=initial_current, seed=seed
+    )
 
 
 @pytest.mark.parametrize("seed,start_open", [(7, True), (23, False)])
