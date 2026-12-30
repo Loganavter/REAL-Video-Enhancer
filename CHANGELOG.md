@@ -3,6 +3,7 @@
  - The pipeline tile deck lives in the app (RVE owns its plate token).
 ### Fixed
  - Show paused render status and exclude pause time from FPS and ETA estimates.
+ - Restore the arrow cursor over an open pipeline stage card (the hand cursor stays on the closed/rail card you click to open).
 # RVE 2.4.1
 ### Fixed
  - Sudo scene detect models on non-nvidia gpus.
