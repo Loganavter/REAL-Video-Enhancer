@@ -5,7 +5,8 @@ top-level page from a callable `nav_rows()` provider and calls `decorate_navigat
 This module has no registration code — a second `NavigationManager.register()` here would put the same controls into
 two graph nodes and break the neighbour chain. What it owns is:
 
-* the nested-island type (`YieldingAutoSection`) that declines Up/Down at its edges;
+* the nested-island types (`YieldingAutoSection`, and `DeckNavigationSection` for the TileDeck island) that decline
+  Up/Down at their edges;
 * `decorate_nested`, the one place that binds those islands to ROW WIDGETS instead of frozen numeric indices,
   including a region whose horizontal neighbour is BESIDE it (`nav_exit_left` / `nav_exit_right`);
 * `claim_page_scroll_keys`, so the page's own scroll surface is a Tab stop that hands its arrows to the rows
@@ -45,6 +46,155 @@ class YieldingAutoSection(AutoNavigationSection):
             row for row in super()._visual_rows()
             if any(widget.isVisible() and widget.isEnabled() for widget in row)
         ]
+
+
+class DeckNavigationSection(YieldingAutoSection):
+    """The TileDeck island's ONE keyboard owner (the card contract, ``NAVIGATION.md`` §1/§2.4/§18).
+
+    The tile widget no longer consumes arrows or Home/End; this nested section does. Panel controls are handed to the
+    toolkit row walk (`AutoNavigationSection`) over the deck's own ``nav_rows()`` bands, so the narrow-pair tolerance
+    and the grouped rows stay the single declaration. Around that walk it owns the deck-specific axes:
+
+    * closed grid: the visual tile rows, Home/End over the first/last tile, Up/Down yield at the deck edge;
+    * open stage: rail minis are a separate vertical axis (Up/Down walk them, Left enters the open card's first content
+      control), Right from the open card's header/plate returns to the rail cursor, and panel arrows never jump into a
+      tile (the panel stays inside its rows, its top/bottom edges yield to the parent rows).
+    """
+
+    @property
+    def extra_keys(self) -> frozenset[int]:
+        # Home/End are deck keys too; the parent ToolbarRowsSection unions nested extra_keys, so the manager routes
+        # them here while the focused tile/panel control is owned by the deck slot.
+        from PySide6.QtCore import Qt
+
+        return frozenset({Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Home, Qt.Key.Key_End})
+
+    def navigate(self, key: int, widget: QWidget) -> bool:
+        from PySide6.QtCore import Qt
+
+        deck = self._owner
+        current = getattr(deck, "current", None)
+        open_id = current() if callable(current) else None
+        if open_id is None:
+            if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
+                return self._focus_visual_edge(last=key == Qt.Key.Key_End)
+            return super().navigate(key, widget)
+
+        rail = self._rail(deck)
+        if self._is_open_chrome(deck, open_id, widget):
+            if key == Qt.Key.Key_Right:
+                return self._focus_rail_cursor(deck, rail)
+            if key == Qt.Key.Key_Down:
+                return self._focus_open_content_edge(last=False)
+            if key == Qt.Key.Key_Up:
+                return self._focus_open_content_edge(last=True)
+            if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
+                return self._focus_open_content_edge(last=key == Qt.Key.Key_End)
+            return False
+
+        if widget in rail:
+            if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+                index = rail.index(widget)
+                target_index = index + (1 if key == Qt.Key.Key_Down else -1)
+                if 0 <= target_index < len(rail):
+                    return self._focus_tile(rail[target_index], deck)
+                return False
+            if key == Qt.Key.Key_Left:
+                return self._focus_open_content_edge(last=False)
+            if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
+                if not rail:
+                    return False
+                target = rail[0] if key == Qt.Key.Key_Home else rail[-1]
+                return self._focus_tile(target, deck)
+            return False
+
+        if self._in_open_panel_rows(widget):
+            if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
+                return self._focus_open_content_edge(last=key == Qt.Key.Key_End)
+            return super().navigate(key, widget)
+
+        return super().navigate(key, widget)
+
+    def _in_open_panel_rows(self, widget: QWidget) -> bool:
+        for row in self._visual_rows():
+            if any(member is widget for member in row):
+                return True
+        return False
+
+    @staticmethod
+    def _rail(deck) -> list[QWidget]:
+        provider = getattr(deck, "_rail_tiles", None)
+        if not callable(provider):
+            return []
+        return [tile for tile in provider() if tile.isVisible() and tile.isEnabled()]
+
+    def _is_open_chrome(self, deck, open_id: str, widget: QWidget) -> bool:
+        tile_of = getattr(deck, "tile", None)
+        tile = tile_of(open_id) if callable(tile_of) else None
+        if tile is None:
+            return False
+        close = getattr(tile, "_close", None)
+        panel_of = getattr(tile, "panel", None)
+        panel = panel_of() if callable(panel_of) else None
+        return widget is tile or widget is close or widget is panel
+
+    @staticmethod
+    def _focus(widget: QWidget) -> bool:
+        from sli_ui_toolkit.managers import focus_reason
+
+        widget.setFocus(focus_reason())
+        return True
+
+    def _focus_tile(self, tile: QWidget, deck) -> bool:
+        if tile.state() == "mini":
+            deck._rail_focus = tile.tile_id()
+        return self._focus(tile)
+
+    def _focus_rail_cursor(self, deck, rail: list[QWidget]) -> bool:
+        if not rail:
+            return False
+        target = None
+        cursor = getattr(deck, "_rail_focus", None)
+        tile_of = getattr(deck, "tile", None)
+        if callable(tile_of) and cursor is not None:
+            candidate = tile_of(cursor)
+            if candidate in rail:
+                target = candidate
+        if target is None:
+            target = rail[0]
+        return self._focus_tile(target, deck)
+
+    @staticmethod
+    def _open_rows(deck) -> list[list[QWidget]]:
+        provider = getattr(deck, "nav_rows", None)
+        if not callable(provider):
+            return []
+        rows: list[list[QWidget]] = []
+        for row in provider() or []:
+            members = list(row) if isinstance(row, (list, tuple)) else [row]
+            usable = [member for member in members
+                      if isinstance(member, QWidget) and member.isVisible() and member.isEnabled()]
+            if usable:
+                rows.append(usable)
+        return rows
+
+    def _focus_open_content_edge(self, *, last: bool) -> bool:
+        rows = self._open_rows(self._owner)
+        if not rows:
+            return False
+        row = rows[-1] if last else rows[0]
+        return self._focus(row[-1] if last else row[0])
+
+    def _focus_visual_edge(self, *, last: bool) -> bool:
+        rows = self._visual_rows()
+        if not rows:
+            return False
+        row = rows[-1] if last else rows[0]
+        usable = [member for member in row
+                  if isinstance(member, QWidget) and member.isVisible() and member.isEnabled()]
+        if not usable:
+            return False
+        return self._focus(usable[-1] if last else usable[0])
 
 
 def visible_rows(rows: Rows) -> list[QWidget]:
@@ -141,6 +291,8 @@ def decorate_nested(section, nested: Nested, *, tag: str = "page") -> None:
     and re-adds them at the index the current row list actually has. The sections themselves are cached per island —
     a new `AutoNavigationSection` on every keypress would reset its own state.
     """
+    from ..widgets.tile_deck.deck import TileDeck
+
     cache: dict[QWidget, YieldingAutoSection] = {}
     original = section._rows_provider
 
@@ -164,7 +316,10 @@ def decorate_nested(section, nested: Nested, *, tag: str = "page") -> None:
                 # island owns (its neighbour is not the row above/below, which the parent section can only know as a
                 # vertical slot), so the exits are declared on the island WIDGET and read here - never wired as a
                 # second registration, which would put the same controls in two graph nodes.
-                cache[widget] = YieldingAutoSection(
+                # The deck owns arrows/Home/End itself (its cards, rail and panel rows) through DeckNavigationSection;
+                # every other island keeps the plain yielding auto section.
+                section_type = DeckNavigationSection if isinstance(widget, TileDeck) else YieldingAutoSection
+                cache[widget] = section_type(
                     widget, tag=f"{tag}-nested", yield_at_edges=True,
                     on_exit_left=_island_exit(widget, "nav_exit_left"),
                     on_exit_right=_island_exit(widget, "nav_exit_right"),

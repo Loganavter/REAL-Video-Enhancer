@@ -216,9 +216,13 @@ def test_escape_is_panel_scoped_and_restores_focus_to_the_opener(qapp):
     assert QApplication.focusWidget() is tile
     deck.open("upscale")
     _settle(qapp)
-    assert QApplication.focusWidget() is panel, (
-        "the deck header names the stage, so opening it must focus the panel itself"
+    rows = deck.nav_rows()
+    first = rows[0][0] if isinstance(rows[0], (list, tuple)) else rows[0]
+    assert QApplication.focusWidget() is first, (
+        "opening a stage must focus its first content control, not the panel wrapper or close chrome"
     )
+    assert QApplication.focusWidget() is not panel
+    assert panel.focusPolicy() & Qt.FocusPolicy.StrongFocus, "the panel stays a Tab-focusable wrapper"
     assert panel.focusProxy() is None, "with no proxy the panel itself takes focus"
 
     # Escape while focus is OUTSIDE the panel is somebody else's key press (Qt scopes a

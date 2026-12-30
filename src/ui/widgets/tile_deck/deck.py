@@ -1940,19 +1940,11 @@ class DeckTile(QWidget, TokenOverrideMixin):
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
         key = event.key()
         if key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter) and self._state != "open":
-            self.activated.emit(self._id)
+            # Activation only: arrows/Home/End belong to DeckNavigationSection (the single arrow owner), and an
+            # auto-repeat key press must not emit a second activation.
+            if not event.isAutoRepeat():
+                self.activated.emit(self._id)
             event.accept()
-            return
-        if key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
-                   Qt.Key.Key_Home, Qt.Key.Key_End):
-            # Arrows move focus only; they never activate a tile. A move with no target INSIDE the deck must be an
-            # explicit ignore — never left to super(), which may accept it — so NavigationManager can route the key
-            # out to a neighbouring section (docs/dev/NAVIGATION.md §1).
-            deck = self.parentWidget()
-            if isinstance(deck, TileDeck) and deck._move_focus(self, key):
-                event.accept()
-            else:
-                event.ignore()
             return
         super().keyPressEvent(event)
 
@@ -2242,8 +2234,6 @@ class TileDeck(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._escape: object | None = None
-        self._watched: list = []
         self._tiles: list[DeckTile] = []
         self._columns = 5
         #: The open stages, in the order they were opened. Several may be open at once (stacked); `_open`
@@ -2456,7 +2446,6 @@ class TileDeck(QWidget):
         opening = self.tile(tile_id)
         if opening is not None:
             opening._ensure_panel_attached()
-        self._watch_panel(tile_id)
         rail = [tile for tile in self._tiles if tile.tile_id() not in self._opens]
         self._rail_focus = rail[0].tile_id() if rail else None
         self._transition_tile = tile_id
@@ -2477,16 +2466,10 @@ class TileDeck(QWidget):
     def _settle_open_stage(self) -> None:
         """Re-measure the open stage once the host's `opened` work has landed; retarget, never re-schedule.
 
-        Also re-installs the Escape filter: the host builds the panel's controls in its `opened` handler, i.e. AFTER
-        `open()` ran, so a filter installed there covered a panel with no children yet (measured 2026-12-04: five
-        `no_escape` findings offscreen while the running app closed the stage).
-
         A re-measure that lands on the SAME destination box does nothing: a retarget mid-flight restarts the curve,
         which reads as a hitch at the start of the flight, and the hosted children must not be re-placed while the
         clock runs (R20). Only a genuinely different stage box retargets.
         """
-        if self._open is not None:
-            self._watch_panel(self._open)
         if self._open is None or self._place_guard:
             return
         tile = self.tile(self._open)
@@ -2503,7 +2486,6 @@ class TileDeck(QWidget):
             return
         self._opens = [open_id for open_id in self._opens if open_id != target]
         self._transition_tile = target
-        self._watch_panel(self._opens[-1] if self._opens else None)
         self._relayout(animate=True)
         self.closed.emit(target)
 
@@ -2938,131 +2920,7 @@ class TileDeck(QWidget):
         """The mini column beside an open stage, in the deck's construction (== visual) order."""
         return [tile for tile in self._tiles if tile.tile_id() != self._open]
 
-    @staticmethod
-    def _center_x(tile: DeckTile) -> float:
-        """Screen x of a tile's centre — the same reference `ToolbarRowsSection._focus_near_x` uses."""
-        return float(tile.mapToGlobal(tile.rect().center()).x())
-
-    def _focus_target(self, tile: DeckTile, key: int) -> DeckTile | None:
-        """The tile an arrow/Home/End from *tile* lands on, or None to yield the key to navigation.
-
-        The grid is the shared centre-y rows with an x sort inside each row (`group_visual_rows`), so Up/Down use
-        the 2-D rule: land on the tile in the neighbouring row whose x is closest to the departing tile's. A stage
-        swaps the grid for one mini column: Up/Down walk that column, Left enters the stage, Right leaves it back
-        to the mini the rail was on.
-        """
-        if self._open is not None:
-            rail = self._rail_tiles()
-            if tile.tile_id() == self._open:
-                if key == Qt.Key.Key_Right:
-                    if self._rail_focus is not None:
-                        target = self.tile(self._rail_focus)
-                        if target is not None and target in rail:
-                            return target
-                    return rail[0] if rail else None
-                # The stage is not part of the rail walk; Left/Up/Down here are the deck's edges.
-                return None
-            if tile not in rail:
-                return None
-            if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
-                index = rail.index(tile)
-                step = 1 if key == Qt.Key.Key_Down else -1
-                target_index = index + step
-                return rail[target_index] if 0 <= target_index < len(rail) else None
-            if key == Qt.Key.Key_Left:
-                return self.tile(self._open)
-            if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
-                return rail[0] if key == Qt.Key.Key_Home else rail[-1]
-            return None
-
-        rows = cast(list[list[DeckTile]], group_visual_rows(self._tiles))
-        if not rows:
-            return None
-        if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
-            row = rows[0] if key == Qt.Key.Key_Home else rows[-1]
-            return row[0] if key == Qt.Key.Key_Home else row[-1]
-        row_index = next((index for index, row in enumerate(rows) if tile in row), None)
-        if row_index is None:
-            return None
-        row = rows[row_index]
-        if key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
-            index = row.index(tile)
-            target_index = index + (1 if key == Qt.Key.Key_Right else -1)
-            return row[target_index] if 0 <= target_index < len(row) else None
-        if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
-            target_row = row_index + (1 if key == Qt.Key.Key_Down else -1)
-            if not 0 <= target_row < len(rows):
-                return None
-            ref_x = self._center_x(tile)
-            return min(rows[target_row], key=lambda candidate: abs(self._center_x(candidate) - ref_x))
-        return None
-
-    def _move_focus(self, tile: DeckTile, key: int) -> bool:
-        """Move the keyboard cursor to the target; False means the key must be yielded at the deck's edge."""
-        target = self._focus_target(tile, key)
-        if target is None or target is tile:
-            return False
-        from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
-
-        target.setFocus(focus_reason())
-        if self._open is not None and target.state() == "mini":
-            self._rail_focus = target.tile_id()
-        return True
-
-    def _escape_shortcut(self) -> None:
-        """Escape closes the open stage from ANY descendant.
-
-        `keyPressEvent` below runs only while the DECK holds focus; with focus inside the open panel - a checkbox, the
-        model combo, a spin field - Escape went to that child and the panel stayed open, which the audit reported as
-        `no_escape` on all five stages (measured 2026-12-04). A `WidgetWithChildrenShortcut` reaches the deck from its
-        own subtree, which is exactly the TV rule: a surface closes from anywhere inside it.
-        """
-        from PySide6.QtGui import QKeySequence, QShortcut
-
-        if getattr(self, "_escape", None) is not None:
-            return
-        shortcut = QShortcut(QKeySequence("Escape"), self)
-        shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        shortcut.activated.connect(self._close_from_anywhere)
-        self._escape = shortcut
-
-    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
-        """Escape from ANY descendant closes the open stage.
-
-        A `QShortcut` was the first attempt and it never fired, neither offscreen nor on a leased instance (measured
-        2026-12-04: the panel stayed visible after Escape with focus on its checkbox) - the panel's widgets are not in
-        the shortcut's widget chain. A filter installed on them when the stage opens is the mechanism that does not
-        depend on where the panel is parented.
-        """
-        from PySide6.QtCore import QEvent, Qt
-
-        if self._open is not None and event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
-            self._close_from_anywhere()
-            return True
-        return super().eventFilter(watched, event)
-
-    def _watch_panel(self, tile_id: str | None) -> None:
-        """Install/uninstall the Escape filter on the open panel's descendants."""
-        from PySide6.QtWidgets import QWidget
-
-        if self._watched:
-            for widget in self._watched:
-                try:
-                    widget.removeEventFilter(self)
-                except RuntimeError:
-                    pass
-            self._watched = []
-        if tile_id is None:
-            return
-        tile = self.tile(tile_id)
-        panel = tile.panel() if tile is not None else None
-        if panel is None:
-            return
-        for widget in [panel, *panel.findChildren(QWidget)]:
-            widget.installEventFilter(self)
-            self._watched.append(widget)
-
-    def _close_from_anywhere(self) -> None:
+    def _close_and_restore_focus(self) -> None:
         """Close the open stage and give focus back to the tile that opened it (the opener rule)."""
         if self._open is None:
             return
@@ -3075,14 +2933,10 @@ class TileDeck(QWidget):
             opener.setFocus(focus_reason())
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
+        # Non-arrow Escape only: panel descendants use the panel-scoped QShortcut in the host, while deck/tile/rail
+        # focus reaches this handler by normal event propagation. Arrows and Home/End belong to DeckNavigationSection.
         if event.key() == Qt.Key.Key_Escape and self._open is not None:
-            previous = self._open
-            self.close()
-            opener = self.tile(previous)
-            if opener is not None and not opener.hasFocus():
-                from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
-
-                opener.setFocus(focus_reason())
+            self._close_and_restore_focus()
             event.accept()
             return
         super().keyPressEvent(event)
