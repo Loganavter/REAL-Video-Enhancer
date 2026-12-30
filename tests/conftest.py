@@ -305,6 +305,7 @@ def _hang_guard(request):
 # here; `test_tier_markers.py` pins the table against the tree.
 TYPE_MARKERS: dict[str, str] = {
     "test_app_nav_canvases.py": "nav",
+    "test_app_nav_cards.py": "nav",
     "test_app_nav_islands_rows.py": "nav",
     "test_app_nav_pages.py": "nav",
     "test_app_nav_walk.py": "nav",
@@ -378,6 +379,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_ffprobe_dependency.py": "contracts",
     "test_manifest.py": "contracts",
     "test_manager.py": "contracts",
+    "test_nav_arrow_owner_guard.py": "contracts",
     "test_network_check.py": "contracts",
     "test_runner.py": "contracts",
     "test_runtime_locks.py": "contracts",
