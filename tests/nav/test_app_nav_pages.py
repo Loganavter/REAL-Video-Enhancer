@@ -317,7 +317,7 @@ def test_closed_deck_grid_walks_by_geometry_and_yields_at_the_page_edge(qapp, na
     assert deck.isAncestorOf(_focus()), "Down from that page row re-enters the deck"
 
 
-def test_open_deck_panel_and_rail_axis_stay_separate(qapp, nav_cleanup):
+def test_open_deck_panel_is_inline_and_zones_yield_to_page(qapp, nav_cleanup):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     from sli_ui_toolkit.managers import focus_reason
@@ -339,84 +339,49 @@ def test_open_deck_panel_and_rail_axis_stay_separate(qapp, nav_cleanup):
 
     rail = [t for t in deck.tiles() if t.tile_id() != "upscale" and t.isVisible() and t.isEnabled()]
 
-    # Open-card arrows never reach the page: Left at a row's left edge enters the rail cursor,
-    # Right at a row's right edge stays in content, Up/Down stay in content.
-    for key in (Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_Right, Qt.Key.Key_Left):
-        content[0].setFocus(focus_reason())
-        _settle(qapp, 4)
+    def press(widget, key):
+        widget.setFocus(focus_reason())
+        _settle(qapp, 2)
         QTest.keyClick(_focus(), key)
         _settle(qapp, 4)
-        landed = _focus()
-        assert deck.isAncestorOf(landed), (
-            f"{key} from the panel left the open deck for {_label(landed)}"
-        )
-        if key == Qt.Key.Key_Left:
-            assert landed in rail, f"Left from the content left edge landed on {_label(landed)}, not the rail"
-        else:
-            assert landed in content and panel.isAncestorOf(landed), (
-                f"{key} from the panel left its content for {_label(landed)}")
+        return _focus()
 
-    # Home/End own the panel content endpoints.
-    content[-1].setFocus(focus_reason())
-    _settle(qapp, 4)
-    QTest.keyClick(_focus(), Qt.Key.Key_Home)
-    _settle(qapp, 4)
-    assert _focus() is content[0]
-    QTest.keyClick(_focus(), Qt.Key.Key_End)
-    _settle(qapp, 4)
-    assert _focus() is content[-1]
+    # Open content is inline: Left/Right inside a row follow the toolkit default (edges consumed);
+    # Up/Down walk the declared rows and yield at the deck edges to the page rows above/below.
+    assert press(content[0], Qt.Key.Key_Left) is content[0]
+    assert press(content[0], Qt.Key.Key_Right) is content[0]
+    assert press(content[0], Qt.Key.Key_Up) is page.backendComboBox, (
+        "Up at the deck's top edge must hand off to the page row above")
+    assert press(content[-1], Qt.Key.Key_Down) is page.addToRenderQueueButton, (
+        "Down at the deck's bottom edge must hand off to the page row below")
 
-    # Rail axis (rail column is LEFT of the card): reachable from content by Left at a row's left
-    # edge; Up/Down walk minis and consume at the ends; Left stays on the rail; Right enters the
-    # open card at its first content control.
-    QTest.keyClick(_focus(), Qt.Key.Key_Left)
-    _settle(qapp, 4)
-    assert _focus() is rail[0], "Left from the content left edge must reach the rail cursor"
-    QTest.keyClick(_focus(), Qt.Key.Key_Down)
-    _settle(qapp, 4)
-    assert _focus() is rail[1], "Down walks the rail mini column"
-    QTest.keyClick(_focus(), Qt.Key.Key_Down)
-    QTest.keyClick(_focus(), Qt.Key.Key_Down)
-    QTest.keyClick(_focus(), Qt.Key.Key_Down)
-    _settle(qapp, 4)
-    assert _focus() is rail[-1], "Down at the rail's bottom edge stays on the rail"
-    QTest.keyClick(_focus(), Qt.Key.Key_Left)
-    _settle(qapp, 4)
-    assert _focus() is rail[-1], "Left on a rail mini stays on the rail"
-    QTest.keyClick(_focus(), Qt.Key.Key_Right)
-    _settle(qapp, 4)
-    assert _focus() is content[0], "Right from a rail mini enters the open card's first content control"
+    # Custom-model pair is one left/right row; its left edge consumes (no jump to the rail).
+    pair_first, pair_second = rows[2]
+    assert press(pair_first, Qt.Key.Key_Right) is pair_second
+    assert press(pair_first, Qt.Key.Key_Left) is pair_first
+    assert press(pair_second, Qt.Key.Key_Left) is pair_first
 
-    # Left from the open card's header/plate returns to the rail cursor (rail[-1] was last focused);
-    # the chrome keeps its other arrows inside itself instead of jumping to content or the page.
-    tile.setFocus(focus_reason())
-    _settle(qapp, 4)
-    QTest.keyClick(tile, Qt.Key.Key_Left)
-    _settle(qapp, 4)
-    assert _focus() is rail[-1], "Left from the open header returns to the rail cursor"
-    panel.setFocus(focus_reason())
-    _settle(qapp, 4)
-    QTest.keyClick(panel, Qt.Key.Key_Right)
-    _settle(qapp, 4)
-    assert _focus() is panel, "Right on the panel wrapper stays on the chrome"
-    QTest.keyClick(panel, Qt.Key.Key_Down)
-    _settle(qapp, 4)
-    assert _focus() is panel, "Down on the panel wrapper stays on the chrome"
-    QTest.keyClick(panel, Qt.Key.Key_Left)
-    _settle(qapp, 4)
-    assert _focus() is rail[-1], "Left from the panel wrapper returns to the rail cursor"
+    # Home/End own the deck content endpoints.
+    assert press(content[-1], Qt.Key.Key_Home) is content[0]
+    assert press(content[0], Qt.Key.Key_End) is content[-1]
 
-    # Rail edges consume (stay on the rail, never reach the page row below/above).
-    rail[-1].setFocus(focus_reason())
-    _settle(qapp, 4)
-    QTest.keyClick(rail[-1], Qt.Key.Key_Down)
-    _settle(qapp, 4)
-    assert _focus() is rail[-1], "Down at the rail's bottom edge must stay inside the deck"
-    rail[0].setFocus(focus_reason())
-    _settle(qapp, 4)
-    QTest.keyClick(rail[0], Qt.Key.Key_Up)
-    _settle(qapp, 4)
-    assert _focus() is rail[0], "Up at the rail's top edge must stay inside the deck"
+    # Rail minis and close/tile/panel chrome are ordinary focusables outside the declared rows:
+    # their arrows use the toolkit bootstrap (Down/Right -> first content, Up -> last, Left consumed).
+    for mini in rail:
+        assert press(mini, Qt.Key.Key_Left) is mini, "Left on a rail mini is consumed"
+        assert press(mini, Qt.Key.Key_Right) is content[0], "Right on a rail mini enters first content"
+        assert press(mini, Qt.Key.Key_Down) is content[0], "Down on a rail mini enters first content"
+        assert press(mini, Qt.Key.Key_Up) is content[-1], "Up on a rail mini enters last content"
+    for chrome in (tile, panel, tile._close):
+        assert press(chrome, Qt.Key.Key_Left) is chrome, (
+            f"Left on {_label(chrome)} must be consumed, not jump to the rail")
+        assert press(chrome, Qt.Key.Key_Right) is content[0], (
+            f"Right on {_label(chrome)} enters first content")
+        assert press(chrome, Qt.Key.Key_Down) is content[0], (
+            f"Down on {_label(chrome)} enters first content")
+        assert press(chrome, Qt.Key.Key_Up) is content[-1], (
+            f"Up on {_label(chrome)} enters last content")
+    assert deck.open_stages() == ["upscale"], "arrow navigation on inline open content never closes a card"
 
 
 def test_queue_card_is_a_nested_island_with_an_exit(qapp, nav_cleanup):

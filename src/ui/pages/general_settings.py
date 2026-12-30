@@ -687,93 +687,6 @@ class _CustomModelRowFilter(QObject):
         return False
 
 
-class _DeckOutsidePressGuard(QObject):
-    """Close the open stage when a real mouse press lands elsewhere in the same window.
-
-    Policy (plan-nav-monkey-card Risk close-out): while a stage is open, a mouse press outside the
-    deck closes it immediately, but the filter is OBSERVE-ONLY (always returns False) so the press
-    still reaches the clicked control and its click proceeds normally - no modal swallowing.
-    Keyboard is untouched (Escape/Tab/arrows stay on the deck contract). Installed on
-    QApplication because child widgets receive presses directly, scoped by window identity to
-    this page's own window (other windows and popups are ignored) and to presses outside the
-    deck. Parented to the page root and detached from the application when the root is destroyed.
-    """
-
-    def __init__(self, page: "GeneralSettingsPage") -> None:
-        super().__init__(page.generalSettings)
-        self._page = page
-        self._app = QApplication.instance()
-        self._installed = False
-        if self._app is not None:
-            self._app.installEventFilter(self)
-            self._installed = True
-        page.generalSettings.destroyed.connect(self._detach)
-
-    def _detach(self, *_args) -> None:
-        if not self._installed or self._app is None:
-            return
-        self._installed = False
-        try:
-            self._app.removeEventFilter(self)
-        except RuntimeError:  # the application is already gone at shutdown
-            pass
-
-    @staticmethod
-    def _hit_is_within(widget: QWidget, hit: QWidget | None, point) -> bool:
-        """True when the pointer target (or the point itself, if no target) lies in `widget`'s subtree."""
-        if hit is not None:
-            return hit is widget or widget.isAncestorOf(hit)
-        return widget.rect().contains(widget.mapFromGlobal(point))
-
-    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
-        if event.type() != QEvent.Type.MouseButtonPress:
-            return False
-        page = self._page
-        root = getattr(page, "generalSettings", None)
-        deck = getattr(page, "pipelineDeck", None)
-        if root is None or deck is None or deck.current() is None:
-            return False
-        if not deck.isVisible():
-            return False
-        if not isinstance(watched, QWidget):
-            return False
-        # Same top-level window only: clicks in another window or a popup (a combo dropdown,
-        # a context menu) are not outside-presses of this page.
-        if watched.window() is not root.window():
-            return False
-        if QApplication.activePopupWidget() is not None:
-            return False
-        # Decide inside/outside from the ORIGINAL pointer target, not from `watched`: Qt propagates an
-        # ignored MouseButtonPress up the parent chain, so this application filter also sees copies on
-        # page ancestors OUTSIDE the deck for a press that actually landed inside it (a rail mini or a
-        # card control). The hit at the global point is invariant across all those propagated copies.
-        point = event.globalPosition().toPoint()
-        hit = QApplication.widgetAt(point)
-        if not isinstance(hit, QWidget):
-            hit = None
-        if hit is None:
-            # No widget under the pointer: outside this page's root (another window or the desktop)
-            # is not an outside-press of this page; a point inside the root falls back to geometry.
-            if not root.rect().contains(root.mapFromGlobal(point)):
-                return False
-        elif hit.window() is not root.window():
-            # Point is covered by another top-level window/popup: not an outside press of this page.
-            return False
-        # Presses inside the deck (tiles, rail, card chrome/content, scroll areas) keep their
-        # existing behaviour: only an outside press closes the stage.
-        if self._hit_is_within(deck, hit, point):
-            return False
-        # The video-info ribbon's stage cells are the deck's own external activation surface: they
-        # toggle/swap the stage (the cell of the open card closes it, another cell swaps), so their
-        # press must not pre-close the open card and turn a toggle into a reopen.
-        for entry in (getattr(page, "infoStages", None) or {}).values():
-            button = entry.get("button")
-            if button is not None and self._hit_is_within(button, hit, point):
-                return False
-        deck.close()
-        return False
-
-
 class GeneralSettingsPage:
     """`generalSettings` - placed by its parent with `addTab`."""
 
@@ -808,7 +721,7 @@ class GeneralSettingsPage:
         self._header_previews: dict[str, TilePreview] = {}
         self._deck_on_labels: dict[str, Text] = {}
         self._deck_escape: list[QShortcut] = []
-        self._deck_opener: QWidget | None = None
+        self._deck_openers: dict[str, QWidget] = {}
         self._deck_motion_disabled = False
 
     def build(self):
@@ -1470,7 +1383,7 @@ class GeneralSettingsPage:
         # restated option) must not leave an empty stage. The deck names the tile; the page shows its parameters.
         self.pipelineDeck.opened.connect(self._deck_opened)
         self.pipelineDeck.closed.connect(self._deck_closed)
-        self._deck_press_guard = _DeckOutsidePressGuard(self)
+        self.pipelineDeck._host_restores_focus = True
         # Reduced motion is a property of the desktop, so it is applied at build AND on every show.
         self._apply_preview_motion()
         self.verticalLayout_32.addWidget(self.pipelineDeck, 0, Qt.AlignmentFlag.AlignTop)
@@ -3444,10 +3357,16 @@ class GeneralSettingsPage:
         self.scrollArea_4.ensureWidgetVisible(self.pipelineDeck, 0, scaled_px(12))
 
     def _deck_opened(self, tile_id: str) -> None:
-        """A stage came up: its parameters show, focus enters its first CONTENT control, the deck returns to its top."""
+        """A stage came up: its parameters show, focus enters THIS card's first CONTENT control, deck scrolls."""
         focus = QApplication.focusWidget()
         opener = focus if focus in self.pipelineDeck.tiles() else self.pipelineDeck.tile(tile_id)
-        self._deck_opener = opener
+        # Keep the per-tile opener map to the cards that are still open (an exclusive swap closes the old
+        # stage without a `closed` signal, so drop its stale entry here).
+        for open_id in list(self._deck_openers):
+            if open_id != tile_id and not self.pipelineDeck.is_open(open_id):
+                self._deck_openers.pop(open_id, None)
+        if opener is not None:
+            self._deck_openers[tile_id] = opener
         for name, _row, params, _label, _check, _combo in self._deck_stages:
             if name != tile_id:
                 continue
@@ -3458,11 +3377,15 @@ class GeneralSettingsPage:
         if tile is not None and tile.panel() is not None:
             from sli_ui_toolkit.managers import focus_reason
 
-            rows = self.pipelineDeck.nav_rows()
             first = None
-            if rows:
-                row = rows[0]
-                first = row[0] if isinstance(row, (list, tuple)) and row else row
+            for row in self.pipelineDeck.stage_rows(tile_id):
+                members = list(row) if isinstance(row, (list, tuple)) else [row]
+                for member in members:
+                    if isinstance(member, QWidget) and member.isVisible() and member.isEnabled():
+                        first = member
+                        break
+                if first is not None:
+                    break
             target = first if isinstance(first, QWidget) else tile.panel()
             target.setFocus(focus_reason())
 
@@ -3529,13 +3452,12 @@ class GeneralSettingsPage:
             pass
 
     def _deck_closed(self, tile_id: str) -> None:
-        """Focus goes back to the tile that opened the panel, not wherever it landed in between."""
+        """Focus goes back to THIS card's opener, not wherever it landed in between; remaining stages stay open."""
         # The trace is taken once the close's FLIGHT is over: `closed` fires when it starts, and the fade's ramp is
         # only complete at the settle (the thin line is a diagnostic, not a UI event).
         QTimer.singleShot(900, self.generalSettings,
                           lambda tile_id=tile_id: self._safe_log_deck_placement("closed", tile_id))
-        opener = self._deck_opener
-        self._deck_opener = None
+        opener = self._deck_openers.pop(tile_id, None)
         # The card states the ribbon's hover facts as of now: a plan that changed while the stage was open was skipped
         # by `_render_pipeline` (an open card is left alone) and would otherwise come back with the older text. One
         # widget's tooltip, taken from the cell - still no second copy of the facts. Whether that hover is SHOWN belongs
