@@ -464,16 +464,15 @@ def toast_text_px() -> int:
 
 
 class _ToastManager(ToastManager):
-    """The host's toast stack: centred horizontally in the window, message set at body scale.
+    """The host's toast stack: centred in the window via the toolkit's stack alignment, message at body scale.
 
     Two user reports (2026-12-02), and both are about the stock manager's own geometry/type rather than about a
     style - the module's rule stands, nothing here writes QSS:
 
-    * *placement* - ``ToastManager`` puts the stack at the anchor's top-left + ``spacing`` (10 px), i.e. a corner
-      notice. It exposes no "centred" anchor (``set_anchor`` only chooses whose top-left is used, it never centres),
-      so after the toolkit's own pass every live toast is re-placed on the window's horizontal centre. The vertical
-      stack, its 10 px spacing and the anchor sizing stay the toolkit's (the app never sets an anchor, so the stack
-      hangs from the window's top edge).
+    * *placement* - constructed with ``alignment="center"``, so the canonical ``SurfaceManager`` stack layout centres
+      each toast horizontally in the parent window and centres the whole vertical block, preserving the 10 px spacing
+      and registration order through ``show_toast``, ``update_toast``, ``set_anchor`` and deferred resize layout.
+      This host does not override ``_position_toasts``; alignment, stacking and repositioning belong to the toolkit.
     * *type* - see :func:`toast_text_px`: the message label is re-applied at body scale instead of the control scale
       the application font pins.
 
@@ -484,7 +483,7 @@ class _ToastManager(ToastManager):
     """
 
     def __init__(self, parent_window) -> None:
-        super().__init__(parent_window)
+        super().__init__(parent_window, alignment="center")
         self._restyle_wired = False
 
     def show_toast(self, content, *, duration: int = 3000, actions=None, progress=None, success: bool = False) -> int:
@@ -537,38 +536,16 @@ class _ToastManager(ToastManager):
         self._restyle_wired = True
 
     def _restyle_toasts(self, *_args) -> None:
-        """Re-apply the body face to every live toast - after the toolkit's own typography pass, not before it."""
+        """Re-apply the body face to every live toast - after the toolkit's own typography pass, not before it.
+
+        ``adjustSize`` changes the toast metrics, so the inherited ``_position_toasts`` re-runs the canonical
+        centred stack layout (immediate) and its deferred schedule.
+        """
         for toast in list(self._toasts.values()):
             if _toast_alive(toast):
                 self._apply_type(toast)
                 toast.adjustSize()
         self._position_toasts()
-
-    def _position_toasts(self) -> None:
-        """The toolkit's stack, then the window's centre for every visible toast.
-
-        Horizontal centring is the report of 2026-12-02; vertical centring is the user's ask of 2026-12-04 ("нужно
-        тосты переместить в центр экрана по высоте"). The stack keeps the toolkit's 10 px spacing and its order: the
-        whole BLOCK is centred, not each toast, so a second message does not stack onto the window's middle line.
-        """
-        super()._position_toasts()
-        parent = self.parent_window
-        if parent is None or not _toast_alive(parent):
-            return
-        width = parent.width()
-        visible = [t for t in list(self._toasts.values()) if _toast_alive(t) and t.isVisible()]
-        for toast in visible:
-            toast.move(max(0, (width - toast.width()) // 2), toast.y())
-        if not visible:
-            return
-        # The block's own span, from the first toast's top to the last one's bottom; the shift applies to all of them so
-        # the spacing the toolkit set is untouched. A second call computes 0 and changes nothing.
-        top = min(toast.y() for toast in visible)
-        bottom = max(toast.y() + toast.height() for toast in visible)
-        shift = (parent.height() - (bottom - top)) // 2 - top
-        if shift:
-            for toast in visible:
-                toast.move(toast.x(), toast.y() + shift)
 
 
 def _toast_alive(widget) -> bool:
