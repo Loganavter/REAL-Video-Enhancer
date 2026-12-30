@@ -308,6 +308,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_app_nav_cards.py": "nav",
     "test_app_nav_islands_rows.py": "nav",
     "test_app_nav_pages.py": "nav",
+    "test_app_nav_pages_walk.py": "nav",
     "test_app_nav_walk.py": "nav",
     "test_app_navigation_rail.py": "nav",
     "test_app_navigation_switch.py": "nav",
