@@ -12,20 +12,19 @@ NAVIGATION §1/§1.1/§18):
   Home/End first/last tile, arrows never activate a tile;
 * opening via Enter/Space focuses the first CONTENT control (never the panel wrapper or close
   chrome);
-* open card is ONE keyboard surface: content rows keep row walk and Left/Right within a row
-  (including the narrow/wide custom-model pair), first/last content Up/Down consume, Left at a
-  row's left edge enters the rail cursor, Right at a row's right edge stays; panel arrows never reach
-  the page;
-* rail axis (the rail column sits LEFT of the open card): reachable by Left from a content row's
-  left edge, Up/Down walk visible rail minis and consume at the ends, Right enters the open card's
-  first control, Left stays on the rail, Left from the header/plate returns to the rail cursor,
-  Home/End go to rail endpoints;
-* Escape comes from a deep panel child or the rail, restores the opener tile with keyboard focus,
-  and is panel-scoped; Tab/Backtab cycle inside the open card + rail (content -> close -> rail)
-  and the panel wrapper is not a traversal row;
+* open cards are INLINE page content: declared rows are the grouped content rows of every open
+  stage (``TileDeck.stage_rows`` concatenated in ``open_stages()`` order), Up/Down walk them and
+  yield at the deck's outer edges to the page rows above/below, Left/Right inside a row follow
+  the toolkit default (row edge consumed, no jump to rail), Home/End map to the first/last
+  content of the deck rows;
+* rail minis are the CLOSED tiles only; close buttons, panel chrome and rail minis are ordinary
+  focusable controls reached by native Tab/click, and arrows on them use the toolkit bootstrap
+  (Down/Right enter first declared row, Up enters last, Left is consumed — no custom trap);
+* Escape clears the owning open card from a deep panel child, the close/tile/deck or a rail mini
+  and restores the opener tile with keyboard focus; Escape from page focus leaves the card open;
 * activation keys suppress auto-repeat and a non-repeat Space/Return/Enter emits once;
 * declared rows cover every visible enabled focusable deck control except an explicit documented
-  chrome list (rail minis, open header/plate, panel wrapper, close chrome, stage scroll pane).
+  chrome list (closed rail minis, open header/plate, panel wrapper, close chrome, stage scroll pane).
 """
 
 from __future__ import annotations
@@ -70,6 +69,11 @@ def nav_cleanup(qapp):
     manager = NavigationManager.get_instance()
     before = [owner for owner, _ in manager._sections]
     yield manager
+    # A click in a previous page/test can leave the toolkit's click-realign anchor pending in the shared
+    # manager; clear it so the next page's first arrow navigates from its own focus.
+    cancel = getattr(manager, "cancel_click_realign", None)
+    if callable(cancel):
+        cancel()
     for owner, _ in list(manager._sections):
         if owner not in before:
             manager.unregister(owner)
@@ -291,7 +295,7 @@ def test_enter_and_space_open_and_focus_the_first_content_control(qapp, nav_clea
 # --- open panel rows, edges and containment ----------------------------------------------------
 
 
-def test_open_panel_row_walk_edges_containment_and_never_into_tiles(qapp, nav_cleanup):
+def test_open_panel_row_walk_edges_yield_to_page_and_row_edges_consume(qapp, nav_cleanup):
     page = _general(qapp, nav_cleanup)
     deck = page.pipelineDeck
     tile = _open_upscale(page, qapp)
@@ -316,61 +320,64 @@ def test_open_panel_row_walk_edges_containment_and_never_into_tiles(qapp, nav_cl
         assert _row_of(rows, landed) == expected_row, (
             f"Down from row {expected_row - 1} landed on {_name(landed)} (row {_row_of(rows, landed)})")
         assert id(landed) in content_ids and panel.isAncestorOf(landed)
-    # The open card is ONE keyboard surface: first/last content rows consume Up/Down (never the page).
+
+    # Down at the deck's bottom edge yields to the page row below (ordinary ToolbarRowsSection hand-off).
     landed = _press(_focus(), Qt.Key.Key_Down, qapp)
-    assert landed is rows[-1][-1], "Down at the panel's bottom edge must stay on the last content control"
-    assert deck.isAncestorOf(landed) and panel.isAncestorOf(landed)
+    assert landed is page.addToRenderQueueButton, (
+        f"Down at the panel's bottom edge landed on {_name(landed)}, not the page row below")
+    assert not deck.isAncestorOf(landed)
+    assert deck.current() == "upscale"
 
     _focus_widget(rows[-1][-1], qapp)
     for expected_row in range(len(rows) - 2, -1, -1):
         landed = _press(_focus(), Qt.Key.Key_Up, qapp)
         assert _row_of(rows, landed) == expected_row, (
             f"Up from row {expected_row + 1} landed on {_name(landed)} (row {_row_of(rows, landed)})")
+    # Up at the deck's top edge yields to the page row above.
     landed = _press(_focus(), Qt.Key.Key_Up, qapp)
-    assert landed is rows[0][0], "Up at the panel's top edge must stay on the first content control"
-    assert deck.isAncestorOf(landed) and panel.isAncestorOf(landed)
+    assert landed is page.backendComboBox, (
+        f"Up at the panel's top edge landed on {_name(landed)}, not the page row above")
+    assert not deck.isAncestorOf(landed)
+    assert deck.current() == "upscale"
 
     # Home/End own the panel's content endpoints.
     _focus_widget(rows[3][0], qapp)
     assert _press(_focus(), Qt.Key.Key_Home, qapp) is rows[0][0], "Home goes to the first content control"
     assert _press(_focus(), Qt.Key.Key_End, qapp) is rows[-1][-1], "End goes to the last content control"
 
-    # The custom-model pair is one left/right row; the rail is LEFT of the card, so its left edge enters
-    # the rail cursor and its right edge stays.
+    # The custom-model pair is one left/right row; its edges consume (no jump to the rail).
     first, second = rows[2]
     rail = [t for t in deck.tiles() if t.tile_id() != "upscale" and t.isVisible() and t.isEnabled()]
     assert _press(first, Qt.Key.Key_Right, qapp) is second, "Right moves inside the custom-model pair"
     assert _press(_focus(), Qt.Key.Key_Right, qapp) is second, (
-        "the pair's right edge must stay in the panel")
-    assert _press(first, Qt.Key.Key_Left, qapp) is rail[0], (
-        "the pair's left edge must enter the rail cursor")
-    assert _press(_focus(), Qt.Key.Key_Right, qapp) is rows[0][0], (
-        "Right from a rail mini enters the first content control")
+        "the pair's right edge must stay in the row")
+    assert _press(first, Qt.Key.Key_Left, qapp) is first, (
+        "the pair's left edge must be consumed, not jump to the rail")
     assert _press(rows[2][1], Qt.Key.Key_Left, qapp) is first, "Left moves back inside the pair"
-    assert _press(first, Qt.Key.Key_Left, qapp) is rail[0], "the pair's left edge enters the rail"
     assert _press(first, Qt.Key.Key_Down, qapp) is rows[3][0], "Down leaves the pair as one row"
     assert _press(second, Qt.Key.Key_Up, qapp) is rows[1][0], "Up leaves the pair as one row"
 
-    # Every panel arrow either stays on panel content (Left at a row's left edge enters the rail cursor);
-    # it never reaches a page control, the open tile, the close button or the panel wrapper chrome.
+    # Every panel arrow stays on panel content or yields at the deck edge to the page row above/below;
+    # it never lands on rail minis or deck chrome.
     chrome = {id(tile), id(tile._close), id(panel)}
+    page_edges = {id(page.addToRenderQueueButton), id(page.backendComboBox)}
     for control in content:
         for key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
                     Qt.Key.Key_Home, Qt.Key.Key_End):
             landed = _press(control, key, qapp)
-            assert deck.isAncestorOf(landed), (
-                f"{key.name} from {_name(control)} left the deck for {_name(landed)}")
             assert id(landed) not in chrome, (
                 f"{key.name} from {_name(control)} landed on deck chrome {_name(landed)}")
-            if key == Qt.Key.Key_Left:
-                assert (id(landed) in content_ids and panel.isAncestorOf(landed)) or landed in rail, (
-                    f"Left from {_name(control)} landed on {_name(landed)}, neither content nor rail")
-            elif key == Qt.Key.Key_Right:
+            if key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
                 assert id(landed) in content_ids and panel.isAncestorOf(landed), (
-                    f"Right from {_name(control)} left the content for {_name(landed)}")
+                    f"{key.name} from {_name(control)} left content for {_name(landed)}")
+            elif key in (Qt.Key.Key_Home, Qt.Key.Key_End):
+                assert id(landed) in content_ids and panel.isAncestorOf(landed), (
+                    f"{key.name} from {_name(control)} left content for {_name(landed)}")
             else:
-                assert id(landed) in content_ids and panel.isAncestorOf(landed), (
-                    f"{key.name} from {_name(control)} left the content for {_name(landed)}")
+                assert (id(landed) in content_ids and panel.isAncestorOf(landed)) or id(landed) in page_edges, (
+                    f"{key.name} from {_name(control)} landed on {_name(landed)}, neither content nor page edge")
+            assert landed not in rail, (
+                f"{key.name} from {_name(control)} jumped to rail mini {_name(landed)}")
 
 
 def test_narrow_stacked_custom_model_pair_keeps_its_rows(qapp, nav_cleanup):
@@ -406,76 +413,39 @@ def test_narrow_stacked_custom_model_pair_keeps_its_rows(qapp, nav_cleanup):
         "wide reflow restores Down leaving the pair")
 
 
-# --- rail axis ---------------------------------------------------------------------------------
+# --- rail minis / close chrome bootstrap -------------------------------------------------------
 
 
-def test_rail_axis_walk_enter_and_return_to_cursor(qapp, nav_cleanup):
+def test_rail_minis_and_close_use_toolkit_bootstrap_without_trap(qapp, nav_cleanup):
+    """Rail minis and close chrome are ordinary focusables outside declared rows; arrows bootstrap into rows."""
     page = _general(qapp, nav_cleanup)
     deck = page.pipelineDeck
     tile = _open_upscale(page, qapp)
-    panel = tile.panel()
     rows = _rows(deck)
     content = _members(rows)
     rail = [t for t in deck.tiles() if t.tile_id() != "upscale" and t.isVisible() and t.isEnabled()]
     assert [t.tile_id() for t in rail] == ["interpolate", "decompress", "denoise", "deblur"]
+    declared_ids = {id(w) for w in content}
+    assert not (declared_ids & {id(t) for t in rail}), "rail minis must not be declared content rows"
+    assert id(tile) not in declared_ids, "the open tile chrome must not be a declared row"
 
-    # Real reachability: open lands on the first content control; End goes to the last content
-    # control; Left at its left edge enters the rail cursor (rail[0] was seeded by open()).
-    assert _focus() is content[0], "open must land on the first content control"
-    assert _press(_focus(), Qt.Key.Key_End, qapp) is content[-1], "End reaches the last content control"
-    landed = _press(_focus(), Qt.Key.Key_Left, qapp)
-    assert landed is rail[0], f"Left at the content left edge landed on {_name(landed)}, not the rail"
+    # A closed rail mini bootstraps through the toolkit row walk: Down/Right -> first content, Up -> last
+    # content, Left is consumed (no rail axis, no dead end: Right/Down enter the rows, Tab leaves).
+    mini = rail[0]
+    assert _press(mini, Qt.Key.Key_Left, qapp) is mini, "Left on a rail mini is consumed"
+    assert _press(mini, Qt.Key.Key_Right, qapp) is content[0], "Right on a rail mini enters first content"
+    assert _press(mini, Qt.Key.Key_Down, qapp) is content[0], "Down on a rail mini enters first content"
+    assert _press(mini, Qt.Key.Key_Up, qapp) is content[-1], "Up on a rail mini enters last content"
+    assert _press(mini, Qt.Key.Key_Home, qapp) is content[0], "Home maps to first deck content"
+    assert _press(mini, Qt.Key.Key_End, qapp) is content[-1], "End maps to last deck content"
 
-    # Up/Down walk the rail mini column; the ends consume (stay on the rail, never the page).
-    for index in range(1, len(rail)):
-        landed = _press(_focus(), Qt.Key.Key_Down, qapp)
-        assert landed is rail[index], f"Down on the rail landed on {_name(landed)}"
-    landed = _press(_focus(), Qt.Key.Key_Down, qapp)
-    assert landed is rail[-1], "Down at the rail's bottom edge must stay on the last rail mini"
-    assert deck.isAncestorOf(landed)
-    landed = _press(_focus(), Qt.Key.Key_Up, qapp)
-    assert landed is rail[-2], "Up walks the rail column backwards"
-    landed = _press(_focus(), Qt.Key.Key_Left, qapp)
-    assert landed is rail[-2], "Left on the rail stays on the rail"
-
-    # Home/End are the rail endpoints.
-    landed = _press(_focus(), Qt.Key.Key_Home, qapp)
-    assert landed is rail[0], "Home goes to the first rail mini"
-    landed = _press(_focus(), Qt.Key.Key_Up, qapp)
-    assert landed is rail[0], "Up at the rail's top edge must stay on the first rail mini"
-    landed = _press(_focus(), Qt.Key.Key_End, qapp)
-    assert landed is rail[-1], "End goes to the last rail mini"
-
-    # Right from a rail mini enters the open card at its first content control.
-    assert _press(_focus(), Qt.Key.Key_Right, qapp) is content[0], (
-        "Right from a rail mini must focus the open card's first content control")
-
-    # Left from the open header (tile) and the plate (panel) returns to the rail cursor
-    # (rail[-1] was the last focused rail mini, reached above by real keys).
-    assert _press(content[0], Qt.Key.Key_Left, qapp) is rail[-1], "Left from content returns to the rail cursor"
-    landed = _press(tile, Qt.Key.Key_Left, qapp)
-    assert landed is rail[-1], f"Left from the open header landed on {_name(landed)}, not the rail cursor"
-    landed = _press(panel, Qt.Key.Key_Left, qapp)
-    assert landed is rail[-1], f"Left from the panel plate landed on {_name(landed)}, not the rail cursor"
-
-    # Open-card arrows never reach the page; Left goes content or rail; Right stays content.
-    for control in content:
-        for key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down):
-            landed = _press(control, key, qapp)
-            assert deck.isAncestorOf(landed), (
-                f"{key.name} from {_name(control)} left the open card for {_name(landed)}")
-            if key == Qt.Key.Key_Left:
-                assert panel.isAncestorOf(landed) or landed in rail, (
-                    f"Left from {_name(control)} landed on {_name(landed)}")
-            elif key == Qt.Key.Key_Right:
-                assert panel.isAncestorOf(landed), (
-                    f"Right from {_name(control)} left the card content for {_name(landed)}")
-            else:
-                assert panel.isAncestorOf(landed), (
-                    f"{key.name} from {_name(control)} left the card content for {_name(landed)}")
-
-
-# --- Escape, opener restoration, Tab-only chrome ------------------------------------------------
+    # The close chrome (not in rows) follows the same toolkit bootstrap, never the old rail cursor.
+    close = tile._close
+    assert _press(close, Qt.Key.Key_Left, qapp) is close, "Left on the close chrome is consumed"
+    assert _press(close, Qt.Key.Key_Right, qapp) is content[0], "Right on the close chrome enters first content"
+    assert _press(close, Qt.Key.Key_Down, qapp) is content[0], "Down on the close chrome enters first content"
+    assert _press(close, Qt.Key.Key_Up, qapp) is content[-1], "Up on the close chrome enters last content"
+    assert deck.current() == "upscale" and deck.open_stages() == ["upscale"]
 
 
 def test_escape_is_panel_scoped_restores_opener_and_chrome_is_tab_only(qapp, nav_cleanup):
@@ -504,24 +474,21 @@ def test_escape_is_panel_scoped_restores_opener_and_chrome_is_tab_only(qapp, nav
     assert id(close) not in declared_ids and id(panel) not in declared_ids and id(tile) not in declared_ids
     assert close.focusPolicy() & Qt.FocusPolicy.TabFocus
     assert panel.focusPolicy() & Qt.FocusPolicy.TabFocus
+
+    # Native Tab/Backtab: content -> close -> leaves the open deck into the page -> returns to close -> content.
     _focus_widget(rows[-1][-1], qapp)
     QTest.keyClick(_focus(), Qt.Key.Key_Tab)
     _settle(qapp, 4)
-    assert _focus() is close, "Tab from the last content control must reach the close control"
-    rail = [t for t in deck.tiles() if t.tile_id() != "upscale" and t.isVisible() and t.isEnabled()]
+    assert _focus() is close, "Tab from the last content control reaches the native next stop (close)"
     QTest.keyClick(_focus(), Qt.Key.Key_Tab)
     _settle(qapp, 4)
-    assert _focus() is rail[0], "Tab from the close control must enter the rail, not the page"
+    assert not deck.isAncestorOf(_focus()), "Tab from the close chrome must leave the open deck for the page"
     QTest.keyClick(_focus(), Qt.Key.Key_Backtab)
     _settle(qapp, 4)
-    assert _focus() is close, "Backtab from the first rail mini returns to the close control"
+    assert _focus() is close, "Backtab from the page returns to the close chrome"
     QTest.keyClick(_focus(), Qt.Key.Key_Backtab)
     _settle(qapp, 4)
-    assert _focus() is rows[-1][-1], "Backtab from the close control returns to the last content control"
-    _focus_widget(rows[0][0], qapp)
-    QTest.keyClick(_focus(), Qt.Key.Key_Backtab)
-    _settle(qapp, 4)
-    assert _focus() is rail[-1], "Backtab from the first content control wraps to the last rail mini"
+    assert _focus() is rows[-1][-1], "Backtab from the close chrome returns to the last content control"
 
     # Escape outside the panel/deck is somebody else's key and leaves the stage open.
     _focus_widget(page.inputFileText, qapp)
@@ -620,13 +587,13 @@ def test_declared_rows_cover_focusables_with_documented_chrome_exceptions(qapp, 
         f"{[_name(w) for w in declared if id(w) not in focusable_ids]}")
 
     # Documented exceptions (RVE NAVIGATION §2.4 / §3; toolkit NAVIGATION §2.3/§18):
-    # - rail minis: the separate vertical rail axis, not form rows;
+    # - closed rail minis: ordinary focusable controls outside the declared content rows;
     # - open tile: the card header/plate chrome;
     # - panel wrapper: the surface plate, a Tab-focusable wrapper, never a row;
     # - close button: close chrome, Tab stop + Escape, never a row;
     # - stage scroll pane: an OverlayScrollArea scroll pane is a Tab stop, never an arrow row.
     documented = {
-        "rail minis (separate rail axis)": rail,
+        "closed rail minis (ordinary focusables outside rows)": rail,
         "open tile header/plate (chrome)": [tile],
         "panel wrapper/plate (Tab-focusable chrome)": [panel],
         "close button (Tab + Escape chrome)": [close],

@@ -240,6 +240,51 @@ def test_escape_is_panel_scoped_and_restores_focus_to_the_opener(qapp):
     assert QApplication.focusWidget() is tile
 
 
+def test_multi_open_per_tile_openers_owning_escape_and_page_click_stays_open(qapp):
+    """Two open cards: per-tile opener map, owning-card Escape, and no outside-click close guard."""
+    from PySide6.QtTest import QTest
+
+    page = _build(qapp)
+    _show(page, qapp)
+    deck = page.pipelineDeck
+    deck.set_animated(False)
+    upscale = deck.tile("upscale")
+    deblur = deck.tile("deblur")
+
+    upscale.setFocus()
+    _settle(qapp)
+    QTest.keyClick(upscale, Qt.Key.Key_Return)
+    _settle(qapp, 10)
+    assert deck.open_stages() == ["upscale"]
+    assert QApplication.focusWidget() is page.upscaleCheckBox
+    assert page._deck_openers["upscale"] is upscale
+
+    deblur.setFocus()
+    _settle(qapp)
+    QTest.keyClick(deblur, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+    _settle(qapp, 10)
+    assert deck.open_stages() == ["upscale", "deblur"]
+    assert QApplication.focusWidget() is page.deblurCheckBox
+    assert page._deck_openers["deblur"] is deblur, "each open card records its own opener"
+
+    # Escape from the bottom card's panel content closes ONLY the bottom card and restores its opener
+    # (the deblur mini) with keyboard modality; the top card stays open.
+    QApplication.sendEvent(page.deblurCheckBox, _escape())
+    _settle(qapp, 10)
+    assert deck.open_stages() == ["upscale"]
+    assert QApplication.focusWidget() is deblur
+    assert upscale.state() == "open"
+
+    # Clicking a page control while open leaves the card open (no modal outside-press guard).
+    page.inputFileText.setFocus()
+    _settle(qapp)
+    QTest.mouseClick(page.inputFileText, Qt.MouseButton.LeftButton)
+    _settle(qapp)
+    assert deck.open_stages() == ["upscale"], "a page click closed the open card"
+    assert QApplication.focusWidget() is page.inputFileText
+    assert not hasattr(page, "_deck_press_guard")
+
+
 def test_open_scrolls_the_deck_to_the_top(qapp):
     page = _build(qapp)
     page.generalSettings.resize(460, 260)  # force the settings column to overflow

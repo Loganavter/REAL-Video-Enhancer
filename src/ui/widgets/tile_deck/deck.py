@@ -1880,8 +1880,7 @@ class DeckTile(QWidget, TokenOverrideMixin):
 
     def focusInEvent(self, event) -> None:  # noqa: N802 - Qt API
         # Same modality path as Slider/Switch/Button: the input device is the source of truth, the reason only a
-        # hint. A keyboard arrow into a mini tile must remember that mini as the rail's cursor for Left from the
-        # stage; a pointer click must not paint a ring.
+        # hint; a pointer click must not paint a ring.
         reason = cast(Qt.FocusReason, getattr(event, "reason", lambda: None)())
         try:
             from sli_ui_toolkit.ui.managers.navigation_manager import resolve_keyboard_focus
@@ -1893,10 +1892,6 @@ class DeckTile(QWidget, TokenOverrideMixin):
                 Qt.FocusReason.MenuBarFocusReason,
                 Qt.FocusReason.PopupFocusReason,
             )
-        if self._state == "mini":
-            deck = self.parentWidget()
-            if isinstance(deck, TileDeck):
-                deck._rail_focus = self._id
         self.update()
         super().focusInEvent(event)
 
@@ -1940,27 +1935,18 @@ class DeckTile(QWidget, TokenOverrideMixin):
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
         key = event.key()
         if key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter) and self._state != "open":
-            # Activation only: arrows/Home/End belong to DeckNavigationSection (the single arrow owner), and an
-            # auto-repeat key press must not emit a second activation.
+            # Activation only: arrows/Home/End belong to DeckNavigationSection, and an auto-repeat key press must not
+            # emit a second action. On a RAIL mini, Shift+activation stacks the stage (the same `add_requested` the
+            # pointer rail + control emits); everywhere else plain activation is the tile's normal open/swap.
             if not event.isAutoRepeat():
-                self.activated.emit(self._id)
+                shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+                if self._state == "mini" and shift:
+                    self.add_requested.emit(self._id)
+                else:
+                    self.activated.emit(self._id)
             event.accept()
             return
         super().keyPressEvent(event)
-
-    def focusNextPrevChild(self, next: bool) -> bool:  # noqa: N802 - Qt API
-        """Confine Tab/Backtab to the open card + rail while this deck has an open stage.
-
-        Qt invokes ``focusNextPrevChild`` on the focused widget and then its ancestors until one accepts, so an
-        override on every ``DeckTile`` sees Tab/Backtab from the open panel's descendants (the tile is their
-        ancestor) and from rail minis (they are tiles themselves). While a stage is open the deck's ring wins;
-        closed-grid Tab stays native/unmodified.
-        """
-        deck = self.parentWidget()
-        if isinstance(deck, TileDeck) and deck.current() is not None:
-            if deck._cycle_open_tab(forward=bool(next)):
-                return True
-        return super().focusNextPrevChild(next)
 
     # -- paint ---------------------------------------------------------------------------------------
 
@@ -2253,10 +2239,10 @@ class TileDeck(QWidget):
         #: The open stages, in the order they were opened. Several may be open at once (stacked); `_open`
         #: reads as the primary - the last one opened, i.e. the one a gesture is about.
         self._opens: list[str] = []
+        #: A host that listens to `closed` and restores the per-tile recorded opener owns close-focus; without
+        #: one (bare deck) `_close_and_restore_focus` falls back to focusing the closed tile.
+        self._host_restores_focus = False
         self._stacking = False
-        #: Which mini holds the rail's cursor while a stage is open. The rail sits left of the stage: Right from a
-        #: mini enters the stage, and Left from the stage comes back to THIS mini, not an arbitrary first one.
-        self._rail_focus: str | None = None
         self._animated = True
         #: Optional host override of the stage cap, in WIDGET px (no design scaling - it is an override).
         self._stage_max: int | None = None
@@ -2374,70 +2360,63 @@ class TileDeck(QWidget):
 
     # -- state ---------------------------------------------------------------------------------------
 
-    def nav_contain(self) -> bool:
-        """May an arrow leave the deck horizontally right now?
+    def stage_rows(self, tile_id: str) -> list[list[QWidget]]:
+        """One open stage's grouped content rows (the same bands as a single-open card had).
 
-        While a stage is open the panel is the surface: its own controls end at its edge, and leaving there is Escape's
-        or the close button's job, not an arrow's. Answering true makes the nested section consume the edge move.
+        The candidates are the card's focusable LEAVES: the panel holds its controls stacked vertically, and declaring
+        the panel as one row let Down leave the card after the first control inside it (measured 2026-12-04).
+        `group_visual_rows` then bands them, so a vertical stack is one row per control and a side-by-side pair is ONE
+        row (owner, 2026-12-05). The card's chrome is NOT content: the close button and the panel wrapper stay
+        Tab-focusable but are excluded here, so entering the card lands on its first control (contract §2.4).
         """
-        return self._open is not None
+        tile_id = str(tile_id)
+        if tile_id not in self._opens:
+            return []
+        tile = self.tile(tile_id)
+        if tile is None or not tile.isVisible():
+            return []
+        panel = tile.panel()
+        from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+
+        chrome = set()
+        close_button = getattr(tile, "_close", None)   # lazy: None until the first open
+        if close_button is not None:
+            chrome.add(id(close_button))
+        plate = panel
+        leaves = [child for child in tile.findChildren(QWidget)
+                  if accepts_keyboard_focus(child) and child.isVisible()
+                  and id(child) not in chrome
+                  and child is not plate
+                  # A scroll pane is not a keyboard stop: its arrows scroll it, and as a row it swallowed Down and the
+                  # card could not be walked past it (measured 2026-12-04).
+                  and not callable(getattr(child, "verticalScrollBar", None))]
+        if leaves:
+            # The band tolerance comes from the SMALLEST leaf, not the median height across the card:
+            # `group_visual_rows`'s default (median / 2) widened to 16.5 px when a 33 px combo sat in the same card and
+            # merged the 22 px stacked pair whose centres are 16 px apart, so Down skipped the second button to the
+            # next row (measured 2026-12-29). The smallest height/2 still bands a taller control beside a button
+            # (centres differ by a few px) and splits a vertical stack.
+            tolerance = max(4, min(max(1, leaf.height()) for leaf in leaves) // 2)
+            return group_visual_rows(leaves, tolerance=tolerance)
+        if panel is not None and panel.isVisible():
+            return [[panel]]
+        return [[tile]]
 
     def nav_rows(self):
-        """The deck's walkable rows RIGHT NOW: the open stage's panel, or the tiles.
+        """The deck's walkable rows RIGHT NOW: every open stage's content (top to bottom), or the closed grid.
 
-        While a stage is open it is the surface. Without this the island scanned every focusable inside the deck - the
-        panel and the tiles behind it - and an arrow from the panel landed on another tile or on the page behind it
-        (measured 2026-12-04: 30 leaks over the five stages). Leaving the panel is the deck's own edge decision.
-
-        Both modes answer GROUPED rows - the exact shape `group_visual_rows` produces - so every composite row inside
-        an open card is ONE keyboard row: a side-by-side pair used to come back as a flat list sorted by (y, x), which
-        made the pair two vertical stops (measured 2026-12-05: a bare deck with one QHBoxLayout pair answered two rows
-        while `group_visual_rows([a, b])` answered one). A flat list is still accepted by the section for backwards
-        compatibility, but the deck stopped emitting one.
+        Open stages are ordinary INLINE page content, not a modal surface: the rows are the concatenation of
+        `stage_rows(tile_id)` for every stage in `open_stages()` order (the visual stacking order), so Up/Down walk
+        all open cards and the deck's outer edges yield to the page rows above/below like any other island. Closed
+        grid = the visual tile rows (as before). Both modes answer GROUPED rows - the exact shape `group_visual_rows`
+        produces - so every composite row is ONE keyboard row (measured 2026-12-05).
         """
-        if self._open is not None:
-            tile = self.tile(self._open)
-            panel = tile.panel() if tile is not None else None
-            # The open TILE is the surface, not just the panel: the stage's close button and the panel widget itself sit
-            # beside the panel inside the tile, and declaring only the panel left them outside the rows - an arrow from
-            # the close button reached the neighbouring stage (measured 2026-12-04: two leaks at the right edge).
-            if tile is not None and tile.isVisible():
-                # The card's ROWS are its leaves' VISUAL BANDS, not the tile as one lump: declared as one row, Down
-                # from the close button left the card on the first press (measured 2026-12-04, the walk "top to bottom
-                # through the open Upscale card" never entered it).
-                from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
-
-                # The candidates are the card's focusable LEAVES: the panel holds six controls stacked vertically, and
-                # declaring the panel as one row let Down leave the card after the first control inside it (measured
-                # 2026-12-04). `group_visual_rows` then bands them, so a vertical stack is one row per control and a
-                # side-by-side pair is ONE row (owner, 2026-12-05).
-                # THE SURFACE'S CHROME IS NOT THE ENTRY (contract §2.4, review 10.2): the tile's close button and its
-                # plate are focusable, and sorting by y put the close button first - entering the card landed on "close"
-                # instead of on the first control the card is made of (measured 2026-12-04 by the traversal's entry).
-                # They stay focusable for Tab, and Escape is the contract's way out; the ROWS start at the content.
-                chrome = set()
-                close_button = getattr(tile, "_close", None)   # lazy: None until the first open
-                if close_button is not None:
-                    chrome.add(id(close_button))
-                plate = panel
-                leaves = [child for child in tile.findChildren(QWidget)
-                          if accepts_keyboard_focus(child) and child.isVisible()
-                          and id(child) not in chrome
-                          and child is not plate
-                          # A scroll pane is not a keyboard stop: its arrows scroll it, and as a row it swallowed Down
-                          # and the card could not be walked past it (measured 2026-12-04).
-                          and not callable(getattr(child, "verticalScrollBar", None))]
-                if leaves:
-                    # The band tolerance comes from the SMALLEST leaf, not the median height across the card:
-                    # `group_visual_rows`'s default (median / 2) widened to 16.5 px when a 33 px combo sat in the
-                    # same card and merged the 22 px stacked pair whose centres are 16 px apart, so Down skipped
-                    # the second button to the next row (measured 2026-12-29). The smallest height/2 still bands a
-                    # taller control beside a button (centres differ by a few px) and splits a vertical stack.
-                    tolerance = max(4, min(max(1, leaf.height()) for leaf in leaves) // 2)
-                    return group_visual_rows(leaves, tolerance=tolerance)
-                return [[tile]]
-            if panel is not None and panel.isVisible():
-                return [[panel]]
+        if self._opens:
+            rows: list[list[QWidget]] = []
+            for open_id in self._opens:
+                rows.extend(self.stage_rows(open_id))
+            if rows:
+                return rows
         # CLOSED: the tiles as VISUAL rows, not one row per tile. A row per tile made Down step the list index, so from
         # the top-left tile it went to the tile beside it instead of the one below, and Left/Right did nothing at all
         # (measured 2026-12-04 with the 3-column grid: `nav_rows()` -> 5 rows, one per tile).
@@ -2475,8 +2454,6 @@ class TileDeck(QWidget):
         opening = self.tile(tile_id)
         if opening is not None:
             opening._ensure_panel_attached()
-        rail = [tile for tile in self._tiles if tile.tile_id() not in self._opens]
-        self._rail_focus = rail[0].tile_id() if rail else None
         self._transition_tile = tile_id
         self._relayout(animate=True)
         opened = self.tile(tile_id)
@@ -2947,76 +2924,49 @@ class TileDeck(QWidget):
     # -- keyboard navigation --------------------------------------------------------------------------
 
     def _rail_tiles(self) -> list[DeckTile]:
-        """The mini column beside an open stage, in the deck's construction (== visual) order."""
-        return [tile for tile in self._tiles if tile.tile_id() != self._open]
+        """The closed mini column beside the open stages, in the deck's construction (== visual) order.
 
-    def _open_tab_ring(self) -> list[QWidget]:
-        """The open card's confined Tab ring: content controls, close chrome, then visible rail minis.
-
-        The open tile itself, the panel wrapper, the stage scroll area and every page control are deliberately
-        absent: the open card is ONE keyboard surface (NAVIGATION §2.5).
+        A tile that is open is a full stage, never a rail mini: with several stages stacked, every open id is excluded.
         """
-        from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+        return [tile for tile in self._tiles if tile.tile_id() not in self._opens]
 
-        ring: list[QWidget] = []
-        seen: set[int] = set()
+    def _close_and_restore_focus(self, tile_id: str | None = None) -> None:
+        """Close the open card that owns focus (fallback: the last-opened) and restore focus.
 
-        def add(widget) -> None:
-            if widget is None or id(widget) in seen:
-                return
-            try:
-                if not (widget.isVisible() and widget.isEnabled() and accepts_keyboard_focus(widget)):
-                    return
-            except RuntimeError:
-                return
-            seen.add(id(widget))
-            ring.append(widget)
-
-        for row in self.nav_rows() or []:
-            members = list(row) if isinstance(row, (list, tuple)) else [row]
-            for member in members:
-                add(member)
-        tile = self.tile(self._open) if self._open is not None else None
-        if tile is not None:
-            add(getattr(tile, "_close", None))
-        for mini in self._rail_tiles():
-            add(mini)
-        return ring
-
-    def _cycle_open_tab(self, *, forward: bool) -> bool:
-        """Move focus one step around the open card's confined ring (Tab forward, Backtab backward)."""
-        ring = self._open_tab_ring()
-        if not ring:
-            return False
-        current = QApplication.focusWidget()
-        try:
-            index = ring.index(current)
-        except ValueError:
-            index = -1
-        if index < 0:
-            target = ring[0] if forward else ring[-1]
-        else:
-            step = 1 if forward else -1
-            target = ring[(index + step) % len(ring)]
-        rail = self._rail_tiles()
-        if target in rail:
-            self._rail_focus = target.tile_id()
-        from sli_ui_toolkit.managers import focus_reason
-
-        target.setFocus(focus_reason())
-        return True
-
-    def _close_and_restore_focus(self) -> None:
-        """Close the open stage and give focus back to the tile that opened it (the opener rule)."""
-        if self._open is None:
+        Panel descendants close through their own panel-scoped Escape shortcut; this path serves focus on the open
+        tile's chrome (close button/tile), the deck itself or a rail mini. A host listening to ``closed`` may restore
+        the real recorded opener (another tile/mini); the deck only falls back to the closed tile when no host moved
+        focus away (bare deck, or focus left on the closing tile/deck).
+        """
+        target = tile_id if tile_id in self._opens else None
+        if target is None:
+            focus = QApplication.focusWidget()
+            for open_id in reversed(self._opens):
+                tile = self.tile(open_id)
+                if tile is None:
+                    continue
+                try:
+                    if focus is tile or (focus is not None and tile.isAncestorOf(focus)):
+                        target = open_id
+                        break
+                except RuntimeError:
+                    continue
+            if target is None:
+                target = self._open
+        if target is None:
             return
-        previous = self._open
-        self.close()
-        opener = self.tile(previous)
-        if opener is not None and not opener.hasFocus():
+        self.close(target)
+        tile = self.tile(target)
+        if tile is None:
+            return
+        if self._host_restores_focus:
+            # The host's `closed` handler already restored THIS card's recorded opener (a tile/mini/add
+            # control); never second-guess it with the bare-deck fallback.
+            return
+        if not tile.hasFocus():
             from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
 
-            opener.setFocus(focus_reason())
+            tile.setFocus(focus_reason())
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
         # Non-arrow Escape only: panel descendants use the panel-scoped QShortcut in the host, while deck/tile/rail

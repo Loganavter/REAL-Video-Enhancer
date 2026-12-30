@@ -463,6 +463,13 @@ def test_a_click_mid_flight_changes_nothing_and_keys_still_navigate(qtbot):
     Right/Left the moment a card opens, so disabling the deck (or swallowing keys) is not an option.
     """
     deck = _animated_deck(qtbot, 3)
+    panel = QWidget()
+    column = QVBoxLayout(panel)
+    content = QWidget()
+    content.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+    content.setMinimumSize(80, 24)
+    column.addWidget(content)
+    deck.tile("t0").set_panel(panel)
     with _deck_navigated(deck):
         deck.open("t0")
         stage, neighbour = deck.tile("t0"), deck.tile("t1")
@@ -472,8 +479,9 @@ def test_a_click_mid_flight_changes_nothing_and_keys_still_navigate(qtbot):
         assert deck.current() == "t0", "a click mid-flight must not toggle a second card"
 
         stage.setFocus()
-        QTest.keyClick(stage, Qt.Key.Key_Left)
-        assert QApplication.focusWidget() is neighbour, "a key does exactly what it will do after the flight"
+        QTest.keyClick(stage, Qt.Key.Key_Right)
+        assert QApplication.focusWidget() is content, (
+            "a key does exactly what it will do after the flight (bootstrap into the first content row)")
 
         qtbot.waitUntil(lambda: not deck.isAnimating(), timeout=2000)
         QTest.mouseClick(neighbour, Qt.MouseButton.LeftButton, pos=neighbour.rect().center())
@@ -1003,10 +1011,12 @@ def test_an_arrow_at_the_decks_edge_is_ignored(qtbot):
 
     with _deck_navigated(deck) as section:
         nested = dict(section._walk())[deck]
-        assert nested.navigate(Qt.Key.Key_Right, tile) is False, "Right off the last column yields to the parent"
+        assert nested.navigate(Qt.Key.Key_Right, tile) is True, (
+            "Right off the last column follows the toolkit row default: consumed inside the row walk")
         last_row_tile = deck.tile(_row_ids(deck, bottom)[-1])
-        assert nested.navigate(Qt.Key.Key_Down, last_row_tile) is False, "Down off the last row yields too"
-        # Through the real manager the declined edge is consumed by the nested slot (focus cannot leave the lone deck).
+        assert nested.navigate(Qt.Key.Key_Down, last_row_tile) is False, "Down off the last row yields to the parent"
+        # Through the real manager the consumed horizontal edge stays on the tile; the yielded bottom edge
+        # stays in the lone deck (no parent neighbour) rather than leaking.
         _focus(deck, rightmost)
         QTest.keyClick(tile, Qt.Key.Key_Right)
         assert QApplication.focusWidget() is tile
@@ -1018,7 +1028,9 @@ def test_an_arrow_at_the_decks_edge_is_ignored(qtbot):
     with _deck_navigated(lone) as section:
         nested = dict(section._walk())[lone]
         lone_tile = lone.tile("t0")
-        for key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down):
+        assert nested.navigate(Qt.Key.Key_Left, lone_tile) is True, "Left row edge consumes (toolkit default)"
+        assert nested.navigate(Qt.Key.Key_Right, lone_tile) is True, "Right row edge consumes (toolkit default)"
+        for key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
             assert nested.navigate(key, lone_tile) is False, f"{key} off a lone tile must yield to the parent"
 
 
@@ -1056,7 +1068,8 @@ def test_an_open_cards_composite_row_is_one_keyboard_row(qtbot):
     assert pair_row not in (above_row, below_row)
 
 
-def test_the_rail_walks_vertically_and_the_stage_is_reached_from_it(qtbot):
+def test_the_rail_is_closed_tiles_outside_rows_and_stage_bootstrap_enters_rows(qtbot):
+    """Open stages are inline: rail minis/chrome are ordinary focusables outside nav_rows; arrows bootstrap."""
     deck = _deck(qtbot, 4, 900)
     panel = QWidget()
     column = QVBoxLayout(panel)
@@ -1069,37 +1082,143 @@ def test_the_rail_walks_vertically_and_the_stage_is_reached_from_it(qtbot):
     qtbot.wait(10)
     rail = [tile.tile_id() for tile in deck.tiles() if tile.tile_id() != "t2"]
     assert rail == ["t0", "t1", "t3"]
+    assert [tile.tile_id() for tile in deck._rail_tiles()] == rail
+    rows = deck.nav_rows()
+    declared = [member for row in rows for member in (row if isinstance(row, (list, tuple)) else [row])]
+    assert declared == [content], "the open panel's grouped content is the declared row"
+    assert all(deck.tile(tile_id) not in declared for tile_id in rail), "rail minis are not declared rows"
 
     with _deck_navigated(deck):
-        _focus(deck, "t0")
-        QTest.keyClick(deck.tile("t0"), Qt.Key.Key_Down)
-        assert QApplication.focusWidget() is deck.tile("t1")
-        QTest.keyClick(deck.tile("t1"), Qt.Key.Key_Down)
-        assert QApplication.focusWidget() is deck.tile("t3")
-        QTest.keyClick(deck.tile("t3"), Qt.Key.Key_Right)
-        assert QApplication.focusWidget() is content, "Right from a mini enters the open stage's first content control"
-        # Panel arrows never jump to the page: the single content row keeps Right/Up/Down/Home/End,
-        # and Left at its left edge enters the rail cursor (t3 was the last focused rail mini).
-        for key in (Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Home, Qt.Key.Key_End):
-            QTest.keyClick(QApplication.focusWidget(), key)
-            assert QApplication.focusWidget() is content, f"{key} inside the open panel left its content"
-        QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Left)
-        assert QApplication.focusWidget() is deck.tile("t3"), "Left at the content left edge enters the rail cursor"
-        QTest.keyClick(deck.tile("t3"), Qt.Key.Key_Right)
-        assert QApplication.focusWidget() is content, "Right from the rail returns to the first content control"
-        # Left from the open card's header/plate returns to the rail cursor (t3 was the last focused rail mini).
+        # Content row: Left/Right edges and Up/Down edges stay on the row in a bare deck (the parent has no
+        # neighbour); Home/End map to the first/last declared content.
+        for key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
+                    Qt.Key.Key_Home, Qt.Key.Key_End):
+            content.setFocus()
+            assert QApplication.focusWidget() is content
+            QTest.keyClick(content, key)
+            assert QApplication.focusWidget() is content, f"{key} on the lone content row left it"
+
+        # Rail minis bootstrap through the toolkit row walk: Right/Down -> first content, Up -> last content,
+        # Left is consumed (no custom rail axis, no dead end).
+        for tile_id in rail:
+            mini = deck.tile(tile_id)
+            mini.setFocus()
+            QTest.keyClick(mini, Qt.Key.Key_Left)
+            assert QApplication.focusWidget() is mini, "Left on a rail mini is consumed"
+            mini.setFocus()
+            QTest.keyClick(mini, Qt.Key.Key_Right)
+            assert QApplication.focusWidget() is content, "Right on a rail mini enters content"
+            mini.setFocus()
+            QTest.keyClick(mini, Qt.Key.Key_Down)
+            assert QApplication.focusWidget() is content, "Down on a rail mini enters content"
+            mini.setFocus()
+            QTest.keyClick(mini, Qt.Key.Key_Up)
+            assert QApplication.focusWidget() is content, "Up on a rail mini enters last content"
+
+        # The open header tile has no custom rail-return axis any more: Left is consumed on the chrome,
+        # Right/Down/Up bootstrap into the content rows.
         header = deck.tile("t2")
         header.setFocus()
-        assert QApplication.focusWidget() is header
         QTest.keyClick(header, Qt.Key.Key_Left)
-        assert QApplication.focusWidget() is deck.tile("t3"), "Left from the open header returns to the rail cursor"
-        QTest.keyClick(deck.tile("t3"), Qt.Key.Key_Up)
-        assert QApplication.focusWidget() is deck.tile("t1")
-        QTest.keyClick(deck.tile("t1"), Qt.Key.Key_Home)
-        assert QApplication.focusWidget() is deck.tile("t0")
-        QTest.keyClick(deck.tile("t0"), Qt.Key.Key_End)
-        assert QApplication.focusWidget() is deck.tile("t3")
+        assert QApplication.focusWidget() is header, "Left on the open header must stay (no rail cursor)"
+        header.setFocus()
+        QTest.keyClick(header, Qt.Key.Key_Right)
+        assert QApplication.focusWidget() is content, "Right on the open header enters content"
         assert deck.current() == "t2", "none of these moves opens or closes a stage"
+
+
+def test_multi_open_stage_rows_rail_and_owning_escape(qtbot):
+    """Two open stages declare both contents in order; rail excludes both; Escape closes the owning card."""
+    deck = _deck(qtbot, 4, 900)
+    panels = {}
+    contents = {}
+    for tile_id in ("t0", "t1"):
+        panel = QWidget()
+        column = QVBoxLayout(panel)
+        content = QWidget()
+        content.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        content.setMinimumSize(80, 24)
+        content.setObjectName(f"{tile_id}Content")
+        column.addWidget(content)
+        deck.tile(tile_id).set_panel(panel)
+        panels[tile_id] = panel
+        contents[tile_id] = content
+    deck.open("t0")
+    deck.open("t1", exclusive=False)
+    qtbot.wait(20)
+    assert deck.open_stages() == ["t0", "t1"]
+    assert [tile.tile_id() for tile in deck._rail_tiles()] == ["t2", "t3"], (
+        f"open cards must never appear in the rail: {[t.tile_id() for t in deck._rail_tiles()]}")
+    assert deck.stage_rows("t0") == [[contents["t0"]]]
+    assert deck.stage_rows("t1") == [[contents["t1"]]]
+    assert deck.stage_rows("t2") == [], "a closed stage declares no stage rows"
+    assert deck.nav_rows() == [[contents["t0"]], [contents["t1"]]], (
+        "nav_rows concatenates open_stages() stage_rows top-to-bottom")
+
+    # Escape on the TOP close chrome closes only the top card; the bottom card stays open and the bare
+    # deck gives focus back to the closed tile (the page host restores the recorded opener).
+    top_close = deck.tile("t0")._close
+    assert top_close is not None and top_close.isVisible()
+    top_close.setFocus()
+    QTest.keyClick(top_close, Qt.Key.Key_Escape)
+    qtbot.wait(20)
+    assert deck.open_stages() == ["t1"], f"Escape on t0's close button closed the wrong card: {deck.open_stages()}"
+    assert QApplication.focusWidget() is deck.tile("t0")
+    assert deck.tile("t1").state() == "open"
+
+    # Escape from focus on the remaining open tile closes it too (owning card, fallback last-opened).
+    deck.tile("t1").setFocus()
+    QTest.keyClick(deck.tile("t1"), Qt.Key.Key_Escape)
+    qtbot.wait(20)
+    assert deck.open_stages() == []
+    assert QApplication.focusWidget() is deck.tile("t1")
+
+
+def test_shift_activation_on_a_rail_mini_stacks_and_grid_shift_swaps(qtbot):
+    """Shift+Space/Return/Enter on a rail mini emits add_requested (stack); plain activation swaps; grid
+    activation stays plain and auto-repeat is suppressed."""
+    deck = _deck(qtbot, 3, 600)
+    deck.set_animated(False)
+    deck.open("t0")
+    qtbot.wait(20)
+    mini = deck.tile("t1")
+    assert mini.state() == "mini"
+
+    # Shift auto-repeat is suppressed.
+    repeat = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier, "", True)
+    mini.keyPressEvent(repeat)
+    assert repeat.isAccepted()
+    assert deck.open_stages() == ["t0"], "Shift auto-repeat on a rail mini added/opened a card"
+
+    # Each Shift+activation on the rail mini stacks it under the open card.
+    for key in (Qt.Key.Key_Return, Qt.Key.Key_Space, Qt.Key.Key_Enter):
+        if "t1" in deck.open_stages():
+            deck.close("t1")
+            qtbot.wait(10)
+        assert deck.open_stages() == ["t0"]
+        assert mini.state() == "mini"
+        QTest.keyClick(mini, key, Qt.KeyboardModifier.ShiftModifier)
+        qtbot.wait(10)
+        assert deck.open_stages() == ["t0", "t1"], f"Shift+{key.name} on a rail mini did not stack t1"
+        assert deck.tile("t0").state() == "open" and mini.state() == "open"
+
+    # Plain activation on a rail mini still SWAPS (only the target stays open).
+    deck.close("t1")
+    qtbot.wait(10)
+    assert deck.open_stages() == ["t0"]
+    assert mini.state() == "mini"
+    QTest.keyClick(mini, Qt.Key.Key_Return)
+    qtbot.wait(10)
+    assert deck.open_stages() == ["t1"], f"plain Return on a rail mini must swap, got {deck.open_stages()}"
+
+    # Shift on a closed GRID tile behaves as plain activation (swap), not stack.
+    deck.close()
+    qtbot.wait(10)
+    grid_tile = deck.tile("t0")
+    assert grid_tile.state() == "grid"
+    QTest.keyClick(grid_tile, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+    qtbot.wait(10)
+    assert deck.open_stages() == ["t0"], "Shift on a grid tile must act as plain activation"
 
 
 def test_activation_keys_emit_once_and_auto_repeat_is_suppressed(qtbot):
