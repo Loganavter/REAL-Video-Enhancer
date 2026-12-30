@@ -56,11 +56,14 @@ class DeckNavigationSection(YieldingAutoSection):
     and the grouped rows stay the single declaration. Around that walk it owns the deck-specific axes:
 
     * closed grid: the visual tile rows, Home/End over the first/last tile, Up/Down yield at the deck edge;
-    * open stage: the open card is ONE keyboard surface (NAVIGATION §2.5). Content rows keep Up/Down (clamped at the
-      first/last row), Left/Right within a row; Left at a row's left edge stays and Right at its right edge moves to
-      the rail cursor. The rail is a vertical axis; its edges consume instead of reaching the page. Right from the
-      open card's chrome (tile/close/panel) returns to the rail cursor. No arrow ever reaches a page control while a
-      stage is open; Tab/Backtab run on the deck's own ``focusNextPrevChild`` ring, never through the page.
+    * open stage: the open card is ONE keyboard surface (NAVIGATION §2.5). The rail column sits to the LEFT of the
+      open card in the live layout, so the horizontal axis follows that geometry: content rows keep Up/Down (clamped
+      at the first/last row) and Left/Right within a row; Left at a row's left edge moves to the rail cursor and
+      Right at its right edge stays. The rail is a vertical axis; Right from the rail enters the open card's first
+      content control, Left stays on the rail, and its Up/Down edges consume instead of reaching the page. Left from
+      the open card's chrome (tile/close/panel) returns to the rail cursor and its other arrows consume. No arrow ever
+      reaches a page control while a stage is open; Tab/Backtab run on the deck's own ``focusNextPrevChild`` ring,
+      never through the page.
     """
 
     @property
@@ -95,10 +98,10 @@ class DeckNavigationSection(YieldingAutoSection):
                 if index + 1 < len(rail):
                     self._focus_tile(rail[index + 1], deck)
                 return True
-            if key == Qt.Key.Key_Left:
+            if key == Qt.Key.Key_Right:
                 self._focus_open_content_edge(last=False)
                 return True
-            if key == Qt.Key.Key_Right:
+            if key == Qt.Key.Key_Left:
                 return True
             if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
                 target = rail[0] if key == Qt.Key.Key_Home else rail[-1]
@@ -123,26 +126,22 @@ class DeckNavigationSection(YieldingAutoSection):
                     super().navigate(key, widget)
                 return True
             if key == Qt.Key.Key_Left:
-                if col_index > 0:
+                if col_index == 0:
+                    self._focus_rail_cursor(deck, rail)
+                else:
                     super().navigate(key, widget)
                 return True
             if key == Qt.Key.Key_Right:
-                if col_index + 1 >= len(row):
-                    self._focus_rail_cursor(deck, rail)
-                else:
+                if col_index + 1 < len(row):
                     super().navigate(key, widget)
                 return True
             return True
 
         if self._is_open_chrome(deck, open_id, widget) or self._in_open_deck(deck, open_id, widget):
-            if key == Qt.Key.Key_Right:
+            if key == Qt.Key.Key_Left:
                 self._focus_rail_cursor(deck, rail)
-            elif key == Qt.Key.Key_Down:
-                self._focus_open_content_edge(last=False)
-            elif key == Qt.Key.Key_Up:
-                self._focus_open_content_edge(last=True)
-            elif key in (Qt.Key.Key_Home, Qt.Key.Key_End):
-                self._focus_open_content_edge(last=key == Qt.Key.Key_End)
+            # Right/Up/Down/Home/End on the open chrome stay put: the chrome is a Tab stop, not a traversal row,
+            # and no chrome arrow may jump across the card or out to the page.
             return True
 
         # Any other descendant of the open deck is an arrow sink: consume, never reach the page behind the card.

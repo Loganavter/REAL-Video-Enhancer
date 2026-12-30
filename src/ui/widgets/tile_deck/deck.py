@@ -1880,7 +1880,7 @@ class DeckTile(QWidget, TokenOverrideMixin):
 
     def focusInEvent(self, event) -> None:  # noqa: N802 - Qt API
         # Same modality path as Slider/Switch/Button: the input device is the source of truth, the reason only a
-        # hint. A keyboard arrow into a mini tile must remember that mini as the rail's cursor for Right from the
+        # hint. A keyboard arrow into a mini tile must remember that mini as the rail's cursor for Left from the
         # stage; a pointer click must not paint a ring.
         reason = cast(Qt.FocusReason, getattr(event, "reason", lambda: None)())
         try:
@@ -2254,8 +2254,8 @@ class TileDeck(QWidget):
         #: reads as the primary - the last one opened, i.e. the one a gesture is about.
         self._opens: list[str] = []
         self._stacking = False
-        #: Which mini holds the rail's cursor while a stage is open. Left from a mini enters the stage; Right from
-        #: the stage comes back to THIS mini, not an arbitrary first one.
+        #: Which mini holds the rail's cursor while a stage is open. The rail sits left of the stage: Right from a
+        #: mini enters the stage, and Left from the stage comes back to THIS mini, not an arbitrary first one.
         self._rail_focus: str | None = None
         self._animated = True
         #: Optional host override of the stage cap, in WIDGET px (no design scaling - it is an override).
@@ -2450,7 +2450,7 @@ class TileDeck(QWidget):
         Clicking a card opens/closes a stage and moves every tile on screen, so the stale click point no longer
         names the control the pointer was over: the toolkit's click realign (NAVIGATION §1.1) would move focus to
         whatever now sits under that old point on the first arrow after the click (measured: click a grid card to
-        open it, then Right realigned from the card's first content control to the rail mini under the old click
+        open it, then an arrow realigned from the card's first content control to the rail mini under the old click
         spot). The focus handoff already happened in the card; drop the pending realign so the first arrow acts
         from the focused control.
         """

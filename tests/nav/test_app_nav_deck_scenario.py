@@ -5,12 +5,13 @@ mouse events over the GeneralSettingsPage deck, registered through the shell's o
 with ``decorate_navigation`` and the process-wide ``NavigationManager``. The open card is ONE keyboard
 surface:
 
-* content rows keep Up/Down (clamped at first/last row) and Left/Right within a row; Left at a row's left
-  edge stays, Right at its right edge moves to the rail cursor;
-* the rail is a vertical axis: Up/Down walk minis and consume at the ends, Left enters the card's first
-  content control, Right stays on the rail, Home/End go to rail endpoints;
-* Right from the open chrome (tile/close/panel) returns to the rail cursor; page rows are never an arrow
-  neighbour of the open card;
+* content rows keep Up/Down (clamped at first/last row) and Left/Right within a row; the rail column is
+  visually LEFT of the open card, so Left at a row's left edge moves to the rail cursor and Right at its
+  right edge stays;
+* the rail is a vertical axis: Up/Down walk minis and consume at the ends, Right enters the card's first
+  content control, Left stays on the rail, Home/End go to rail endpoints;
+* Left from the open chrome (tile/close/panel) returns to the rail cursor (other chrome arrows consume);
+  page rows are never an arrow neighbour of the open card;
 * Tab/Backtab cycle only content controls -> close -> visible rail minis -> first content, and never
   visit the page, the open tile/panel wrapper or the scroll areas;
 * Escape from a deep panel child or from the rail restores the opener tile; clicks open/switch/close and
@@ -48,6 +49,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from qt_test_helpers import install_toolkit as _toolkit  # noqa: E402
 from qt_test_helpers import settle_rounds_8 as _settle  # noqa: E402
 
+from sli_ui_toolkit.devtools.nav_layout import LayoutMap  # noqa: E402
 from sli_ui_toolkit.devtools.nav_monkey import NavMonkey, NavScenario  # noqa: E402
 from sli_ui_toolkit.devtools.nav_probe import NavProbe  # noqa: E402
 
@@ -303,28 +305,31 @@ def test_open_card_rows_edges_reach_the_rail_and_never_the_page(qapp, nav_cleanu
     scenario.key("Up", expect_focus=content[0], expect_state={"deck_open": "upscale"})
     scenario.key("End", expect_focus=content[-1])
 
-    # Left at a row's left edge stays in the card.
-    scenario.key("Home", expect_focus=content[0])
-    scenario.key("Left", expect_focus=content[0])
+    # The rail is LEFT of the content: Left at a row's left edge reaches the rail cursor, Right from the
+    # rail returns to the first content control, and Right at a single row's right edge stays put.
+    scenario.key("Left", expect_focus=rail[0], expect_state={"deck_open": "upscale"})
+    scenario.key("Right", expect_focus=content[0])
+    scenario.key("Right", expect_focus=content[0])
+    scenario.key("Left", expect_focus=rail[0])
+    scenario.key("Right", expect_focus=content[0])
 
-    # The custom-model pair is one left/right row: Right/Left walk it, edges stay/enter rail.
+    # The custom-model pair is one left/right row: Right/Left walk it, its left edge enters the rail
+    # cursor and its right edge stays.
     pair_first, pair_second = rows[2]
-    scenario.key("Home", expect_focus=content[0])
+    scenario.key("Down", expect_focus=rows[1][0])
+    scenario.key("Down", check=lambda ctx: in_row(ctx["focus"], rows[2]))
+    scenario.key("Left", expect_focus=pair_first)
+    scenario.key("Left", expect_focus=rail[0], expect_state={"deck_open": "upscale"})
+    scenario.key("Right", expect_focus=content[0])
     scenario.key("Down", expect_focus=rows[1][0])
     scenario.key("Down", check=lambda ctx: in_row(ctx["focus"], rows[2]))
     scenario.key("Left", expect_focus=pair_first)
     scenario.key("Right", expect_focus=pair_second)
-    scenario.key("Right", expect_focus=rail[0], expect_state={"deck_open": "upscale"})
-    scenario.key("Left", expect_focus=content[0])
-    scenario.key("Home", expect_focus=content[0])
-    scenario.key("Down", expect_focus=rows[1][0])
-    scenario.key("Down", check=lambda ctx: in_row(ctx["focus"], rows[2]))
-    scenario.key("Left", expect_focus=pair_first)
-    scenario.key("Left", expect_focus=pair_first)
     scenario.key("Right", expect_focus=pair_second)
-    scenario.key("Right", expect_focus=rail[0])
+    scenario.key("Left", expect_focus=pair_first)
+    scenario.key("Left", expect_focus=rail[0])
 
-    # Rail: Up/Down walk and consume at the ends, Right stays, Home/End endpoints, Left enters content.
+    # Rail: Up/Down walk and consume at the ends, Left stays, Home/End endpoints, Right enters content.
     scenario.key("Down", expect_focus=rail[1])
     scenario.key("Down", expect_focus=rail[2])
     scenario.key("Down", expect_focus=rail[3])
@@ -333,39 +338,60 @@ def test_open_card_rows_edges_reach_the_rail_and_never_the_page(qapp, nav_cleanu
     scenario.key("Home", expect_focus=rail[0])
     scenario.key("Up", expect_focus=rail[0])
     scenario.key("End", expect_focus=rail[3])
-    scenario.key("Right", expect_focus=rail[3])
-    scenario.key("Left", expect_focus=content[0])
-    # Right edge of the first and last single-control rows also reaches the rail cursor.
-    scenario.key("Right", expect_focus=rail[3])
-    scenario.key("Left", expect_focus=content[0])
+    scenario.key("Left", expect_focus=rail[3])
+    scenario.key("Right", expect_focus=content[0])
+    # Left edge of the last single-control row reaches the rail cursor (deblur was last on the rail).
+    scenario.key("Left", expect_focus=rail[3])
+    scenario.key("Right", expect_focus=content[0])
     scenario.key("End", expect_focus=content[-1])
-    scenario.key("Right", expect_focus=rail[3])
+    scenario.key("Left", expect_focus=rail[3])
 
-    # Right from the open chrome (close button reached by Tab from the first content control) returns to
-    # the rail cursor.
-    scenario.key("Left", expect_focus=content[0])
+    # Left from the open chrome (close button reached by Tab from the first content control) returns to
+    # the rail cursor; Right/Up/Down on the chrome consume and stay.
+    scenario.key("Right", expect_focus=content[0])
     for index in range(len(content) - 1):
         scenario.key("Tab")
     scenario.key("Tab", expect_focus=tile._close)
-    scenario.key("Right", expect_focus=rail[3])
-    _assert_clean(scenario.report())
+    scenario.key("Right", expect_focus=tile._close)
+    scenario.key("Up", expect_focus=tile._close)
+    scenario.key("Down", expect_focus=tile._close)
+    scenario.key("Left", expect_focus=rail[3])
+    report = scenario.report()
+    _assert_clean(report)
 
     # No arrow inside the open card ever landed on a page control (checked per step by _deck_checks too).
-    for record in scenario.report().trace:
+    for record in report.trace:
         state = record.get("state") or {}
         if state.get("deck_open") is not None:
             assert state.get("focus_inside_deck") is True, (
                 f"step {record['index']} {record['action']} left the open deck for {record['after']}"
             )
+    # Every arrow that moved focus was direction-consistent in the 2D map: no spatial-jump anywhere.
+    arrows = [record["geometry"]["arrow"] for record in report.trace
+              if (record.get("geometry") or {}).get("arrow") is not None]
+    assert arrows, "expected geometry-aware arrow records in the scenario trace"
+    assert all(arrow["ok"] and arrow["kind"] is None for arrow in arrows), (
+        f"an arrow moved against the 2D map: {[a for a in arrows if not a['ok']]}"
+    )
+    assert not [finding for finding in report.findings if finding.get("kind") == "spatial-jump"]
 
     # Direct checks from the tile/panel chrome (seeded only as a focus origin, then real keys); the
     # rail cursor is whichever mini was last focused (deblur at the end of the sequence above).
     scenario2 = _scenario(qapp, page, root)
     _focus_widget(tile, qapp)
-    scenario2.key("Right", expect_focus=rail[3])
+    scenario2.key("Left", expect_focus=rail[3])
     _focus_widget(tile.panel(), qapp)
-    scenario2.key("Right", expect_focus=rail[3])
-    _assert_clean(scenario2.report())
+    scenario2.key("Left", expect_focus=rail[3])
+    _focus_widget(tile, qapp)
+    scenario2.key("Right", expect_focus=tile)
+    _focus_widget(tile.panel(), qapp)
+    scenario2.key("Down", expect_focus=tile.panel())
+    report2 = scenario2.report()
+    _assert_clean(report2)
+    for record in report2.trace:
+        arrow = (record.get("geometry") or {}).get("arrow")
+        if arrow is not None:
+            assert arrow["ok"] and arrow["kind"] is None, f"chrome arrow jumped: {arrow}"
 
 
 # --- Tab/Backtab cycle confined to content -> close -> rail ------------------------------------
@@ -465,7 +491,7 @@ def test_escape_deep_child_and_rail_restore_opener_and_clicks_work(qapp, nav_cle
     scenario2 = _scenario(qapp, page, root)
     _focus_widget(tile, qapp)
     scenario2.key("Space", expect_focus=first, expect_state={"deck_open": "upscale"})
-    scenario2.key("Right", expect_focus=rail_mini(deck, "interpolate"))
+    scenario2.key("Left", expect_focus=rail_mini(deck, "interpolate"))
     scenario2.key("Escape", expect_focus=tile, expect_state={"deck_open": None})
     _assert_clean(scenario2.report())
     assert deck.current() is None and QApplication.focusWidget() is tile
@@ -494,15 +520,15 @@ def test_escape_deep_child_and_rail_restore_opener_and_clicks_work(qapp, nav_cle
         f"rail click focused {_name(QApplication.focusWidget())}, not the new card's first content"
     )
 
-    # Mixed click + key: click opens, Right from content reaches rail, Down moves on rail, Left enters
+    # Mixed click + key: click opens, Left from content reaches rail, Down moves on rail, Right enters
     # the new card's first content, Tab stays confined, Escape restores the clicked opener tile.
     scenario5 = _scenario(qapp, page, root)
     scenario5.key("Escape", expect_state={"deck_open": None})
     scenario5.click(tile, expect_focus=first, expect_state={"deck_open": "upscale"})
     from sli_ui_toolkit.managers import NavigationManager
-    scenario5.key("Right", expect_focus=rail_mini(deck, "interpolate"), expect_state={"deck_open": "upscale"})
+    scenario5.key("Left", expect_focus=rail_mini(deck, "interpolate"), expect_state={"deck_open": "upscale"})
     scenario5.key("Down", expect_focus=rail_mini(deck, "decompress"))
-    scenario5.key("Left", expect_focus=first)
+    scenario5.key("Right", expect_focus=first)
     scenario5.key("Tab", expect_focus=page.upscaleModelComboBox)
     scenario5.key("Escape", expect_focus=tile, expect_state={"deck_open": None})
     _assert_clean(scenario5.report())
@@ -515,7 +541,231 @@ def rail_mini(deck, tile_id: str):
     return mini
 
 
-# --- seeded monkey over the deck targets, closed and open states --------------------------------
+# --- 2D layout map: closed grid rows/columns/nearest vs open card rail-left geometry -------------
+
+
+def test_layout_map_closed_grid_and_open_card_2d_geometry(qapp, nav_cleanup):
+    """The live 2D map proves the deck's real placement: a grid when closed, rail LEFT of content when open."""
+    page, root, _section = _build_page(qapp, nav_cleanup)
+    deck = page.pipelineDeck
+    layout = LayoutMap(root, window=root)
+
+    # --- closed grid: real row bands + columns + nearest directional neighbours for the tiles ---
+    tiles = list(deck.tiles())
+    tile_boxes = [layout.box(tile) for tile in tiles]
+    assert all(box is not None and box.visible and box.focusable for box in tile_boxes)
+    closed_rows = layout.rows_for(tiles)
+    assert [len(row) for row in closed_rows] == [4, 1], (
+        f"expected the closed deck to map to a 4-tile band above a 1-tile band: "
+        f"{[[box.label for box in row] for row in closed_rows]}"
+    )
+    closed_columns = layout.columns_for(tiles)
+    assert len(closed_columns) == 4, "four distinct card columns are mapped"
+    # Center x grows within each row band; rows are stacked strictly top-to-bottom (real y geometry).
+    for row in closed_rows:
+        centers = [box.cx for box in row]
+        assert centers == sorted(centers), f"row band is not x-ordered: {centers}"
+    assert all(box.cy < closed_rows[1][0].cy for box in closed_rows[0])
+    # Interpolate and upscale share the leftmost column (same x band); each column is ordered by x.
+    left_column_ids = {id(box.widget) for box in closed_columns[0]}
+    assert id(deck.tile("interpolate")) in left_column_ids
+    assert id(deck.tile("upscale")) in left_column_ids
+    col_x = [column[0].cx for column in closed_columns]
+    assert col_x == sorted(col_x)
+    # Nearest Left/Right/Up/Down for the top-row tiles, queried over the deck's own boxes.
+    by_box = {box.widget: box for box in tile_boxes}
+    nearest = {tile.tile_id(): layout.neighbors(by_box[tile], controls=tile_boxes) for tile in tiles}
+    assert nearest["interpolate"]["Right"].widget is deck.tile("decompress")
+    assert nearest["decompress"]["Left"].widget is deck.tile("interpolate")
+    assert nearest["decompress"]["Right"].widget is deck.tile("denoise")
+    assert nearest["denoise"]["Right"].widget is deck.tile("deblur")
+    assert nearest["deblur"]["Right"] is None, "nothing is right of the top row's last tile"
+    assert nearest["upscale"]["Up"].widget is deck.tile("interpolate"), (
+        "Up from the second-row lead tile maps to the tile directly above")
+    assert nearest["interpolate"]["Down"].widget is deck.tile("upscale")
+
+    # --- open card: the rail minis are LEFT of every content control; content rows stack vertically ---
+    tile = _open_card(page, qapp)
+    layout.refresh()
+    rail = _rail(deck)
+    content = _content(deck)
+    rail_boxes = [layout.box(mini) for mini in rail]
+    content_boxes = [layout.box(member) for member in content]
+    assert len(rail_boxes) == 4 and all(box is not None and box.visible for box in rail_boxes)
+    assert all(box is not None and box.visible for box in content_boxes)
+    # Relative geometry, no magic coordinates: the whole rail column sits strictly left of all content.
+    rail_right = max(box.x + box.width for box in rail_boxes)
+    content_left = min(box.x for box in content_boxes)
+    assert rail_right <= content_left, (
+        f"rail right edge {rail_right} must be left of content left edge {content_left}")
+    assert all(rail_box.cx < content_box.cx for rail_box in rail_boxes for content_box in content_boxes)
+    # Nearest Left from the first content control (over the deck's leaf controls) is a rail mini.
+    open_pool = rail_boxes + content_boxes
+    first_box = layout.box(content[0])
+    first_left = layout.nearest(first_box, "Left", controls=open_pool)
+    assert first_left is not None and first_left.widget in rail, (
+        f"nearest Left from {first_box.label} is {first_left.label if first_left else None}, not a rail mini")
+    # Nearest Right from the rail cursor (first mini) is a content control (the first content control here).
+    rail_cursor = layout.box(rail[0])
+    cursor_right = layout.nearest(rail_cursor, "Right", controls=open_pool)
+    assert cursor_right is not None and cursor_right.widget in content, (
+        f"nearest Right from rail cursor is {cursor_right.label if cursor_right else None}, not content")
+    assert cursor_right.widget is content[0] or layout.box(cursor_right.widget).x > rail_cursor.x + rail_cursor.width
+    # Content rows mapped from geometry equal the deck's declared bands, one vertical stack top-to-bottom.
+    mapped_rows = layout.rows_for(content)
+    declared_rows = [[member for member in (row if isinstance(row, (list, tuple)) else [row])]
+                     for row in deck.nav_rows()]
+    assert [[id(box.widget) for box in row] for row in mapped_rows] == \
+        [[id(member) for member in row] for row in declared_rows], (
+            "the mapped 2D content bands must match the declared row bands")
+    assert len(mapped_rows) >= 5
+    for upper, lower in zip(mapped_rows, mapped_rows[1:]):
+        assert max(box.cy for box in upper) < min(box.cy for box in lower), (
+            "content bands must stack strictly downwards")
+        assert max(box.y + box.height for box in upper) <= min(box.y for box in lower), (
+            "stacked content bands must not vertically overlap")
+
+
+# --- seeded geometry-aware monkey over the deck controls, closed and open states ----------------
+
+
+def _deck_control_targets(deck, layout):
+    """Targets callback returning ONLY deck controls (closed tiles, open content, close, rail minis)."""
+
+    def targets():
+        controls = [
+            t for t in deck.tiles()
+            if t.isVisible() and t.isEnabled() and t.state() != "open"
+        ]
+        current = deck.current()
+        if current is not None:
+            for row in deck.nav_rows() or []:
+                members = row if isinstance(row, (list, tuple)) else [row]
+                for member in members:
+                    if isinstance(member, QWidget) and member.isVisible() and member.isEnabled():
+                        controls.append(member)
+            open_tile = deck.tile(current)
+            close = getattr(open_tile, "_close", None)
+            if close is not None and close.isVisible() and close.isEnabled():
+                # Clicking close declares its own widget target hidden after the click; a map-sampled window
+                # point targets the same close control without reading that self-hiding action as a defect.
+                point = layout.sample_point(close)
+                if point is not None:
+                    controls.append(point)
+        return controls
+
+    return targets
+
+
+def _deck_monkey_checks(deck):
+    def focus_inside_deck(ctx):
+        focus = ctx.get("focus")
+        if focus is None:
+            return False, "focus is None"
+        if not (focus is deck or deck.isAncestorOf(focus)):
+            return False, f"focus left the deck for {ctx.get('after')}"
+        return True
+
+    return {"focus-inside-deck": focus_inside_deck}
+
+
+def _assert_monkey_geometry_clean(report, deck, *, seed, label):
+    assert report.ok, f"monkey {label} seed {seed} failed: {report.summary()}\n{report.canonical()}"
+    assert report.findings == [], f"monkey {label} seed {seed} recorded findings: {report.findings}"
+    assert not [finding for finding in report.findings if finding.get("kind") == "spatial-jump"]
+    seen = {record.get("state", {}).get("deck_open") for record in report.trace}
+    assert None in seen, f"seed {seed} never visited the closed state: {sorted(map(str, seen))}"
+    assert any(value is not None for value in seen), (
+        f"seed {seed} never visited an open state: {sorted(map(str, seen))}"
+    )
+    valid_ids = {t.tile_id() for t in deck.tiles()}
+    arrow_records = []
+    for record in report.trace:
+        state = record.get("state") or {}
+        assert state.get("current") is None or state.get("current") in valid_ids
+        assert state.get("deck_open") == state.get("current")
+        assert state.get("focus_inside_deck") is True, (
+            f"seed {seed} step {record['index']} {record['action']} left the deck for {record['after']}"
+        )
+        arrow = (record.get("geometry") or {}).get("arrow")
+        if arrow is not None:
+            arrow_records.append(arrow)
+        assert not [violation for violation in record.get("violations", [])
+                    if violation.get("kind") == "spatial-jump"], (
+            f"seed {seed} step {record['index']} recorded a spatial-jump: {record}"
+        )
+    assert arrow_records, f"seed {seed} exercised no direction-changing arrow"
+    assert all(arrow["ok"] and arrow["kind"] is None and not arrow.get("allowed")
+               for arrow in arrow_records), (
+        f"seed {seed} arrow geometry failures/waivers: {[a for a in arrow_records if not a['ok'] or a.get('allowed')]}"
+    )
+    # Mouse clicks landed on map-sampled unoccluded points: widget targets take geometry.source == "layout",
+    # and at least one such click hit its chosen target label (close is targeted by a map-sampled window point).
+    clicks = [record for record in report.trace if (record.get("action") or {}).get("type") == "click"]
+    assert clicks, f"seed {seed} executed no mouse click"
+    widget_clicks = [record for record in clicks
+                     if not str((record.get("action") or {}).get("target") or "").startswith("point(")]
+    assert widget_clicks, f"seed {seed} clicked no deck widget through the layout map"
+    assert all(record["geometry"].get("source") == "layout" for record in widget_clicks), (
+        f"seed {seed} clicked a widget at a non-map-sampled point: "
+        f"{[record['geometry'] for record in widget_clicks if record['geometry'].get('source') != 'layout']}"
+    )
+    sampled_hits = [
+        record["geometry"] for record in widget_clicks
+        if record["geometry"].get("source") == "layout"
+        and record["geometry"].get("hit_control") is not None
+        and record["geometry"].get("hit_control") == record["geometry"].get("target")
+    ]
+    assert sampled_hits, f"seed {seed} had no map-sampled click that hit its target label"
+
+
+def _build_bare_deck(qapp, nav_cleanup):
+    """A window holding ONLY the deck, so every arrow/Tab key is measurable without a page behind it."""
+    from PySide6.QtWidgets import QComboBox, QPushButton, QVBoxLayout
+
+    from sli_ui_toolkit import ThemeManager
+    from sli_ui_toolkit.managers import ToolbarRowsSection
+
+    from src.ui.navigation.page_navigation import decorate_nested
+    from src.ui.theme import toolkit_theme
+    from src.ui.widgets.tile_deck import TileDeck
+
+    theme = ThemeManager.get_instance()
+    theme.register_palettes(toolkit_theme.palette("light"), toolkit_theme.palette("dark"))
+    theme.set_theme("light")
+    root = QWidget()
+    root.setObjectName("bareDeckRoot")
+    column = QVBoxLayout(root)
+    deck = TileDeck(root)
+    deck.setObjectName("pipelineDeck")
+    deck.set_animated(False)
+    for tile_id in ("interpolate", "decompress", "denoise", "deblur", "upscale"):
+        deck.add_tile(tile_id, title=tile_id, detail=tile_id)
+    for tile_id in ("interpolate", "decompress", "denoise", "deblur", "upscale"):
+        panel = QWidget()
+        panel.setObjectName(f"{tile_id}StagePanel")
+        layout = QVBoxLayout(panel)
+        for index in range(3):
+            button = QPushButton(f"{tile_id} button {index}", panel)
+            button.setObjectName(f"{tile_id}Button{index}")
+            layout.addWidget(button)
+        combo = QComboBox(panel)
+        combo.setObjectName(f"{tile_id}Combo")
+        combo.addItems(["a", "b"])
+        layout.addWidget(combo)
+        deck.tile(tile_id).set_panel(panel)
+    column.addWidget(deck)
+    root.resize(900, 1000)
+    root.show()
+    _settle(qapp, 8)
+    section = ToolbarRowsSection(lambda: [deck], tag="bare-deck-scenario")
+    decorate_nested(section, ((deck, deck),), tag="bare-deck")
+    nav_cleanup.register(root, section)
+    _settle(qapp, 4)
+    deck.set_animated(False)
+    _settle(qapp, 4)
+    _BUILT_ROOTS.append(root)
+    return deck, root
 
 
 @pytest.mark.parametrize("seed,start_open", [(7, True), (23, False)])
@@ -533,40 +783,55 @@ def test_nav_monkey_open_card_both_states(qapp, nav_cleanup, seed, start_open):
     else:
         assert deck.current() is None
 
-    def targets():
-        return [
-            t for t in deck.tiles()
-            if t.isVisible() and t.isEnabled() and t.state() != "open"
-        ]
-
     probe = NavProbe(QApplication.instance(), root, Qt, _qt_test())
     probe.quiesce()
+    layout = LayoutMap(root, window=root)
     monkey = NavMonkey(
         probe,
         root=root,
         state=_state_for(page, deck),
-        checks=_deck_checks(page, deck),
-        targets=targets,
-        keys=("Up", "Down", "Left", "Right", "Tab", "Backtab", "Escape"),
+        checks={**_deck_checks(page, deck), **_deck_monkey_checks(deck)},
+        targets=_deck_control_targets(deck, layout),
+        layout=layout,
+        geometry_checks=True,
+        # The closed grid's Up/Down and Tab/Backtab edges yield to the page by contract, so this page-scoped
+        # run uses the deck-confined horizontal/activation/Escape/click alphabet; the full default alphabet
+        # (vertical arrows + Tab/Backtab) runs on the bare deck below, and the scenario test walks every key.
+        keys=("Left", "Right", "Return", "Enter", "Space", "Escape"),
         mouse=("click",),
         buttons=("Left",),
     )
-    report = monkey.run(seed=seed, steps=80)
-    assert report.ok, (
-        f"monkey seed {seed} (start_open={start_open}) failed: {report.summary()}\n{report.canonical()}"
+    report = monkey.run(seed=seed, steps=90)
+    _assert_monkey_geometry_clean(report, deck, seed=seed, label=f"general(start_open={start_open})")
+
+
+@pytest.mark.parametrize("seed,start_open", [(7, True), (23, False)])
+def test_nav_geometry_monkey_full_key_alphabet_on_bare_deck(qapp, nav_cleanup, seed, start_open):
+    deck, root = _build_bare_deck(qapp, nav_cleanup)
+    tile = deck.tile("upscale")
+    _focus_widget(tile, qapp)
+    if start_open:
+        from PySide6.QtTest import QTest
+
+        QTest.keyClick(tile, Qt.Key.Key_Return)
+        _settle(qapp, 12)
+        assert deck.current() == "upscale"
+    else:
+        assert deck.current() is None
+
+    probe = NavProbe(QApplication.instance(), root, Qt, _qt_test())
+    probe.quiesce()
+    layout = LayoutMap(root, window=root)
+    monkey = NavMonkey(
+        probe,
+        root=root,
+        state=_state_for(None, deck),
+        checks=_deck_monkey_checks(deck),
+        targets=_deck_control_targets(deck, layout),
+        layout=layout,
+        geometry_checks=True,
+        mouse=("click",),
+        buttons=("Left",),
     )
-    seen = {record.get("state", {}).get("deck_open") for record in report.trace}
-    assert None in seen, f"seed {seed} never visited the closed state: {sorted(map(str, seen))}"
-    assert any(value is not None for value in seen), (
-        f"seed {seed} never visited an open state: {sorted(map(str, seen))}"
-    )
-    # The open state is always a valid tile id and focus stayed in the deck / out of session.
-    valid_ids = {t.tile_id() for t in deck.tiles()}
-    for record in report.trace:
-        state = record.get("state") or {}
-        assert state.get("current") is None or state.get("current") in valid_ids
-        assert state.get("deck_open") == state.get("current")
-        if state.get("deck_open") is not None:
-            assert state.get("focus_inside_deck") is True, (
-                f"seed {seed} step {record['index']} {record['action']} left deck for {record['after']}"
-            )
+    report = monkey.run(seed=seed, steps=90)
+    _assert_monkey_geometry_clean(report, deck, seed=seed, label=f"bare-deck(start_open={start_open})")

@@ -339,8 +339,8 @@ def test_open_deck_panel_and_rail_axis_stay_separate(qapp, nav_cleanup):
 
     rail = [t for t in deck.tiles() if t.tile_id() != "upscale" and t.isVisible() and t.isEnabled()]
 
-    # Open-card arrows never reach the page: content controls stay content (Right may enter the
-    # rail at a row's right edge), and Left never leaves the card content.
+    # Open-card arrows never reach the page: Left at a row's left edge enters the rail cursor,
+    # Right at a row's right edge stays in content, Up/Down stay in content.
     for key in (Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_Right, Qt.Key.Key_Left):
         content[0].setFocus(focus_reason())
         _settle(qapp, 4)
@@ -350,14 +350,15 @@ def test_open_deck_panel_and_rail_axis_stay_separate(qapp, nav_cleanup):
         assert deck.isAncestorOf(landed), (
             f"{key} from the panel left the open deck for {_label(landed)}"
         )
-        if key == Qt.Key.Key_Right:
-            assert landed in content or landed in rail, (
-                f"Right from the panel landed on {_label(landed)}")
+        if key == Qt.Key.Key_Left:
+            assert landed in rail, f"Left from the content left edge landed on {_label(landed)}, not the rail"
         else:
             assert landed in content and panel.isAncestorOf(landed), (
                 f"{key} from the panel left its content for {_label(landed)}")
 
     # Home/End own the panel content endpoints.
+    content[-1].setFocus(focus_reason())
+    _settle(qapp, 4)
     QTest.keyClick(_focus(), Qt.Key.Key_Home)
     _settle(qapp, 4)
     assert _focus() is content[0]
@@ -365,11 +366,12 @@ def test_open_deck_panel_and_rail_axis_stay_separate(qapp, nav_cleanup):
     _settle(qapp, 4)
     assert _focus() is content[-1]
 
-    # Rail axis: reachable from content by Right at a row's right edge; Up/Down walk minis and
-    # consume at the ends; Left enters the open card at its first content control.
-    QTest.keyClick(_focus(), Qt.Key.Key_Right)
+    # Rail axis (rail column is LEFT of the card): reachable from content by Left at a row's left
+    # edge; Up/Down walk minis and consume at the ends; Left stays on the rail; Right enters the
+    # open card at its first content control.
+    QTest.keyClick(_focus(), Qt.Key.Key_Left)
     _settle(qapp, 4)
-    assert _focus() is rail[0], "Right from the content right edge must reach the rail cursor"
+    assert _focus() is rail[0], "Left from the content left edge must reach the rail cursor"
     QTest.keyClick(_focus(), Qt.Key.Key_Down)
     _settle(qapp, 4)
     assert _focus() is rail[1], "Down walks the rail mini column"
@@ -380,25 +382,29 @@ def test_open_deck_panel_and_rail_axis_stay_separate(qapp, nav_cleanup):
     assert _focus() is rail[-1], "Down at the rail's bottom edge stays on the rail"
     QTest.keyClick(_focus(), Qt.Key.Key_Left)
     _settle(qapp, 4)
-    assert _focus() is content[0], "Left from a rail mini enters the open card's first content control"
+    assert _focus() is rail[-1], "Left on a rail mini stays on the rail"
+    QTest.keyClick(_focus(), Qt.Key.Key_Right)
+    _settle(qapp, 4)
+    assert _focus() is content[0], "Right from a rail mini enters the open card's first content control"
 
-    # Right from the open card's header/plate returns to the rail cursor (rail[-1] was last focused);
-    # the panel wrapper bootstraps on arrows.
+    # Left from the open card's header/plate returns to the rail cursor (rail[-1] was last focused);
+    # the chrome keeps its other arrows inside itself instead of jumping to content or the page.
     tile.setFocus(focus_reason())
     _settle(qapp, 4)
-    QTest.keyClick(tile, Qt.Key.Key_Right)
+    QTest.keyClick(tile, Qt.Key.Key_Left)
     _settle(qapp, 4)
-    assert _focus() is rail[-1], "Right from the open header returns to the rail cursor"
+    assert _focus() is rail[-1], "Left from the open header returns to the rail cursor"
     panel.setFocus(focus_reason())
     _settle(qapp, 4)
     QTest.keyClick(panel, Qt.Key.Key_Right)
     _settle(qapp, 4)
-    assert _focus() is rail[-1], "Right from the panel wrapper returns to the rail cursor"
-    panel.setFocus(focus_reason())
-    _settle(qapp, 4)
+    assert _focus() is panel, "Right on the panel wrapper stays on the chrome"
     QTest.keyClick(panel, Qt.Key.Key_Down)
     _settle(qapp, 4)
-    assert _focus() is content[0], "a directly focused panel wrapper bootstraps into its content"
+    assert _focus() is panel, "Down on the panel wrapper stays on the chrome"
+    QTest.keyClick(panel, Qt.Key.Key_Left)
+    _settle(qapp, 4)
+    assert _focus() is rail[-1], "Left from the panel wrapper returns to the rail cursor"
 
     # Rail edges consume (stay on the rail, never reach the page row below/above).
     rail[-1].setFocus(focus_reason())
