@@ -2451,17 +2451,12 @@ class TileDeck(QWidget):
         names the control the pointer was over: the toolkit's click realign (NAVIGATION §1.1) would move focus to
         whatever now sits under that old point on the first arrow after the click (measured: click a grid card to
         open it, then an arrow realigned from the card's first content control to the rail mini under the old click
-        spot). The focus handoff already happened in the card; drop the pending realign so the first arrow acts
-        from the focused control.
+        spot). The focus handoff already happened in the card; drop the pending realign through the toolkit's public
+        `NavigationManager.cancel_click_realign()` so the first arrow acts from the focused control.
         """
-        try:
-            from sli_ui_toolkit.managers import NavigationManager
+        from sli_ui_toolkit.managers import NavigationManager
 
-            realign = getattr(NavigationManager.get_instance(), "_realign", None)
-            if realign is not None and getattr(realign, "realign_pending", False):
-                realign.realign_pending = False
-        except Exception:  # pragma: no cover - a toolkit without the coordinator leaves native behaviour
-            pass
+        NavigationManager.get_instance().cancel_click_realign()
 
     def open(self, tile_id: str, *, exclusive: bool = True) -> None:
         """Open a stage. `exclusive` (the default) makes it the ONLY one open - a swap; a host that stacks stages

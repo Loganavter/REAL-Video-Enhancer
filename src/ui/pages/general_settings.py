@@ -687,6 +687,70 @@ class _CustomModelRowFilter(QObject):
         return False
 
 
+class _DeckOutsidePressGuard(QObject):
+    """Close the open stage when a real mouse press lands elsewhere in the same window.
+
+    Policy (plan-nav-monkey-card Risk close-out): while a stage is open, a mouse press outside the
+    deck closes it immediately, but the filter is OBSERVE-ONLY (always returns False) so the press
+    still reaches the clicked control and its click proceeds normally - no modal swallowing.
+    Keyboard is untouched (Escape/Tab/arrows stay on the deck contract). Installed on
+    QApplication because child widgets receive presses directly, scoped by window identity to
+    this page's own window (other windows and popups are ignored) and to presses outside the
+    deck. Parented to the page root and detached from the application when the root is destroyed.
+    """
+
+    def __init__(self, page: "GeneralSettingsPage") -> None:
+        super().__init__(page.generalSettings)
+        self._page = page
+        self._app = QApplication.instance()
+        self._installed = False
+        if self._app is not None:
+            self._app.installEventFilter(self)
+            self._installed = True
+        page.generalSettings.destroyed.connect(self._detach)
+
+    def _detach(self, *_args) -> None:
+        if not self._installed or self._app is None:
+            return
+        self._installed = False
+        try:
+            self._app.removeEventFilter(self)
+        except RuntimeError:  # the application is already gone at shutdown
+            pass
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
+        if event.type() != QEvent.Type.MouseButtonPress:
+            return False
+        page = self._page
+        root = getattr(page, "generalSettings", None)
+        deck = getattr(page, "pipelineDeck", None)
+        if root is None or deck is None or deck.current() is None:
+            return False
+        if not deck.isVisible():
+            return False
+        if not isinstance(watched, QWidget):
+            return False
+        # Same top-level window only: clicks in another window or a popup (a combo dropdown,
+        # a context menu) are not outside-presses of this page.
+        if watched.window() is not root.window():
+            return False
+        if QApplication.activePopupWidget() is not None:
+            return False
+        # Presses inside the deck (tiles, rail, card chrome/content, scroll areas) keep their
+        # existing behaviour: only an outside press closes the stage.
+        if watched is deck or deck.isAncestorOf(watched):
+            return False
+        # The video-info ribbon's stage cells are the deck's own external activation surface: they
+        # toggle/swap the stage (the cell of the open card closes it, another cell swaps), so their
+        # press must not pre-close the open card and turn a toggle into a reopen.
+        for entry in (getattr(page, "infoStages", None) or {}).values():
+            button = entry.get("button")
+            if button is not None and (watched is button or button.isAncestorOf(watched)):
+                return False
+        deck.close()
+        return False
+
+
 class GeneralSettingsPage:
     """`generalSettings` - placed by its parent with `addTab`."""
 
@@ -1383,6 +1447,7 @@ class GeneralSettingsPage:
         # restated option) must not leave an empty stage. The deck names the tile; the page shows its parameters.
         self.pipelineDeck.opened.connect(self._deck_opened)
         self.pipelineDeck.closed.connect(self._deck_closed)
+        self._deck_press_guard = _DeckOutsidePressGuard(self)
         # Reduced motion is a property of the desktop, so it is applied at build AND on every show.
         self._apply_preview_motion()
         self.verticalLayout_32.addWidget(self.pipelineDeck, 0, Qt.AlignmentFlag.AlignTop)
