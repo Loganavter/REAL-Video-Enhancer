@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
@@ -315,8 +315,8 @@ def test_only_one_tile_can_hold_the_hover(qtbot):
     assert sum(1 for tile in deck.tiles() if tile._hover) == 1
 
 
-def test_deck_hover_uses_local_events_and_a_static_cursor():
-    """Hover is local widget state; the card never reads the global pointer or swaps its cursor per state."""
+def test_deck_hover_uses_local_events_and_state_driven_cursor():
+    """Hover is local widget state; the card cursor follows the card state, never hover or the global pointer."""
     import ast
     from pathlib import Path
 
@@ -375,30 +375,37 @@ def test_deck_hover_uses_local_events_and_a_static_cursor():
 
     Audit().visit(tree)
     assert not forbidden, f"deck.py must not read the global pointer or QCursor: {forbidden}"
-    assert len(set_cursor_sites) <= 1, f"the card owns at most one static cursor: {set_cursor_sites}"
-    if set_cursor_sites:
-        scopes, conditional, line = set_cursor_sites[0]
-        assert scopes == ("DeckTile", "__init__") and conditional == 0, (
-            f"setCursor must stay a static __init__ assignment, found in {scopes} at deck.py:{line}")
+    allowed = {("DeckTile", "__init__"), ("DeckTile", "_set_state")}
+    assert set_cursor_sites, "the card must state its cursor"
+    for scopes, _conditional, line in set_cursor_sites:
+        assert scopes in allowed, (
+            f"setCursor must only be the init/state assignment, found in {scopes} at deck.py:{line}")
+    assert len(set_cursor_sites) <= 2, f"duplicate setCursor sites: {set_cursor_sites}"
     methods = {node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
     assert "_pointer_on_card" not in methods, "hover must not come back from a global-position helper"
 
 
-def test_tile_cursor_shape_never_follows_state_or_hover(qtbot):
-    """One static card cursor: grid, open, mini, hovered and left all keep the same shape."""
+def test_tile_cursor_follows_card_state_not_hover(qtbot):
+    """Closed and rail cards are click targets (hand); the open stage is a form (arrow); hover never swaps it."""
     deck = _deck(qtbot, 3, 900)
     tile = deck.tile("t0")
-    shape = tile.cursor().shape()
+    assert tile.cursor().shape() == Qt.CursorShape.PointingHandCursor, "a closed card is a click target"
     QApplication.sendEvent(tile, QEvent(QEvent.Type.Enter))
-    assert tile.cursor().shape() == shape, "hover must not change the cursor"
+    assert tile.cursor().shape() == Qt.CursorShape.PointingHandCursor, "hover must not change the cursor"
     QApplication.sendEvent(tile, QEvent(QEvent.Type.Leave))
-    assert tile.cursor().shape() == shape, "leave must not change the cursor"
+    assert tile.cursor().shape() == Qt.CursorShape.PointingHandCursor, "leave must not change the cursor"
     deck.open("t0")
     qtbot.waitUntil(lambda: not deck.isAnimating(), timeout=3000)
-    assert tile.state() == "open" and tile.cursor().shape() == shape, "open must not swap the cursor"
+    assert tile.state() == "open" and tile.cursor().shape() == Qt.CursorShape.ArrowCursor, (
+        "the open stage is a form, not a button: its surface shows the arrow")
+    QApplication.sendEvent(tile, QEvent(QEvent.Type.Enter))
+    QApplication.sendEvent(tile, QEvent(QEvent.Type.Leave))
+    assert tile.cursor().shape() == Qt.CursorShape.ArrowCursor, "hover on the open stage must not swap the cursor"
     deck.open("t1")
     qtbot.waitUntil(lambda: not deck.isAnimating(), timeout=3000)
-    assert tile.state() == "mini" and tile.cursor().shape() == shape, "rail mini must keep the same cursor"
+    assert tile.state() == "mini" and tile.cursor().shape() == Qt.CursorShape.PointingHandCursor, (
+        "a rail mini is clickable again and keeps the hand cursor")
+    assert deck.tile("t1").state() == "open" and deck.tile("t1").cursor().shape() == Qt.CursorShape.ArrowCursor
 
 
 def test_the_cards_survive_a_width_sweep_with_a_stage_open(qtbot):

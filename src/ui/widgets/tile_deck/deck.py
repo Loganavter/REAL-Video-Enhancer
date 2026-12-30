@@ -430,6 +430,8 @@ class DeckTile(QWidget, TokenOverrideMixin):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         # The keymap is a fact about the control, not about its current title (timeline_widget does the same).
         self.setAccessibleDescription(i18n.tr(DECK_ACCESSIBLE_DESCRIPTION_KEY))
+        # The cursor follows the card's STATE: a closed/rail card is clickable (hand), the open stage is a form
+        # (arrow). It never follows hover or the global pointer; `_set_state` flips it on the state transition.
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         try:
@@ -1462,6 +1464,9 @@ class DeckTile(QWidget, TokenOverrideMixin):
         if state == self._state:
             return
         self._state = state
+        # Only the closed/rail card is a click target; the open stage is a form and shows the normal arrow.
+        # State-driven (called by `_set_state`), never hover-driven or derived from the global pointer.
+        self.setCursor(Qt.CursorShape.PointingHandCursor if state != "open" else Qt.CursorShape.ArrowCursor)
         if state == "open":
             # First need: build the stage chrome and attach the panel BEFORE the visibility/alpha passes below and
             # before `set_final_geometry` settles the box on this same transition pass. No paint can see a bare tile.
