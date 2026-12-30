@@ -654,6 +654,62 @@ def test_outside_click_guard_ignores_other_window_and_inside_deck_clicks(qapp, n
         _settle(qapp, 2)
 
 
+def test_propagated_press_inside_deck_does_not_close_and_rail_click_swaps(qapp, nav_cleanup):
+    """An ignored MouseButtonPress propagates up the parent chain; the guard must use the pointer target.
+
+    Live repro (real xdotool click on a rail mini while ``upscale`` was open): Qt propagated the press
+    from the mini through the deck to ``scrollAreaWidgetContents_4`` (an ancestor OUTSIDE the deck), and the
+    old watched-based guard saw that ancestor copy as "outside" and closed the stage. Delivering a real
+    press at the rail mini's global point to an outside-deck ancestor reproduces that copy deterministically.
+    """
+    from PySide6.QtTest import QTest
+
+    page, root, _section = _build_page(qapp, nav_cleanup)
+    deck = page.pipelineDeck
+    tile = deck.tile("upscale")
+    _focus_widget(tile, qapp)
+    QTest.keyClick(tile, Qt.Key.Key_Return)
+    _settle(qapp, 12)
+    assert deck.current() == "upscale"
+
+    mini = rail_mini(deck, "denoise")
+    center_global = mini.mapToGlobal(mini.rect().center())
+    hit = QApplication.widgetAt(center_global)
+    assert hit is not None and (hit is mini or mini.isAncestorOf(hit)), (
+        f"rail mini is not the pointer target at its own center: hit={_name(hit)}"
+    )
+    ancestor = page.scrollAreaWidgetContents_4
+    assert ancestor is not deck and not deck.isAncestorOf(ancestor), "test ancestor must be outside the deck"
+    local = ancestor.mapFromGlobal(center_global)
+    assert ancestor.rect().contains(local), "rail mini center does not map into the page content ancestor"
+
+    QTest.mousePress(ancestor, Qt.MouseButton.LeftButton, pos=local)
+    _settle(qapp, 4)
+    assert deck.current() == "upscale", (
+        "a press over an inside-deck rail mini delivered to an outside-deck ancestor closed the card"
+    )
+    QTest.mouseRelease(ancestor, Qt.MouseButton.LeftButton, pos=local)
+    _settle(qapp, 4)
+    assert deck.current() == "upscale"
+
+    # A direct rail-mini click still swaps the stage (never closes): click target is the mini itself.
+    scenario = _scenario(qapp, page, root)
+    scenario.click(mini, expect_state={"deck_open": "denoise", "current": "denoise"})
+    _assert_clean(scenario.report())
+    assert deck.current() == "denoise", f"rail click while open produced {deck.current()!r} instead of 'denoise'"
+
+    # And a QTest press delivered straight to the mini propagates through the same ancestors without closing.
+    scenario2 = _scenario(qapp, page, root)
+    scenario2.click(tile, expect_state={"deck_open": "upscale", "current": "upscale"})
+    _assert_clean(scenario2.report())
+    mini2 = rail_mini(deck, "denoise")
+    QTest.mouseClick(mini2, Qt.MouseButton.LeftButton)
+    _settle(qapp, 8)
+    assert deck.current() == "denoise", (
+        f"direct rail-mini click while open produced {deck.current()!r} instead of 'denoise'"
+    )
+
+
 # --- 2D layout map: closed grid rows/columns/nearest vs open card rail-left geometry -------------
 
 

@@ -718,6 +718,13 @@ class _DeckOutsidePressGuard(QObject):
         except RuntimeError:  # the application is already gone at shutdown
             pass
 
+    @staticmethod
+    def _hit_is_within(widget: QWidget, hit: QWidget | None, point) -> bool:
+        """True when the pointer target (or the point itself, if no target) lies in `widget`'s subtree."""
+        if hit is not None:
+            return hit is widget or widget.isAncestorOf(hit)
+        return widget.rect().contains(widget.mapFromGlobal(point))
+
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
         if event.type() != QEvent.Type.MouseButtonPress:
             return False
@@ -736,16 +743,32 @@ class _DeckOutsidePressGuard(QObject):
             return False
         if QApplication.activePopupWidget() is not None:
             return False
+        # Decide inside/outside from the ORIGINAL pointer target, not from `watched`: Qt propagates an
+        # ignored MouseButtonPress up the parent chain, so this application filter also sees copies on
+        # page ancestors OUTSIDE the deck for a press that actually landed inside it (a rail mini or a
+        # card control). The hit at the global point is invariant across all those propagated copies.
+        point = event.globalPosition().toPoint()
+        hit = QApplication.widgetAt(point)
+        if not isinstance(hit, QWidget):
+            hit = None
+        if hit is None:
+            # No widget under the pointer: outside this page's root (another window or the desktop)
+            # is not an outside-press of this page; a point inside the root falls back to geometry.
+            if not root.rect().contains(root.mapFromGlobal(point)):
+                return False
+        elif hit.window() is not root.window():
+            # Point is covered by another top-level window/popup: not an outside press of this page.
+            return False
         # Presses inside the deck (tiles, rail, card chrome/content, scroll areas) keep their
         # existing behaviour: only an outside press closes the stage.
-        if watched is deck or deck.isAncestorOf(watched):
+        if self._hit_is_within(deck, hit, point):
             return False
         # The video-info ribbon's stage cells are the deck's own external activation surface: they
         # toggle/swap the stage (the cell of the open card closes it, another cell swaps), so their
         # press must not pre-close the open card and turn a toggle into a reopen.
         for entry in (getattr(page, "infoStages", None) or {}).values():
             button = entry.get("button")
-            if button is not None and (watched is button or button.isAncestorOf(watched)):
+            if button is not None and self._hit_is_within(button, hit, point):
                 return False
         deck.close()
         return False
