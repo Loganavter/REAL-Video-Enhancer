@@ -1310,9 +1310,9 @@ class GeneralSettingsPage:
             panel_layout = QVBoxLayout(panel)
             scale_layout(panel_layout, margins=(0, 0, 0, 0))
             panel_layout.setSpacing(scaled_px(12))
-            # The deck's header band names the stage, so no heading lives inside the panel. With NO proxy
-            # the panel is its own focus target (Qt refuses `setFocusProxy(self)` with a warning), so
-            # `setFocus` on open lands here and the panel-scoped Escape still fires.
+            # The deck's header band names the stage, so no heading lives inside the panel. The panel stays a
+            # Tab-focusable wrapper (Qt refuses `setFocusProxy(self)` with a warning); open entry lands on the first
+            # CONTENT control instead (contract §2.4), and a directly focused panel bootstraps on arrows.
             panel.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
             # Card 1 - the enable row: a NEW "On" caption on the left, the form's original checkbox on the
@@ -1377,7 +1377,7 @@ class GeneralSettingsPage:
             escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), panel)
             escape.setObjectName(f"deckEscape_{tile_id}")
             escape.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-            escape.activated.connect(self.pipelineDeck.close)
+            escape.activated.connect(lambda _checked=False, tile_id=tile_id: self.pipelineDeck.close(tile_id))
             self._deck_escape.append(escape)
         # A stage's controls are this panel's reason to exist: whatever hid them in the flat form (a fit rule, a
         # restated option) must not leave an empty stage. The deck names the tile; the page shows its parameters.
@@ -3356,7 +3356,7 @@ class GeneralSettingsPage:
         self.scrollArea_4.ensureWidgetVisible(self.pipelineDeck, 0, scaled_px(12))
 
     def _deck_opened(self, tile_id: str) -> None:
-        """A stage came up: its parameters show, focus enters its panel, the deck returns to its top."""
+        """A stage came up: its parameters show, focus enters its first CONTENT control, the deck returns to its top."""
         focus = QApplication.focusWidget()
         opener = focus if focus in self.pipelineDeck.tiles() else self.pipelineDeck.tile(tile_id)
         self._deck_opener = opener
@@ -3368,7 +3368,15 @@ class GeneralSettingsPage:
             break
         tile = self.pipelineDeck.tile(tile_id)
         if tile is not None and tile.panel() is not None:
-            tile.panel().setFocus(Qt.FocusReason.OtherFocusReason)
+            from sli_ui_toolkit.managers import focus_reason
+
+            rows = self.pipelineDeck.nav_rows()
+            first = None
+            if rows:
+                row = rows[0]
+                first = row[0] if isinstance(row, (list, tuple)) and row else row
+            target = first if isinstance(first, QWidget) else tile.panel()
+            target.setFocus(focus_reason())
 
         # The instant half and the deferred half of one scroll decision (plan P3): `setValue(0)` is the PAGE top, so
         # on a narrow window (the deck below the fold) the card opened off-screen - measured 2026-12-04 at 950x870:

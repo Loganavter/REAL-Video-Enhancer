@@ -161,11 +161,18 @@ def test_general_rows_are_visual_order_and_each_control_once(qapp, nav_cleanup):
     assert page.addToRenderQueueButton in _focusable(page.widget_25)
 
     walk = dict(spec._walk())
+    from src.ui.navigation.page_navigation import DeckNavigationSection, YieldingAutoSection
+
     for row, nested_widget in page.nav_nested():
         nested = walk.get(row)
         assert nested is not None, f"{_label(row)} lost its nested slot"
         assert nested.owns(nested_widget), f"{_label(nested_widget)} is no longer owned by its slot"
         assert nested._yield_at_edges is True, "a nested island must decline at its edges"
+    assert isinstance(walk.get(page.pipelineDeck), DeckNavigationSection), (
+        "the deck island must be the single-owner DeckNavigationSection")
+    assert isinstance(walk.get(page.infoQueueCard), YieldingAutoSection)
+    assert not any(owner is page.pipelineDeck for owner, _spec in nav_cleanup._sections), (
+        "the deck island must not be registered as a second NavigationManager section")
 
 
 def test_deck_edge_hands_out_to_the_add_row(qapp, nav_cleanup):
@@ -237,23 +244,153 @@ def test_the_startup_page_answers_arrows_without_a_switch(qapp, nav_cleanup):
 
 
 def test_entering_the_open_card_lands_on_its_first_control(qapp, nav_cleanup):
-    """Review 10.2: the entry is the card's first CONTENT control, not its close button.
+    """Review 10.2 + §2.4: Enter/Space opens the card and actual focus lands on its first CONTENT control.
 
     The tile's chrome (the close button, the plate) is focusable and sorts first by y, so the island's first row used to
-    be `deckClose_*` - entering the card landed on "close". They stay reachable by Tab and Escape closes; the walk starts
-    at the content.
+    be `deckClose_*` - entering the card landed on "close" (or on the panel wrapper). They stay reachable by Tab and
+    Escape closes; the walk starts at the content, and opening must actually focus it.
     """
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+    from sli_ui_toolkit.managers import focus_reason
+
     page = _general(qapp, nav_cleanup)
     deck = page.pipelineDeck
-    deck.open("upscale")
-    _settle(qapp, 10)
+    tile = deck.tile("upscale")
+    for key in (Qt.Key.Key_Return, Qt.Key.Key_Space):
+        tile.setFocus(focus_reason())
+        _settle(qapp, 4)
+        QTest.keyClick(tile, key)
+        _settle(qapp, 10)
+        assert deck.current() == "upscale", f"{key} did not open the stage"
 
+        rows = deck.nav_rows()
+        assert rows, "the open card has no rows"
+        first = rows[0][0] if isinstance(rows[0], (list, tuple)) else rows[0]
+        name = first.objectName() or type(first).__name__
+        assert not name.startswith("deckClose_"), f"the entry is the tile's chrome ({name})"
+        assert name == "upscaleCheckBox", f"the first row must be the card's enable switch, got {name}"
+        assert QApplication.focusWidget() is first, (
+            f"opening via {key} focused {_label(QApplication.focusWidget())}, not the first content control")
+        assert QApplication.focusWidget() is not tile.panel()
+        close = getattr(tile, "_close", None)
+        assert close is not None and QApplication.focusWidget() is not close
+
+        deck.close()
+        _settle(qapp, 10)
+
+
+def test_closed_deck_grid_walks_by_geometry_and_yields_at_the_page_edge(qapp, nav_cleanup):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from sli_ui_toolkit.managers import focus_reason
+
+    page = _general(qapp, nav_cleanup)
+    deck = page.pipelineDeck
+    rects = deck.target_rects()
+    tops = sorted({rect.top() for rect in rects.values()})
+    assert len(tops) >= 2, "the general deck must wrap onto a second visual row"
+    by_row = sorted((sorted((key for key, rect in rects.items() if rect.top() == top),
+                            key=lambda key: rects[key].left()) for top in tops))
+    upper, lower = by_row[0], by_row[-1]
+
+    first = deck.tile(upper[0])
+    first.setFocus(focus_reason())
+    _settle(qapp, 4)
+    QTest.keyClick(first, Qt.Key.Key_Right)
+    assert _focus() is deck.tile(upper[1]), "Right walks inside the visual row"
+    QTest.keyClick(_focus(), Qt.Key.Key_Down)
+    expected = min(lower, key=lambda key: abs(rects[key].center().x()
+                                              - rects[upper[1]].center().x()))
+    assert _focus() is deck.tile(expected), "Down lands on the nearest-x tile of the next row"
+    QTest.keyClick(_focus(), Qt.Key.Key_Home)
+    assert _focus() is deck.tile(upper[0]), "Home is the first tile of the grid"
+    QTest.keyClick(_focus(), Qt.Key.Key_End)
+    assert _focus() is deck.tile(lower[-1]), "End is the last tile of the grid"
+    assert deck.current() is None, "walking the grid never opens a stage"
+
+    QTest.keyClick(_focus(), Qt.Key.Key_Home)
+    QTest.keyClick(_focus(), Qt.Key.Key_Up)
+    assert not deck.isAncestorOf(_focus()), "Up at the grid's top edge yields to the page row above"
+    QTest.keyClick(_focus(), Qt.Key.Key_Down)
+    assert deck.isAncestorOf(_focus()), "Down from that page row re-enters the deck"
+
+
+def test_open_deck_panel_and_rail_axis_stay_separate(qapp, nav_cleanup):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from sli_ui_toolkit.managers import focus_reason
+
+    page = _general(qapp, nav_cleanup)
+    deck = page.pipelineDeck
+    tile = deck.tile("upscale")
+    tile.setFocus(focus_reason())
+    _settle(qapp, 4)
+    QTest.keyClick(tile, Qt.Key.Key_Return)
+    _settle(qapp, 10)
+    assert deck.current() == "upscale"
+    panel = tile.panel()
     rows = deck.nav_rows()
-    assert rows, "the open card has no rows"
-    first = rows[0][0] if isinstance(rows[0], (list, tuple)) else rows[0]
-    name = first.objectName() or type(first).__name__
-    assert not name.startswith("deckClose_"), f"the entry is the tile's chrome ({name})"
-    assert name == "upscaleCheckBox", f"the first row must be the card's enable switch, got {name}"
+    content = [member for row in rows
+               for member in (row if isinstance(row, (list, tuple)) else [row])]
+    assert content, "the open card declares content rows"
+    assert _focus() is content[0]
+
+    # Panel arrows never jump into a tile: every landing inside the deck is a content control; edges leave to the page.
+    for key in (Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_Right, Qt.Key.Key_Left):
+        focused = _focus()
+        QTest.keyClick(focused, key)
+        _settle(qapp, 4)
+        landed = _focus()
+        if deck.isAncestorOf(landed):
+            assert landed in content, f"{key} from the panel landed on deck chrome/tile {_label(landed)}"
+            assert panel.isAncestorOf(landed)
+        else:
+            assert not deck.isAncestorOf(landed), f"{key} left the panel for another deck control"
+
+    # Home/End own the panel content endpoints.
+    QTest.keyClick(_focus(), Qt.Key.Key_Home)
+    _settle(qapp, 4)
+    assert _focus() is content[0]
+    QTest.keyClick(_focus(), Qt.Key.Key_End)
+    _settle(qapp, 4)
+    assert _focus() is content[-1]
+
+    # Rail axis: Up/Down walk minis, Left enters the open card at its first content control.
+    rail = [t for t in deck.tiles() if t.tile_id() != "upscale"]
+    rail[0].setFocus(focus_reason())
+    _settle(qapp, 4)
+    QTest.keyClick(rail[0], Qt.Key.Key_Down)
+    _settle(qapp, 4)
+    assert _focus() is rail[1], "Down walks the rail mini column"
+    QTest.keyClick(rail[1], Qt.Key.Key_Left)
+    _settle(qapp, 4)
+    assert _focus() is content[0], "Left from a rail mini enters the open card's first content control"
+
+    # Right from the open card's header/plate returns to the rail cursor; panel wrapper bootstraps on arrows.
+    tile.setFocus(focus_reason())
+    _settle(qapp, 4)
+    QTest.keyClick(tile, Qt.Key.Key_Right)
+    _settle(qapp, 4)
+    assert _focus() is rail[1], "Right from the open header returns to the rail cursor"
+    panel.setFocus(focus_reason())
+    _settle(qapp, 4)
+    QTest.keyClick(panel, Qt.Key.Key_Right)
+    _settle(qapp, 4)
+    assert _focus() is rail[1], "Right from the panel wrapper returns to the rail cursor"
+    panel.setFocus(focus_reason())
+    _settle(qapp, 4)
+    QTest.keyClick(panel, Qt.Key.Key_Down)
+    _settle(qapp, 4)
+    assert _focus() is content[0], "a directly focused panel wrapper bootstraps into its content"
+
+    # Rail edge yields to the parent page rows (the add-to-queue row below the deck).
+    rail[-1].setFocus(focus_reason())
+    _settle(qapp, 4)
+    QTest.keyClick(rail[-1], Qt.Key.Key_Down)
+    _settle(qapp, 4)
+    assert not deck.isAncestorOf(_focus()), "Down at the rail's bottom edge yields to the page row below"
 
 
 def test_queue_card_is_a_nested_island_with_an_exit(qapp, nav_cleanup):
