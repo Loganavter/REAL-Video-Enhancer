@@ -55,7 +55,7 @@ from PySide6.QtCore import (Property, QEasingCurve, QEvent, QLineF, QPoint, QPoi
                             QSize, Qt, QTimer, Signal)
 from PySide6.QtGui import (QColor, QFontMetrics, QIcon, QLinearGradient, QPainter, QPen, QPixmap,
                            QRegion)
-from PySide6.QtWidgets import QGraphicsOpacityEffect, QWidget
+from PySide6.QtWidgets import QApplication, QGraphicsOpacityEffect, QWidget
 
 from sli_ui_toolkit.theme import ThemeManager
 from sli_ui_toolkit.ui.managers.nav_rows import group_visual_rows
@@ -1948,6 +1948,20 @@ class DeckTile(QWidget, TokenOverrideMixin):
             return
         super().keyPressEvent(event)
 
+    def focusNextPrevChild(self, next: bool) -> bool:  # noqa: N802 - Qt API
+        """Confine Tab/Backtab to the open card + rail while this deck has an open stage.
+
+        Qt invokes ``focusNextPrevChild`` on the focused widget and then its ancestors until one accepts, so an
+        override on every ``DeckTile`` sees Tab/Backtab from the open panel's descendants (the tile is their
+        ancestor) and from rail minis (they are tiles themselves). While a stage is open the deck's ring wins;
+        closed-grid Tab stays native/unmodified.
+        """
+        deck = self.parentWidget()
+        if isinstance(deck, TileDeck) and deck.current() is not None:
+            if deck._cycle_open_tab(forward=bool(next)):
+                return True
+        return super().focusNextPrevChild(next)
+
     # -- paint ---------------------------------------------------------------------------------------
 
     def _colour(self, token: str, fallback: str) -> QColor:
@@ -2430,12 +2444,32 @@ class TileDeck(QWidget):
         tiles = [tile for tile in self._tiles if tile.isVisible()]
         return group_visual_rows(tiles) or [[tile] for tile in self._tiles]
 
+    def _clear_click_realign_pending(self) -> None:
+        """Drop the toolkit's pending click-realign after a card changes the deck's layout.
+
+        Clicking a card opens/closes a stage and moves every tile on screen, so the stale click point no longer
+        names the control the pointer was over: the toolkit's click realign (NAVIGATION §1.1) would move focus to
+        whatever now sits under that old point on the first arrow after the click (measured: click a grid card to
+        open it, then Right realigned from the card's first content control to the rail mini under the old click
+        spot). The focus handoff already happened in the card; drop the pending realign so the first arrow acts
+        from the focused control.
+        """
+        try:
+            from sli_ui_toolkit.managers import NavigationManager
+
+            realign = getattr(NavigationManager.get_instance(), "_realign", None)
+            if realign is not None and getattr(realign, "realign_pending", False):
+                realign.realign_pending = False
+        except Exception:  # pragma: no cover - a toolkit without the coordinator leaves native behaviour
+            pass
+
     def open(self, tile_id: str, *, exclusive: bool = True) -> None:
         """Open a stage. `exclusive` (the default) makes it the ONLY one open - a swap; a host that stacks stages
         passes `exclusive=False` and the previous ones stay open, above this one."""
         tile_id = str(tile_id)
         if self.tile(tile_id) is None or tile_id in self._opens:
             return
+        self._clear_click_realign_pending()
         if exclusive:
             self._opens = [tile_id]
         else:
@@ -2484,6 +2518,7 @@ class TileDeck(QWidget):
         target = str(tile_id) if tile_id is not None else self._open
         if target is None or target not in self._opens:
             return
+        self._clear_click_realign_pending()
         self._opens = [open_id for open_id in self._opens if open_id != target]
         self._transition_tile = target
         self._relayout(animate=True)
@@ -2919,6 +2954,62 @@ class TileDeck(QWidget):
     def _rail_tiles(self) -> list[DeckTile]:
         """The mini column beside an open stage, in the deck's construction (== visual) order."""
         return [tile for tile in self._tiles if tile.tile_id() != self._open]
+
+    def _open_tab_ring(self) -> list[QWidget]:
+        """The open card's confined Tab ring: content controls, close chrome, then visible rail minis.
+
+        The open tile itself, the panel wrapper, the stage scroll area and every page control are deliberately
+        absent: the open card is ONE keyboard surface (NAVIGATION §2.5).
+        """
+        from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+
+        ring: list[QWidget] = []
+        seen: set[int] = set()
+
+        def add(widget) -> None:
+            if widget is None or id(widget) in seen:
+                return
+            try:
+                if not (widget.isVisible() and widget.isEnabled() and accepts_keyboard_focus(widget)):
+                    return
+            except RuntimeError:
+                return
+            seen.add(id(widget))
+            ring.append(widget)
+
+        for row in self.nav_rows() or []:
+            members = list(row) if isinstance(row, (list, tuple)) else [row]
+            for member in members:
+                add(member)
+        tile = self.tile(self._open) if self._open is not None else None
+        if tile is not None:
+            add(getattr(tile, "_close", None))
+        for mini in self._rail_tiles():
+            add(mini)
+        return ring
+
+    def _cycle_open_tab(self, *, forward: bool) -> bool:
+        """Move focus one step around the open card's confined ring (Tab forward, Backtab backward)."""
+        ring = self._open_tab_ring()
+        if not ring:
+            return False
+        current = QApplication.focusWidget()
+        try:
+            index = ring.index(current)
+        except ValueError:
+            index = -1
+        if index < 0:
+            target = ring[0] if forward else ring[-1]
+        else:
+            step = 1 if forward else -1
+            target = ring[(index + step) % len(ring)]
+        rail = self._rail_tiles()
+        if target in rail:
+            self._rail_focus = target.tile_id()
+        from sli_ui_toolkit.managers import focus_reason
+
+        target.setFocus(focus_reason())
+        return True
 
     def _close_and_restore_focus(self) -> None:
         """Close the open stage and give focus back to the tile that opened it (the opener rule)."""

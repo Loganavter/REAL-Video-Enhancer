@@ -306,6 +306,7 @@ def _hang_guard(request):
 TYPE_MARKERS: dict[str, str] = {
     "test_app_nav_canvases.py": "nav",
     "test_app_nav_cards.py": "nav",
+    "test_app_nav_deck_scenario.py": "nav",
     "test_app_nav_islands_rows.py": "nav",
     "test_app_nav_pages.py": "nav",
     "test_app_nav_pages_walk.py": "nav",
