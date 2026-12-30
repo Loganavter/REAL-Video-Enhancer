@@ -23,7 +23,7 @@ from .constants import (
     QUEUE_UNTITLED,
 )
 from .metrics import QueueRowMetrics
-from .row import QueueRowButton, _queue_row_key
+from .row import QueueRowButton
 from .text import QueueRowText, queue_row_text
 
 #: One screen of OVERSCAN around the visible rows: the rows just outside the viewport are built too, so a one-row
@@ -1092,17 +1092,12 @@ class QueueRowsView(SurfaceScrollArea):
     _on_gui_thread = on_gui_thread
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
-        """Never let the scroll area turn a yielded row key into a scroll.
+        """Never let the scroll area turn a yielded navigation key into a scroll.
 
-        QAbstractScrollArea accepts Up/Down/Home/End/Page keys itself. With focusable row Buttons, an ignored edge
-        arrow travels through the viewport to THIS widget, so its native handler was what actually scrolled the list -
-        the second, key-only path the rows replaced. Yield them all; the focused row has already answered the ones it
-        owns, and everything left belongs to the surrounding navigation section.
+        Canonical navigation owns the row walk and consumes the keys it answers. Only a yielded edge key reaches
+        native delivery; without this ignore-only guard QAbstractScrollArea would scroll the list instead of letting
+        the key propagate as unaccepted. No arrow is consumed here.
         """
-        if self._painted:
-            row = self._keyboard_row()
-            if row is not None and _queue_row_key(row, event):
-                return
         if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Home, Qt.Key.Key_End,
                            Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
             event.ignore()

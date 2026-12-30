@@ -26,6 +26,9 @@ from qt_test_helpers import settle_rounds_8 as _settle
 
 
 from qt_test_helpers import widget_type_label as _label
+from qt_test_helpers import (
+    nav_cleanup_layers, nav_flat_widgets, nav_layers, nav_owning_rows, nav_page_regions, nav_region_rows,
+)
 
 
 def _focusable(parent):
@@ -55,11 +58,9 @@ def nav_cleanup(qapp):
     from sli_ui_toolkit.managers import NavigationManager
 
     manager = NavigationManager.get_instance()
-    before = [owner for owner, _ in manager._sections]
+    before = nav_layers(manager)
     yield manager
-    for owner, _ in list(manager._sections):
-        if owner not in before:
-            manager.unregister(owner)
+    nav_cleanup_layers(manager, before)
     while _BUILT_ROOTS:
         root = _BUILT_ROOTS.pop()
         root.close()
@@ -71,15 +72,8 @@ _BUILT_ROOTS: list = []
 
 
 def _register_page(manager, page, root, *, tag: str):
-    """What `AppNavigation.register_page` does: one section over the page's provider, decorated once."""
-    from sli_ui_toolkit.managers import ToolbarRowsSection
-
-    section = ToolbarRowsSection(page.nav_rows, tag=tag)
-    decorate = getattr(page, "decorate_navigation", None)
-    if callable(decorate):
-        decorate(section)
-    manager.register(root, section)
-    return section
+    """What `AppNavigation` does: one canonical base surface from the page's region declaration."""
+    return manager.declare_surface(root, nav_page_regions(page), kind="base")
 
 
 def _general(qapp, nav_cleanup):
@@ -93,6 +87,7 @@ def _general(qapp, nav_cleanup):
     root.resize(900, 1200)
     root.show()
     _settle(qapp)
+    page.pipelineDeck.set_animated(False)
     page._section = _register_page(nav_cleanup, page, root, tag="general")
     page._test_root = root
     _BUILT_ROOTS.append(root)
@@ -147,32 +142,36 @@ def _tab_button(host):
 
 def test_general_rows_are_visual_order_and_each_control_once(qapp, nav_cleanup):
     page = _general(qapp, nav_cleanup)
-    spec = page._section
-    declared = [row for row in page.nav_rows() if row is not None and row.isVisible()]
-    assert list(spec._rows()) == declared, "the walk must follow the page's visual declaration"
+    regions = page.navigation_regions()
+    ids = [item.id for item in regions]
+    assert ids[:2] == ["page-above", "deck"], f"expected page rows then the deck region, got {ids}"
+    assert "deck-rail" in ids and "page-below" in ids
 
     seen: dict[int, object] = {}
-    for row in declared:
-        for widget in _focusable(row):
+    for row in nav_owning_rows(regions):
+        for control in row:
+            widget = control.widget
             key = id(widget)
-            assert key not in seen, f"{_label(widget)} is a control in two rows ({_label(seen[key])}, {_label(row)})"
-            seen[key] = row
-    assert page.inputFileSelectButton in _focusable(page.inputFileContainer)
-    assert page.addToRenderQueueButton in _focusable(page.widget_25)
+            assert key not in seen, (
+                f"{_label(widget)} is a control in two rows ({_label(seen[key])}, {_label(widget)})")
+            seen[key] = widget
+    assert id(page.inputFileSelectButton) in seen
+    assert id(page.addToRenderQueueButton) in seen
 
-    walk = dict(spec._walk())
-    from src.ui.navigation.page_navigation import DeckNavigationSection, YieldingAutoSection
+    deck_widgets = nav_flat_widgets(nav_region_rows(regions, "deck"))
+    assert page.pipelineDeck.tile("upscale") in deck_widgets
+    rail_widgets = nav_flat_widgets(nav_region_rows(regions, "deck-rail"))
+    assert rail_widgets == [], "a closed deck exposes no rail column"
+    below_widgets = nav_flat_widgets(nav_region_rows(regions, "page-below"))
+    assert page.addToRenderQueueButton in below_widgets
 
-    for row, nested_widget in page.nav_nested():
-        nested = walk.get(row)
-        assert nested is not None, f"{_label(row)} lost its nested slot"
-        assert nested.owns(nested_widget), f"{_label(nested_widget)} is no longer owned by its slot"
-        assert nested._yield_at_edges is True, "a nested island must decline at its edges"
-    assert isinstance(walk.get(page.pipelineDeck), DeckNavigationSection), (
-        "the deck island must be the single-owner DeckNavigationSection")
-    assert isinstance(walk.get(page.infoQueueCard), YieldingAutoSection)
-    assert not any(owner is page.pipelineDeck for owner, _spec in nav_cleanup._sections), (
-        "the deck island must not be registered as a second NavigationManager section")
+    root = page._test_root
+    layers = list(nav_cleanup.layers)
+    page_bases = [layer for layer in layers if layer.owner is root and layer.kind == "base"]
+    assert len(page_bases) == 1, "the page is one canonical base surface"
+    assert any(item.id == "deck" for item in page_bases[0].regions)
+    assert not any(layer.owner is page.pipelineDeck for layer in layers), (
+        "the deck island must not be registered as a second base surface")
 
 
 def test_deck_edge_hands_out_to_the_add_row(qapp, nav_cleanup):
@@ -226,11 +225,16 @@ def test_the_startup_page_answers_arrows_without_a_switch(qapp, nav_cleanup):
     install_navigation(window)            # NO switch_page: this is the startup state
     _settle(qapp, 6)
     try:
-        section_tags = [getattr(spec, "_tag", "") for _owner, spec in
-                        __import__("sli_ui_toolkit.managers", fromlist=["NavigationManager"])
-                        .NavigationManager.get_instance()._sections]
-        assert any(tag.startswith("page-") for tag in section_tags), (
-            f"the startup page has no section, arrows are dead: {section_tags}")
+        from sli_ui_toolkit.managers import NavigationManager
+
+        manager = NavigationManager.get_instance()
+        region_ids = {
+            item.id for layer in manager.layers for item in getattr(layer, "regions", ())
+            if item.id
+        }
+        assert "app-rail" in region_ids, f"the shell rail is not declared: {sorted(region_ids)}"
+        assert region_ids - {"app-rail", "rail-target", "page-all"}, (
+            f"the startup page has no regions, arrows are dead: {sorted(region_ids)}")
 
         button = window.findChild(QWidget, "inputFileSelectButton")
         assert button is not None
@@ -264,7 +268,7 @@ def test_entering_the_open_card_lands_on_its_first_control(qapp, nav_cleanup):
         _settle(qapp, 10)
         assert deck.current() == "upscale", f"{key} did not open the stage"
 
-        rows = deck.nav_rows()
+        rows = deck.keyboard_rows()
         assert rows, "the open card has no rows"
         close = getattr(tile, "_close", None)
         assert close is not None
@@ -334,7 +338,7 @@ def test_open_deck_panel_is_inline_and_zones_yield_to_page(qapp, nav_cleanup):
     panel = tile.panel()
     close = tile._close
     assert close is not None
-    rows = deck.nav_rows()
+    rows = deck.keyboard_rows()
     declared = [member for row in rows
                 for member in (row if isinstance(row, (list, tuple)) else [row])]
     assert declared, "the open card declares rows"
@@ -493,17 +497,18 @@ def test_process_strip_row_down_enters_body_and_up_returns(qapp, nav_cleanup):
 
     page = _proc(qapp, nav_cleanup)
     host = page.processSettingsContainer
-    rows = list(page._section._rows())
-    assert rows[0] is host.tab_bar, "the tab strip must be the first row"
-    # The page's own declaration puts the PREVIEW COLUMN after the transport (`nav_rows`: strip, body, transport,
-    # preview). The transport is therefore the last row of the settings column, not of the page (measured 2026-12-04:
-    # `rows[-1]` is the preview band's container the page declares last).
+    regions = page.navigation_regions()
+    ids = [item.id for item in regions]
+    strip_widgets = nav_flat_widgets(nav_region_rows(regions, "proc-strip"))
+    assert strip_widgets == [host.tab_bar], "the tab strip is the strip region's control"
     transport = page.renderRowFooter if page.renderRowFooter.isVisible() else page.renderRow
-    assert transport in rows, "the transport row must be in the walk"
-    assert rows.index(transport) < len(rows) - 1, "the preview column must come after the transport"
-    assert rows[-1] is page.previewColumn, (
-        f"the page's last row must be the preview column, not {_label(rows[-1])}")
-    assert rows[1] is page.generalSettings_page.nav_rows()[0], "the body rows are missing"
+    transport_widgets = nav_flat_widgets(nav_region_rows(regions, "proc-transport"))
+    assert any(w is transport or transport.isAncestorOf(w) for w in transport_widgets), (
+        "the transport controls must be declared in the transport region")
+    assert ids.index("proc-transport") < ids.index("preview-bar"), (
+        "the preview column comes after the transport in the page declaration")
+    assert page.generalSettings_page.inputFileSelectButton in nav_flat_widgets(nav_region_rows(regions, "page-above")), (
+        "the General body rows are missing")
 
     button = _tab_button(host)
     button.setFocus(focus_reason())
@@ -526,13 +531,15 @@ def test_switching_tab_changes_the_same_sections_rows(qapp, nav_cleanup):
     host = page.processSettingsContainer
     page.renderQueueTab_page.renderQueueListWidget.set_rows(["clip.mkv"])
     _settle(qapp)
-    section = page._section
 
     host.setCurrentIndex(2)
     _settle(qapp)
-    rows = list(section._rows())
-    assert rows[1] is page.renderQueueTab_page.nav_rows()[0], "the new tab's rows did not enter the provider"
-    assert not any(page.generalSettings.isAncestorOf(row) for row in rows), "the left tab's rows remained"
+    regions = page.navigation_regions()
+    queue_widgets = nav_flat_widgets(nav_region_rows(regions, "render-queue-main"))
+    assert queue_widgets
+    assert any(page.renderQueueTab.isAncestorOf(w) for w in queue_widgets), (
+        "the new tab's queue rows did not enter the live region provider")
+    assert nav_region_rows(regions, "page-above") == [], "the hidden General tab rows remained"
 
     button = _tab_button(host)
     button.setFocus(focus_reason())
@@ -542,8 +549,9 @@ def test_switching_tab_changes_the_same_sections_rows(qapp, nav_cleanup):
 
     host.setCurrentIndex(0)
     _settle(qapp)
-    assert page.generalSettings_page.nav_rows()[0] in list(section._rows())
-    assert not any(page.renderQueueTab.isAncestorOf(row) for row in section._rows())
+    regions = page.navigation_regions()
+    assert page.generalSettings_page.inputFileSelectButton in nav_flat_widgets(nav_region_rows(regions, "page-above"))
+    assert nav_region_rows(regions, "render-queue-main") == []
 
 
 def test_tab_bar_keys_still_move_activate_and_request_close(qapp, nav_cleanup):
@@ -586,10 +594,13 @@ def test_settings_strip_row_enters_tab_and_reset_is_last_row(qapp, nav_cleanup):
 
     page = _settings(qapp, nav_cleanup)
     host = page.tabWidget
-    rows = list(page._section._rows())
-    assert rows[0] is host.tab_bar, "the settings strip must be the first row"
-    assert rows[-1] is page.widget_4 and page.resetSettingsBtn in _focusable(page.widget_4)
-    assert page._tab_rows(0)[0] in rows
+    regions = page.navigation_regions()
+    assert nav_flat_widgets(nav_region_rows(regions, "settings-strip")) == [host.tab_bar]
+    reset_widgets = nav_flat_widgets(nav_region_rows(regions, "settings-reset"))
+    assert page.resetSettingsBtn in reset_widgets
+    body_widgets = nav_flat_widgets(nav_region_rows(regions, "settings-body"))
+    first_container = page._tab_rows(0)[0]
+    assert any(w is first_container or first_container.isAncestorOf(w) for w in body_widgets)
 
     button = _tab_button(host)
     button.setFocus(focus_reason())
@@ -603,8 +614,11 @@ def test_settings_strip_row_enters_tab_and_reset_is_last_row(qapp, nav_cleanup):
 
     host.setCurrentIndex(2)
     _settle(qapp)
-    rows = list(page._section._rows())
-    assert page._tab_rows(2)[0] in rows and page._tab_rows(0)[0] not in rows, (
+    regions = page.navigation_regions()
+    body_widgets = nav_flat_widgets(nav_region_rows(regions, "settings-body"))
+    render_container = page._tab_rows(2)[0]
+    assert any(w is render_container or render_container.isAncestorOf(w) for w in body_widgets)
+    assert not any(page.rveSettings.isAncestorOf(w) for w in body_widgets), (
         "the active tab's rows did not follow currentChanged")
 
 
@@ -612,16 +626,18 @@ def test_settings_strip_row_enters_tab_and_reset_is_last_row(qapp, nav_cleanup):
 
 
 def test_page_widgets_declare_rows_for_the_shell(qapp, nav_cleanup):
-    """The shell reads `nav_rows` off the page WIDGET it registers, not off the discarded page builder."""
-    from sli_ui_toolkit.managers import ToolbarRowsSection
-
+    """The shell reads `navigation_regions` off the page WIDGET it registers (no legacy nav hooks)."""
     proc = _proc(qapp, nav_cleanup)
     settings = _settings(qapp, nav_cleanup)
     for widget in (proc.procPage, proc.generalSettings, proc.encoderOptions, proc.renderQueueTab,
                    proc.logs, settings.settingsPage):
-        getter = getattr(widget, "nav_rows", None)
-        assert callable(getter), f"{_label(widget)} does not declare nav_rows"
-        assert [row for row in getter() if row is not None], f"{_label(widget)} declares no row"
+        getter = getattr(widget, "navigation_regions", None)
+        assert callable(getter), f"{_label(widget)} does not declare navigation_regions"
+        regions = list(getter() or ())
+        assert regions, f"{_label(widget)} declares no canonical regions"
+        assert not hasattr(widget, "nav_rows"), f"{_label(widget)} still exposes the legacy nav_rows hook"
+        assert not hasattr(widget, "decorate_navigation"), (
+            f"{_label(widget)} still exposes the legacy decorate_navigation hook")
 
     from src.ui.pages.render_queue_tab import RenderQueueTabPage
 
@@ -629,33 +645,31 @@ def test_page_widgets_declare_rows_for_the_shell(qapp, nav_cleanup):
     standalone_queue = queue_page.build()
     standalone_queue.show()
     _settle(qapp)
-    # The nav declaration lives on the PAGE objects (`generalSettings_page`), which the shell registers; the WIDGETS
-    # (`generalSettings`, `procPage`) only answer the rows build handed them. Using the widgets here made the test
-    # assert islands on objects that never declared any (pre-existing red at b2199ea2, measured 2026-12-04).
-    for widget in (proc.generalSettings_page, queue_page, proc):
-        decorate = getattr(widget, "decorate_navigation", None)
-        assert callable(decorate), f"{_label(widget)} does not declare decorate_navigation"
-        section = ToolbarRowsSection(getattr(widget, "nav_rows"), tag="probe")
-        decorate(section)
-        # The islands are bound to their ROW WIDGET (`set_row_sub_sections`), not to an index: a host provider that
-        # re-reads live state can add or hide a row between two reads, and an index binding then walks the neighbour
-        # row (measured 2026-12-04). Assert the BEHAVIOUR - the walk hands each declared island its own row slot - so
-        # the test does not care which binding the seam uses.
-        walk = dict(section._walk())
-        declared = getattr(widget, "nav_nested", None)
-        islands = list(declared()) if callable(declared) else []
-        assert islands, f"{_label(widget)} declares no nested island"
-        for row, island_owner in islands:
-            assert walk.get(row) is not None, f"{_label(row)} lost its nested slot"
-            assert walk[row].owns(island_owner), f"{_label(island_owner)} is no longer owned by its slot"
+    queue_regions = queue_page.navigation_regions()
+    assert any(item.id == "render-queue-main" for item in queue_regions)
+    assert nav_region_rows(queue_regions, "render-queue-main") == []
+    assert not hasattr(queue_page.renderQueueListWidget, "nav_rows")
+
+    general_regions = proc.generalSettings_page.navigation_regions()
+    deck_widgets = nav_flat_widgets(nav_region_rows(general_regions, "deck"))
+    assert any(page_widget is proc.generalSettings_page.pipelineDeck.tile("upscale")
+               for page_widget in deck_widgets)
+    proc_regions = proc.navigation_regions()
+    assert any(item.id == "deck" for item in proc_regions)
+    assert all(region.id for region in proc_regions), "every region must carry a stable id"
 
 
 def test_log_pane_owns_its_scroll_keys_when_the_islands_helper_is_merged(qapp, nav_cleanup):
-    """Steer follow-up: logs_page.py installs `ReadOnlyScrollKeys` when the islands cell's module is present."""
+    """The log console declares canonical PAGE_SCROLL (no ReadOnlyScrollKeys filter)."""
     from src.ui.pages import logs_page
+    from sli_ui_toolkit.managers import ControlCapability
 
     page = _proc(qapp, nav_cleanup)
-    if getattr(logs_page, "ReadOnlyScrollKeys", None) is not None:
-        assert page.logs_page._render_output_keys is not None
-    else:
-        assert not hasattr(page.logs_page, "_render_output_keys")
+    assert not hasattr(logs_page, "ReadOnlyScrollKeys"), "the legacy ReadOnlyScrollKeys filter must be gone"
+    assert not hasattr(page.logs_page, "_render_output_keys")
+    page.processSettingsContainer.setCurrentIndex(3)
+    _settle(qapp)
+    controls = [c for row in nav_owning_rows(page.logs_page.navigation_regions()) for c in row]
+    log_control = next((c for c in controls if c.widget is page.logs_page.renderOutput), None)
+    assert log_control is not None
+    assert ControlCapability.PAGE_SCROLL in log_control.capabilities

@@ -66,21 +66,19 @@ def _deck(qtbot, count: int = 5, width: int = 900) -> TileDeck:
 
 @contextmanager
 def _deck_navigated(deck: TileDeck):
-    """Register the deck's island exactly as the shell does (one parent section, nested by row widget)."""
-    from sli_ui_toolkit.managers import NavigationManager, ToolbarRowsSection
-    from src.ui.navigation.page_navigation import decorate_nested
+    """Declare the deck's canonical base surface (deck rows/rail/chrome + entry proxies)."""
+    from sli_ui_toolkit.managers import NavigationManager
+    from src.ui.navigation.page_navigation import deck_regions
 
     manager = NavigationManager.get_instance()
-    before = [owner for owner, _ in manager._sections]
-    section = ToolbarRowsSection(lambda: [deck], tag="test-deck")
-    decorate_nested(section, ((deck, deck),), tag="test")
-    manager.register(deck, section)
+    before = list(manager.layers)
+    node = manager.declare_surface(deck, deck_regions(deck), kind="base")
     try:
-        yield section
+        yield node
     finally:
-        for owner, _ in list(manager._sections):
-            if owner not in before:
-                manager.unregister(owner)
+        for layer in reversed(list(manager.layers)):
+            if layer not in before:
+                manager.pop_layer(layer)
 
 
 def test_a_closed_deck_is_a_grid_of_equal_tiles(qtbot):
@@ -163,8 +161,9 @@ def test_escape_closes_the_open_stage(qtbot):
 
     deck = _deck(qtbot, 3, 900)
     deck.open("t1")
-    deck.setFocus()
-    QTest.keyClick(deck, Qt.Key.Key_Escape)
+    with _deck_navigated(deck):
+        deck.setFocus()
+        QTest.keyClick(deck, Qt.Key.Key_Escape)
 
     assert deck.current() is None
 
@@ -1001,7 +1000,7 @@ def test_home_and_end_go_to_the_first_and_last_grid_tiles(qtbot):
 
 
 def test_an_arrow_at_the_decks_edge_is_ignored(qtbot):
-    """The deck's nested section declines at its edges so the page row walk resumes (one arrow owner)."""
+    """Right at the last column is consumed; the bare deck's Up/Down edges consume (no page neighbour)."""
     deck = _deck(qtbot, 6, 460)
     rects = deck.target_rects()
     top = min(rect.top() for rect in rects.values())
@@ -1009,14 +1008,7 @@ def test_an_arrow_at_the_decks_edge_is_ignored(qtbot):
     rightmost = _row_ids(deck, top)[-1]
     tile = deck.tile(rightmost)
 
-    with _deck_navigated(deck) as section:
-        nested = dict(section._walk())[deck]
-        assert nested.navigate(Qt.Key.Key_Right, tile) is True, (
-            "Right off the last column follows the toolkit row default: consumed inside the row walk")
-        last_row_tile = deck.tile(_row_ids(deck, bottom)[-1])
-        assert nested.navigate(Qt.Key.Key_Down, last_row_tile) is False, "Down off the last row yields to the parent"
-        # Through the real manager the consumed horizontal edge stays on the tile; the yielded bottom edge
-        # stays in the lone deck (no parent neighbour) rather than leaking.
+    with _deck_navigated(deck):
         _focus(deck, rightmost)
         QTest.keyClick(tile, Qt.Key.Key_Right)
         assert QApplication.focusWidget() is tile
@@ -1025,13 +1017,16 @@ def test_an_arrow_at_the_decks_edge_is_ignored(qtbot):
         assert QApplication.focusWidget() is deck.tile(_row_ids(deck, bottom)[-1])
 
     lone = _deck(qtbot, 1, 600)
-    with _deck_navigated(lone) as section:
-        nested = dict(section._walk())[lone]
+    with _deck_navigated(lone):
         lone_tile = lone.tile("t0")
-        assert nested.navigate(Qt.Key.Key_Left, lone_tile) is True, "Left row edge consumes (toolkit default)"
-        assert nested.navigate(Qt.Key.Key_Right, lone_tile) is True, "Right row edge consumes (toolkit default)"
+        _focus(lone, "t0")
+        QTest.keyClick(lone_tile, Qt.Key.Key_Left)
+        assert QApplication.focusWidget() is lone_tile, "Left row edge consumes"
+        QTest.keyClick(lone_tile, Qt.Key.Key_Right)
+        assert QApplication.focusWidget() is lone_tile, "Right row edge consumes"
         for key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
-            assert nested.navigate(key, lone_tile) is False, f"{key} off a lone tile must yield to the parent"
+            QTest.keyClick(lone_tile, key)
+            assert QApplication.focusWidget() is lone_tile, f"{key} off a lone tile stays"
 
 
 def test_an_open_cards_composite_row_is_one_keyboard_row(qtbot):
@@ -1057,7 +1052,7 @@ def test_an_open_cards_composite_row_is_one_keyboard_row(qtbot):
     deck.open("t0")
     qtbot.wait(20)
 
-    rows = deck.nav_rows()
+    rows = deck.keyboard_rows()
     assert all(isinstance(row, list) for row in rows), "every row is a band, never a bare widget"
     pair_row = next(row for row in rows if left in row)
     assert right in pair_row, "a side-by-side pair is ONE keyboard row"
@@ -1085,7 +1080,7 @@ def test_the_rail_is_closed_tiles_outside_rows_and_spatial_arrows_enter_rows(qtb
     rail = [tile.tile_id() for tile in deck.tiles() if tile.tile_id() != "t2"]
     assert rail == ["t0", "t1", "t3"]
     assert [tile.tile_id() for tile in deck._rail_tiles()] == rail
-    rows = deck.nav_rows()
+    rows = deck.keyboard_rows()
     declared = [member for row in rows for member in (row if isinstance(row, (list, tuple)) else [row])]
     assert rows[0] == [close], "the close button is the stage's header row"
     assert declared == [close, content], "the open stage declares close + its grouped content row"
@@ -1238,26 +1233,27 @@ def test_multi_open_stage_rows_rail_and_owning_escape(qtbot):
     assert deck.stage_rows("t0") == [[close_t0], [contents["t0"]]]
     assert deck.stage_rows("t1") == [[close_t1], [contents["t1"]]]
     assert deck.stage_rows("t2") == [], "a closed stage declares no stage rows"
-    assert deck.nav_rows() == [[close_t0], [contents["t0"]], [close_t1], [contents["t1"]]], (
-        "nav_rows concatenates open_stages() close+content stage_rows top-to-bottom")
+    assert deck.keyboard_rows() == [[close_t0], [contents["t0"]], [close_t1], [contents["t1"]]], (
+        "keyboard_rows concatenates open_stages() close+content stage_rows top-to-bottom")
 
     # Escape on the TOP close button closes only the top card; the bottom card stays open and the bare
     # deck gives focus back to the closed tile (the page host restores the recorded opener).
-    top_close = deck.tile("t0")._close
-    assert top_close is not None and top_close.isVisible()
-    top_close.setFocus()
-    QTest.keyClick(top_close, Qt.Key.Key_Escape)
-    qtbot.wait(20)
-    assert deck.open_stages() == ["t1"], f"Escape on t0's close button closed the wrong card: {deck.open_stages()}"
-    assert QApplication.focusWidget() is deck.tile("t0")
-    assert deck.tile("t1").state() == "open"
+    with _deck_navigated(deck):
+        top_close = deck.tile("t0")._close
+        assert top_close is not None and top_close.isVisible()
+        top_close.setFocus()
+        QTest.keyClick(top_close, Qt.Key.Key_Escape)
+        qtbot.wait(20)
+        assert deck.open_stages() == ["t1"], f"Escape on t0's close button closed the wrong card: {deck.open_stages()}"
+        assert QApplication.focusWidget() is deck.tile("t0")
+        assert deck.tile("t1").state() == "open"
 
-    # Escape from focus on the remaining open tile closes it too (owning card, fallback last-opened).
-    deck.tile("t1").setFocus()
-    QTest.keyClick(deck.tile("t1"), Qt.Key.Key_Escape)
-    qtbot.wait(20)
-    assert deck.open_stages() == []
-    assert QApplication.focusWidget() is deck.tile("t1")
+        # Escape from focus on the remaining open tile closes it too (owning card, fallback last-opened).
+        deck.tile("t1").setFocus()
+        QTest.keyClick(deck.tile("t1"), Qt.Key.Key_Escape)
+        qtbot.wait(20)
+        assert deck.open_stages() == []
+        assert QApplication.focusWidget() is deck.tile("t1")
 
 
 def test_shift_activation_on_a_rail_mini_stacks_and_grid_shift_swaps(qtbot):
@@ -1270,69 +1266,80 @@ def test_shift_activation_on_a_rail_mini_stacks_and_grid_shift_swaps(qtbot):
     mini = deck.tile("t1")
     assert mini.state() == "mini"
 
-    # Shift auto-repeat is suppressed.
-    repeat = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier, "", True)
-    mini.keyPressEvent(repeat)
-    assert repeat.isAccepted()
-    assert deck.open_stages() == ["t0"], "Shift auto-repeat on a rail mini added/opened a card"
+    with _deck_navigated(deck):
+        # Shift auto-repeat is suppressed.
+        repeat = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier, "", True)
+        mini.setFocus()
+        QApplication.sendEvent(mini, repeat)
+        assert repeat.isAccepted()
+        assert deck.open_stages() == ["t0"], "Shift auto-repeat on a rail mini added/opened a card"
 
-    # Each Shift+activation on the rail mini stacks it under the open card.
-    for key in (Qt.Key.Key_Return, Qt.Key.Key_Space, Qt.Key.Key_Enter):
-        if "t1" in deck.open_stages():
-            deck.close("t1")
+        # Each Shift+activation on the rail mini stacks it under the open card.
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Space, Qt.Key.Key_Enter):
+            if "t1" in deck.open_stages():
+                deck.close("t1")
+                qtbot.wait(10)
+            assert deck.open_stages() == ["t0"]
+            assert mini.state() == "mini"
+            mini.setFocus()
+            QTest.keyClick(mini, key, Qt.KeyboardModifier.ShiftModifier)
             qtbot.wait(10)
+            assert deck.open_stages() == ["t0", "t1"], f"Shift+{key.name} on a rail mini did not stack t1"
+            assert deck.tile("t0").state() == "open" and mini.state() == "open"
+
+        # Plain activation on a rail mini still SWAPS (only the target stays open).
+        deck.close("t1")
+        qtbot.wait(10)
         assert deck.open_stages() == ["t0"]
         assert mini.state() == "mini"
-        QTest.keyClick(mini, key, Qt.KeyboardModifier.ShiftModifier)
+        mini.setFocus()
+        QTest.keyClick(mini, Qt.Key.Key_Return)
         qtbot.wait(10)
-        assert deck.open_stages() == ["t0", "t1"], f"Shift+{key.name} on a rail mini did not stack t1"
-        assert deck.tile("t0").state() == "open" and mini.state() == "open"
+        assert deck.open_stages() == ["t1"], f"plain Return on a rail mini must swap, got {deck.open_stages()}"
 
-    # Plain activation on a rail mini still SWAPS (only the target stays open).
-    deck.close("t1")
-    qtbot.wait(10)
-    assert deck.open_stages() == ["t0"]
-    assert mini.state() == "mini"
-    QTest.keyClick(mini, Qt.Key.Key_Return)
-    qtbot.wait(10)
-    assert deck.open_stages() == ["t1"], f"plain Return on a rail mini must swap, got {deck.open_stages()}"
-
-    # Shift on a closed GRID tile behaves as plain activation (swap), not stack.
-    deck.close()
-    qtbot.wait(10)
-    grid_tile = deck.tile("t0")
-    assert grid_tile.state() == "grid"
-    QTest.keyClick(grid_tile, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
-    qtbot.wait(10)
-    assert deck.open_stages() == ["t0"], "Shift on a grid tile must act as plain activation"
+        # Shift on a closed GRID tile behaves as plain activation (swap), not stack.
+        deck.close()
+        qtbot.wait(10)
+        grid_tile = deck.tile("t0")
+        assert grid_tile.state() == "grid"
+        grid_tile.setFocus()
+        QTest.keyClick(grid_tile, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        qtbot.wait(10)
+        assert deck.open_stages() == ["t0"], "Shift on a grid tile must act as plain activation"
 
 
 def test_activation_keys_emit_once_and_auto_repeat_is_suppressed(qtbot):
-    from src.ui.widgets.tile_deck.deck import DeckTile
-
-    tile = DeckTile("probe")
+    deck = _deck(qtbot, 1, 600)
+    tile = deck.tile("t0")
     seen: list[str] = []
     tile.activated.connect(seen.append)
-    for key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
-        event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
-        tile.keyPressEvent(event)
-        assert event.isAccepted()
-    assert seen == ["probe", "probe", "probe"], "Space/Return/Enter each activate a closed tile once"
+    with _deck_navigated(deck):
+        for key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if deck.is_open("t0"):
+                deck.close("t0")
+            event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
+            tile.setFocus()
+            QApplication.sendEvent(tile, event)
+            assert event.isAccepted()
+        assert seen == ["t0", "t0", "t0"], "Space/Return/Enter each activate a closed tile once"
 
-    for key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
-        event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier, "", True)
-        tile.keyPressEvent(event)
-        assert event.isAccepted(), "an auto-repeat press is accepted but suppressed"
-    assert seen == ["probe", "probe", "probe"], "auto-repeat must not emit a second activation"
+        for key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier, "", True)
+            tile.setFocus()
+            QApplication.sendEvent(tile, event)
+            assert event.isAccepted(), "an auto-repeat press is accepted but suppressed"
+        assert seen == ["t0", "t0", "t0"], "auto-repeat must not emit a second activation"
 
-    deck = _deck(qtbot, 2, 600)
-    opened = deck.tile("t0")
-    deck.open("t0")
+    deck2 = _deck(qtbot, 2, 600)
+    opened = deck2.tile("t0")
+    deck2.open("t0")
     opened_seen: list[str] = []
     opened.activated.connect(opened_seen.append)
-    for key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
-        event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
-        opened.keyPressEvent(event)
+    with _deck_navigated(deck2):
+        for key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
+            opened.setFocus()
+            QApplication.sendEvent(opened, event)
     assert opened_seen == [], "activation is a no-op while the tile is already open"
 
 
@@ -1350,26 +1357,31 @@ def test_arrows_move_focus_and_never_activate_a_tile(qtbot):
             assert deck.current() is None, f"{key} opened a stage while moving focus"
 
 
-def test_widget_key_press_owns_only_activation_not_arrows(qtbot):
-    """The tile widget leaves arrows/Home/End to DeckNavigationSection; only activation keys reach it."""
+def test_widget_owns_no_arrow_key_handler(qtbot):
+    """The tile has no widget arrow keyPressEvent; arrows are declared canonically and never activate."""
+    from src.ui.widgets.tile_deck.deck import DeckTile
+
+    assert DeckTile.keyPressEvent is QWidget.keyPressEvent
     deck = _deck(qtbot, 2, 600)
     tile = deck.tile("t0")
     seen: list[str] = []
     tile.activated.connect(seen.append)
-    for key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
-                Qt.Key.Key_Home, Qt.Key.Key_End):
-        event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
-        tile.keyPressEvent(event)
-        assert seen == [], f"{key} must not ride the tile widget's activation path"
+    with _deck_navigated(deck):
+        for key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
+                    Qt.Key.Key_Home, Qt.Key.Key_End):
+            tile.setFocus()
+            QTest.keyClick(tile, key)
+            assert seen == [], f"{key} must not ride the tile widget's activation path"
 
 
 def test_escape_closes_the_stage_and_returns_focus_to_its_opener(qtbot):
     deck = _deck(qtbot, 3, 900)
     deck.open("t1")
     opener = deck.tile("t1")
-    _focus(deck, "t1")
-    deck.setFocus()
-    QTest.keyClick(deck, Qt.Key.Key_Escape)
+    with _deck_navigated(deck):
+        _focus(deck, "t1")
+        deck.setFocus()
+        QTest.keyClick(deck, Qt.Key.Key_Escape)
 
     assert deck.current() is None
     assert QApplication.focusWidget() is opener
@@ -1379,11 +1391,12 @@ def test_escape_from_a_rail_mini_also_returns_focus_to_the_opener(qtbot):
     deck = _deck(qtbot, 3, 900)
     deck.open("t1")
     opener = deck.tile("t1")
-    mini = _focus(deck, "t0")
-    QTest.keyClick(mini, Qt.Key.Key_Escape)
+    with _deck_navigated(deck):
+        mini = _focus(deck, "t0")
+        QTest.keyClick(mini, Qt.Key.Key_Escape)
 
     assert deck.current() is None
-    assert QApplication.focusWidget() is opener, "the mini's ignored Escape must reach the deck"
+    assert QApplication.focusWidget() is opener, "the rail mini Escape closes the last-opened card"
 
 
 def test_every_tile_states_its_key_map_to_accessibility(qtbot):

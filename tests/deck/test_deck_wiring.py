@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sys
 import types
+from contextlib import contextmanager
 
 import pytest
 
@@ -82,6 +83,22 @@ def _show(page, qapp) -> None:
 
 def _escape() -> QKeyEvent:
     return QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
+
+
+@contextmanager
+def _page_nav(page):
+    """Declare the page's canonical base surface for the duration of one test."""
+    from sli_ui_toolkit.managers import NavigationManager
+
+    manager = NavigationManager.get_instance()
+    before = list(manager.layers)
+    manager.declare_surface(page.generalSettings, page.navigation_regions(), kind="base")
+    try:
+        yield
+    finally:
+        for layer in reversed(list(manager.layers)):
+            if layer not in before:
+                manager.pop_layer(layer)
 
 
 def test_a_grid_card_shows_its_face_and_not_the_stage_header(qapp):
@@ -207,38 +224,38 @@ def test_preview_clock_starts_on_show_and_stops_on_hide(qapp, monkeypatch):
 
 def test_escape_is_panel_scoped_and_restores_focus_to_the_opener(qapp):
     page = _build(qapp)
-    _show(page, qapp)
-    deck = page.pipelineDeck
-    tile = deck.tile("upscale")
-    panel = tile.panel()
+    with _page_nav(page):
+        _show(page, qapp)
+        deck = page.pipelineDeck
+        tile = deck.tile("upscale")
+        panel = tile.panel()
 
-    tile.setFocus()
-    assert QApplication.focusWidget() is tile
-    deck.open("upscale")
-    _settle(qapp)
-    rows = deck.nav_rows()
-    assert list(rows[0]) == [tile._close], "row 0 is the open card's close-button header row"
-    first_content = rows[1][0] if isinstance(rows[1], (list, tuple)) else rows[1]
-    assert QApplication.focusWidget() is first_content, (
-        "opening a stage must focus its first content control (row 1), not the close header or panel wrapper"
-    )
-    assert QApplication.focusWidget() is not panel
-    assert panel.focusPolicy() & Qt.FocusPolicy.StrongFocus, "the panel stays a Tab-focusable wrapper"
-    assert panel.focusProxy() is None, "with no proxy the panel itself takes focus"
+        tile.setFocus()
+        assert QApplication.focusWidget() is tile
+        deck.open("upscale")
+        _settle(qapp)
+        rows = deck.keyboard_rows()
+        assert list(rows[0]) == [tile._close], "row 0 is the open card's close-button header row"
+        first_content = rows[1][0] if isinstance(rows[1], (list, tuple)) else rows[1]
+        assert QApplication.focusWidget() is first_content, (
+            "opening a stage must focus its first content control (row 1), not the close header or panel wrapper"
+        )
+        assert QApplication.focusWidget() is not panel
+        assert panel.focusPolicy() & Qt.FocusPolicy.StrongFocus, "the panel stays a Tab-focusable wrapper"
+        assert panel.focusProxy() is None, "with no proxy the panel itself takes focus"
 
-    # Escape while focus is OUTSIDE the panel is somebody else's key press (Qt scopes a
-    # WidgetWithChildrenShortcut to the focus widget, not to the event's target).
-    page.inputFileText.setFocus()
-    QApplication.sendEvent(page.inputFileText, _escape())
-    _settle(qapp)
-    assert deck.current() == "upscale", "the panel's Escape shortcut leaked to the whole window"
+        # Escape while focus is OUTSIDE the panel is somebody else's key press (the card's controls own on_escape).
+        page.inputFileText.setFocus()
+        QApplication.sendEvent(page.inputFileText, _escape())
+        _settle(qapp)
+        assert deck.current() == "upscale", "Escape outside the open card closed it"
 
-    # Escape from a child INSIDE the panel closes it and puts focus back on the tile that opened it.
-    page.upscaleModelComboBox.setFocus()
-    QApplication.sendEvent(page.upscaleModelComboBox, _escape())
-    _settle(qapp)
-    assert deck.current() is None
-    assert QApplication.focusWidget() is tile
+        # Escape from a child INSIDE the panel closes it and puts focus back on the tile that opened it.
+        page.upscaleModelComboBox.setFocus()
+        QApplication.sendEvent(page.upscaleModelComboBox, _escape())
+        _settle(qapp)
+        assert deck.current() is None
+        assert QApplication.focusWidget() is tile
 
 
 def test_multi_open_per_tile_openers_owning_escape_and_page_click_stays_open(qapp):
@@ -246,44 +263,45 @@ def test_multi_open_per_tile_openers_owning_escape_and_page_click_stays_open(qap
     from PySide6.QtTest import QTest
 
     page = _build(qapp)
-    _show(page, qapp)
-    deck = page.pipelineDeck
-    deck.set_animated(False)
-    upscale = deck.tile("upscale")
-    deblur = deck.tile("deblur")
+    with _page_nav(page):
+        _show(page, qapp)
+        deck = page.pipelineDeck
+        deck.set_animated(False)
+        upscale = deck.tile("upscale")
+        deblur = deck.tile("deblur")
 
-    upscale.setFocus()
-    _settle(qapp)
-    QTest.keyClick(upscale, Qt.Key.Key_Return)
-    _settle(qapp, 10)
-    assert deck.open_stages() == ["upscale"]
-    assert QApplication.focusWidget() is page.upscaleCheckBox
-    assert page._deck_openers["upscale"] is upscale
+        upscale.setFocus()
+        _settle(qapp)
+        QTest.keyClick(upscale, Qt.Key.Key_Return)
+        _settle(qapp, 10)
+        assert deck.open_stages() == ["upscale"]
+        assert QApplication.focusWidget() is page.upscaleCheckBox
+        assert page._deck_openers["upscale"] is upscale
 
-    deblur.setFocus()
-    _settle(qapp)
-    QTest.keyClick(deblur, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
-    _settle(qapp, 10)
-    assert deck.open_stages() == ["upscale", "deblur"]
-    assert QApplication.focusWidget() is page.deblurCheckBox
-    assert page._deck_openers["deblur"] is deblur, "each open card records its own opener"
+        deblur.setFocus()
+        _settle(qapp)
+        QTest.keyClick(deblur, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        _settle(qapp, 10)
+        assert deck.open_stages() == ["upscale", "deblur"]
+        assert QApplication.focusWidget() is page.deblurCheckBox
+        assert page._deck_openers["deblur"] is deblur, "each open card records its own opener"
 
-    # Escape from the bottom card's panel content closes ONLY the bottom card and restores its opener
-    # (the deblur mini) with keyboard modality; the top card stays open.
-    QApplication.sendEvent(page.deblurCheckBox, _escape())
-    _settle(qapp, 10)
-    assert deck.open_stages() == ["upscale"]
-    assert QApplication.focusWidget() is deblur
-    assert upscale.state() == "open"
+        # Escape from the bottom card's panel content closes ONLY the bottom card and restores its opener
+        # (the deblur mini) with keyboard modality; the top card stays open.
+        QApplication.sendEvent(page.deblurCheckBox, _escape())
+        _settle(qapp, 10)
+        assert deck.open_stages() == ["upscale"]
+        assert QApplication.focusWidget() is deblur
+        assert upscale.state() == "open"
 
-    # Clicking a page control while open leaves the card open (no modal outside-press guard).
-    page.inputFileText.setFocus()
-    _settle(qapp)
-    QTest.mouseClick(page.inputFileText, Qt.MouseButton.LeftButton)
-    _settle(qapp)
-    assert deck.open_stages() == ["upscale"], "a page click closed the open card"
-    assert QApplication.focusWidget() is page.inputFileText
-    assert not hasattr(page, "_deck_press_guard")
+        # Clicking a page control while open leaves the card open (no modal outside-press guard).
+        page.inputFileText.setFocus()
+        _settle(qapp)
+        QTest.mouseClick(page.inputFileText, Qt.MouseButton.LeftButton)
+        _settle(qapp)
+        assert deck.open_stages() == ["upscale"], "a page click closed the open card"
+        assert QApplication.focusWidget() is page.inputFileText
+        assert not hasattr(page, "_deck_press_guard")
 
 
 def test_open_scrolls_the_deck_to_the_top(qapp):

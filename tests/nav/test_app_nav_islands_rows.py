@@ -39,6 +39,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from sli_ui_toolkit.theme import ThemeManager  # noqa: E402
 from sli_ui_toolkit.ui.widgets.buttons.layers.focus import FocusLayer  # noqa: E402
+from qt_test_helpers import nav_cleanup_layers, nav_layers  # noqa: E402
 
 from src.preview.widgets.actions import ACTIONS  # noqa: E402
 from src.preview.widgets.controls import PreviewControls  # noqa: E402
@@ -174,9 +175,30 @@ def controls(qapp):
                                   playhead=4.0, source_frames=480, frames_done=120,
                                   output_frames=480, fps=24.0, has_pair=True))
     _app().processEvents()
-    yield widget
-    widget.close()
-    pane.close()
+    from sli_ui_toolkit.managers import NavigationManager
+    from src.ui.navigation.page_navigation import region as nav_region
+    from sli_ui_toolkit.managers import NavigationControl
+
+    manager = NavigationManager.get_instance()
+    before = nav_layers(manager)
+
+    def bar_rows():
+        return [widget.bar_navigation_controls()]
+
+    def scrubber_rows():
+        return [[NavigationControl(widget.timeline)]] if widget.timeline.isVisible() else []
+
+    manager.declare_surface(pane, [
+        nav_region("preview-bar", bar_rows, edges={"up": "yield", "down": "yield"}),
+        nav_region("preview-scrubber", scrubber_rows, edges={"up": "yield", "down": "yield"}),
+    ], kind="base")
+    _app().processEvents()
+    try:
+        yield widget
+    finally:
+        nav_cleanup_layers(manager, before)
+        widget.close()
+        pane.close()
 
 
 def test_every_bar_button_has_the_documented_focus_policy_and_the_toolkit_ring(controls):
@@ -317,7 +339,6 @@ def test_the_scrubber_yields_up_down_and_claims_bare_space_from_shortcuts(contro
     assert not _key(timeline, Qt.Key.Key_Up).isAccepted(), "Up belongs to the column walk"
     assert not _key(timeline, Qt.Key.Key_Down).isAccepted(), "Down belongs to the column walk"
     assert _key(timeline, Qt.Key.Key_Right).isAccepted(), "the timeline owns idle Right (seek)"
-    assert timeline.accepts_idle_arrows() is True
 
     from PySide6.QtCore import QEvent
     from PySide6.QtGui import QKeyEvent

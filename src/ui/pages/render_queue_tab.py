@@ -94,6 +94,7 @@ class RenderQueueTabPage:
         # actions live in the right-click menu now, and the rows are picked like files - click, Ctrl, Shift, or a
         # rubber band dragged across them. With the column gone the list takes the full row instead of 335 px of it.
         self.renderQueueListWidget.setMaximumSize(QSize(16777215, 16777215))
+        self.renderQueueListWidget.defer_navigation_to_host()
         self.horizontalLayout_38.addWidget(self.renderQueueListWidget)
         self.verticalLayout_27.addWidget(self.widget_22, 1)
         # The bottom "Finished Output Files" list is gone (measured 2026-11-22): a finished job stays in the queue with its
@@ -103,25 +104,21 @@ class RenderQueueTabPage:
         i18n.bind_page(self, self.renderQueueTab)
         self.retranslate()
         self._handles = RenderQueueHandles(renderQueueListWidget=self.renderQueueListWidget)
-        self.renderQueueTab.nav_rows = self.nav_rows
-        self.renderQueueTab.decorate_navigation = self.decorate_navigation
+        self.renderQueueTab.navigation_regions = self.navigation_regions
         return self.renderQueueTab
 
-    # -- keyboard navigation -------------------------------------------------------------------------
+    # -- canonical navigation declaration ------------------------------------------------------------
 
-    def nav_rows(self):
-        """The page's one region: the table's container (the table itself is a nested island)."""
-        return [self.widget_22]
-
-    def nav_nested(self):
-        """The queue table keeps its own 2-D walk and yields at its first/last row."""
-        return ((self.widget_22, self.renderQueueListWidget),)
-
-    def decorate_navigation(self, section) -> None:
-        """Shell seam: the table is the one slot's nested island, never a second registered section."""
-        from ..navigation.page_navigation import decorate_nested
-
-        decorate_nested(section, self.nav_nested, tag="render-queue")
+    def navigation_regions(self, *, up_edge: str = "consume", down_edge: str = "consume"):
+        """The table's rows are the page's one region; Right enters the process preview column when present."""
+        return self.renderQueueListWidget.navigation_regions(
+            region_id="render-queue-main",
+            up_edge=up_edge,
+            down_edge=down_edge,
+            left_edge="rail-target",
+            right_edge="preview-bar-entry",
+            layout="rows",
+        )
 
     def retranslate(self, language: str | None = None) -> None:
         """Hand the catalogue to the table: its band's three names are WORDS, and only the page has the language.

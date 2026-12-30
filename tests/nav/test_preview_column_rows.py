@@ -46,13 +46,14 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from sli_ui_toolkit.managers import NavigationManager  # noqa: E402
 from sli_ui_toolkit.managers import accepts_keyboard_focus  # noqa: E402
-from sli_ui_toolkit.managers import ToolbarRowsSection  # noqa: E402
 
 
 from qt_test_helpers import install_toolkit as _toolkit
 
 
 from qt_test_helpers import settle_rounds_8 as _settle
+from qt_test_helpers import (nav_cleanup_layers, nav_flat_widgets, nav_owning_rows,  # noqa: E402
+                             nav_page_regions, nav_region_rows)
 
 
 from qt_test_helpers import widget_type_label as _label
@@ -87,7 +88,7 @@ def preview_page(qapp):
 
     _toolkit(qapp)
     manager = NavigationManager.get_instance()
-    before = [owner for owner, _ in manager._sections]
+    before = list(manager.layers)
     builder = ProcPagePage()
     root = builder.build()
     i18n.install(root)
@@ -108,17 +109,13 @@ def preview_page(qapp):
     _settle(qapp)
     controls._place()          # the overlay's own placement pass (a pane resize does this in the window)
 
-    section = ToolbarRowsSection(root.nav_rows, tag="preview-column")
-    root.decorate_navigation(section)
-    manager.register(root, section)
+    manager.declare_surface(root, nav_page_regions(root), kind="base")
     _settle(qapp)
 
     try:
         yield builder, controls
     finally:
-        for owner, _ in list(manager._sections):
-            if owner not in before:
-                manager.unregister(owner)
+        nav_cleanup_layers(manager, before)
         root.close()
         root.deleteLater()
         _settle(qapp)
@@ -131,7 +128,7 @@ def _queue_rows(page):
 
 
 def _page_rows(page) -> list:
-    return [row for row in page.procPage.nav_rows() if row is not None and row.isVisible()]
+    return [widget for widget in nav_flat_widgets(nav_owning_rows(page.procPage)) if widget.isVisible()]
 
 
 # -- the horizontal hand-off: queue <-> preview column --------------------------------------------------------
@@ -241,10 +238,7 @@ def test_a_time_field_hands_up_down_to_the_row_and_steps_with_page_keys(qapp, pr
     assert _focus() is field
     before = field.value()
 
-    # The toolkit contract itself (NAVIGATION.md §1.1): a typed spin field ignores Up/Down, so the row keeps them.
-    assert ToolbarRowsSection._widget_handles(Qt.Key.Key_Up, field) is False
-    assert ToolbarRowsSection._widget_handles(Qt.Key.Key_Down, field) is False
-
+    # A typed spin field declares no Up/Down ownership; the canonical row walk keeps them (toolkit NAVIGATION §23).
     _press(field, Qt.Key.Key_Up)
     assert _focus() is controls.timeline, f"Up on a time field must navigate, got {_label(_focus())}"
     assert field.value() == before, "a navigation arrow changed the field's value"
@@ -296,8 +290,11 @@ def test_the_page_scroller_hands_its_arrows_to_the_rows(qapp, preview_page):
 
 def test_the_preview_rows_use_only_controls_that_were_already_tab_stops(qapp, preview_page):
     page, _controls = preview_page
-    declared = page.preview_nav_rows()
-    assert declared, "the preview column declares no row"
+    regions = nav_page_regions(page)
+    declared = [[control.widget for control in row]
+                for region_id in ("preview-bar", "preview-scrubber", "preview-times")
+                for row in nav_region_rows(regions, region_id)]
+    assert any(declared), "the preview column declares no row"
 
     declared_members = {widget for row in declared for widget in row}
     inside = {widget for widget in page.previewColumn.findChildren(QWidget)

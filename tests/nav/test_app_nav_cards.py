@@ -61,6 +61,8 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from qt_test_helpers import install_toolkit as _toolkit  # noqa: E402
 from qt_test_helpers import settle_rounds_8 as _settle  # noqa: E402
+from qt_test_helpers import (nav_cleanup_layers, nav_flat_widgets, nav_layers,  # noqa: E402
+                             nav_page_regions, nav_region_rows)
 
 
 _BUILT_ROOTS: list[QWidget] = []
@@ -72,16 +74,14 @@ def nav_cleanup(qapp):
     from sli_ui_toolkit.managers import NavigationManager
 
     manager = NavigationManager.get_instance()
-    before = [owner for owner, _ in manager._sections]
+    before = nav_layers(manager)
     yield manager
     # A click in a previous page/test can leave the toolkit's click-realign anchor pending in the shared
     # manager; clear it so the next page's first arrow navigates from its own focus.
     cancel = getattr(manager, "cancel_click_realign", None)
     if callable(cancel):
         cancel()
-    for owner, _ in list(manager._sections):
-        if owner not in before:
-            manager.unregister(owner)
+    nav_cleanup_layers(manager, before)
     while _BUILT_ROOTS:
         root = _BUILT_ROOTS.pop()
         try:
@@ -93,9 +93,7 @@ def nav_cleanup(qapp):
 
 
 def _general(qapp, nav_cleanup):
-    """A shown, registered GeneralSettingsPage exactly as the shell wires it."""
-    from sli_ui_toolkit.managers import ToolbarRowsSection
-
+    """A shown GeneralSettingsPage with its canonical base surface declared."""
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.text import i18n
 
@@ -106,11 +104,9 @@ def _general(qapp, nav_cleanup):
     root.resize(900, 1200)
     root.show()
     _settle(qapp, 8)
-    section = ToolbarRowsSection(page.nav_rows, tag="cards-general")
-    page.decorate_navigation(section)
-    nav_cleanup.register(root, section)
+    page.pipelineDeck.set_animated(False)
+    page._section = nav_cleanup.declare_surface(root, page.navigation_regions(), kind="base")
     _settle(qapp, 4)
-    page._section = section
     page._test_root = root
     _BUILT_ROOTS.append(root)
     return page
@@ -147,7 +143,7 @@ def _press(widget: QWidget, key: int, qapp) -> QWidget:
 
 def _rows(deck) -> list[list[QWidget]]:
     rows: list[list[QWidget]] = []
-    for row in deck.nav_rows():
+    for row in deck.keyboard_rows():
         members = list(row) if isinstance(row, (list, tuple)) else [row]
         rows.append(members)
     return rows
@@ -165,10 +161,14 @@ def _row_of(rows: list[list[QWidget]], widget: QWidget | None) -> int:
 
 
 def _page_row_index(page, widget: QWidget | None) -> int:
-    rows = [row for row in page.nav_rows() if row is not None and row.isVisible()]
-    for index, row in enumerate(rows):
-        if widget is row or (widget is not None and row.isAncestorOf(widget)):
-            return index
+    regions = nav_page_regions(page)
+    ids = [item.id for item in regions]
+    for region_id in ("page-above", "page-below"):
+        if widget is None or region_id not in ids:
+            continue
+        if any(w is widget or w.isAncestorOf(widget)
+               for w in nav_flat_widgets(nav_region_rows(regions, region_id))):
+            return ids.index(region_id)
     return -1
 
 
@@ -289,15 +289,17 @@ def test_closed_grid_real_key_walk_edges_home_end_and_no_activation(qapp, nav_cl
     assert landed is lower[-1], "End lands on the last tile of the grid"
 
     # Top/bottom edges yield to the page rows above/below the deck.
-    deck_row = _page_row_index(page, deck)
-    assert deck_row >= 1, "the general page must declare rows above the deck"
+    regions = nav_page_regions(page)
+    ids = [item.id for item in regions]
+    above_idx, deck_idx, below_idx = ids.index("page-above"), ids.index("deck"), ids.index("page-below")
+    assert above_idx < deck_idx < below_idx
     landed = _press(upper[0], Qt.Key.Key_Up, qapp)
     assert not deck.isAncestorOf(landed), "Up at the grid's top edge stayed inside the deck"
-    assert 0 <= _page_row_index(page, landed) < deck_row, (
+    assert _page_row_index(page, landed) == above_idx, (
         f"Up at the grid's top edge landed outside the row above the deck: {_name(landed)}")
     landed = _press(lower[-1], Qt.Key.Key_Down, qapp)
     assert not deck.isAncestorOf(landed), "Down at the grid's bottom edge stayed inside the deck"
-    assert _page_row_index(page, landed) > deck_row, (
+    assert _page_row_index(page, landed) == below_idx, (
         f"Down at the grid's bottom edge landed outside the row below the deck: {_name(landed)}")
 
     assert activated == [], f"an arrow key activated a tile: {activated}"

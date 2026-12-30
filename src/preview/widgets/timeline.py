@@ -34,6 +34,7 @@ from PySide6.QtGui import QBrush, QColor, QGuiApplication, QPainter, QPen
 
 from sli_ui_toolkit.i18n import translatable_callback
 from sli_ui_toolkit.theme import ThemeManager
+from sli_ui_toolkit.managers import ControlCapability, declare_control_capabilities
 from sli_ui_toolkit.widgets import Slider
 
 from ...ui.text import i18n
@@ -636,15 +637,65 @@ class PreviewTimeline(Slider):
 
     # -- keyboard: the focused timeline owns the transport keys ---------------------------------------
 
-    def accepts_idle_arrows(self) -> bool:
-        """Tell the toolkit's row sections that focused Left/Right are the timeline's, not row navigation.
+    def _navigation_modifiers(self):
+        from sli_ui_toolkit.managers import NavigationManager
 
-        The value-edit contract gates arrows behind Enter for a slider whose idle arrows STEP ITS VALUE. This widget's
-        idle Left/Right do not touch the slider value at all: they emit `seekByRequested` (+/-1 s, Shift +/-10 s), the
-        same keys the pane owns. Up/Down still yield in `keyPressEvent` (ignored while idle), so the column walk
-        bar -> scrubber -> time codes is untouched.
-        """
-        return True
+        return NavigationManager.get_instance().current_key_modifiers()
+
+    def _navigation_direction(self, key: int) -> str | None:
+        return {
+            int(Qt.Key.Key_Left): "left",
+            int(Qt.Key.Key_Right): "right",
+            int(Qt.Key.Key_Home): "left",
+            int(Qt.Key.Key_End): "right",
+        }.get(int(key))
+
+    def handle_idle_key(self, key: int) -> None:
+        """Canonical IDLE_ARROWS action: Left/Right/Home/End seek (or adjust while editing)."""
+        editing = self.is_editing()
+        if editing:
+            if key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+                self.adjust("left" if key == Qt.Key.Key_Left else "right")
+            elif key == Qt.Key.Key_Home:
+                self.setValue(self.minimum())
+            elif key == Qt.Key.Key_End:
+                self.setValue(self.maximum())
+            return
+        mods = self._navigation_modifiers()
+        if key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            extra = mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
+                            | Qt.KeyboardModifier.MetaModifier)
+            if extra:
+                return
+            shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+            step = self.SEEK_JUMP if shift else self.SEEK_STEP
+            delta = -step if key == Qt.Key.Key_Left else step
+            self.seekByRequested.emit(delta)
+            _log(f"[nav-timeline] -> seekByRequested delta={delta:+.1f}s (key={_key_name(key)} mods={mods})")
+            return
+        if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
+            if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
+                       | Qt.KeyboardModifier.MetaModifier | Qt.KeyboardModifier.ShiftModifier):
+                return
+            edge = "start" if key == Qt.Key.Key_Home else "end"
+            self.seekEdgeRequested.emit(edge)
+            _log(f"[nav-timeline] -> seekEdgeRequested edge={edge} (key={_key_name(key)})")
+
+    def activate(self) -> None:
+        """Canonical ACTIVATION action (Space): play/pause unless a modifier chord owns the key."""
+        if self._navigation_modifiers() != Qt.KeyboardModifier.NoModifier:
+            return
+        self.playPauseRequested.emit()
+        _log("[nav-timeline] -> playPauseRequested emitted")
+
+    def revertEdit(self) -> None:  # noqa: N802 - canonical capability hook
+        before = int(self.value())
+        super().revertEdit()
+        after = int(self.value())
+        if after != before:
+            self._emit_value()
+        _log(f"[nav-timeline] -> edit reverted value {before} -> {after} "
+             f"seconds={self._seconds_at(after):.3f}")
 
     def event(self, event):
         # Claim bare Space before Qt's shortcut map: a window/host QShortcut for playback must not swallow the press
@@ -666,100 +717,28 @@ class PreviewTimeline(Slider):
         return max(0.0, min(1.0, float(value) / float(TRACK_STEPS))) * float(self._duration)
 
     def keyPressEvent(self, event):
+        """Non-arrow native keys only: comma/period frame step and Page keys refused while idle.
+
+        Navigation keys (Space/Return/Enter/Escape/arrows/Home/End) are canonical capabilities declared in
+        :mod:`src.preview.widgets.timeline` and handled by ``NavigationManager``; no arrow is consumed here.
+        """
         key = event.key()
         mods = event.modifiers()
         editing = self.is_editing()
-        if key in (Qt.Key.Key_Space, Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Home, Qt.Key.Key_End,
-                   Qt.Key.Key_Comma, Qt.Key.Key_Period, Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Escape,
-                   Qt.Key.Key_Up, Qt.Key.Key_Down):
-            _log(f"[nav-timeline] KeyPress key={_key_name(key)} mods={mods} value={int(self.value())}/{TRACK_STEPS} "
-                 f"seconds={self._seconds_at(int(self.value())):.3f} editing={editing} duration={self._duration:.3f}")
-        if editing:
-            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-                super().keyPressEvent(event)
-                _log(f"[nav-timeline] -> edit committed value={int(self.value())} "
-                     f"seconds={self._seconds_at(int(self.value())):.3f}")
-                return
-            if key == Qt.Key.Key_Escape:
-                before = int(self.value())
-                super().keyPressEvent(event)
-                after = int(self.value())
-                if after != before:
-                    # `_leave_edit_mode` clears the editing flag BEFORE restoring the entry value, so valueChanged
-                    # arrives with is_editing() already False and `_on_value_changed` cannot ask on its own: re-ask
-                    # here so the picture follows the thumb back to the captured moment.
-                    self._emit_value()
-                _log(f"[nav-timeline] -> edit reverted value {before} -> {after} "
-                     f"seconds={self._seconds_at(after):.3f}")
-                return
-            if key in self._EDIT_ADJUST_KEYS or key in (Qt.Key.Key_Home, Qt.Key.Key_End,
-                                                         Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
-                # Edit mode belongs to the toolkit Slider: arrows/WASD adjust the track value (valueChanged ->
-                # `_on_value_changed` -> seek request, because is_editing() is True), Enter commits, Esc reverts.
-                super().keyPressEvent(event)
-                return
-            # Other transport keys (Space, comma, period) still work during an edit; they do not move the value.
-
-        if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
-            # Up/Down are the column walk (bar <-> scrubber <-> time codes): never step the timeline while idle.
+        if key in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown) and not editing:
             event.ignore()
-            return
-        if key in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
-            # QAbstractSlider would silently move the thumb without a seek ask; not a key of this control.
-            event.ignore()
-            return
-        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            super().keyPressEvent(event)          # enters edit mode (Slider captures the entry value)
-            _log(f"[nav-timeline] -> edit entered value={int(self.value())} "
-                 f"seconds={self._seconds_at(int(self.value())):.3f}")
-            return
-        if key == Qt.Key.Key_Escape:
-            super().keyPressEvent(event)
-            return
-        if key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
-            extra = mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
-                            | Qt.KeyboardModifier.MetaModifier)
-            if extra:
-                event.ignore()
-                return
-            shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
-            step = self.SEEK_JUMP if shift else self.SEEK_STEP
-            delta = -step if key == Qt.Key.Key_Left else step
-            self.seekByRequested.emit(delta)
-            _log(f"[nav-timeline] -> seekByRequested delta={delta:+.1f}s (key={_key_name(key)} mods={mods})")
-            event.accept()
-            return
-        if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
-            if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
-                       | Qt.KeyboardModifier.MetaModifier | Qt.KeyboardModifier.ShiftModifier):
-                event.ignore()
-                return
-            edge = "start" if key == Qt.Key.Key_Home else "end"
-            self.seekEdgeRequested.emit(edge)
-            _log(f"[nav-timeline] -> seekEdgeRequested edge={edge} (key={_key_name(key)})")
-            event.accept()
             return
         frames = frame_step_for_event(event)
         if frames is not None:
-            # Character-first: a Russian layout types comma as Shift + the period key (text == ","), so the key
-            # code / ShiftModifier alone would misread or drop it (measured 2026-12-19: the period key also answers).
             if not self._frame_step_guard.allow(event, frames):
                 _log(f"[nav-timeline] -> step suppressed frames={frames:+d} (same key still held, modifier changed; "
-                     f"key={_key_name(key)} mods={mods} text={event.text()!r})")
+                     f"key={event.key()} mods={mods} text={event.text()!r})")
                 event.accept()
                 return
             self.stepRequested.emit(frames)
             _log(f"[nav-timeline] -> stepRequested frames={frames:+d} (key={_key_name(key)} mods={mods} "
                  f"text={event.text()!r})")
             event.accept()
-            return
-        if key == Qt.Key.Key_Space:
-            if mods == Qt.KeyboardModifier.NoModifier:
-                self.playPauseRequested.emit()
-                _log("[nav-timeline] -> playPauseRequested emitted")
-                event.accept()
-                return
-            super().keyPressEvent(event)          # modified Space falls through to host shortcuts
             return
         super().keyPressEvent(event)
 
@@ -902,3 +881,15 @@ class PreviewTimeline(Slider):
             record("head", produced, QRectF(x, rect.top(), 1.0, rect.height()), head, "produced / duration")
         painter.restore()
         self._last_paint = drawn
+
+
+# Canonical leaf capabilities for the RVE scrubber (MRO merge keeps Slider's VALUE_EDIT):
+# LEFT/RIGHT/HOME/END are declared idle keys handled by handle_idle_key; Space activates play/pause.
+declare_control_capabilities(
+    PreviewTimeline,
+    capabilities={ControlCapability.ACTIVATION, ControlCapability.IDLE_ARROWS},
+    idle_keys={
+        int(Qt.Key.Key_Left), int(Qt.Key.Key_Right),
+        int(Qt.Key.Key_Home), int(Qt.Key.Key_End),
+    },
+)

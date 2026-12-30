@@ -577,7 +577,37 @@ class PreviewControls(QWidget):
         # Language switches restate the bars' words/descriptions in place (toolkit signal, widget lifetime).
         translatable_callback(self, self._retranslate_texts)
 
+    def _settle_navigation_layers(self) -> None:
+        """Refresh the host surface and drop stale widget base layers outside a key event."""
+        from sli_ui_toolkit.managers import NavigationManager
+
+        from sli_ui_toolkit.managers import NavigationManager
+        from PySide6.QtWidgets import QApplication
+
+        self._refresh_host_navigation()
+        app = QApplication.instance()
+        focused = app.focusWidget() if app is not None else None
+        _ = NavigationManager.get_instance().layers
+        if (focused is not None and focused.isVisible()
+                and app is not None and app.focusWidget() is not focused):
+            focused.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _refresh_host_navigation(self) -> None:
+        """Put the owning page's canonical surface above toolkit widget base layers created with this overlay."""
+        parent = self.parentWidget()
+        while parent is not None:
+            getter = getattr(parent, "navigation_regions", None)
+            if callable(getter):
+                from sli_ui_toolkit.managers import NavigationManager
+
+                manager = NavigationManager.get_instance()
+                if any(layer.owner is parent for layer in manager.layers):
+                    manager.declare_surface(parent, getter(), kind="base")
+                return
+            parent = parent.parentWidget()
+
     def showEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        self._refresh_host_navigation()
         super().showEvent(event)
         if self._overlay_setter is not None:
             self._overlay_bottom_base = None
@@ -1273,6 +1303,29 @@ class PreviewControls(QWidget):
         """The reachable bar buttons, in visual order (hidden overflow tools drop out)."""
         return [button for button in self._nav_buttons if button.isVisible() and button.isEnabled()]
 
+    def bar_navigation_controls(self) -> list:
+        """Canonical controls for the transport bar: horizontal row + Home/End endpoints."""
+        from PySide6.QtCore import Qt
+        from sli_ui_toolkit.managers import ControlCapability, NavigationControl
+
+        chain = self.focus_chain()
+
+        def idle(key: int) -> None:
+            if not chain:
+                return
+            target = chain[-1] if int(key) == int(Qt.Key.Key_End) else chain[0]
+            target.setFocus(Qt.FocusReason.OtherFocusReason)
+
+        return [
+            NavigationControl(
+                button,
+                capabilities={ControlCapability.IDLE_ARROWS},
+                idle_keys={int(Qt.Key.Key_Home), int(Qt.Key.Key_End)},
+                on_idle_key=idle,
+            )
+            for button in chain
+        ]
+
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt spelling
         layer = self._overlay_layer_of.get(id(watched))
         if layer is not None and event.type() in _OVERLAY_INPUT_EVENTS:
@@ -1283,9 +1336,6 @@ class PreviewControls(QWidget):
                                       and watched is not self.time_text and watched is not self.timeline)
             self._mark_overlay_dirty(layer)
             self._schedule_overlay_compose()
-        if event.type() == QEvent.Type.KeyPress and watched in self._nav_buttons:
-            if self._bar_key(watched, event):
-                return True
         if watched is self._pane and event.type() == QEvent.Type.KeyRelease:
             # A release of the physical key ends the held gesture; the next press (even the opposite direction on
             # the same key, e.g. comma then period on the Russian layout) is a new deliberate step.
@@ -1333,34 +1383,6 @@ class PreviewControls(QWidget):
 
     def wheelEvent(self, event) -> None:  # noqa: N802 - Qt spelling
         event.accept()
-
-    def _bar_key(self, button: Button, event) -> bool:
-        """Left/Right/Home/End walk the bar; Up/Down and Enter/Space stay with the section and the Button.
-
-        The toolkit owns Space/Return activation and the FocusLayer ring; this app owns only the horizontal row walk.
-        At the ends the arrow is IGNORED - Tab and the navigation section are the documented exits, and the bar never
-        becomes a dead end.
-        """
-        key = event.key()
-        if key not in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Home, Qt.Key.Key_End):
-            return False
-        chain = self.focus_chain()
-        if button not in chain:
-            return False
-        index = chain.index(button)
-        if key == Qt.Key.Key_Home:
-            target = chain[0]
-        elif key == Qt.Key.Key_End:
-            target = chain[-1]
-        else:
-            step = -1 if key == Qt.Key.Key_Left else 1
-            target = chain[index + step] if 0 <= index + step < len(chain) else None
-        if target is None:
-            event.ignore()          # the row's edge yields to the section, as every arrow at an edge does
-            return True
-        target.setFocus(Qt.FocusReason.OtherFocusReason)
-        event.accept()
-        return True
 
     def _unprocessed_caption(self) -> str:
         """The plate's sentence in the language in force, following the state's failed flag."""
@@ -1640,8 +1662,10 @@ class PreviewControls(QWidget):
         """
         if self._has_state and self._controls_clock_only(self._state, state):
             self.apply_clock(state)
+            self._settle_navigation_layers()
             return
         self._apply_full_state(state)
+        self._settle_navigation_layers()
 
     @staticmethod
     def _controls_clock_only(previous: PreviewState, state: PreviewState) -> bool:

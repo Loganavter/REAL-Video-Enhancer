@@ -274,14 +274,22 @@ class AdvancedSettingsPage:
         # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.advancedSettings)
         self.retranslate()
-        self.advancedSettings.nav_rows = self.nav_rows
+        self.advancedSettings.navigation_regions = self.navigation_regions
         return self.advancedSettings
 
-    # -- keyboard navigation -------------------------------------------------------------------------
+    # -- canonical navigation declaration ------------------------------------------------------------
 
-    def nav_rows(self):
+    def navigation_containers(self):
         """The three groups in visual order; a hidden stage's group drops out of the walk itself."""
         return [self.generalContainer, self.upscaleContainer, self.interpolateContainer_2]
+
+    def navigation_regions(self, *, up_edge: str = "consume", down_edge: str = "consume"):
+        from ..navigation.page_navigation import container_rows_provider, region
+
+        rows = container_rows_provider(self.navigation_containers)
+        return [region("advanced-page", rows, edges={
+            "up": up_edge, "down": down_edge, "left": "rail-target", "right": "consume",
+        })]
 
     def retranslate(self, language: str | None = None) -> None:
         self.label_41.setText(i18n.tr("ui.settings.advanced.heading_general"))

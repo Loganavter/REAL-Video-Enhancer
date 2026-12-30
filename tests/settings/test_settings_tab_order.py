@@ -98,14 +98,12 @@ def test_the_settings_nav_rows_include_the_moved_pages_controls(shell):
     host = settings.tabWidget
     host.setCurrentIndex(host.indexOf(settings.advancedSettings))
 
-    moved = settings.advancedSettings_page.nav_rows()
+    moved = settings.advancedSettings_page.navigation_containers()
     assert moved, "the moved page declares no rows"
-    builder_rows = settings.nav_rows()
+    builder_rows = settings._tab_rows(host.currentIndex())
     for row in moved:
         assert row in builder_rows, f"{row.objectName()} is missing from the settings page's rows"
-    # The widget-level provider the shell actually registers answers the same rows.
-    for row in moved:
-        assert row in settings.settingsPage.nav_rows()
+    assert callable(getattr(settings.settingsPage, "navigation_regions", None))
 
     # Every control of the moved page lives under one of those rows - the rows are the page, not a subset.
     from PySide6.QtWidgets import QWidget

@@ -1456,7 +1456,7 @@ class DeckTile(QWidget, TokenOverrideMixin):
     def _set_state(self, state: str) -> None:
         """Flip the tile's HIT-TEST/NAVIGATION state; it never decides what the tile paints (R7, R12).
 
-        `_state` still means what it always meant - `mouseReleaseEvent`, `nav_rows`, the picture slots' visible
+        `_state` still means what it always meant - `mouseReleaseEvent`, `keyboard_rows`, the picture slots' visible
         member - but every painted number comes from `painted()`/`painted_radius()`. Placement is NOT done
         here: `set_final_geometry` follows on the same pass and places the hosted children once, against the
         destination box (R20).
@@ -1932,22 +1932,6 @@ class DeckTile(QWidget, TokenOverrideMixin):
         deck = self.parentWidget()
         return isinstance(deck, TileDeck) and deck.isAnimating()
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
-        key = event.key()
-        if key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter) and self._state != "open":
-            # Activation only: arrows/Home/End belong to DeckNavigationSection, and an auto-repeat key press must not
-            # emit a second action. On a RAIL mini, Shift+activation stacks the stage (the same `add_requested` the
-            # pointer rail + control emits); everywhere else plain activation is the tile's normal open/swap.
-            if not event.isAutoRepeat():
-                shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-                if self._state == "mini" and shift:
-                    self.add_requested.emit(self._id)
-                else:
-                    self.activated.emit(self._id)
-            event.accept()
-            return
-        super().keyPressEvent(event)
-
     # -- paint ---------------------------------------------------------------------------------------
 
     def _colour(self, token: str, fallback: str) -> QColor:
@@ -2234,6 +2218,9 @@ class TileDeck(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        # Click-focus only (never a Tab stop): a pointer click on the deck surface can focus it, so Escape closes
+        # the owning open card from the deck chrome without adding a native focus-chain stop.
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self._tiles: list[DeckTile] = []
         self._columns = 5
         #: The open stages, in the order they were opened. Several may be open at once (stacked); `_open`
@@ -2406,15 +2393,15 @@ class TileDeck(QWidget):
             return header_rows + [[panel]]
         return header_rows + [[tile]]
 
-    def nav_rows(self):
-        """The deck's walkable rows RIGHT NOW: every open stage's close row + content (top to bottom), or the grid.
+    def keyboard_rows(self) -> list[list[QWidget]]:
+        """The deck's walkable rows RIGHT NOW as pure layout data for a canonical navigation region.
 
         Open stages are ordinary INLINE page content, not a modal surface: the rows are the concatenation of
         `stage_rows(tile_id)` for every stage in `open_stages()` order (the visual stacking order; each stage starts
         with its close-button header row, then its grouped content rows), so Up/Down walk all open cards and the
-        deck's outer edges yield to the page rows above/below like any other island. Closed grid = the visual tile
-        rows (as before). Both modes answer GROUPED rows - the exact shape `group_visual_rows` produces - so every
-        composite row is ONE keyboard row (measured 2026-12-05).
+        deck's outer edges yield to the page rows above/below through the declaring surface's region edges. Closed
+        grid = the visual tile rows. Both modes answer GROUPED rows - the exact shape `group_visual_rows` produces -
+        so every composite row is ONE keyboard row (measured 2026-12-05).
         """
         if self._opens:
             rows: list[list[QWidget]] = []
@@ -2424,9 +2411,64 @@ class TileDeck(QWidget):
                 return rows
         # CLOSED: the tiles as VISUAL rows, not one row per tile. A row per tile made Down step the list index, so from
         # the top-left tile it went to the tile beside it instead of the one below, and Left/Right did nothing at all
-        # (measured 2026-12-04 with the 3-column grid: `nav_rows()` -> 5 rows, one per tile).
+        # (measured 2026-12-04 with the 3-column grid: the rows -> 5 rows, one per tile).
         tiles = [tile for tile in self._tiles if tile.isVisible()]
         return group_visual_rows(tiles) or [[tile] for tile in self._tiles]
+
+    # -- canonical navigation actions (declarations live in page_navigation.py; no key handling here) -------------
+
+    def navigation_activate_tile(self, tile: DeckTile) -> None:
+        """The declared ACTIVATION action for one tile: open/swap, or Shift-add on a rail mini."""
+        if tile.state() == "open":
+            return
+        from sli_ui_toolkit.managers import NavigationManager
+
+        modifiers = NavigationManager.get_instance().current_key_modifiers()
+        shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+        if tile.state() == "mini" and shift:
+            tile.add_requested.emit(tile.tile_id())
+        else:
+            tile.activated.emit(tile.tile_id())
+
+    def navigation_escape(self, tile_id: str | None = None) -> bool:
+        """Declared on_escape action: close the owning open card (fallback: last opened) and restore focus."""
+        if not self._opens:
+            return False
+        target = str(tile_id) if tile_id is not None and str(tile_id) in self._opens else None
+        if target is None:
+            focus = QApplication.focusWidget()
+            for open_id in reversed(self._opens):
+                tile = self.tile(open_id)
+                if tile is None:
+                    continue
+                try:
+                    if focus is tile or (focus is not None and tile.isAncestorOf(focus)):
+                        target = open_id
+                        break
+                except RuntimeError:
+                    continue
+            if target is None:
+                target = self._open
+        if target is None:
+            return False
+        self._close_and_restore_focus(target)
+        return True
+
+    def navigation_content_edge(self, *, last: bool) -> bool:
+        """Focus the first/last usable control of the deck's declared rows (rail Home/End stack endpoints)."""
+        from sli_ui_toolkit.managers import focus_reason
+
+        rows = self.keyboard_rows()
+        for row in (reversed(rows) if last else rows):
+            members = list(row) if isinstance(row, (list, tuple)) else [row]
+            usable = [member for member in members
+                      if isinstance(member, QWidget) and member.isVisible() and member.isEnabled()]
+            if not usable:
+                continue
+            target = usable[-1] if last else usable[0]
+            target.setFocus(focus_reason())
+            return True
+        return False
 
     def _clear_click_realign_pending(self) -> None:
         """Drop the toolkit's pending click-realign after a card changes the deck's layout.
@@ -2972,12 +3014,3 @@ class TileDeck(QWidget):
             from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
 
             tile.setFocus(focus_reason())
-
-    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
-        # Non-arrow Escape only: panel descendants use the panel-scoped QShortcut in the host, while deck/tile/rail
-        # focus reaches this handler by normal event propagation. Arrows and Home/End belong to DeckNavigationSection.
-        if event.key() == Qt.Key.Key_Escape and self._open is not None:
-            self._close_and_restore_focus()
-            event.accept()
-            return
-        super().keyPressEvent(event)

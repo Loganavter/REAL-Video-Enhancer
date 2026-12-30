@@ -1,277 +1,482 @@
-"""Page-side helpers for the app's one navigation graph.
+"""Canonical navigation declarations for RVE pages and host widgets.
 
-The shell (`src/ui/navigation/app_navigation.py`) is the ONLY registrar: it builds one `ToolbarRowsSection` per current
-top-level page from a callable `nav_rows()` provider and calls `decorate_navigation(section)` for nested islands.
-This module has no registration code — a second `NavigationManager.register()` here would put the same controls into
-two graph nodes and break the neighbour chain. What it owns is:
-
-* the nested-island types (`YieldingAutoSection`, and `DeckNavigationSection` for the TileDeck island) that decline
-  Up/Down at their edges;
-* `decorate_nested`, the one place that binds those islands to ROW WIDGETS instead of frozen numeric indices,
-  including a region whose horizontal neighbour is BESIDE it (`nav_exit_left` / `nav_exit_right`);
-* `claim_page_scroll_keys`, so the page's own scroll surface is a Tab stop that hands its arrows to the rows
-  instead of scrolling itself into a dead end.
-
-A tab strip is NOT a separate section: it is row zero of its page's provider, followed by the current tab body's rows
-and the bottom row. Because `ToolbarRowsSection` re-reads its provider on every key press, switching tabs needs no
-re-registration — the provider simply returns the new tab's rows.
+RVE declares layout data only — :class:`NavigationRegion` rows of :class:`NavigationControl` leaves with
+declared capabilities/actions.  The toolkit :class:`NavigationManager` owns every navigation key, edge policy,
+Tab/Backtab, activation auto-repeat and focus restore.  There are no widget ``keyPressEvent``/``eventFilter``
+arrow handlers, no custom ``navigate`` callbacks, no ``extra_keys`` and no legacy section registrations here.
 """
 
 from __future__ import annotations
 
+from typing import Callable, Iterable, Sequence, cast
 
-from typing import Callable, Iterable
-
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QWidget
 
-from sli_ui_toolkit.managers import AutoNavigationSection
+from sli_ui_toolkit.managers import (
+    ControlCapability,
+    NavigationControl,
+    NavigationNode,
+    NavigationRegion,
+    accepts_keyboard_focus,
+    focus_reason,
+    group_visual_rows,
+    is_scroll_pane,
+)
 
-Rows = Iterable[QWidget] | Callable[[], Iterable[QWidget]]
-_NESTED = tuple[tuple[QWidget, QWidget], ...]
-Nested = _NESTED | Callable[[], _NESTED]
+#: Authoritative rows callables: an empty region must not fall back to auto-scanning the owner.
+NO_SCAN = cast(QWidget, object())
 
-
-class YieldingAutoSection(AutoNavigationSection):
-    """An auto section whose rows are the ones the user can actually see.
-
-    The toolkit's `_visual_rows()` uses `isHidden()`, which is False for a control inside a collapsed stage panel;
-    such a row is listed but `_focus_in_row()` then rejects every member because none is `isVisible()`. That produced
-    a dead Up at the deck's and the queue card's lower edge: the nested section yielded, the parent's neighbour jump
-    called `focus_last()`, and it failed on the invisible last row. Filtering here keeps the walk and its entry
-    points on the rows that are on screen; a stage opening later is picked up by the next rescan.
-    """
-
-    def _visual_rows(self):
-        return [
-            row for row in super()._visual_rows()
-            if any(widget.isVisible() and widget.isEnabled() for widget in row)
-        ]
+Rows = Iterable[Sequence[QWidget]]
+RowSpecs = Iterable[object]
 
 
-class DeckNavigationSection(YieldingAutoSection):
-    """The TileDeck island: an ordinary nested row walk over the deck's own ``nav_rows()``.
+# ---------------------------------------------------------------------------
+# Focus/rows helpers (pure data, no key handling)
+# ---------------------------------------------------------------------------
 
-    Open stages are INLINE page content, not a modal/keyboard surface: no Tab confinement, no outside-close guard,
-    no clamped content edges and no catch-all arrow sink. ``TileDeck.nav_rows()`` (closed grid rows, or the
-    concatenated content rows of every open stage top-to-bottom) is walked by the toolkit ``AutoNavigationSection``
-    with ``yield_at_edges=True``. Up/Down traverse the declared rows across card boundaries and yield at the deck's
-    outer edges to the page rows above/below (ordinary ``ToolbarRowsSection`` hand-off); Right inside a row follows
-    the toolkit default (row edge consumed); Home/End map to the first/last content of the deck rows.
 
-    The visible closed rail minis are ordinary focusables outside the declared rows, routed by their real 2D
-    placement instead of being a modal surface: Left at a declared row's left edge (including the open-card close
-    header row) lands on the nearest visible rail mini by vertical proximity (overlap then nearest center-y), Right on
-    a rail mini lands on the nearest visible declared row control across ALL open stages by the same vertical rule,
-    Left on a rail mini is consumed, and Up/Down walk the rail minis top-to-bottom, declining at the ends to the page
-    row above/below when the parent accepts the nested yield. Open tile/panel chrome keeps the toolkit's normal
-    bootstrap; native Qt Tab/Backtab walks everything together with the page.
-    """
-
-    @property
-    def extra_keys(self) -> frozenset[int]:
-        # Home/End are deck keys too; the parent ToolbarRowsSection unions nested extra_keys, so the manager routes
-        # them here while the focused widget is owned by the deck slot.
-        from PySide6.QtCore import Qt
-
-        return super().extra_keys | frozenset({Qt.Key.Key_Home, Qt.Key.Key_End})
-
-    def navigate(self, key: int, widget: QWidget) -> bool:
-        from PySide6.QtCore import Qt
-
-        if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
-            return self._focus_content_edge(last=key == Qt.Key.Key_End)
-        deck = self._owner
-        open_ids = list(deck.open_stages()) if callable(getattr(deck, "open_stages", None)) else []
-        if open_ids:
-            rail = self._visible_rail(deck)
-            if any(widget is mini for mini in rail):
-                if key == Qt.Key.Key_Left:
-                    return True
-                if key == Qt.Key.Key_Right:
-                    target = self._nearest_content(deck, open_ids, widget)
-                    if target is None:
-                        return True
-                    self._focus(target)
-                    return True
-                if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
-                    return self._walk_rail(deck, rail, widget, key)
-            elif key == Qt.Key.Key_Left and self._at_row_left_edge(widget):
-                target = self._nearest_rail(deck, rail, widget)
-                if target is not None:
-                    self._focus(target)
-                    return True
-        return super().navigate(key, widget)
-
-    def _focus_content_edge(self, *, last: bool) -> bool:
-        from sli_ui_toolkit.managers import focus_reason
-
-        rows = self._visual_rows()
-        for row in (reversed(rows) if last else rows):
-            usable = [member for member in row
-                      if isinstance(member, QWidget) and member.isVisible() and member.isEnabled()]
-            if not usable:
-                continue
-            target = usable[-1] if last else usable[0]
-            target.setFocus(focus_reason())
-            return True
+def usable(widget: object) -> bool:
+    """Whether *widget* is a live, visible, enabled keyboard focus target."""
+    if not isinstance(widget, QWidget):
+        return False
+    try:
+        return bool(
+            widget.isVisible()
+            and widget.isEnabled()
+            and not widget.isHidden()
+            and (
+                accepts_keyboard_focus(widget)
+                or widget.focusPolicy() == Qt.FocusPolicy.ClickFocus
+            )
+        )
+    except RuntimeError:
         return False
 
-    # -- spatial rail routing (base-layer geometry, never a modal surface) ----------------------------------------
 
-    @staticmethod
-    def _visible_rail(deck) -> list[QWidget]:
-        provider = getattr(deck, "_rail_tiles", None)
-        if not callable(provider):
+def _widget_x(widget: QWidget) -> float:
+    try:
+        return float(widget.mapToGlobal(QPoint(0, 0)).x() + widget.width() / 2.0)
+    except Exception:
+        return 0.0
+
+
+def _focusable_leaves(container: QWidget) -> list[QWidget]:
+    if not isinstance(container, QWidget):
+        return []
+    try:
+        if not container.isVisible() or not container.isEnabled():
             return []
-        return [tile for tile in provider()
-                if isinstance(tile, QWidget) and tile.isVisible() and tile.isEnabled()]
-
-    def _at_row_left_edge(self, widget: QWidget) -> bool:
-        for row in self._visual_rows():
-            members = list(row) if isinstance(row, (list, tuple)) else [row]
-            for index, member in enumerate(members):
-                if member is widget:
-                    return index == 0
-        return False
-
-    @staticmethod
-    def _deck_rect(widget: QWidget, deck):
-        from PySide6.QtCore import QPoint, QRect
-
-        try:
-            top_left = widget.mapTo(deck, QPoint(0, 0))
-        except (RuntimeError, TypeError):
-            return None
-        size = widget.size()
-        if size.width() <= 0 or size.height() <= 0:
-            return None
-        return QRect(top_left, size)
-
-    @staticmethod
-    def _vertical_overlap(a, b) -> bool:
-        return min(a.bottom(), b.bottom()) >= max(a.top(), b.top())
-
-    def _nearest_rail(self, deck, rail: list[QWidget], widget: QWidget) -> QWidget | None:
-        candidates = []
-        for mini in rail:
-            rect = self._deck_rect(mini, deck)
-            if rect is not None:
-                candidates.append((mini, rect))
-        if not candidates:
-            return None
-        reference = self._deck_rect(widget, deck)
-        if reference is None:
-            return candidates[0][0]
-        overlapping = [(mini, rect) for mini, rect in candidates
-                       if self._vertical_overlap(reference, rect)]
-        pool = overlapping or candidates
-        return min(
-            pool,
-            key=lambda pair: (
-                abs(pair[1].center().y() - reference.center().y()),
-                pair[1].top(),
-                pair[1].left(),
-            ),
-        )[0]
-
-    @staticmethod
-    def _open_content(deck, open_ids: list[str]) -> list[QWidget]:
-        controls: list[QWidget] = []
-        seen: set[int] = set()
-        for open_id in open_ids:
-            for row in deck.stage_rows(open_id) or []:
-                members = list(row) if isinstance(row, (list, tuple)) else [row]
-                for member in members:
-                    if (isinstance(member, QWidget) and member.isVisible() and member.isEnabled()
-                            and id(member) not in seen):
-                        seen.add(id(member))
-                        controls.append(member)
-        return controls
-
-    def _nearest_content(self, deck, open_ids: list[str], widget: QWidget) -> QWidget | None:
-        controls = self._open_content(deck, open_ids)
-        if not controls:
-            return None
-        candidates = []
-        for control in controls:
-            rect = self._deck_rect(control, deck)
-            if rect is not None:
-                candidates.append((control, rect))
-        if not candidates:
-            return controls[0]
-        reference = self._deck_rect(widget, deck)
-        if reference is None:
-            return controls[0]
-        overlapping = [(control, rect) for control, rect in candidates
-                       if self._vertical_overlap(reference, rect)]
-        pool = overlapping or candidates
-        return min(
-            pool,
-            key=lambda pair: (
-                abs(pair[1].center().y() - reference.center().y()),
-                pair[1].top(),
-                pair[1].left(),
-            ),
-        )[0]
-
-    def _walk_rail(self, deck, rail: list[QWidget], widget: QWidget, key: int) -> bool:
-        from PySide6.QtCore import Qt
-
-        positioned = []
-        for mini in rail:
-            rect = self._deck_rect(mini, deck)
-            positioned.append((rect.top() if rect is not None else 0,
-                               rect.left() if rect is not None else 0, mini))
-        positioned.sort(key=lambda item: (item[0], item[1]))
-        ordered = [mini for _, _, mini in positioned]
-        index = next((i for i, mini in enumerate(ordered) if mini is widget), -1)
-        if index < 0:
-            return False
-        target_index = index - 1 if key == Qt.Key.Key_Up else index + 1
-        if 0 <= target_index < len(ordered):
-            self._focus(ordered[target_index])
-            return True
-        # Rail end: decline so the parent ToolbarRowsSection can move to the page row above/below.
-        return False
-
-    @staticmethod
-    def _focus(widget: QWidget) -> bool:
-        from sli_ui_toolkit.managers import focus_reason
-
-        widget.setFocus(focus_reason())
-        return True
+    except RuntimeError:
+        return []
+    if usable(container):
+        return [container]
+    leaves = [
+        child
+        for child in container.findChildren(QWidget)
+        if child is not container
+        and usable(child)
+        and not is_scroll_pane(child)
+    ]
+    if leaves:
+        return sorted(leaves, key=_widget_x)
+    return []
 
 
-def visible_rows(rows: Rows) -> list[QWidget]:
-    """The provider's answer as a live, non-None, visible list in visual order."""
-    value = rows() if callable(rows) else rows
-    return [row for row in value if row is not None and row.isVisible()]
+def read_only_scroll(pane: QWidget, command: str) -> None:
+    """Scroll a read-only pane by the canonical PAGE_SCROLL command (page/home/end)."""
+    bar_fn = getattr(pane, "verticalScrollBar", None)
+    if not callable(bar_fn):
+        return
+    try:
+        bar = bar_fn()
+    except Exception:
+        return
+    if bar is None:
+        return
+    try:
+        page_step = getattr(bar, "pageStep", None)
+        if callable(page_step):
+            step = max(1, int(page_step()))
+        else:
+            step = max(1, int(pane.height()) // 2)
+        value = int(bar.value())
+        if command == "home":
+            target = int(bar.minimum())
+        elif command == "end":
+            target = int(bar.maximum())
+        elif command == "page-up":
+            target = value - step
+        elif command == "page-down":
+            target = value + step
+        else:
+            return
+        bar.setValue(max(int(bar.minimum()), min(int(bar.maximum()), target)))
+    except Exception:
+        return
 
 
-def bands_with_focus(page_root) -> list:
-    """A page's navigable ROWS: the layout items that each hold ONE visual band of focusable controls.
-
-    For a page whose rows are not stated one by one (home, download, more) the top level of the layout is usually a
-    single wrapper, and declaring that wrapper as a row gave a row with nothing in it - all eight controls of the home
-    page stayed outside every row and every arrow was a dead end (measured 2026-12-04). Descending only while a
-    container has NO focusable descendant is not enough either: the download page's installer block is one container
-    whose controls sit in two columns and a dozen bands, so it became ONE row and Left/Right walked document order from
-    a button at y=67 to one at y=459 (measured 2026-12-04: five `wrong` and a `stuck` on the custom-model buttons).
-
-    The rule is geometric, not structural: a container is a row only while its focusable leaves share ONE visual band
-    (`group_visual_rows`); otherwise its layout items are visited in order and each becomes a row of its own. A leaf
-    control is its own row - the section expands a row that is itself focusable as a row of one.
-    """
-    from PySide6.QtWidgets import QWidget
-
-    from sli_ui_toolkit.managers import (
-        accepts_keyboard_focus,
-        group_visual_rows,
-        is_scroll_pane,
+def read_only_scroll_control(pane: QWidget) -> NavigationControl:
+    """Declare a read-only scroll pane: PageUp/PageDown/Home/End scroll; Up/Down leave the pane."""
+    return NavigationControl(
+        pane,
+        capabilities={ControlCapability.PAGE_SCROLL},
+        on_page_scroll=lambda command, pane=pane: read_only_scroll(pane, command),
     )
 
+
+def page_control(widget: QWidget, *, scroll_panes: Iterable[QWidget] = ()) -> NavigationControl:
+    if any(widget is pane for pane in scroll_panes):
+        return read_only_scroll_control(widget)
+    return NavigationControl(widget)
+
+
+def _coerce(widget: object, control_factory: Callable[[QWidget], NavigationControl] | None):
+    if isinstance(widget, NavigationControl):
+        return widget if usable(widget.widget) else None
+    if not isinstance(widget, QWidget) or not usable(widget):
+        return None
+    control = control_factory(widget) if control_factory is not None else NavigationControl(widget)
+    return control
+
+
+def row_controls(
+    row_specs: RowSpecs | Callable[[], RowSpecs],
+    *,
+    control_factory: Callable[[QWidget], NavigationControl] | None = None,
+) -> list[list[NavigationControl]]:
+    """Expand declared row containers into canonical rows of usable NavigationControls."""
+    specs = row_specs() if callable(row_specs) else row_specs
+    rows: list[list[NavigationControl]] = []
+    for item in specs or ():
+        if item is None:
+            continue
+        entries: list[object] = list(item) if isinstance(item, (list, tuple)) else [item]
+        controls: list[NavigationControl] = []
+        explicit_band = isinstance(item, (list, tuple))
+        for entry in entries:
+            if entry is None:
+                continue
+            if isinstance(entry, NavigationControl):
+                candidates = [entry] if usable(entry.widget) else []
+            elif isinstance(entry, QWidget):
+                if explicit_band:
+                    # An explicit band already names its leaf controls (e.g. the preview bar order); never
+                    # descend into a leaf that hosts other widgets (the video pane hosts the whole preview).
+                    leaves = [entry] if usable(entry) else []
+                else:
+                    leaves = sorted(_focusable_leaves(entry), key=_widget_x)
+                candidates = []
+                for leaf in leaves:
+                    ctrl = _coerce(leaf, control_factory)
+                    if ctrl is not None:
+                        candidates.append(ctrl)
+            else:
+                candidates = []
+            controls.extend(candidates)
+        if controls:
+            rows.append(controls)
+    return rows
+
+
+def resolve_region_rows(region: NavigationRegion) -> list[list[NavigationControl]]:
+    """Resolve one of our declared regions to its currently usable control rows."""
+    raw = region.rows() if callable(region.rows) else region.rows
+    rows: list[list[NavigationControl]] = []
+    for item in raw or ():
+        members = list(item) if isinstance(item, (list, tuple)) else [item]
+        controls: list[NavigationControl] = []
+        for member in members:
+            if isinstance(member, NavigationControl) and usable(member.widget):
+                controls.append(member)
+            elif isinstance(member, QWidget) and usable(member):
+                controls.append(NavigationControl(member))
+        if controls:
+            rows.append(controls)
+    return rows
+
+
+def first_row(rows: Sequence[Sequence[NavigationControl]]) -> list[list[NavigationControl]]:
+    for row in rows:
+        usable_controls = [control for control in row if usable(control.widget)]
+        if usable_controls:
+            return [usable_controls]
+    return []
+
+
+def last_row(rows: Sequence[Sequence[NavigationControl]]) -> list[list[NavigationControl]]:
+    for row in reversed(rows):
+        usable_controls = [control for control in row if usable(control.widget)]
+        if usable_controls:
+            return [usable_controls]
+    return []
+
+
+def controls_for_rows_provider(
+    provider: Callable[[], Sequence[Sequence[NavigationControl]]],
+) -> Callable[[], list[list[NavigationControl]]]:
+    return lambda: [list(row) for row in provider() if row]
+
+
+def container_rows_provider(
+    containers: RowSpecs | Callable[[], RowSpecs],
+    *,
+    scroll_panes: Iterable[QWidget] = (),
+) -> Callable[[], list[list[NavigationControl]]]:
+    panes = tuple(scroll_panes)
+
+    def _factory(widget: QWidget) -> NavigationControl:
+        return page_control(widget, scroll_panes=panes)
+
+    return lambda: row_controls(containers, control_factory=_factory)
+
+
+def region(
+    region_id: str,
+    rows: RowSpecs | Callable[[], Sequence[Sequence[NavigationControl]]],
+    *,
+    edges: dict[str, str] | None = None,
+    layout: str = "rows",
+) -> NavigationRegion:
+    return NavigationRegion(
+        layout=layout,
+        rows=rows,
+        container=NO_SCAN,
+        id=region_id,
+        edges=edges or {},
+    )
+
+
+def is_proxy_region(region: NavigationRegion) -> bool:
+    rid = region.id or ""
+    return rid.endswith("-entry") or rid in {"rail-target", "page-all", "queue-return",
+                                              "proc-scroller"}
+
+
+def owning_regions(regions: Sequence[NavigationRegion]) -> list[NavigationRegion]:
+    return [item for item in regions if not is_proxy_region(item)]
+
+
+def owning_rows(regions: Sequence[NavigationRegion]) -> list[list[NavigationControl]]:
+    rows: list[list[NavigationControl]] = []
+    for item in owning_regions(regions):
+        rows.extend(resolve_region_rows(item))
+    return rows
+
+
+def all_controls_rows(
+    regions: Sequence[NavigationRegion],
+    *,
+    exclude_ids: Iterable[str] = (),
+) -> Callable[[], list[list[NavigationControl]]]:
+    """A target-only provider listing the controls of *regions* (proxy ids open the node)."""
+    skip = set(exclude_ids)
+
+    def _rows() -> list[list[NavigationControl]]:
+        seen: set[int] = set()
+        out: list[list[NavigationControl]] = []
+        for item in regions:
+            if item.id in skip or item.id is None:
+                continue
+            row_list: list[list[NavigationControl]] = []
+            for row in resolve_region_rows(item):
+                fresh = []
+                for control in row:
+                    if id(control.widget) in seen:
+                        continue
+                    seen.add(id(control.widget))
+                    fresh.append(control)
+                if fresh:
+                    row_list.append(fresh)
+            out.extend(row_list)
+        return out
+
+    return _rows
+
+
+def declare_page_surface(manager, owner: QWidget, regions: Sequence[NavigationRegion]) -> NavigationNode:
+    """Declare one page's canonical base surface."""
+    return manager.declare_surface(owner, regions, kind="base")
+
+
+def refresh_page_surface(owner: QWidget) -> None:
+    """Re-declare an already-declared page surface so it sits above later toolkit widget base layers."""
+    if not isinstance(owner, QWidget):
+        return
+    getter = getattr(owner, "navigation_regions", None)
+    if not callable(getter):
+        return
+    from sli_ui_toolkit.managers import NavigationManager
+
+    manager = NavigationManager.get_instance()
+    if not any(layer.owner is owner for layer in manager.layers):
+        return
+    manager.declare_surface(owner, getter(), kind="base")
+
+
+# ---------------------------------------------------------------------------
+# TileDeck canonical declaration
+# ---------------------------------------------------------------------------
+
+
+def _deck_control(deck, widget: QWidget, *, is_close: bool = False, is_mini: bool = False) -> NavigationControl:
+    from ..widgets.tile_deck.deck import DeckTile
+
+    on_escape = lambda: deck.navigation_escape()  # noqa: E731
+    idle_kwargs = {
+        "capabilities": {ControlCapability.IDLE_ARROWS},
+        "idle_keys": {int(Qt.Key.Key_Home), int(Qt.Key.Key_End)},
+        "on_idle_key": lambda key: deck.navigation_content_edge(last=key == int(Qt.Key.Key_End)),
+    }
+    if isinstance(widget, DeckTile):
+        capabilities = {ControlCapability.ACTIVATION, ControlCapability.IDLE_ARROWS}
+        return NavigationControl(
+            widget,
+            capabilities=capabilities,
+            idle_keys={int(Qt.Key.Key_Home), int(Qt.Key.Key_End)},
+            on_activate=lambda widget=widget: deck.navigation_activate_tile(widget),
+            on_idle_key=lambda key: deck.navigation_content_edge(last=key == int(Qt.Key.Key_End)),
+            on_caret=lambda _key: False,
+            on_escape=on_escape,
+        )
+    if is_close:
+        return NavigationControl(
+            widget,
+            capabilities={ControlCapability.ACTIVATION, ControlCapability.IDLE_ARROWS},
+            idle_keys={int(Qt.Key.Key_Home), int(Qt.Key.Key_End)},
+            on_activate=lambda widget=widget: widget.click(),
+            on_idle_key=lambda key: deck.navigation_content_edge(last=key == int(Qt.Key.Key_End)),
+            on_caret=lambda _key: False,
+            on_escape=on_escape,
+        )
+    return NavigationControl(
+        widget,
+        capabilities={ControlCapability.IDLE_ARROWS},
+        idle_keys={int(Qt.Key.Key_Home), int(Qt.Key.Key_End)},
+        on_idle_key=lambda key: deck.navigation_content_edge(last=key == int(Qt.Key.Key_End)),
+        on_caret=lambda _key: False,
+        on_escape=on_escape,
+    )
+
+
+def _deck_content_rows(deck) -> list[list[NavigationControl]]:
+    rows: list[list[NavigationControl]] = []
+    for raw_row in deck.keyboard_rows():
+        members = list(raw_row) if isinstance(raw_row, (list, tuple)) else [raw_row]
+        controls: list[NavigationControl] = []
+        for member in members:
+            if not isinstance(member, QWidget) or not usable(member):
+                continue
+            controls.append(_deck_control(deck, member))
+        if controls:
+            rows.append(controls)
+    return rows
+
+
+def _deck_rail_rows(deck) -> list[list[NavigationControl]]:
+    if not deck.open_stages():
+        return []
+    rows: list[list[NavigationControl]] = []
+    for tile in deck._rail_tiles():
+        if usable(tile):
+            rows.append([_deck_control(deck, tile, is_mini=True)])
+    return rows
+
+
+def _deck_chrome_widgets(deck, kind: str) -> list[QWidget]:
+    widgets: list[QWidget] = []
+    for tile_id in deck.open_stages():
+        tile = deck.tile(tile_id)
+        if tile is None:
+            continue
+        if kind == "tile":
+            widgets.append(tile)
+        elif kind == "panel":
+            panel = tile.panel()
+            if panel is not None:
+                widgets.append(panel)
+        elif kind == "scroll":
+            scroll = tile.scroll_area()
+            if scroll is not None:
+                widgets.append(scroll)
+    return [widget for widget in widgets if usable(widget)]
+
+
+def deck_regions(
+    deck,
+    *,
+    deck_id: str = "deck",
+    rail_id: str = "deck-rail",
+    above_entry_id: str = "page-above-entry",
+    below_entry_id: str = "page-below-entry",
+    left_edge: str = "rail-target",
+) -> list[NavigationRegion]:
+    """Declare the deck, its rail column, open-card chrome and target-only entry proxies."""
+    def content_rows() -> list[list[NavigationControl]]:
+        return _deck_content_rows(deck)
+
+    def rail_rows() -> list[list[NavigationControl]]:
+        return _deck_rail_rows(deck)
+
+    def chrome_rows(kind: str) -> Callable[[], list[list[NavigationControl]]]:
+        def _rows() -> list[list[NavigationControl]]:
+            return [[_deck_control(deck, widget)] for widget in _deck_chrome_widgets(deck, kind)]
+        return _rows
+
+    top_entry_rows = lambda: first_row(_deck_content_rows(deck))  # noqa: E731
+    bottom_entry_rows = lambda: last_row(_deck_content_rows(deck))  # noqa: E731
+
+    return [
+        region(deck_id, content_rows, edges={
+            "up": above_entry_id,
+            "down": below_entry_id,
+            "left": rail_id,
+            "right": "consume",
+        }),
+        region(rail_id, rail_rows, edges={
+            "up": above_entry_id,
+            "down": below_entry_id,
+            "left": "consume",
+            "right": deck_id,
+        }, layout="side-column"),
+        region(f"{deck_id}-tile", chrome_rows("tile"), edges={
+            "up": f"{deck_id}-bottom-entry",
+            "down": f"{deck_id}-top-entry",
+            "right": f"{deck_id}-top-entry",
+            "left": "consume",
+        }),
+        region(f"{deck_id}-panel", chrome_rows("panel"), edges={
+            "up": f"{deck_id}-bottom-entry",
+            "down": f"{deck_id}-top-entry",
+            "right": f"{deck_id}-top-entry",
+            "left": "consume",
+        }),
+        region(f"{deck_id}-scroll", chrome_rows("scroll"), edges={
+            "up": f"{deck_id}-bottom-entry",
+            "down": f"{deck_id}-top-entry",
+            "right": f"{deck_id}-top-entry",
+            "left": "consume",
+        }),
+        region(f"{deck_id}-self", lambda: [[_deck_control(deck, deck)]] if usable(deck) else [],
+               edges={
+                   "up": f"{deck_id}-bottom-entry",
+                   "down": f"{deck_id}-top-entry",
+                   "right": f"{deck_id}-top-entry",
+                   "left": "consume",
+               }),
+        region(f"{deck_id}-top-entry", top_entry_rows),
+        region(f"{deck_id}-bottom-entry", bottom_entry_rows),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Page band layout helper (home/download pages)
+# ---------------------------------------------------------------------------
+
+
+def bands_with_focus(page_root) -> list[QWidget]:
+    """A page's navigable ROWS as layout containers, each holding one visual band of focusable leaves."""
     def children_in_order(layout) -> list:
-        """The layout's widgets in layout order, descending through bare sub-layouts (spacers are skipped)."""
         items = []
         if layout is None:
             return items
@@ -303,112 +508,7 @@ def bands_with_focus(page_root) -> list:
         return rows or [widget]
 
     rows: list = []
-    for child in children_in_order(page_root.layout()) if page_root.layout() is not None else [page_root]:
+    layout = page_root.layout() if page_root is not None else None
+    for child in children_in_order(layout) if layout is not None else [page_root]:
         rows.extend(rows_of(child))
     return rows
-
-
-def _island_exit(owner, attribute: str):
-    """The callable an island's Left/Right edge runs when the host declares a real neighbour BESIDE it.
-
-    A host names that neighbour with ``nav_exit_left`` / ``nav_exit_right`` (a no-argument callable returning
-    ``bool``). Without one there is no callback: the toolkit default consumes the row edge (never a custom
-    containment contract).
-    """
-    custom = getattr(owner, attribute, None)
-    if callable(custom):
-        def _host_exit(*_args, **_kwargs) -> bool:
-            return bool(custom())
-
-        return _host_exit
-    return None
-
-
-def decorate_nested(section, nested: Nested, *, tag: str = "page") -> None:
-    """Bind nested islands to their ROW WIDGETS on the section the shell built.
-
-    `add_sub_section` takes an index into the live visible rows. An inner tab switch, a hidden stage or a collapsed
-    queue card shifts that index between key presses, so the provider is wrapped: on every read it clears old slots
-    and re-adds them at the index the current row list actually has. The sections themselves are cached per island —
-    a new `AutoNavigationSection` on every keypress would reset its own state.
-    """
-    from ..widgets.tile_deck.deck import TileDeck
-
-    cache: dict[QWidget, YieldingAutoSection] = {}
-    original = section._rows_provider
-
-    def provider() -> list[QWidget]:
-        declarations = nested() if callable(nested) else nested
-        by_row = {row: widget for row, widget in declarations}
-        rows = visible_rows(original)
-        pairs = []
-        for row in rows:
-            widget = by_row.get(row)
-            if widget is None:
-                continue
-            if widget not in cache:
-                # A host may declare a HORIZONTAL NEIGHBOUR of the region (`nav_exit_left` / `nav_exit_right`):
-                # the process page's preview column stands BESIDE the queue, so Right at the queue's right edge must
-                # enter the column and Left at the column's left edge must come back. That is a row-model fact the
-                # island owns (its neighbour is not the row above/below, which the parent section can only know as a
-                # vertical slot), so the exits are declared on the island WIDGET and read here - never wired as a
-                # second registration, which would put the same controls in two graph nodes.
-                # The deck is an ordinary yielding auto section too (its open stages are inline page content); it
-                # keeps the DeckNavigationSection subclass for Home/End over its declared rows.
-                section_type = DeckNavigationSection if isinstance(widget, TileDeck) else YieldingAutoSection
-                cache[widget] = section_type(
-                    widget, tag=f"{tag}-nested", yield_at_edges=True,
-                    on_exit_left=_island_exit(widget, "nav_exit_left"),
-                    on_exit_right=_island_exit(widget, "nav_exit_right"),
-                )
-            pairs.append((row, cache[widget]))
-        # BY ROW WIDGET, not by index: the provider re-reads live state and a row may appear or hide between two
-        # reads, so an index binding walked the neighbouring row (measured 2026-12-04: the deck's island sat on
-        # `generalUpscaleContainer` while `_walk()` had the deck one index later, and Down from the stage's close
-        # button left the card for the page behind it).
-        section.set_row_sub_sections(pairs)
-        return rows
-
-    section._rows_provider = provider
-    provider()  # decorate now, as the shell expects, before the first key press
-
-
-def claim_page_scroll_keys(section, page_root, scroller, *, tag: str = "page") -> None:
-    """Make the page's scroll surface a Tab stop whose arrows enter the rows.
-
-    ``procPageScroll`` is an ``OverlayScrollArea``: focusable for Tab, and its own key handler accepts all four arrows
-    to scroll. That made it an arrow sink - the one focus stop from which no arrow moved at all (measured 2026-12-04),
-    and it is not a landing target either (``is_scroll_pane`` keeps it out of every row), so a person who Tabbed onto
-    it was stuck. It must HAND the arrows to the page's rows and never consume them itself.
-
-    The section is the shell's plain ``ToolbarRowsSection``; this wraps the two protocols it already has rather than
-    registering a second section (which would put the rows in two graph nodes): ``owns`` claims the page root and its
-    scroller, and ``navigate`` bootstraps into the rows the same way ``AutoNavigationSection`` does for a container
-    that holds the focus. Only the page's own roots are claimed; a nested pane keeps its own scroll behaviour.
-    """
-    from PySide6.QtCore import Qt
-
-    from sli_ui_toolkit.managers import focus_reason
-
-    owned = (scroller, page_root)
-    base_owns = section.owns
-    base_navigate = section.navigate
-
-    def _owned(widget) -> bool:
-        return any(widget is candidate for candidate in owned)
-
-    def owns(widget) -> bool:
-        return _owned(widget) or base_owns(widget)
-
-    def navigate(key, widget) -> bool:
-        if _owned(widget):
-            if key == Qt.Key.Key_Up:
-                return bool(section.focus_last(reason=focus_reason()))
-            if key in (Qt.Key.Key_Down, Qt.Key.Key_Right):
-                return bool(section.focus_first(reason=focus_reason()))
-            if key == Qt.Key.Key_Left:
-                return False            # nothing is to the page's left: let the manager yield it
-        return base_navigate(key, widget)
-
-    section.owns = owns
-    section.navigate = navigate
