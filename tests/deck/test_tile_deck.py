@@ -1078,11 +1078,15 @@ def test_the_rail_walks_vertically_and_the_stage_is_reached_from_it(qtbot):
         assert QApplication.focusWidget() is deck.tile("t3")
         QTest.keyClick(deck.tile("t3"), Qt.Key.Key_Left)
         assert QApplication.focusWidget() is content, "Left from a mini enters the open stage's first content control"
-        # Panel arrows never jump into a tile: its single row stays inside the panel at every edge.
-        for key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
-                    Qt.Key.Key_Home, Qt.Key.Key_End):
+        # Panel arrows never jump to the page: the single content row keeps Left/Up/Down/Home/End,
+        # and Right at its right edge enters the rail cursor (t3 was the last focused rail mini).
+        for key in (Qt.Key.Key_Left, Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Home, Qt.Key.Key_End):
             QTest.keyClick(QApplication.focusWidget(), key)
-            assert QApplication.focusWidget() is content, f"{key} inside the open panel jumped out to a tile"
+            assert QApplication.focusWidget() is content, f"{key} inside the open panel left its content"
+        QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Right)
+        assert QApplication.focusWidget() is deck.tile("t3"), "Right at the content right edge enters the rail cursor"
+        QTest.keyClick(deck.tile("t3"), Qt.Key.Key_Left)
+        assert QApplication.focusWidget() is content, "Left from the rail returns to the first content control"
         # Right from the open card's header/plate returns to the rail cursor (t3 was the last focused rail mini).
         header = deck.tile("t2")
         header.setFocus()

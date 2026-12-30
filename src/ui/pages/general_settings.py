@@ -3459,7 +3459,9 @@ class GeneralSettingsPage:
             tooltip = widgets["button"].toolTip() if widgets is not None else ""
             deck_tile.set_hover_facts("\n".join(tooltip.splitlines()[1:]))
         if opener is not None:
-            opener.setFocus(Qt.FocusReason.OtherFocusReason)
+            from sli_ui_toolkit.managers import focus_reason
+
+            opener.setFocus(focus_reason())
 
     def retranslate(self, language: str | None = None) -> None:
         self.inputFileSelectButton.setText(i18n.tr("ui.process.general_settings.button_select_input_file"))

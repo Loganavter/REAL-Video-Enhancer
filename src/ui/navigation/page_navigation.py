@@ -56,9 +56,11 @@ class DeckNavigationSection(YieldingAutoSection):
     and the grouped rows stay the single declaration. Around that walk it owns the deck-specific axes:
 
     * closed grid: the visual tile rows, Home/End over the first/last tile, Up/Down yield at the deck edge;
-    * open stage: rail minis are a separate vertical axis (Up/Down walk them, Left enters the open card's first content
-      control), Right from the open card's header/plate returns to the rail cursor, and panel arrows never jump into a
-      tile (the panel stays inside its rows, its top/bottom edges yield to the parent rows).
+    * open stage: the open card is ONE keyboard surface (NAVIGATION §2.5). Content rows keep Up/Down (clamped at the
+      first/last row), Left/Right within a row; Left at a row's left edge stays and Right at its right edge moves to
+      the rail cursor. The rail is a vertical axis; its edges consume instead of reaching the page. Right from the
+      open card's chrome (tile/close/panel) returns to the rail cursor. No arrow ever reaches a page control while a
+      stage is open; Tab/Backtab run on the deck's own ``focusNextPrevChild`` ring, never through the page.
     """
 
     @property
@@ -81,42 +83,92 @@ class DeckNavigationSection(YieldingAutoSection):
             return super().navigate(key, widget)
 
         rail = self._rail(deck)
-        if self._is_open_chrome(deck, open_id, widget):
-            if key == Qt.Key.Key_Right:
-                return self._focus_rail_cursor(deck, rail)
-            if key == Qt.Key.Key_Down:
-                return self._focus_open_content_edge(last=False)
+        rows = self._open_rows(deck)
+
+        if any(widget is mini for mini in rail):
+            index = next(i for i, mini in enumerate(rail) if mini is widget)
             if key == Qt.Key.Key_Up:
-                return self._focus_open_content_edge(last=True)
-            if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
-                return self._focus_open_content_edge(last=key == Qt.Key.Key_End)
-            return False
-
-        if widget in rail:
-            if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
-                index = rail.index(widget)
-                target_index = index + (1 if key == Qt.Key.Key_Down else -1)
-                if 0 <= target_index < len(rail):
-                    return self._focus_tile(rail[target_index], deck)
-                return False
+                if index > 0:
+                    self._focus_tile(rail[index - 1], deck)
+                return True
+            if key == Qt.Key.Key_Down:
+                if index + 1 < len(rail):
+                    self._focus_tile(rail[index + 1], deck)
+                return True
             if key == Qt.Key.Key_Left:
-                return self._focus_open_content_edge(last=False)
+                self._focus_open_content_edge(last=False)
+                return True
+            if key == Qt.Key.Key_Right:
+                return True
             if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
-                if not rail:
-                    return False
                 target = rail[0] if key == Qt.Key.Key_Home else rail[-1]
-                return self._focus_tile(target, deck)
+                self._focus_tile(target, deck)
+                return True
+            return True
+
+        row_index, col_index, row = self._row_position(rows, widget)
+        if row_index >= 0:
+            if key == Qt.Key.Key_Home:
+                self._focus_open_content_edge(last=False)
+                return True
+            if key == Qt.Key.Key_End:
+                self._focus_open_content_edge(last=True)
+                return True
+            if key == Qt.Key.Key_Up:
+                if row_index > 0:
+                    super().navigate(key, widget)
+                return True
+            if key == Qt.Key.Key_Down:
+                if row_index < len(rows) - 1:
+                    super().navigate(key, widget)
+                return True
+            if key == Qt.Key.Key_Left:
+                if col_index > 0:
+                    super().navigate(key, widget)
+                return True
+            if key == Qt.Key.Key_Right:
+                if col_index + 1 >= len(row):
+                    self._focus_rail_cursor(deck, rail)
+                else:
+                    super().navigate(key, widget)
+                return True
+            return True
+
+        if self._is_open_chrome(deck, open_id, widget) or self._in_open_deck(deck, open_id, widget):
+            if key == Qt.Key.Key_Right:
+                self._focus_rail_cursor(deck, rail)
+            elif key == Qt.Key.Key_Down:
+                self._focus_open_content_edge(last=False)
+            elif key == Qt.Key.Key_Up:
+                self._focus_open_content_edge(last=True)
+            elif key in (Qt.Key.Key_Home, Qt.Key.Key_End):
+                self._focus_open_content_edge(last=key == Qt.Key.Key_End)
+            return True
+
+        # Any other descendant of the open deck is an arrow sink: consume, never reach the page behind the card.
+        return True
+
+    @staticmethod
+    def _row_position(rows: list[list[QWidget]], widget: QWidget) -> tuple[int, int, list[QWidget]]:
+        for row_index, row in enumerate(rows):
+            for col_index, member in enumerate(row):
+                if member is widget:
+                    return row_index, col_index, row
+        return -1, -1, []
+
+    @staticmethod
+    def _in_open_deck(deck, open_id: str, widget: QWidget) -> bool:
+        tile_of = getattr(deck, "tile", None)
+        tile = tile_of(open_id) if callable(tile_of) else None
+        if tile is None:
             return False
-
-        if self._in_open_panel_rows(widget):
-            if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
-                return self._focus_open_content_edge(last=key == Qt.Key.Key_End)
-            return super().navigate(key, widget)
-
-        return super().navigate(key, widget)
+        try:
+            return widget is tile or widget is deck or tile.isAncestorOf(widget)
+        except RuntimeError:
+            return False
 
     def _in_open_panel_rows(self, widget: QWidget) -> bool:
-        for row in self._visual_rows():
+        for row in self._open_rows(self._owner):
             if any(member is widget for member in row):
                 return True
         return False
