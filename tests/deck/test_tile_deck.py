@@ -480,8 +480,8 @@ def test_a_click_mid_flight_changes_nothing_and_keys_still_navigate(qtbot):
 
         stage.setFocus()
         QTest.keyClick(stage, Qt.Key.Key_Right)
-        assert QApplication.focusWidget() is content, (
-            "a key does exactly what it will do after the flight (bootstrap into the first content row)")
+        assert QApplication.focusWidget() is stage._close, (
+            "a key does exactly what it will do after the flight (bootstrap into the first declared close row)")
 
         qtbot.waitUntil(lambda: not deck.isAnimating(), timeout=2000)
         QTest.mouseClick(neighbour, Qt.MouseButton.LeftButton, pos=neighbour.rect().center())
@@ -1068,8 +1068,8 @@ def test_an_open_cards_composite_row_is_one_keyboard_row(qtbot):
     assert pair_row not in (above_row, below_row)
 
 
-def test_the_rail_is_closed_tiles_outside_rows_and_stage_bootstrap_enters_rows(qtbot):
-    """Open stages are inline: rail minis/chrome are ordinary focusables outside nav_rows; arrows bootstrap."""
+def test_the_rail_is_closed_tiles_outside_rows_and_spatial_arrows_enter_rows(qtbot):
+    """Open stages are inline: rail minis are outside nav_rows; close is the first declared row."""
     deck = _deck(qtbot, 4, 900)
     panel = QWidget()
     column = QVBoxLayout(panel)
@@ -1080,51 +1080,134 @@ def test_the_rail_is_closed_tiles_outside_rows_and_stage_bootstrap_enters_rows(q
     deck.tile("t2").set_panel(panel)
     deck.open("t2")
     qtbot.wait(10)
+    close = deck.tile("t2")._close
+    assert close is not None and close.isVisible()
     rail = [tile.tile_id() for tile in deck.tiles() if tile.tile_id() != "t2"]
     assert rail == ["t0", "t1", "t3"]
     assert [tile.tile_id() for tile in deck._rail_tiles()] == rail
     rows = deck.nav_rows()
     declared = [member for row in rows for member in (row if isinstance(row, (list, tuple)) else [row])]
-    assert declared == [content], "the open panel's grouped content is the declared row"
+    assert rows[0] == [close], "the close button is the stage's header row"
+    assert declared == [close, content], "the open stage declares close + its grouped content row"
     assert all(deck.tile(tile_id) not in declared for tile_id in rail), "rail minis are not declared rows"
 
+    def deck_rect(widget):
+        return QRect(widget.mapTo(deck, QPoint(0, 0)), widget.size())
+
+    def overlap_y(a, b):
+        return min(a.bottom(), b.bottom()) >= max(a.top(), b.top())
+
+    def nearest(reference, candidates):
+        ref = deck_rect(reference)
+        rects = [(candidate, deck_rect(candidate)) for candidate in candidates]
+        overlapping = [(candidate, rect) for candidate, rect in rects if overlap_y(ref, rect)]
+        pool = overlapping or rects
+        return min(
+            pool,
+            key=lambda pair: (abs(pair[1].center().y() - ref.center().y()), pair[1].top(), pair[1].left()),
+        )[0]
+
+    rail_widgets = [deck.tile(tile_id) for tile_id in rail]
+    ordered = sorted(rail_widgets, key=lambda mini: (deck_rect(mini).top(), deck_rect(mini).left()))
+    assert [mini.tile_id() for mini in ordered] == rail
+
     with _deck_navigated(deck):
-        # Content row: Left/Right edges and Up/Down edges stay on the row in a bare deck (the parent has no
-        # neighbour); Home/End map to the first/last declared content.
-        for key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
-                    Qt.Key.Key_Home, Qt.Key.Key_End):
+        # Content row: Left at its left edge reaches the nearest rail mini; Up reaches the close header;
+        # Right, Down, End stay on the declaring rows in a bare deck (the parent has no neighbour row).
+        for key in (Qt.Key.Key_Right, Qt.Key.Key_Down, Qt.Key.Key_End):
             content.setFocus()
             assert QApplication.focusWidget() is content
             QTest.keyClick(content, key)
             assert QApplication.focusWidget() is content, f"{key} on the lone content row left it"
+        content.setFocus()
+        QTest.keyClick(content, Qt.Key.Key_Left)
+        assert QApplication.focusWidget() is nearest(content, rail_widgets), (
+            "Left at the content row's left edge reaches the nearest visible rail mini")
+        for key in (Qt.Key.Key_Up, Qt.Key.Key_Home):
+            content.setFocus()
+            QTest.keyClick(content, key)
+            assert QApplication.focusWidget() is close, f"{key} from first content reaches the close header"
 
-        # Rail minis bootstrap through the toolkit row walk: Right/Down -> first content, Up -> last content,
-        # Left is consumed (no custom rail axis, no dead end).
+        # Close header row: Left reaches the nearest rail mini; Right, Up, Home stay in a bare deck;
+        # Down and End enter the card's content row.
+        close.setFocus()
+        QTest.keyClick(close, Qt.Key.Key_Left)
+        assert QApplication.focusWidget() is nearest(close, rail_widgets), (
+            "Left at the close row's left edge reaches the nearest visible rail mini")
+        for key in (Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Home):
+            close.setFocus()
+            QTest.keyClick(close, key)
+            assert QApplication.focusWidget() is close, f"{key} on the close header row must stay"
+        for key in (Qt.Key.Key_Down, Qt.Key.Key_End):
+            close.setFocus()
+            QTest.keyClick(close, key)
+            assert QApplication.focusWidget() is content, f"{key} on the close header enters content"
+
+        # Rail minis: Left consumes; Right enters the nearest visible declared row control; Up/Down walk the
+        # rail minis top-to-bottom; the ends stay on the rail in a bare deck (no page row above/below).
         for tile_id in rail:
             mini = deck.tile(tile_id)
             mini.setFocus()
             QTest.keyClick(mini, Qt.Key.Key_Left)
             assert QApplication.focusWidget() is mini, "Left on a rail mini is consumed"
+            expected = nearest(mini, [close, content])
             mini.setFocus()
             QTest.keyClick(mini, Qt.Key.Key_Right)
-            assert QApplication.focusWidget() is content, "Right on a rail mini enters content"
-            mini.setFocus()
-            QTest.keyClick(mini, Qt.Key.Key_Down)
-            assert QApplication.focusWidget() is content, "Down on a rail mini enters content"
-            mini.setFocus()
-            QTest.keyClick(mini, Qt.Key.Key_Up)
-            assert QApplication.focusWidget() is content, "Up on a rail mini enters last content"
+            assert QApplication.focusWidget() is expected, "Right on a rail mini enters the nearest declared row"
+        for upper, lower in zip(ordered, ordered[1:]):
+            upper.setFocus()
+            QTest.keyClick(upper, Qt.Key.Key_Down)
+            assert QApplication.focusWidget() is lower, "Down walks the rail minis top-to-bottom"
+            lower.setFocus()
+            QTest.keyClick(lower, Qt.Key.Key_Up)
+            assert QApplication.focusWidget() is upper, "Up walks the rail minis bottom-to-top"
+        for end, key in ((ordered[0], Qt.Key.Key_Up), (ordered[-1], Qt.Key.Key_Down)):
+            end.setFocus()
+            QTest.keyClick(end, key)
+            assert QApplication.focusWidget() is end, "a bare deck has no page row at the rail ends"
 
-        # The open header tile has no custom rail-return axis any more: Left is consumed on the chrome,
-        # Right/Down/Up bootstrap into the content rows.
+        # The open header tile still has no custom rail-return axis: Left is consumed on chrome,
+        # Right/Down bootstrap into the first declared row (close), Up into the last (content).
         header = deck.tile("t2")
         header.setFocus()
         QTest.keyClick(header, Qt.Key.Key_Left)
-        assert QApplication.focusWidget() is header, "Left on the open header must stay (no rail cursor)"
+        assert QApplication.focusWidget() is header, "Left on the open header must stay"
         header.setFocus()
         QTest.keyClick(header, Qt.Key.Key_Right)
-        assert QApplication.focusWidget() is content, "Right on the open header enters content"
+        assert QApplication.focusWidget() is close, "Right on the open header enters the first declared row"
+        header.setFocus()
+        QTest.keyClick(header, Qt.Key.Key_Down)
+        assert QApplication.focusWidget() is close
+        header.setFocus()
+        QTest.keyClick(header, Qt.Key.Key_Up)
+        assert QApplication.focusWidget() is content
         assert deck.current() == "t2", "none of these moves opens or closes a stage"
+
+
+def test_content_left_edge_consumes_when_no_closed_rail_minis_exist(qtbot):
+    """Left at a content row's left edge consumes when every tile is an open stage (no rail column)."""
+    deck = _deck(qtbot, 2, 900)
+    contents = {}
+    for tile_id in ("t0", "t1"):
+        panel = QWidget()
+        column = QVBoxLayout(panel)
+        content = QWidget()
+        content.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        content.setMinimumSize(80, 24)
+        column.addWidget(content)
+        deck.tile(tile_id).set_panel(panel)
+        contents[tile_id] = content
+    deck.open("t0")
+    deck.open("t1", exclusive=False)
+    qtbot.wait(20)
+    assert deck.open_stages() == ["t0", "t1"]
+    assert deck._rail_tiles() == [], "no closed tile remains to form the rail column"
+    with _deck_navigated(deck):
+        content = contents["t0"]
+        content.setFocus()
+        assert QApplication.focusWidget() is content
+        QTest.keyClick(content, Qt.Key.Key_Left)
+        assert QApplication.focusWidget() is content, "Left consumes with no rail mini to reach"
 
 
 def test_multi_open_stage_rows_rail_and_owning_escape(qtbot):
@@ -1149,13 +1232,16 @@ def test_multi_open_stage_rows_rail_and_owning_escape(qtbot):
     assert deck.open_stages() == ["t0", "t1"]
     assert [tile.tile_id() for tile in deck._rail_tiles()] == ["t2", "t3"], (
         f"open cards must never appear in the rail: {[t.tile_id() for t in deck._rail_tiles()]}")
-    assert deck.stage_rows("t0") == [[contents["t0"]]]
-    assert deck.stage_rows("t1") == [[contents["t1"]]]
+    close_t0 = deck.tile("t0")._close
+    close_t1 = deck.tile("t1")._close
+    assert close_t0 is not None and close_t1 is not None
+    assert deck.stage_rows("t0") == [[close_t0], [contents["t0"]]]
+    assert deck.stage_rows("t1") == [[close_t1], [contents["t1"]]]
     assert deck.stage_rows("t2") == [], "a closed stage declares no stage rows"
-    assert deck.nav_rows() == [[contents["t0"]], [contents["t1"]]], (
-        "nav_rows concatenates open_stages() stage_rows top-to-bottom")
+    assert deck.nav_rows() == [[close_t0], [contents["t0"]], [close_t1], [contents["t1"]]], (
+        "nav_rows concatenates open_stages() close+content stage_rows top-to-bottom")
 
-    # Escape on the TOP close chrome closes only the top card; the bottom card stays open and the bare
+    # Escape on the TOP close button closes only the top card; the bottom card stays open and the bare
     # deck gives focus back to the closed tile (the page host restores the recorded opener).
     top_close = deck.tile("t0")._close
     assert top_close is not None and top_close.isVisible()

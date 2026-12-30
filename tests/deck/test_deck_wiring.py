@@ -217,9 +217,10 @@ def test_escape_is_panel_scoped_and_restores_focus_to_the_opener(qapp):
     deck.open("upscale")
     _settle(qapp)
     rows = deck.nav_rows()
-    first = rows[0][0] if isinstance(rows[0], (list, tuple)) else rows[0]
-    assert QApplication.focusWidget() is first, (
-        "opening a stage must focus its first content control, not the panel wrapper or close chrome"
+    assert list(rows[0]) == [tile._close], "row 0 is the open card's close-button header row"
+    first_content = rows[1][0] if isinstance(rows[1], (list, tuple)) else rows[1]
+    assert QApplication.focusWidget() is first_content, (
+        "opening a stage must focus its first content control (row 1), not the close header or panel wrapper"
     )
     assert QApplication.focusWidget() is not panel
     assert panel.focusPolicy() & Qt.FocusPolicy.StrongFocus, "the panel stays a Tab-focusable wrapper"

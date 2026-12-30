@@ -51,17 +51,20 @@ class YieldingAutoSection(AutoNavigationSection):
 class DeckNavigationSection(YieldingAutoSection):
     """The TileDeck island: an ordinary nested row walk over the deck's own ``nav_rows()``.
 
-    Open stages are INLINE page content, not a modal/keyboard surface. The deck makes no custom axis for the rail,
-    no clamped content edges and no catch-all arrow sink: its input is solely ``TileDeck.nav_rows()`` (closed grid
-    rows, or the concatenated content rows of every open stage top-to-bottom) walked by the toolkit
-    ``AutoNavigationSection`` with ``yield_at_edges=True``. Up/Down traverse the declared rows across card boundaries
-    and yield at the deck's outer edges to the page rows above/below (ordinary ``ToolbarRowsSection`` hand-off);
-    Left/Right inside a row follow the toolkit default (row edge consumed, never a jump to the rail). Home/End map to
-    the first/last content of the deck rows; nothing else is custom.
+    Open stages are INLINE page content, not a modal/keyboard surface: no Tab confinement, no outside-close guard,
+    no clamped content edges and no catch-all arrow sink. ``TileDeck.nav_rows()`` (closed grid rows, or the
+    concatenated content rows of every open stage top-to-bottom) is walked by the toolkit ``AutoNavigationSection``
+    with ``yield_at_edges=True``. Up/Down traverse the declared rows across card boundaries and yield at the deck's
+    outer edges to the page rows above/below (ordinary ``ToolbarRowsSection`` hand-off); Right inside a row follows
+    the toolkit default (row edge consumed); Home/End map to the first/last content of the deck rows.
 
-    Controls outside the declared rows (rail minis, close button, panel/tile chrome) use the toolkit's normal
-    bootstrap: Down/Right enters the first declared row, Up enters the last, Left is consumed, and native Qt
-    Tab/Backtab walks them together with the page like any other focusable control.
+    The visible closed rail minis are ordinary focusables outside the declared rows, routed by their real 2D
+    placement instead of being a modal surface: Left at a declared row's left edge (including the open-card close
+    header row) lands on the nearest visible rail mini by vertical proximity (overlap then nearest center-y), Right on
+    a rail mini lands on the nearest visible declared row control across ALL open stages by the same vertical rule,
+    Left on a rail mini is consumed, and Up/Down walk the rail minis top-to-bottom, declining at the ends to the page
+    row above/below when the parent accepts the nested yield. Open tile/panel chrome keeps the toolkit's normal
+    bootstrap; native Qt Tab/Backtab walks everything together with the page.
     """
 
     @property
@@ -77,6 +80,26 @@ class DeckNavigationSection(YieldingAutoSection):
 
         if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
             return self._focus_content_edge(last=key == Qt.Key.Key_End)
+        deck = self._owner
+        open_ids = list(deck.open_stages()) if callable(getattr(deck, "open_stages", None)) else []
+        if open_ids:
+            rail = self._visible_rail(deck)
+            if any(widget is mini for mini in rail):
+                if key == Qt.Key.Key_Left:
+                    return True
+                if key == Qt.Key.Key_Right:
+                    target = self._nearest_content(deck, open_ids, widget)
+                    if target is None:
+                        return True
+                    self._focus(target)
+                    return True
+                if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+                    return self._walk_rail(deck, rail, widget, key)
+            elif key == Qt.Key.Key_Left and self._at_row_left_edge(widget):
+                target = self._nearest_rail(deck, rail, widget)
+                if target is not None:
+                    self._focus(target)
+                    return True
         return super().navigate(key, widget)
 
     def _focus_content_edge(self, *, last: bool) -> bool:
@@ -92,6 +115,131 @@ class DeckNavigationSection(YieldingAutoSection):
             target.setFocus(focus_reason())
             return True
         return False
+
+    # -- spatial rail routing (base-layer geometry, never a modal surface) ----------------------------------------
+
+    @staticmethod
+    def _visible_rail(deck) -> list[QWidget]:
+        provider = getattr(deck, "_rail_tiles", None)
+        if not callable(provider):
+            return []
+        return [tile for tile in provider()
+                if isinstance(tile, QWidget) and tile.isVisible() and tile.isEnabled()]
+
+    def _at_row_left_edge(self, widget: QWidget) -> bool:
+        for row in self._visual_rows():
+            members = list(row) if isinstance(row, (list, tuple)) else [row]
+            for index, member in enumerate(members):
+                if member is widget:
+                    return index == 0
+        return False
+
+    @staticmethod
+    def _deck_rect(widget: QWidget, deck):
+        from PySide6.QtCore import QPoint, QRect
+
+        try:
+            top_left = widget.mapTo(deck, QPoint(0, 0))
+        except (RuntimeError, TypeError):
+            return None
+        size = widget.size()
+        if size.width() <= 0 or size.height() <= 0:
+            return None
+        return QRect(top_left, size)
+
+    @staticmethod
+    def _vertical_overlap(a, b) -> bool:
+        return min(a.bottom(), b.bottom()) >= max(a.top(), b.top())
+
+    def _nearest_rail(self, deck, rail: list[QWidget], widget: QWidget) -> QWidget | None:
+        candidates = []
+        for mini in rail:
+            rect = self._deck_rect(mini, deck)
+            if rect is not None:
+                candidates.append((mini, rect))
+        if not candidates:
+            return None
+        reference = self._deck_rect(widget, deck)
+        if reference is None:
+            return candidates[0][0]
+        overlapping = [(mini, rect) for mini, rect in candidates
+                       if self._vertical_overlap(reference, rect)]
+        pool = overlapping or candidates
+        return min(
+            pool,
+            key=lambda pair: (
+                abs(pair[1].center().y() - reference.center().y()),
+                pair[1].top(),
+                pair[1].left(),
+            ),
+        )[0]
+
+    @staticmethod
+    def _open_content(deck, open_ids: list[str]) -> list[QWidget]:
+        controls: list[QWidget] = []
+        seen: set[int] = set()
+        for open_id in open_ids:
+            for row in deck.stage_rows(open_id) or []:
+                members = list(row) if isinstance(row, (list, tuple)) else [row]
+                for member in members:
+                    if (isinstance(member, QWidget) and member.isVisible() and member.isEnabled()
+                            and id(member) not in seen):
+                        seen.add(id(member))
+                        controls.append(member)
+        return controls
+
+    def _nearest_content(self, deck, open_ids: list[str], widget: QWidget) -> QWidget | None:
+        controls = self._open_content(deck, open_ids)
+        if not controls:
+            return None
+        candidates = []
+        for control in controls:
+            rect = self._deck_rect(control, deck)
+            if rect is not None:
+                candidates.append((control, rect))
+        if not candidates:
+            return controls[0]
+        reference = self._deck_rect(widget, deck)
+        if reference is None:
+            return controls[0]
+        overlapping = [(control, rect) for control, rect in candidates
+                       if self._vertical_overlap(reference, rect)]
+        pool = overlapping or candidates
+        return min(
+            pool,
+            key=lambda pair: (
+                abs(pair[1].center().y() - reference.center().y()),
+                pair[1].top(),
+                pair[1].left(),
+            ),
+        )[0]
+
+    def _walk_rail(self, deck, rail: list[QWidget], widget: QWidget, key: int) -> bool:
+        from PySide6.QtCore import Qt
+
+        positioned = []
+        for mini in rail:
+            rect = self._deck_rect(mini, deck)
+            positioned.append((rect.top() if rect is not None else 0,
+                               rect.left() if rect is not None else 0, mini))
+        positioned.sort(key=lambda item: (item[0], item[1]))
+        ordered = [mini for _, _, mini in positioned]
+        index = next((i for i, mini in enumerate(ordered) if mini is widget), -1)
+        if index < 0:
+            return False
+        target_index = index - 1 if key == Qt.Key.Key_Up else index + 1
+        if 0 <= target_index < len(ordered):
+            self._focus(ordered[target_index])
+            return True
+        # Rail end: decline so the parent ToolbarRowsSection can move to the page row above/below.
+        return False
+
+    @staticmethod
+    def _focus(widget: QWidget) -> bool:
+        from sli_ui_toolkit.managers import focus_reason
+
+        widget.setFocus(focus_reason())
+        return True
 
 
 def visible_rows(rows: Rows) -> list[QWidget]:
