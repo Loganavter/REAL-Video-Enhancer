@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import (QCoreApplication, QElapsedTimer, QEvent, QObject, QPointF, QRectF, QSettings,
     QSize, QStandardPaths, Qt, QTimer)
-from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainterPath, QShortcut
+from PySide6.QtGui import QColor, QGuiApplication, QPainterPath
 from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QGridLayout, QHBoxLayout,
     QSizePolicy, QSpacerItem, QStyle, QVBoxLayout, QWidget)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
@@ -720,7 +720,6 @@ class GeneralSettingsPage:
         self._tile_previews: dict[str, TilePreview] = {}
         self._header_previews: dict[str, TilePreview] = {}
         self._deck_on_labels: dict[str, Text] = {}
-        self._deck_escape: list[QShortcut] = []
         self._deck_openers: dict[str, QWidget] = {}
         self._deck_motion_disabled = False
 
@@ -1373,12 +1372,6 @@ class GeneralSettingsPage:
             # the tile reports the pointer for both pictures of this stage. The face connects directly to the toolkit
             # signal — no page-level hover state manager (the header is started once below and never paused).
             tile.hovered_changed.connect(face.set_hovered)
-            # Escape is scoped to THIS panel and its children: a key press elsewhere in the window is not ours.
-            escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), panel)
-            escape.setObjectName(f"deckEscape_{tile_id}")
-            escape.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-            escape.activated.connect(lambda _checked=False, tile_id=tile_id: self.pipelineDeck.close(tile_id))
-            self._deck_escape.append(escape)
         # A stage's controls are this panel's reason to exist: whatever hid them in the flat form (a fit rule, a
         # restated option) must not leave an empty stage. The deck names the tile; the page shows its parameters.
         self.pipelineDeck.opened.connect(self._deck_opened)
@@ -1563,20 +1556,12 @@ class GeneralSettingsPage:
         self._scale = ScaleFollower(self.generalSettings, self._apply_scale)
         # The shell reads declarations off the PAGE WIDGET (not the discarded builder); attach the same methods so a
         # page registered by either path walks the same rows and the same nested slots.
-        self.generalSettings.nav_rows = self.nav_rows
-        self.generalSettings.decorate_navigation = self.decorate_navigation
+        self.generalSettings.navigation_regions = self.navigation_regions
         return self.generalSettings
 
-    # -- keyboard navigation: one ordered set of rows ------------------------------------------------
+    # -- canonical navigation declaration ------------------------------------------------------------
 
-    def nav_rows(self) -> list[QWidget]:
-        """The page's navigable regions in visual order (top to bottom).
-
-        Rows are CONTAINERS, never bare controls, and they do not overlap: a stage's checkbox row and its expanded
-        parameter section are separate slots, so a control can be reached exactly once. Hidden stage sections are
-        filtered by `ToolbarRowsSection._rows()` when the walk is built. The deck occupies one slot and the queue
-        card one slot; their tables are nested sections (below) instead of extra rows of the page.
-        """
+    def _page_above_containers(self):
         return [
             self.inputFileContainer,
             self.inputFileText,
@@ -1588,39 +1573,45 @@ class GeneralSettingsPage:
             self.denoiseCheckBoxContainer,
             self.deblurCheckBoxContainer,
             self.widget_38,                     # upscale switch
-            # The four `*Container` PARAMETER blocks are not page rows: each lives inside its stage's card
-            # (`interpolateParamsCard` -> `interpolateStagePanel` -> `deckTile_interpolate` -> `pipelineDeck`), so a
-            # page row held controls that belong to the deck's nested island. `_slot_of` matched the page row first,
-            # the island was bypassed and Down from a card control walked the page behind it (measured 2026-12-04 on
-            # all five stages: the model combo moved to the stage panel or to the page's backend combo instead of the
-            # next card row). A row must never contain another row's owner.
-            # The deck is ONE slot and its OPEN CARD is a nested island: `generalUpscaleContainer` and
-            # `qualityPresetContainer` live INSIDE the open stage panel (their parent chain runs through
-            # `upscaleStagePanel`/`deckTile_upscale`), so listing them here made the page's row an ancestor of the
-            # island's own row. `_slot_of` then matched the page row first, the island was bypassed, and Down from a
-            # card control walked the page behind it (measured 2026-12-04: the model combo did not move on Down and Up
-            # jumped to the page's backend combo). Rows must not contain another row's owner.
-            self.pipelineDeck,
-            self.widget_25,                     # add to queue
-            self.infoPipelineCard,              # the video-info pane's ribbon row
-            # ONE row for the card: the pin is the table's HEADER (`infoQueueStrip` is `infoQueueRows.header()`), so the
-            # table's island already walks pin -> rows -> pin. Declaring the strip as a row of its own nested one row
-            # inside another and Down from the pin returned to the pin (measured 2026-12-04).
-            self.infoQueueCard,
         ]
 
-    def nav_nested(self):
-        """Slots whose content is a 2-D island, with edges that yield back to the page's row walk."""
-        return (
-            (self.pipelineDeck, self.pipelineDeck),
-            (self.infoQueueCard, self.infoQueueRows),
+    def _page_below_rows(self):
+        from ..navigation.page_navigation import row_controls
+
+        rows = row_controls([self.widget_25, self.infoPipelineCard])
+        rows.extend(self.infoQueueRows.navigation_row_controls())
+        return rows
+
+    def navigation_regions(self, *, up_edge: str = "consume", down_edge: str = "consume"):
+        """Page rows above/below the inline deck (region chains + spatial entry proxies)."""
+        from ..navigation.page_navigation import (
+            container_rows_provider, deck_regions, first_row, last_row, region,
         )
 
-    def decorate_navigation(self, section) -> None:
-        """Shell seam: attach the deck and the queue table to their row slots, not as extra registered sections."""
-        from ..navigation.page_navigation import decorate_nested
+        above_rows = container_rows_provider(self._page_above_containers)
 
-        decorate_nested(section, self.nav_nested, tag="general")
+        def below_rows():
+            return self._page_below_rows()
+
+        return [
+            region("page-above", above_rows, edges={
+                "up": up_edge, "down": "deck-top-entry",
+                "left": "rail-target", "right": "consume",
+            }),
+            *deck_regions(
+                self.pipelineDeck,
+                deck_id="deck",
+                rail_id="deck-rail",
+                above_entry_id="page-above-entry",
+                below_entry_id="page-below-entry",
+            ),
+            region("page-below", below_rows, edges={
+                "up": "deck-bottom-entry", "down": down_edge,
+                "left": "rail-target", "right": "consume",
+            }),
+            region("page-above-entry", lambda: last_row(above_rows())),
+            region("page-below-entry", lambda: first_row(below_rows())),
+        ]
 
     # -- video-info pane (variant A: transition headline, facts grid, run card) ----------------------
 
@@ -2048,6 +2039,7 @@ class GeneralSettingsPage:
         # selection/hover plates. The row height and the four-visible-rows box are untouched (`visible_rows`).
         self.infoQueueRows = render_queue(rows=INFO_QUEUE_ROWS, parent=self.infoQueueCard,
                                           selection_mode="single", surface_token=None)
+        self.infoQueueRows.defer_navigation_to_host()
         self.infoQueueRows.setObjectName("videoInfoQueueRows")
         # The band and the pin are the table's own parts; the page keeps the names the glue and the probes read.
         self.infoQueueStrip = self.infoQueueRows.header()
@@ -3358,6 +3350,11 @@ class GeneralSettingsPage:
 
     def _deck_opened(self, tile_id: str) -> None:
         """A stage came up: its parameters show, focus enters THIS card's first CONTENT control, deck scrolls."""
+        from ..navigation.page_navigation import refresh_page_surface
+
+        refresh_page_surface(self.generalSettings)
+        QTimer.singleShot(0, self.generalSettings,
+                          lambda: refresh_page_surface(self.generalSettings))
         focus = QApplication.focusWidget()
         opener = focus if focus in self.pipelineDeck.tiles() else self.pipelineDeck.tile(tile_id)
         # Keep the per-tile opener map to the cards that are still open (an exclusive swap closes the old
@@ -3472,8 +3469,11 @@ class GeneralSettingsPage:
             tooltip = widgets["button"].toolTip() if widgets is not None else ""
             deck_tile.set_hover_facts("\n".join(tooltip.splitlines()[1:]))
         if opener is not None:
-            from sli_ui_toolkit.managers import focus_reason
+            from sli_ui_toolkit.managers import NavigationManager, focus_reason
 
+            # Drop stale base layers from the just-hidden stage widgets before setting the opener: pruning on the
+            # ensuing FocusIn would otherwise restore focus to the previous surviving layer's first control.
+            _ = NavigationManager.get_instance().layers
             opener.setFocus(focus_reason())
 
     def retranslate(self, language: str | None = None) -> None:

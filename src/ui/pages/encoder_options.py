@@ -420,13 +420,13 @@ class EncoderOptionsPage:
         # The log row is host geometry: re-stated at the factor in force now and on every later change, so the header
         # band and the command row grow with the text inside them instead of clipping it.
         self._log_row_scale = ScaleFollower(self.encoderOptions, self._apply_log_row_geometry)
-        self.encoderOptions.nav_rows = self.nav_rows
+        self.encoderOptions.navigation_regions = self.navigation_regions
         return self.encoderOptions
 
-    # -- keyboard navigation -------------------------------------------------------------------------
+    # -- canonical navigation declaration ------------------------------------------------------------
 
-    def nav_rows(self):
-        """The command row, then each encoder option in visual order; the console field is a leaf in row one."""
+    def navigation_containers(self):
+        """The command row, then each encoder option in visual order."""
         return [
             self.widget_33,
             self.widget_17,
@@ -436,6 +436,14 @@ class EncoderOptionsPage:
             self.widget_27,
             self.widget_21,
         ]
+
+    def navigation_regions(self, *, up_edge: str = "consume", down_edge: str = "consume"):
+        from ..navigation.page_navigation import container_rows_provider, region
+
+        rows = container_rows_provider(self.navigation_containers)
+        return [region("encoder-page", rows, edges={
+            "up": up_edge, "down": down_edge, "left": "rail-target", "right": "consume",
+        })]
 
     def _apply_log_row_geometry(self) -> None:
         """State the encoder log row's boxes at the factor in force now (design px through `scaled_px`).

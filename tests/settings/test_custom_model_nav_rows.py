@@ -68,13 +68,8 @@ def _focus():
 
 
 def _register(manager, page, root, tag):
-    """What the shell does: one section over the page provider, its nested islands decorated once."""
-    from sli_ui_toolkit.managers import ToolbarRowsSection
-
-    section = ToolbarRowsSection(page.nav_rows, tag=tag)
-    page.decorate_navigation(section)
-    manager.register(root, section)
-    return section
+    """What the shell does: one canonical base surface from the page's region declaration."""
+    return manager.declare_surface(root, page.navigation_regions(), kind="base")
 
 
 @pytest.fixture
@@ -87,7 +82,7 @@ def page(qapp):
 
     _toolkit(qapp)
     manager = NavigationManager.get_instance()
-    before = [owner for owner, _ in manager._sections]
+    before = list(manager.layers)
     built = GeneralSettingsPage()
     root = built.build()
     i18n.install(root)
@@ -101,9 +96,9 @@ def page(qapp):
     try:
         yield built
     finally:
-        for owner, _ in list(manager._sections):
-            if owner not in before:
-                manager.unregister(owner)
+        for layer in reversed(list(manager.layers)):
+            if layer not in before:
+                manager.pop_layer(layer)
         root.close()
         root.deleteLater()
         _settle(qapp)

@@ -586,7 +586,7 @@ class DownloadPagePage:
             self.uninstallDirectMLBtn,
         )
         self._icon_button_scale = ScaleFollower(self.downloadPage, self._apply_icon_button_geometry)
-        self.downloadPage.nav_rows = self.nav_rows
+        self.downloadPage.navigation_regions = self.navigation_regions
         return self.downloadPage
 
     def _apply_icon_button_geometry(self) -> None:
@@ -602,17 +602,15 @@ class DownloadPagePage:
             button.setMaximumSize(box)
             button.setIconSize(icon)
 
-    # -- keyboard navigation: the page's bands as rows ------------------------------------------------
+    # -- canonical navigation declaration -------------------------------------------------------------
 
-    def nav_rows(self):
-        """The page's bands: the containers of its layout that hold a real control (see `bands_with_focus`).
+    def navigation_regions(self, *, up_edge: str = "consume", down_edge: str = "consume"):
+        from ..navigation.page_navigation import bands_with_focus, container_rows_provider, region
 
-        `home` and `download` were the only pages with no declaration at all, so the navigation graph never registered
-        them and every arrow did nothing (measured 2026-12-04: 8/8 and 15/15 focusable controls were dead ends).
-        """
-        from ..navigation.page_navigation import bands_with_focus
-
-        return bands_with_focus(self.downloadPage)
+        rows = container_rows_provider(lambda: bands_with_focus(self.downloadPage))
+        return [region("download-page", rows, edges={
+            "up": up_edge, "down": down_edge, "left": "rail-target", "right": "consume",
+        })]
 
     def set_runtime_summary(self, summary: RuntimeSummary | None) -> None:
         """Store the manifest selector's answer and render it in the page's language."""

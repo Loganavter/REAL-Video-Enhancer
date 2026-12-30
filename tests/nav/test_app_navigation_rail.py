@@ -26,8 +26,9 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
 
-from sli_ui_toolkit.managers import NavigationManager
+from sli_ui_toolkit.managers import NavigationManager, NavigationRegion
 from src.ui.navigation.app_navigation import install
+from src.ui.navigation.page_navigation import NO_SCAN
 
 
 class _Leaf(QWidget):
@@ -60,13 +61,22 @@ def _page(n: int) -> tuple[QWidget, list[QWidget], dict[str, _Leaf]]:
     page = QWidget()
     rows: list[QWidget] = []
     leaves: dict[str, _Leaf] = {}
+    leaf_rows: list[list[QWidget]] = []
     for row_idx in range(2):
         row = QWidget(page)
         row.setGeometry(0, row_idx * 40, 300, 30)
         rows.append(row)
+        band: list[QWidget] = []
         for col in range(2):
             label = f"p{n}r{row_idx}c{col}"
-            leaves[label] = _Leaf(label, row, 10 + col * 80, 4)
+            leaf = _Leaf(label, row, 10 + col * 80, 4)
+            leaves[label] = leaf
+            band.append(leaf)
+        leaf_rows.append(band)
+    page.navigation_regions = lambda leaf_rows=leaf_rows: [
+        NavigationRegion(layout="rows", rows=lambda: [list(band) for band in leaf_rows],
+                         container=NO_SCAN, id="page-main", edges={"left": "rail-target"})
+    ]
     return page, rows, leaves
 
 
@@ -126,13 +136,15 @@ def _build(qtbot):
 
 @pytest.fixture
 def clean_nav():
-    """The toolkit's manager is a singleton: no section survives into the next test."""
+    """The toolkit's manager is a singleton: no canonical layer survives into the next test."""
     mgr = NavigationManager.get_instance()
-    for owner, _ in list(mgr._sections):
-        mgr.unregister(owner)
+    before = list(mgr.layers)
+    for layer in list(mgr.layers):
+        mgr.pop_layer(layer)
     yield
-    for owner, _ in list(mgr._sections):
-        mgr.unregister(owner)
+    while mgr.pop_layer():
+        pass
+    assert not mgr.layers
 
 
 def _press(key: int) -> None:
@@ -178,7 +190,6 @@ def test_right_enters_near_the_rail_button_and_left_returns_to_that_button(qapp,
     """
     built = _build(qtbot)
     nav = built["nav"]
-    built["proc"].nav_rows = lambda: built["proc_rows"]
     nav.switch_page("proc")                       # the graph learns which button this page belongs to
     assert nav._page_button is built["buttons"]["processBtn"]
 
@@ -196,23 +207,25 @@ def test_right_enters_near_the_rail_button_and_left_returns_to_that_button(qapp,
 def test_an_unregistered_page_is_not_a_down_target_from_the_rail(qapp, qtbot, clean_nav):
     built = _build(qtbot)
     nav = built["nav"]
-    section = nav.register_page(built["proc"], built["proc_rows"], tag="proc")
-    assert section is not None
+    node = nav.register_page(built["proc"])
+    assert node is not None
     nav.unregister_page(built["proc"])
 
     built["buttons"]["downloadBtn"].setFocus(Qt.FocusReason.OtherFocusReason)
     QApplication.processEvents()
     _press(Qt.Key.Key_Down)
     assert _label() == "downloadBtn", "a hidden page must not be reachable from the rail"
+    _press(Qt.Key.Key_Right)
+    assert _label() == "downloadBtn", "the unregistered page is gone from the surface"
 
 
 def test_focus_page_lands_on_the_first_row_of_that_page(qapp, qtbot, clean_nav):
     built = _build(qtbot)
     nav = built["nav"]
-    nav.register_page(built["home"], built["home_rows"], tag="home")
+    nav.register_page(built["home"])
 
     built["buttons"]["processBtn"].setFocus(Qt.FocusReason.OtherFocusReason)
     QApplication.processEvents()
     assert nav.focus_page(built["home"]) is True
     assert _label() == "p0r0c0"
-    assert nav.focus_page(built["proc"]) is False, "a page with no section cannot take focus"
+    assert nav.focus_page(built["proc"]) is False, "a page with no active declaration cannot take focus"

@@ -33,9 +33,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 from PySide6.QtTest import QTest
 
 from sli_ui_toolkit.managers import NavigationManager
-from sli_ui_toolkit.managers import ToolbarRowsSection
 from sli_ui_toolkit.managers import accepts_keyboard_focus
-from src.ui.navigation.page_navigation import decorate_nested
 
 
 from qt_test_helpers import install_toolkit as _toolkit
@@ -45,25 +43,27 @@ from qt_test_helpers import settle_rounds_8 as _settle
 
 
 from qt_test_helpers import widget_short_label as _label
+from qt_test_helpers import nav_cleanup_layers, nav_flat_widgets, nav_owning_rows
 
 
 def _row_index(rows, widget) -> int:
-    """Which declared row holds this widget; -1 means the walk left the page's own declaration."""
+    """Which declared canonical row holds this widget; -1 means the walk left the page's own declaration."""
     for index, row in enumerate(rows):
-        if row is widget or row.isAncestorOf(widget):
-            return index
+        for control in row:
+            if control.widget is widget or control.widget.isAncestorOf(widget):
+                return index
     return -1
 
 
 @pytest.fixture
 def page(qapp):
-    """A shown page with ONE section over its own provider - exactly what `AppNavigation.register_page` builds."""
+    """A shown page with its canonical base surface declared (what `AppNavigation` builds)."""
     from src.ui.text import i18n
     from src.ui.pages.proc_page import ProcPagePage
 
     _toolkit(qapp)
     manager = NavigationManager.get_instance()
-    before = [owner for owner, _ in manager._sections]
+    before = list(manager.layers)
     builder = ProcPagePage()
     root = builder.build()
     i18n.install(root)
@@ -71,17 +71,11 @@ def page(qapp):
     root.show()
     _settle(qapp)
 
-    section = ToolbarRowsSection(root.nav_rows, tag="walk-proc")
-    nested = getattr(root, "decorate_navigation", None)
-    if callable(nested):
-        nested(section)
-    manager.register(root, section)
+    node = manager.declare_surface(root, root.navigation_regions(), kind="base")
     _settle(qapp)
 
-    yield root, section
-    for owner, _ in list(manager._sections):
-        if owner not in before:
-            manager.unregister(owner)
+    yield root, node
+    nav_cleanup_layers(manager, before)
     root.close()
     root.deleteLater()
     _settle(qapp)
@@ -101,7 +95,7 @@ def _walk(root, key, presses: int) -> list[tuple[str, int]]:
         before = QApplication.focusWidget()
         QTest.keyClick(before, key)
         _settle(QApplication.instance(), 4)
-        rows = [row for row in root.nav_rows() if row is not None and row.isVisible()]
+        rows = nav_owning_rows(root)
         seen.append((_label(QApplication.focusWidget()), _row_index(rows, QApplication.focusWidget())))
     return seen
 
@@ -112,7 +106,7 @@ def test_down_walks_forward_and_up_returns_to_the_strip(page, qapp):
     first.setFocus(Qt.FocusReason.OtherFocusReason)
     _settle(qapp)
 
-    rows = [row for row in root.nav_rows() if row is not None and row.isVisible()]
+    rows = nav_owning_rows(root)
     assert len(rows) >= 3, "the process page must declare the strip, the body and the transport"
 
     down = _walk(root, Qt.Key.Key_Down, 14)
@@ -149,14 +143,24 @@ CLAIMED_SCROLL_STOPS = {"procPageScroll"}
 
 def test_every_control_of_the_page_has_a_row_or_a_named_gap(page, qapp):
     """No silent orphan: a focusable control outside every row must be on the named list of known gaps."""
+    from sli_ui_toolkit.managers import is_scroll_pane
+
     root, _section = page
-    rows = [row for row in root.nav_rows() if row is not None and row.isVisible()]
+    declared = set(nav_flat_widgets(nav_owning_rows(root)))
+
+    def _covered(widget) -> bool:
+        if any(control is widget or control.isAncestorOf(widget) for control in declared):
+            return True
+        # A focusable composite that hosts declared row controls (e.g. the queue table over its rows) is the
+        # container of a row, not an orphan; scroll panes remain gaps even when they hold declared controls.
+        return (not is_scroll_pane(widget)
+                and any(control is not widget and widget.isAncestorOf(control) for control in declared))
 
     orphans = {
         _label(widget)
         for widget in root.findChildren(QWidget)
         if accepts_keyboard_focus(widget) and widget.isVisible()
-        and all(not (row is widget or row.isAncestorOf(widget)) for row in rows)
+        and not _covered(widget)
     }
     # The window chrome and the rail belong to the shell, not this page.
     orphans -= {"", "closeButton", "menuButton"}

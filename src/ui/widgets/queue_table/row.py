@@ -206,78 +206,6 @@ def _badge_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowCo
                       h_align=Qt.AlignmentFlag.AlignHCenter, color=colors.accent, family=MONO_ROLE)]
 
 
-def _queue_row_key(row: "QueueRowButton", event) -> bool:
-    """The row's key map. True means this function answered the key (accept OR ignore); False asks the base.
-
-    One path for click and keyboard: the ROW is the leaf that holds focus after a click, so it is also the leaf that
-    walks the rows. The table used to answer Up/Down/Escape itself, which made the click outcome (focus on a row) and
-    the key outcome (a private cursor on the table) disagree. An edge arrow and Escape with no selection are
-    explicitly IGNORED, so a nesting section above/below - or the page - can still receive them (NAVIGATION.md §1).
-    """
-    owner = getattr(row, "_key_owner", None)
-    if owner is None:
-        return False
-    key = event.key()
-    modifiers = event.modifiers()
-    count = int(owner.count())
-    if not count:
-        return False
-    index = int(row._index)
-
-    if (modifiers & Qt.KeyboardModifier.ControlModifier) and key == Qt.Key.Key_A:
-        if owner.selectionMode() != "single":
-            owner.selectAll()
-            event.accept()
-            return True
-        return False
-    if key == Qt.Key.Key_Escape:
-        if owner.selectedRows():
-            owner.clearSelection()
-            event.accept()
-        else:
-            event.ignore()          # nothing to clear: this region has no answer, let the section leave it
-        return True
-    if key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
-        if not event.isAutoRepeat():
-            # Activation is the click path, not a second selection mechanism: select THIS row, then announce the
-            # activation a double click would announce. The toolkit button's own `clicked` is not wired to selection.
-            owner.select(index)
-            owner.row_activated.emit(index)
-        event.accept()
-        return True
-
-    if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
-        target = index + (-1 if key == Qt.Key.Key_Up else 1)
-        if not 0 <= target < count:
-            event.ignore()          # the first/last row yields to the section above/below
-            return True
-    elif key == Qt.Key.Key_Home:
-        target = 0
-    elif key == Qt.Key.Key_End:
-        target = count - 1
-    elif key in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
-        page = max(1, int(owner.visible_rows()))
-        step = page if key == Qt.Key.Key_PageDown else -page
-        target = index + step
-    else:
-        return False
-    target = max(0, min(count - 1, target))
-    owner.move_current(target, extend=bool(modifiers & Qt.KeyboardModifier.ShiftModifier))
-    # Focus follows the key: the next arrow starts from the row that now carries the selection, which is what makes
-    # a click (focus) and a keyboard walk (focus) the same path.
-    next_row = owner.row_at(target)
-    if next_row is not None:
-        body = getattr(owner, "_body", None)
-        if body is not None and callable(getattr(body, "is_painted", None)) and body.is_painted():
-            # The painted path's rows are hidden renderers, so a hidden widget cannot hold keyboard focus; the view
-            # owns the focus and tracks the active row for the next key.
-            body.set_active_row(target)
-        else:
-            next_row.setFocus(Qt.FocusReason.OtherFocusReason)
-    event.accept()
-    return True
-
-
 class QueueRowButton(Button):
     """ONE job as a toolkit `Button`: thumbnail, title block, properties column, status, badge, "...".
 
@@ -425,9 +353,14 @@ class QueueRowButton(Button):
         super().mouseReleaseEvent(event)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
-        """Walk the rows from the FOCUSED row; Up/Down at an edge and Escape with no selection leave."""
-        if _queue_row_key(self, event):
-            return
+        """Native selection chord only: Ctrl+A. Arrow/Home/End/Page/activation/Escape are declared canonically."""
+        if (event.key() == Qt.Key.Key_A
+                and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            owner = getattr(self, "_key_owner", None)
+            if owner is not None and owner.selectionMode() != "single":
+                owner.selectAll()
+                event.accept()
+                return
         super().keyPressEvent(event)
 
     # -- what the regions paint (module-level builders, so the pre-constructor build and a repaint agree) ---------

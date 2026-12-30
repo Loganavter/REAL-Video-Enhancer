@@ -9,6 +9,7 @@ counts that gate records.
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QVBoxLayout)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
 
@@ -19,14 +20,6 @@ from ..text.typography import apply, SMALL_PT
 from sli_ui_toolkit.managers import scaled_px  # noqa: E402
 from src.ui.pages.handles import LogsHandles
 from ..text import i18n
-
-# The log pane's own scroll keys are owned by the islands cell (`src/ui/pages/home_page.py`); guard the import so this
-# page can be built in a cell that has not merged that module yet.
-try:
-    from src.ui.pages.home_page import ReadOnlyScrollKeys
-except ImportError:  # pragma: no cover - the merged tree provides it
-    ReadOnlyScrollKeys = None
-
 
 #: The console's content inset inside its frame, design px - the same pad the queue's table keeps from its plate, so the
 #: two tabs of one page hold their content the same distance from the same corner.
@@ -80,8 +73,7 @@ class LogsPage:
         self.renderOutput.setHtml("")
         # The console keeps PageUp/PageDown/Home/End for itself and leaves Up/Down/Tab to navigation. The helper is
         # parented to the pane, so it survives after this plain page builder is discarded.
-        if ReadOnlyScrollKeys is not None:
-            self._render_output_keys = ReadOnlyScrollKeys(self.renderOutput, self.logs)
+        self.renderOutput.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
         sizePolicy10 = QSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
         sizePolicy10.setHorizontalStretch(0)
@@ -106,14 +98,27 @@ class LogsPage:
         # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.logs)
         self.retranslate()
-        self.logs.nav_rows = self.nav_rows
+        self.logs.navigation_regions = self.navigation_regions
         return self.logs
 
-    # -- keyboard navigation -------------------------------------------------------------------------
+    # -- canonical navigation declaration ------------------------------------------------------------
 
-    def nav_rows(self):
-        """The console is a leaf: one row, with its own PageUp/PageDown/Home/End and Tab to leave."""
-        return [self.renderOutput]
+    def navigation_regions(self, *, up_edge: str = "consume", down_edge: str = "consume"):
+        from ..navigation.page_navigation import read_only_scroll, region
+        from sli_ui_toolkit.managers import ControlCapability, NavigationControl
+
+        def rows():
+            if not self.renderOutput.isVisible() or not self.renderOutput.isEnabled():
+                return []
+            return [[NavigationControl(
+                self.renderOutput,
+                capabilities={ControlCapability.PAGE_SCROLL},
+                on_page_scroll=lambda command: read_only_scroll(self.renderOutput, command),
+            )]]
+
+        return [region("logs-console", rows, layout="terminal", edges={
+            "up": up_edge, "down": down_edge, "left": "rail-target", "right": "consume",
+        })]
 
     def retranslate(self, language: str | None = None) -> None:
         # The pane holds RUNTIME text (the render log), not a label: it has nothing to translate, and the empty

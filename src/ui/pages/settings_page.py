@@ -190,9 +190,18 @@ class SettingsPagePage:
         # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.settingsPage)
         self.retranslate()
-        # One shell-owned section: strip, active tab's rows, reset row. The provider re-reads the active tab on every
-        # key press, so switching tabs needs no re-registration.
-        self.settingsPage.nav_rows = self.nav_rows
+        # Canonical declaration: strip, active tab's rows, reset row; the providers re-read the active tab live.
+        self.settingsPage.navigation_regions = self.navigation_regions
+        def _on_tab_changed(_index: int) -> None:
+            from PySide6.QtCore import QTimer
+
+            from ..navigation.page_navigation import refresh_page_surface
+
+            refresh_page_surface(self.settingsPage)
+            QTimer.singleShot(0, self.settingsPage,
+                              lambda: refresh_page_surface(self.settingsPage))
+
+        self.tabWidget.currentChanged.connect(_on_tab_changed)
         return self.settingsPage
 
     # -- keyboard navigation: one section, rows from the tab strip down to Reset -------------------------------
@@ -231,14 +240,40 @@ class SettingsPagePage:
                 self.render_settings_page.pytorch_gpu_id,
             ]
         if page is self.advancedSettings:
-            return list(self.advancedSettings_page.nav_rows())
+            return list(self.advancedSettings_page.navigation_containers())
         return []
 
-    def nav_rows(self):
-        """Strip, current tab's rows, reset button — in visual order."""
-        return [self.tabWidget.tab_bar] + [
-            r for r in self._tab_rows(self.tabWidget.currentIndex()) if r is not None
-        ] + [self.widget_4]
+    def _active_tab_containers(self):
+        return [row for row in self._tab_rows(self.tabWidget.currentIndex()) if row is not None]
+
+    def navigation_regions(self, *, up_edge: str = "consume", down_edge: str = "consume"):
+        """Strip, active tab body and reset button as canonical regions with explicit entry proxies."""
+        from ..navigation.page_navigation import (
+            container_rows_provider, first_row, last_row, region,
+        )
+
+        strip_rows = container_rows_provider(lambda: [self.tabWidget.tab_bar])
+        body_rows = container_rows_provider(self._active_tab_containers)
+        reset_rows = container_rows_provider(lambda: [self.widget_4])
+
+        def body_controls():
+            return body_rows()
+
+        strip_region = region("settings-strip", strip_rows, edges={
+            "down": "settings-body-top-entry", "up": up_edge,
+            "left": "rail-target", "right": "consume",
+        })
+        body_region = region("settings-body", body_rows, edges={
+            "up": "settings-strip", "down": "settings-reset",
+            "left": "rail-target", "right": "consume",
+        })
+        reset_region = region("settings-reset", reset_rows, edges={
+            "up": "settings-body-bottom-entry", "down": down_edge,
+            "left": "rail-target", "right": "consume",
+        })
+        top_entry = region("settings-body-top-entry", lambda: first_row(body_controls()))
+        bottom_entry = region("settings-body-bottom-entry", lambda: last_row(body_controls()))
+        return [strip_region, body_region, reset_region, top_entry, bottom_entry]
 
     def retranslate(self, language: str | None = None) -> None:
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.rveSettings), i18n.tr("ui.shell.settings_page.tab_rve"))

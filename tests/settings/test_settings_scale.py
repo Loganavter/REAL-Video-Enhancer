@@ -369,7 +369,7 @@ def test_advanced_follows_the_sibling_settings_layout(qapp, factor):
     assert advanced.horizontalLayout_16.spacing() == scaled_px(ROW_GAP_PX)
     assert advanced.horizontalLayout_53.spacing() == scaled_px(ROW_GAP_PX)
     # Section grouping, controls and nav rows survive the flattening.
-    assert advanced.nav_rows() == [
+    assert advanced.navigation_containers() == [
         advanced.generalContainer, advanced.upscaleContainer, advanced.interpolateContainer_2,
     ]
     assert advanced.ensembleCheckBox.parent() is advanced.sloMoModeContainer_4

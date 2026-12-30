@@ -238,3 +238,57 @@ def page_viewport(page):
 
 # recursive body alias: the moved `flatten_dict` body still calls its original name
 _flatten = flatten_dict
+
+
+# -- canonical navigation test helpers (L3 declaration-only RVE) ------------------------------------
+
+def nav_layers(manager):
+    """Snapshot of the manager's live canonical layers (bottom-to-top)."""
+    return list(manager.layers)
+
+
+def nav_cleanup_layers(manager, before):
+    """Pop every canonical layer this test added, top-first."""
+    for layer in reversed(list(manager.layers)):
+        if layer not in before:
+            manager.pop_layer(layer)
+
+
+def nav_page_regions(page):
+    """The canonical regions a page builder or page widget declares."""
+    getter = getattr(page, "navigation_regions", None)
+    return list(getter() or ()) if callable(getter) else []
+
+
+def nav_region(regions, region_id):
+    for item in regions:
+        if item.id == region_id:
+            return item
+    return None
+
+
+def nav_region_rows(page_or_regions, region_id):
+    """Resolve one declared region's usable NavigationControl rows (the canonical row data)."""
+    from src.ui.navigation.page_navigation import resolve_region_rows
+
+    regions = page_or_regions if isinstance(page_or_regions, (list, tuple)) else nav_page_regions(page_or_regions)
+    item = nav_region(regions, region_id)
+    return resolve_region_rows(item) if item is not None else []
+
+
+def nav_owning_rows(page_or_regions):
+    from src.ui.navigation.page_navigation import owning_rows
+
+    regions = page_or_regions if isinstance(page_or_regions, (list, tuple)) else nav_page_regions(page_or_regions)
+    return owning_rows(regions)
+
+
+def nav_flat_widgets(rows):
+    return [control.widget for row in rows for control in row]
+
+
+def declare_nav_page(manager, owner, page):
+    """Declare one page's canonical base surface from its own region declaration."""
+    from sli_ui_toolkit.managers import NavigationManager  # noqa: F401 - keeps this helper importable standalone
+
+    return manager.declare_surface(owner, nav_page_regions(page), kind="base")

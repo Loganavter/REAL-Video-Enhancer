@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor
@@ -22,6 +22,9 @@ from .overlays import _QueueDragGhost, _QueueDropLine, _queue_drag_ghost_pixmap
 from .row import QueueRowButton
 from .text import _row_file_name
 from .view import QueueRowsView
+
+#: Authoritative rows providers: never fall back to auto-scanning a container when a region is empty.
+_NAV_NO_SCAN = cast(QWidget, object())
 
 # =====================================================================================================================
 # the app widget: ONE queue table, for the Render Queue tab and the video-info pane's compact card
@@ -120,6 +123,9 @@ class RenderQueueTable(QWidget):
         self._band_additive = False
         self._refreshing = False
         self._action: QWidget | None = None
+        #: True for a bare table: it declares its own canonical base surface on show. A page host calls
+        #: `defer_navigation_to_host()` so the page surface is the only declaration.
+        self._owns_navigation_surface = True
         # The table is a SELECTABLE control: it takes focus for the keyboard selection and it states its own plate, so
         # the empty area below the rows is the table's, not whatever sits behind it.
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -280,6 +286,7 @@ class RenderQueueTable(QWidget):
         (`visible_rows is None`), which is the other host.
         """
         super().showEvent(event)
+        self._ensure_navigation_surface()
         if self._settings is None and self._visible_rows is None:
             window = self.window()
             # A bare table's `window()` is ITSELF, which has a `settings()` accessor of its own: never mistake that
@@ -1482,6 +1489,175 @@ class RenderQueueTable(QWidget):
             self.currentRowChanged.emit(index)
             return
         self.setCurrentRow(index)
+
+    # -- canonical navigation declarations (no widget key map) -----------------------------------------
+
+    def defer_navigation_to_host(self) -> None:
+        """A page host composes this table's rows into its own base surface (no self-declared surface)."""
+        self._owns_navigation_surface = False
+
+    def _ensure_navigation_surface(self) -> None:
+        if not getattr(self, "_owns_navigation_surface", True):
+            return
+        from sli_ui_toolkit.managers import NavigationManager
+
+        NavigationManager.get_instance().declare_surface(
+            self,
+            self.navigation_regions(up_edge="yield", down_edge="yield",
+                                    left_edge="yield", right_edge="yield"),
+            kind="base",
+        )
+
+    def _queue_row_control(self, row) -> Any:
+        from sli_ui_toolkit.managers import ControlCapability, NavigationControl
+
+        return NavigationControl(
+            row,
+            capabilities={ControlCapability.ACTIVATION, ControlCapability.IDLE_ARROWS,
+                          ControlCapability.CARET},
+            idle_keys={int(Qt.Key.Key_Home), int(Qt.Key.Key_End),
+                       int(Qt.Key.Key_PageUp), int(Qt.Key.Key_PageDown)},
+            on_activate=lambda row=row: self._queue_activate_row(row),
+            on_idle_key=lambda key, row=row: self._queue_idle_key(row, key),
+            on_caret=lambda key, row=row: self._queue_row_caret(row, key),
+            on_escape=self._queue_escape,
+        )
+
+    def _painted_navigation_control(self, view) -> Any:
+        from sli_ui_toolkit.managers import ControlCapability, NavigationControl
+
+        return NavigationControl(
+            view,
+            capabilities={ControlCapability.ACTIVATION, ControlCapability.CARET,
+                          ControlCapability.IDLE_ARROWS},
+            idle_keys={int(Qt.Key.Key_Home), int(Qt.Key.Key_End),
+                       int(Qt.Key.Key_PageUp), int(Qt.Key.Key_PageDown)},
+            on_activate=self._painted_activate,
+            on_caret=self._painted_caret,
+            on_idle_key=self._painted_idle_key,
+            on_escape=self._queue_escape,
+        )
+
+    def navigation_row_controls(self) -> list[list[Any]]:
+        """The table's rows as canonical NavigationControls (action row, then painted view or row controls)."""
+        from sli_ui_toolkit.managers import NavigationControl
+
+        rows: list[list[Any]] = []
+        action = self._action
+        if action is not None and action.isVisible() and action.isEnabled():
+            rows.append([NavigationControl(action)])
+        if self._body.is_painted():
+            view = self._body
+            if view.isVisible() and view.isEnabled():
+                rows.append([self._painted_navigation_control(view)])
+            return rows
+        for row in self._body.rows():
+            if row.isVisible() and row.isEnabled():
+                rows.append([self._queue_row_control(row)])
+        return rows
+
+    def navigation_regions(self, *, region_id: str = "queue-main", up_edge: str = "yield",
+                           down_edge: str = "yield", left_edge: str = "yield",
+                           right_edge: str = "yield", layout: str = "rows") -> list[Any]:
+        from sli_ui_toolkit.managers import NavigationRegion
+
+        return [
+            NavigationRegion(
+                layout=layout,
+                rows=self.navigation_row_controls,
+                container=_NAV_NO_SCAN,
+                id=region_id,
+                edges={"up": up_edge, "down": down_edge,
+                       "left": left_edge, "right": right_edge},
+            ),
+        ]
+
+    def _queue_focus_row(self, index: int) -> None:
+        row = self.row_at(index)
+        if row is None:
+            return
+        if self._body.is_painted():
+            self._body.set_active_row(index)
+        else:
+            row.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _queue_activate_row(self, row) -> None:
+        index = int(row.row_index())
+        if not 0 <= index < self.count():
+            return
+        self.select(index)
+        self.row_activated.emit(index)
+
+    def _queue_key_modifiers(self):
+        from sli_ui_toolkit.managers import NavigationManager
+
+        modifiers = getattr(NavigationManager.get_instance(), "current_key_modifiers", None)
+        try:
+            return modifiers() if callable(modifiers) else Qt.KeyboardModifier.NoModifier
+        except Exception:
+            return Qt.KeyboardModifier.NoModifier
+
+    def _queue_idle_key(self, row, key: int) -> bool:
+        count = self.count()
+        if not count:
+            return False
+        if row is not None:
+            index = int(row.row_index())
+        else:
+            current = self.currentRow()
+            index = int(current) if current >= 0 else 0
+        if key == Qt.Key.Key_Home:
+            target = 0
+        elif key == Qt.Key.Key_End:
+            target = count - 1
+        elif key in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
+            page = max(1, int(self.visible_rows()))
+            step = page if key == Qt.Key.Key_PageDown else -page
+            target = index + step
+        else:
+            return False
+        target = max(0, min(count - 1, target))
+        extend = bool(self._queue_key_modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        self.move_current(target, extend=extend)
+        self._queue_focus_row(target)
+        return True
+
+    def _queue_escape(self) -> bool:
+        if self.selectedRows():
+            self.clearSelection()
+            return True
+        return False
+
+    def _painted_activate(self) -> None:
+        row = self._body._keyboard_row()
+        if row is not None:
+            self._queue_activate_row(row)
+
+    def _painted_idle_key(self, key: int) -> bool:
+        return self._queue_idle_key(self._body._keyboard_row(), key)
+
+    def _queue_row_caret(self, row, key: int) -> bool:
+        if key not in (Qt.Key.Key_Up, Qt.Key.Key_Down) or not self.count():
+            return False
+        index = int(row.row_index())
+        if key == Qt.Key.Key_Up:
+            target = index - 1
+            if target < 0:
+                return False
+        else:
+            target = index + 1
+            if target >= self.count():
+                return False
+        extend = bool(self._queue_key_modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        self.move_current(target, extend=extend)
+        self._queue_focus_row(target)
+        return True
+
+    def _painted_caret(self, key: int) -> bool:
+        row = self._body._keyboard_row()
+        if row is None:
+            return False
+        return self._queue_row_caret(row, key)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
         """Ctrl+A stays a table command; the row walk and Escape now belong to the FOCUSED row.

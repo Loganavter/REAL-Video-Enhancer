@@ -897,17 +897,9 @@ class ShortcutContract:
 
 
 #: Explicit registry of Escape/activation shortcuts (arrows/Home/End are always forbidden).
-#: The single real binding is the deck panel's panel-scoped Escape (general_settings.py).
-SHORTCUT_REGISTRY: dict[str, ShortcutContract] = {
-    "pages.general_settings:GeneralSettingsPage.build": ShortcutContract(
-        keys=frozenset({"Key_Escape"}),
-        context="WidgetWithChildrenShortcut",
-        object_name_prefix="deckEscape_",
-        contract="projects/rve/docs/dev/NAVIGATION.md §2.5",
-        owner="GeneralSettingsPage stage panel QShortcut (deckEscape_<tile_id>)",
-        reason="panel-scoped Escape closes the open pipeline stage from any panel descendant and restores focus to the opener",
-    ),
-}
+#: L3 declaration-only RVE: the deck panel's QShortcut is gone; the open card's Escape is a canonical
+#: NavigationControl.on_escape action, so no widget shortcut binding exists to register.
+SHORTCUT_REGISTRY: dict[str, ShortcutContract] = {}
 
 
 def _canonical_callee(func: ast.AST, bindings: dict[str, str]) -> str | None:
@@ -1532,31 +1524,31 @@ def test_tile_deck_installs_no_key_ownership_event_filter():
 
 
 def test_rve_activation_consumers_suppress_autorepeat():
+    """Canonical ACTIVATION capability suppresses auto-repeat; no RVE widget activation key map remains."""
     owners = scan_activation_package(SRC_UI)
     guarded = {owner.key for owner in owners if owner.guarded}
-    assert {
+    assert not (guarded & {
         "widgets.tile_deck.deck:DeckTile.keyPressEvent",
         "widgets.queue_table.row:QueueRowButton.keyPressEvent",
-    } <= guarded
+    }), "legacy activation key maps must be deleted, not guarded"
     validate_activation_registry(ACTIVATION_ALLOWLIST)
     assert find_unguarded_activations(owners, ACTIVATION_ALLOWLIST) == []
     assert dead_activation_allowlist_entries(owners, ACTIVATION_ALLOWLIST) == []
 
 
 def test_rve_shortcuts_are_registered_and_panel_scoped():
+    """No widget Escape/activation shortcut remains; the deck Escape is a canonical on_escape action."""
     bindings = scan_shortcut_package(SRC_UI)
     validate_shortcut_registry(SHORTCUT_REGISTRY)
     assert find_shortcut_violations(bindings, SHORTCUT_REGISTRY) == []
     assert dead_shortcut_registry_entries(bindings, SHORTCUT_REGISTRY) == []
-    escapes = [
+    deck_escapes = [
         binding
         for binding in bindings
         if binding.key == "pages.general_settings:GeneralSettingsPage.build"
-        and binding.keys == frozenset({"Key_Escape"})
+        and "Key_Escape" in binding.keys
     ]
-    assert len(escapes) == 1
-    assert escapes[0].context == "WidgetWithChildrenShortcut"
-    assert (escapes[0].object_name or "").startswith("deckEscape_")
+    assert deck_escapes == [], "the deck panel QShortcut must be replaced by NavigationControl.on_escape"
 
 
 def test_rve_has_no_module_level_key_event_entrypoints():

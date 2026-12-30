@@ -783,16 +783,19 @@ class ProcPagePage:
         # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.procPage)
         self.retranslate()
-        # The shell registers ONE row section over this provider. The tab strip is its first row, the current tab's
-        # rows follow, and the transport is last; the provider is re-read on every arrow, so a tab switch changes the
-        # reachable rows without any re-registration and a hidden tab is never a Down target.
-        self.procPage.nav_rows = self.nav_rows
-        self.procPage.decorate_navigation = self.decorate_navigation
-        # The preview column states its OWN rows (the nested island's provider); its horizontal exits are declared on
-        # the two owners and read by `decorate_nested` at island creation.
-        self.previewColumn.nav_rows = self.preview_nav_rows
-        self.previewColumn.nav_exit_left = self._leave_preview_column
-        self.renderQueueTab_page.renderQueueListWidget.nav_exit_right = self._enter_preview_column
+        # Canonical declaration: the shell reads `navigation_regions` off the page widget and declares one base
+        # surface; providers re-read the live tab/visibility on every key press.
+        self.procPage.navigation_regions = self.navigation_regions
+
+        def _on_tab_changed(_index: int) -> None:
+            from PySide6.QtCore import QTimer
+
+            from ..navigation.page_navigation import refresh_page_surface
+
+            refresh_page_surface(self.procPage)
+            QTimer.singleShot(0, self.procPage, lambda: refresh_page_surface(self.procPage))
+
+        self.processSettingsContainer.currentChanged.connect(_on_tab_changed)
         return self.procPage
 
     # -- keyboard navigation: one section, rows from the strip down to the transport ----------------------------
@@ -808,40 +811,12 @@ class ProcPagePage:
         )
         return builders[index] if 0 <= index < len(builders) else None
 
-    def nav_rows(self):
-        """Strip, current tab's rows, transport, the preview column — re-read on every key press.
-
-        The STRIP is the bar itself, not the host: a host row's `_focusable()` would also collect the current tab's
-        controls (they are descendants), so Left/Right and Up would land inside the body instead of on a tab.
-
-        The PREVIEW COLUMN is ONE row slot (`previewColumn`, the right column) whose controls are walked as a nested
-        island: the picture's transport/zoom/mode bar, the pane's scrubber, then the time-code band. It used to be
-        declared as the picture plus the band, which made its controls reachable by Up/Down but left the column a
-        vertical island with no way in from the queue and no way out by Left (measured 2026-12-04). As one slot with its
-        own island, the queue's Right edge enters it and the column's Left edge returns (see `preview_nav_rows`).
-        """
-        host = self.processSettingsContainer
-        page = self._tab_page(host.currentIndex())
-        body = [row for row in page.nav_rows() if row is not None] if page is not None else []
-        transport = self.renderRowFooter if self.renderRowFooter.isVisible() else self.renderRow
-        return [host.tab_bar] + body + [transport, self.previewColumn]
-
-    def preview_nav_rows(self):
-        """The preview column's own rows, in reading order: bar → scrubber → time codes.
-
-        The BAR is the one navigable row the user asked for: every transport/zoom/mode button of the pane's
-        `PreviewControls` (built by the process tab, so it is discovered here at key time, never enumerated at build).
-        The SCRUBBER is the pane's `PreviewTimeline`; Down from the bar lands on it and Up returns. The TIME-CODE band
-        is last: `DoubleSpinBox` is a typed field, so Up/Down stay navigation keys (the toolkit's value-edit contract,
-        NAVIGATION.md §1.1) and stepping is PageUp/PageDown.
-
-        Declared as an explicit band list instead of a geometry scan: the controls are an OVERLAY of the picture, and
-        a y-band of an unplaced overlay would merge the top and bottom bars into one row (measured 2026-12-04 in the
-        offscreen page: every bar button shared one y). Explicit rows also keep the bar in its own section.
-        """
+    def _preview_row_widgets(self) -> tuple[list[QWidget], list[QWidget], list[QWidget]]:
+        """Preview column rows as data: bar widgets, the scrubber, the time-code band."""
         from sli_ui_toolkit.managers import accepts_keyboard_focus
 
-        rows: list[list] = []
+        bar: list[QWidget] = []
+        scrubber: list[QWidget] = []
         controls = None
         try:
             from ...preview.widgets.controls import PreviewControls
@@ -851,78 +826,134 @@ class ProcPagePage:
             controls = None
         if controls is not None:
             bar = [button for button in controls.focus_chain() if accepts_keyboard_focus(button)]
-            # The pane itself is a Tab stop (its Space/seek chords are WidgetShortcuts on it), so it belongs to the
-            # bar row: otherwise arrows pressed on the picture would have no row and the column would have a second
-            # focus island. It goes LAST so entering the column still lands on the first bar button.
             if accepts_keyboard_focus(self.previewLabel):
                 bar.append(self.previewLabel)
-            if bar:
-                rows.append(bar)
             timeline = getattr(controls, "timeline", None)
             if timeline is not None and accepts_keyboard_focus(timeline):
-                rows.append([timeline])
+                scrubber = [timeline]
         elif accepts_keyboard_focus(self.previewLabel):
-            rows.append([self.previewLabel])   # no glue: the pane itself is the column's one focus stop
+            bar = [self.previewLabel]
         times = [widget for widget in (self.startTimeSpinBox, self.endTimeSpinBox, self.renderPreviewBtn)
                  if accepts_keyboard_focus(widget)]
-        if times:
-            rows.append(times)
-        return rows
+        return bar, scrubber, times
 
-    def nav_nested(self):
-        """The current tab's nested islands (General's deck, the Render Queue table) and the preview column."""
-        page = self._tab_page(self.processSettingsContainer.currentIndex())
-        getter = getattr(page, "nav_nested", None)
-        tab_islands = tuple(getter() if callable(getter) else ())
-        return tab_islands + ((self.previewColumn, self.previewColumn),)
+    def _tab_sets(self, up_edge: str, down_edge: str):
+        return (
+            self.generalSettings_page.navigation_regions(up_edge=up_edge, down_edge=down_edge),
+            self.encoder_options_page.navigation_regions(up_edge=up_edge, down_edge=down_edge),
+            self.renderQueueTab_page.navigation_regions(up_edge=up_edge, down_edge=down_edge),
+            self.logs_page.navigation_regions(up_edge=up_edge, down_edge=down_edge),
+        )
 
-    def _island_for(self, owner):
-        """The nested section currently walking *owner*, or None when it is not in the present tab."""
-        section = getattr(self, "_nav_section", None)
-        if section is None:
-            return None
-        try:
-            walk = section._walk()
-        except Exception:
-            return None
-        for _row, sub in walk:
-            if sub is not None and getattr(sub, "_owner", None) is owner:
-                return sub
-        return None
+    def navigation_regions(self, *, up_edge: str = "consume", down_edge: str = "consume"):
+        """Strip, every tab body, transport, preview column and the page scroller as one canonical surface."""
+        from ..navigation.page_navigation import (
+            controls_for_rows_provider, first_row, last_row, owning_rows, region, row_controls,
+        )
+        from sli_ui_toolkit.managers import NavigationControl
 
-    def _enter_preview_column(self) -> bool:
-        """Right at the queue's right edge: enter the preview column's first row (the bar)."""
-        from sli_ui_toolkit.managers import focus_reason
+        tab_sets = self._tab_sets("proc-strip", "proc-transport")
 
-        preview = self._island_for(self.previewColumn)
-        return bool(preview is not None and preview.focus_first(reason=focus_reason()))
+        def active_tab_regions():
+            index = int(self.processSettingsContainer.currentIndex())
+            return tab_sets[index] if 0 <= index < len(tab_sets) else ()
 
-    def _leave_preview_column(self) -> bool:
-        """Left at the preview column's left edge: return to the queue's last row, or DECLINE.
+        def active_body_rows():
+            return owning_rows(active_tab_regions())
 
-        The column's Right neighbour is the queue's row model (`renderQueueListWidget.nav_exit_right`), so Left must land
-        on that same partner. An EMPTY queue has no row to land on: the queue's list is hidden then, and the previous
-        fallback (the row above = the transport) left focus on `killRenderButton`, whose Right is not wired back - the
-        one `no_return` finding the keyboard audit reported. Declining keeps focus in a visible row and leaves the pair
-        symmetric; the page's own rows are still reachable from the column's Down.
-        """
-        from sli_ui_toolkit.managers import focus_reason
+        def body_top_rows():
+            return first_row(active_body_rows())
 
-        queue = self._island_for(self.renderQueueTab_page.renderQueueListWidget)
-        return bool(queue is not None and queue.focus_last(reason=focus_reason()))
+        def body_bottom_rows():
+            return last_row(active_body_rows())
 
-    def decorate_navigation(self, section) -> None:
-        """Shell seam: keep deck/queue islands bound to their rows as tabs and stages change.
+        def transport_rows():
+            transport = self.renderRowFooter if self.renderRowFooter.isVisible() else self.renderRow
+            return row_controls([transport])
 
-        The preview column is the page's one SIDE-BY-SIDE region: its island declares horizontal exits (entered from
-        the queue by Right, left back to it by Left), and the page scroller hands its arrows to the rows instead of
-        scrolling itself into a dead end.
-        """
-        from ..navigation.page_navigation import claim_page_scroll_keys, decorate_nested
+        def preview_region_rows(index: int):
+            def _rows():
+                if index == 0:
+                    controls = None
+                    try:
+                        from ...preview.widgets.controls import PreviewControls
 
-        self._nav_section = section
-        decorate_nested(section, self.nav_nested, tag="process")
-        claim_page_scroll_keys(section, self.procPage, self.pageScroll, tag="process")
+                        controls = self.previewSubContainer.findChild(PreviewControls)
+                    except Exception:
+                        controls = None
+                    bar, _scrubber, _times = self._preview_row_widgets()
+                    if controls is not None and bar:
+                        rows = [controls.bar_navigation_controls()]
+                        if self.previewLabel in bar and self.previewLabel not in controls.focus_chain():
+                            from sli_ui_toolkit.managers import NavigationControl
+                            rows[0].append(NavigationControl(self.previewLabel))
+                        return [row for row in rows if row]
+                bar, scrubber, times = self._preview_row_widgets()
+                if index == 1:
+                    chosen = scrubber or times
+                elif index == 2:
+                    chosen = times if scrubber else []
+                else:
+                    chosen = bar
+                return row_controls([chosen]) if chosen else []
+            return _rows
+
+        def preview_bar_entry_rows():
+            bar, _scrubber, _times = self._preview_row_widgets()
+            entries = [widget for widget in bar if widget is not self.previewLabel]
+            return row_controls([entries]) if entries else []
+
+        def queue_return_rows():
+            table = self.renderQueueTab_page.renderQueueListWidget
+            return last_row(table.navigation_row_controls())
+
+        def page_last_rows():
+            times = preview_region_rows(2)()
+            if times:
+                return last_row(times)
+            transport = transport_rows()
+            if transport:
+                return last_row(transport)
+            return last_row(active_body_rows())
+
+        def scroller_rows():
+            if not self.pageScroll.isVisible() or not self.pageScroll.isEnabled():
+                return []
+            return [[NavigationControl(self.pageScroll)]]
+
+        regions = [
+            region("proc-strip", controls_for_rows_provider(
+                lambda: row_controls([self.processSettingsContainer.tab_bar])),
+                edges={"up": up_edge, "down": "proc-body-top-entry",
+                       "left": "rail-target", "right": "consume"}),
+            *tab_sets[0], *tab_sets[1], *tab_sets[2], *tab_sets[3],
+            region("proc-transport", transport_rows, edges={
+                "up": "proc-body-bottom-entry", "down": "preview-bar",
+                "left": "rail-target", "right": "consume",
+            }),
+            region("preview-bar", preview_region_rows(0), edges={
+                "up": "proc-transport", "down": "preview-scrubber",
+                "left": "queue-return", "right": "consume",
+            }),
+            region("preview-scrubber", preview_region_rows(1), edges={
+                "up": "preview-bar", "down": "preview-times",
+                "left": "queue-return", "right": "consume",
+            }),
+            region("preview-times", preview_region_rows(2), edges={
+                "up": "preview-scrubber", "down": down_edge,
+                "left": "queue-return", "right": "consume",
+            }),
+            region("proc-scroller", scroller_rows, edges={
+                "up": "proc-page-last-entry", "down": "proc-strip",
+                "left": "consume", "right": "proc-strip",
+            }),
+            region("preview-bar-entry", preview_bar_entry_rows),
+            region("proc-body-top-entry", body_top_rows),
+            region("proc-body-bottom-entry", body_bottom_rows),
+            region("proc-page-last-entry", page_last_rows),
+            region("queue-return", queue_return_rows),
+        ]
+        return regions
 
     # -- the layout policy: cascade, then stack ---------------------------------------------------------------
 

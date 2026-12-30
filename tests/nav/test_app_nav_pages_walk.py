@@ -50,9 +50,11 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from qt_test_helpers import install_toolkit as _toolkit  # noqa: E402
 from qt_test_helpers import settle_rounds_8 as _settle  # noqa: E402
+from qt_test_helpers import (nav_cleanup_layers, nav_flat_widgets, nav_owning_rows,  # noqa: E402
+                             nav_page_regions)
 
 from sli_ui_toolkit.devtools.nav_probe import NavProbe  # noqa: E402
-from sli_ui_toolkit.managers import NavigationManager, ToolbarRowsSection  # noqa: E402
+from sli_ui_toolkit.managers import NavigationManager  # noqa: E402
 
 
 _BUILT_ROOTS: list[QWidget] = []
@@ -77,11 +79,9 @@ PROC_DISABLED = frozenset({
 def nav_cleanup(qapp):
     """Remove only the sections these tests register and close every page root they built."""
     manager = NavigationManager.get_instance()
-    before = [owner for owner, _ in manager._sections]
+    before = list(manager.layers)
     yield manager
-    for owner, _ in list(manager._sections):
-        if owner not in before:
-            manager.unregister(owner)
+    nav_cleanup_layers(manager, before)
     while _BUILT_ROOTS:
         root = _BUILT_ROOTS.pop()
         try:
@@ -100,14 +100,10 @@ def _register(qapp, manager, root, *, size: tuple[int, int], tag: str):
     root.resize(*size)
     root.show()
     _settle(qapp, 8)
-    section = ToolbarRowsSection(root.nav_rows, tag=tag)
-    decorate = getattr(root, "decorate_navigation", None)
-    if callable(decorate):
-        decorate(section)
-    manager.register(root, section)
+    node = manager.declare_surface(root, nav_page_regions(root), kind="base")
     _settle(qapp, 4)
     _BUILT_ROOTS.append(root)
-    return section
+    return node
 
 
 # --- page builders -----------------------------------------------------------------------------
@@ -260,7 +256,7 @@ def test_logs_page_console_is_the_single_terminal_row(qapp, nav_cleanup):
     """LogsPage's only row is the console pane, a terminal scroll member (NAVIGATION §2.3)."""
     builder, root, _section = _logs(qapp, nav_cleanup)
     # NavProbe.entry_of skips scroll panes by contract; the page's real entry row control is the pane.
-    assert list(root.nav_rows()) == [builder.renderOutput]
+    assert nav_flat_widgets(nav_owning_rows(root)) == [builder.renderOutput]
     entry, report = _walk(qapp, root, entry=builder.renderOutput)
     assert entry is builder.renderOutput
     # A standalone root has no neighbour to move to; assert the exact single surface instead of a move floor.

@@ -25,8 +25,9 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
 
-from sli_ui_toolkit.managers import NavigationManager
+from sli_ui_toolkit.managers import NavigationManager, NavigationRegion
 from src.ui.navigation.app_navigation import install
+from src.ui.navigation.page_navigation import NO_SCAN
 
 ROOT = Path(__file__).resolve().parents[2]
 ENTRY = ROOT / "REAL-Video-Enhancer.py"
@@ -49,22 +50,27 @@ class _Leaf(QWidget):
 
 
 class _Page(QWidget):
-    """A page root that declares its ordered rows the way app-nav-pages will."""
+    """A page root declaring its untouched leaf rows as a canonical region."""
 
     def __init__(self, name: str) -> None:
         super().__init__()
         self.name = name
         self._rows: list[QWidget] = []
+        self._leaf_rows: list[list[QWidget]] = []
         for row_idx in range(2):
             row = QWidget(self)
             row.setGeometry(0, row_idx * 40, 300, 30)
             self._rows.append(row)
+            band: list[QWidget] = []
             for col in range(2):
                 leaf = _Leaf(f"{name}r{row_idx}c{col}", row, 10 + col * 80, 4)
                 leaf.setAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide, True)
+                band.append(leaf)
+            self._leaf_rows.append(band)
 
-    def nav_rows(self) -> list[QWidget]:
-        return list(self._rows)
+    def navigation_regions(self):
+        return [NavigationRegion(layout="rows", rows=lambda: [list(band) for band in self._leaf_rows],
+                                 container=NO_SCAN, id="page-main", edges={"left": "rail-target"})]
 
 
 class _Pages:
@@ -183,11 +189,12 @@ def _build(qtbot, main_window):
 @pytest.fixture
 def clean_nav():
     mgr = NavigationManager.get_instance()
-    for owner, _ in list(mgr._sections):
-        mgr.unregister(owner)
+    for layer in list(mgr.layers):
+        mgr.pop_layer(layer)
     yield
-    for owner, _ in list(mgr._sections):
-        mgr.unregister(owner)
+    while mgr.pop_layer():
+        pass
+    assert not mgr.layers
 
 
 def _label() -> str:
@@ -203,9 +210,9 @@ def test_switch_from_a_non_rail_source_focuses_the_new_page(qapp, qtbot, clean_n
 
     built["stub"].switchToHomePage()
     assert _label() == "homer0c0", "the switch must land on the new page's first row"
-    owners = [user for user, _ in NavigationManager.get_instance()._sections]
-    assert built["pages"]["home"] in owners, "the new page must be registered"
-    assert built["pages"]["proc"] not in owners, "the page being left must be unregistered"
+    owners = [layer.owner for layer in NavigationManager.get_instance().layers if layer.kind == "base"]
+    assert built["pages"]["home"] in owners, "the new page must be declared"
+    assert built["pages"]["proc"] not in owners, "the page being left must be pruned from the surface"
 
 
 def test_switch_from_the_rail_keeps_focus_on_the_rail_button(qapp, qtbot, clean_nav):
@@ -225,7 +232,7 @@ def test_switching_back_restores_the_page_section(qapp, qtbot, clean_nav):
     built["stub"].switchToHomePage()
     built["stub"].switchToProcessingPage()
     assert _label() == "procr0c0"
-    assert built["pages"]["proc"] in [owner for owner, _ in NavigationManager.get_instance()._sections]
+    assert built["pages"]["proc"] in [layer.owner for layer in NavigationManager.get_instance().layers]
 
 
 def test_every_switch_function_wires_the_navigation_handoff() -> None:

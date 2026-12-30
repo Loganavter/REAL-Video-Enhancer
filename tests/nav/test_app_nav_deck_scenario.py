@@ -62,6 +62,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from qt_test_helpers import install_toolkit as _toolkit  # noqa: E402
 from qt_test_helpers import settle_rounds_8 as _settle  # noqa: E402
+from qt_test_helpers import nav_cleanup_layers, nav_layers  # noqa: E402
 
 from sli_ui_toolkit.devtools.nav_layout import LayoutMap  # noqa: E402
 from sli_ui_toolkit.devtools.nav_monkey import NavMonkey, NavScenario  # noqa: E402
@@ -76,16 +77,14 @@ def nav_cleanup(qapp):
     from sli_ui_toolkit.managers import NavigationManager
 
     manager = NavigationManager.get_instance()
-    before = [owner for owner, _ in manager._sections]
+    before = nav_layers(manager)
     yield manager
     # A click in a previous page/test can leave the toolkit's click-realign anchor pending in the shared
     # manager; clear it so the next page's first arrow navigates from its own focus.
     cancel = getattr(manager, "cancel_click_realign", None)
     if callable(cancel):
         cancel()
-    for owner, _ in list(manager._sections):
-        if owner not in before:
-            manager.unregister(owner)
+    nav_cleanup_layers(manager, before)
     while _BUILT_ROOTS:
         root = _BUILT_ROOTS.pop()
         try:
@@ -97,9 +96,7 @@ def nav_cleanup(qapp):
 
 
 def _build_page(qapp, nav_cleanup):
-    """A shown, registered GeneralSettingsPage wired exactly as the shell wires it."""
-    from sli_ui_toolkit.managers import ToolbarRowsSection
-
+    """A shown GeneralSettingsPage with its canonical base surface declared as the shell does."""
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.text import i18n
 
@@ -110,17 +107,15 @@ def _build_page(qapp, nav_cleanup):
     root.resize(900, 1200)
     root.show()
     _settle(qapp, 8)
-    section = ToolbarRowsSection(page.nav_rows, tag="scenario-general")
-    page.decorate_navigation(section)
-    nav_cleanup.register(root, section)
+    node = nav_cleanup.declare_surface(root, page.navigation_regions(), kind="base")
     _settle(qapp, 4)
     # Animations are not what this file measures; settle geometry immediately so real mouse points land
     # on the final boxes (the live morph is the supervisor's window proof).
     page.pipelineDeck.set_animated(False)
-    page._section = section
+    page._section = node
     page._test_root = root
     _BUILT_ROOTS.append(root)
-    return page, root, section
+    return page, root, node
 
 
 def _focus_widget(widget: QWidget, qapp) -> None:
@@ -141,7 +136,7 @@ def _name(widget: QWidget | None) -> str:
 
 def _rows(deck) -> list[list[QWidget]]:
     rows: list[list[QWidget]] = []
-    for row in deck.nav_rows() or []:
+    for row in deck.keyboard_rows() or []:
         members = list(row) if isinstance(row, (list, tuple)) else [row]
         rows.append([member for member in members if isinstance(member, QWidget)])
     return rows
@@ -767,7 +762,7 @@ def test_multi_open_nav_rows_walk_across_cards_and_yield_to_page(qapp, nav_clean
     deblur_close = deck.tile("deblur")._close
     upscale_rows = [[member for member in row] for row in deck.stage_rows("upscale")]
     deblur_rows = [[member for member in row] for row in deck.stage_rows("deblur")]
-    assert deck.nav_rows() == upscale_rows + deblur_rows, (
+    assert deck.keyboard_rows() == upscale_rows + deblur_rows, (
         "an open stack declares each open card's close row + content rows in open_stages() order")
     assert upscale_rows[0] == [upscale_close] and upscale_rows[1] == [page.upscaleCheckBox]
     assert deblur_rows[0] == [deblur_close] and deblur_rows[1] == [page.deblurCheckBox]
@@ -1304,9 +1299,8 @@ def _build_bare_deck(qapp, nav_cleanup):
     from PySide6.QtWidgets import QPushButton, QVBoxLayout
 
     from sli_ui_toolkit import ThemeManager
-    from sli_ui_toolkit.managers import ToolbarRowsSection
 
-    from src.ui.navigation.page_navigation import decorate_nested
+    from src.ui.navigation.page_navigation import deck_regions
     from src.ui.theme import toolkit_theme
     from src.ui.widgets.tile_deck import TileDeck
 
@@ -1337,9 +1331,7 @@ def _build_bare_deck(qapp, nav_cleanup):
     root.resize(900, 1000)
     root.show()
     _settle(qapp, 8)
-    section = ToolbarRowsSection(lambda: [deck], tag="bare-deck-scenario")
-    decorate_nested(section, ((deck, deck),), tag="bare-deck")
-    nav_cleanup.register(root, section)
+    nav_cleanup.declare_surface(root, deck_regions(deck), kind="base")
     _settle(qapp, 4)
     deck.set_animated(False)
     _settle(qapp, 4)

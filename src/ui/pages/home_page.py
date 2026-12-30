@@ -43,60 +43,6 @@ HOME_ICON_PX = 35
 HOME_ICON_CONTENT_PADDING = (10, 5, 10, 5)
 
 
-class ReadOnlyScrollKeys(QObject):
-    """App-side key handler for read-only scroll panes (the home documents AND the log console).
-
-    The toolkit is another checkout, so this lives here rather than in `RichTextView`/`ConsoleView`. The one duck-typed
-    requirement is `verticalScrollBar()`: Home/End clamp inside the document, PageUp/PageDown scroll by a page, and
-    Up/Down are left unaccepted - a read-only canvas must not be a vertical arrow sink. Tab is Qt's own focus exit.
-    Every pane that gets one is therefore focusable and has a documented way out.
-
-    `pane._read_only_keys` is the marker a host/test reads to answer "is this canvas wired?"; the filter keeps a
-    reference to the pane for its whole lifetime (the pane owns the filter through `installEventFilter`).
-    """
-
-    def __init__(self, pane, parent=None) -> None:
-        super().__init__(parent)
-        self.pane = pane
-        pane.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        # Expose the toolkit's retranslate(lang) protocol without adding a `retranslate` FunctionDef to the page module
-        # (tests/settings/test_i18n_switch.py pins the exact count of page-level retranslate methods).
-        self.retranslate = self._apply_language_description
-        self._apply_language_description()
-        pane.installEventFilter(self)
-        pane._read_only_keys = self  # noqa: SLF001 - the marker is this helper's own contract
-
-    def _apply_language_description(self, language: str | None = None) -> None:
-        """Restate the accessible description in the current language (called by the toolkit language pass)."""
-        self.pane.setAccessibleDescription(i18n.tr("ui.home.accessible_description"))
-
-    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt spelling
-        if watched is not self.pane or event.type() != QEvent.Type.KeyPress:
-            return False
-        bar = self.pane.verticalScrollBar()
-        if bar is None:
-            return False
-        key = event.key()
-        # A real QScrollBar has pageStep(); the console's duck-typed scrollbar deliberately implements only the
-        # value/minimum/maximum/setValue subset. A page is then half the visible pane - the same distance a page
-        # key means in the document canvases, without asking the toolkit for an API it does not expose.
-        page_step = getattr(bar, "pageStep", None)
-        step = max(1, int(page_step())) if callable(page_step) else max(1, int(self.pane.height()) // 2)
-        if key == Qt.Key.Key_Home:
-            value = bar.minimum()
-        elif key == Qt.Key.Key_End:
-            value = bar.maximum()
-        elif key == Qt.Key.Key_PageUp:
-            value = max(bar.minimum(), int(bar.value()) - step)
-        elif key == Qt.Key.Key_PageDown:
-            value = min(bar.maximum(), int(bar.value()) + step)
-        else:
-            return False        # arrows and Tab are not ours: the navigation section / Qt answers them
-        bar.setValue(value)
-        event.accept()
-        return True
-
-
 class HomePagePage:
     """`homePage` - placed by its parent with `addWidget`."""
 
@@ -197,7 +143,7 @@ class HomePagePage:
         self.changeLogText.setReadOnly(True)
         # The two document panes are NOT keyboard islands: one app-side wrapper gives both the same keys and the
         # same exits (the log console in logs_page uses the same class; see its wave's wiring).
-        self._changelog_keys = ReadOnlyScrollKeys(self.changeLogText, self.homePage)
+        self.changeLogText.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.horizontalLayout_30.addWidget(self.changeLogText)
         self.systemInfoText = InWindowRichTextView(self.homePage, link_token="link")
         self.systemInfoText.setObjectName(u"systemInfoText")
@@ -205,7 +151,7 @@ class HomePagePage:
         # panes disagreed - and `apply` never reached the body anyway).
         self.systemInfoText.setTextPixelSize(label_px(BODY_PT))
         self.systemInfoText.setReadOnly(True)
-        self._system_info_keys = ReadOnlyScrollKeys(self.systemInfoText, self.homePage)
+        self.systemInfoText.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.horizontalLayout_30.addWidget(self.systemInfoText)
         self.gridLayout_2.addLayout(self.horizontalLayout_30, 2, 0, 1, 1)
         # The glue's typed edge over this page; every field is required, so a widget that stops being built fails here
@@ -226,7 +172,7 @@ class HomePagePage:
         # The two icon boxes are one design width: re-stated at the factor in force now and on every later change, so
         # a live `scale:<factor>` moves them with the glyph the toolkit paints.
         self._icon_button_scale = ScaleFollower(self.homePage, self._apply_icon_button_geometry)
-        self.homePage.nav_rows = self.nav_rows
+        self.homePage.navigation_regions = self.navigation_regions
         return self.homePage
 
     def _apply_icon_button_geometry(self) -> None:
@@ -241,17 +187,18 @@ class HomePagePage:
             button.setMaximumSize(box)
             button.setIconSize(icon)
 
-    # -- keyboard navigation: the page's bands as rows ------------------------------------------------
+    # -- canonical navigation declaration -------------------------------------------------------------
 
-    def nav_rows(self):
-        """The page's bands: the containers of its layout that hold a real control (see `bands_with_focus`).
+    def navigation_regions(self, *, up_edge: str = "consume", down_edge: str = "consume"):
+        from ..navigation.page_navigation import bands_with_focus, container_rows_provider, region
 
-        `home` and `download` were the only pages with no declaration at all, so the navigation graph never registered
-        them and every arrow did nothing (measured 2026-12-04: 8/8 and 15/15 focusable controls were dead ends).
-        """
-        from ..navigation.page_navigation import bands_with_focus
-
-        return bands_with_focus(self.homePage)
+        rows = container_rows_provider(
+            lambda: bands_with_focus(self.homePage),
+            scroll_panes=(self.changeLogText, self.systemInfoText),
+        )
+        return [region("home-page", rows, edges={
+            "up": up_edge, "down": down_edge, "left": "rail-target", "right": "consume",
+        })]
 
     def add_retranslate_hook(self, hook) -> None:
         """Register a callable `hook(language)` to run alongside the page's own `retranslate` pass."""
@@ -278,6 +225,9 @@ class HomePagePage:
         self.kofiBtn.setText("")
         self.label_16.setText(i18n.tr("ui.home.label_github_page"))
         self.githubBtn.setText("")
+        description = i18n.tr("ui.home.accessible_description")
+        self.changeLogText.setAccessibleDescription(description)
+        self.systemInfoText.setAccessibleDescription(description)
         # `setText("")` is gone with the stock label: an ImageLabel has no text channel ("no text" is its default)
         # The product name, not a label to translate.
         self.label.setText("REAL Video Enhancer")

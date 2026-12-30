@@ -3,5 +3,7 @@
 # module is relative to src/ui/. mode is value-edit, idle-arrows or documented-key-map.
 # Every entry is one handler, never a module; tile_deck must have ZERO entries.
 # A line whose handler no longer consumes arrows (or never existed) FAILS the gate.
-pages.home_page:ReadOnlyScrollKeys.eventFilter | documented-key-map | projects/rve/docs/dev/NAVIGATION.md §1 (read-only document; toolkit NAVIGATION §1.1 A.2) | Home/End clamp the read-only pane's scrollbar and are accepted; arrows Up/Down/Left/Right and Tab are explicitly not claimed (the filter returns False), so NavigationManager keeps the ring
-widgets.queue_table.row:QueueRowButton.keyPressEvent | documented-key-map | projects/rve/docs/dev/NAVIGATION.md §3 (queue table island) | queue row key map: Up/Down/Home/End/PageUp/PageDown move rows from the focused row; edge arrows call event.ignore() so the queue's nested section yields; Space/Return/Enter activate with auto-repeat suppressed
+#
+# L3 declaration-only RVE (2026-12-30): the legacy ReadOnlyScrollKeys filter and QueueRowButton arrow key map are
+# deleted; every arrow/Home/End/Page/activation action is declared through the canonical NavigationManager API
+# (NavigationRegion/NavigationControl/ControlCapability/on_escape). The allowlist is intentionally empty.
