@@ -49,7 +49,7 @@ the files on disk).
 | control | capture-server control verbs and channel wiring | `pytest tests -m control -q` | 16 |
 | video | frame transport, decoder, tail, shared memory and pixel formats | `pytest tests -m video -q` | 25 |
 | seek | seek routes, press tickets, profiles and frame readers | `pytest tests -m seek -q` | 6 |
-| nav | keyboard focus walk, navigation rail and page order | `pytest tests -m nav -q` | 7 |
+| nav | keyboard focus walk, navigation rail and page order | `pytest tests -m nav -q` | 8 |
 | app | app-wide startup, shutdown and model rescan wiring | `pytest tests -m app -q` | 6 |
 | settings | settings store, settings pages, language and scale rows | `pytest tests -m settings -q` | 35 |
 | ui | toolkit widgets, dialogs, themes, typography and icons | `pytest tests -m ui -q` | 21 |
@@ -57,7 +57,7 @@ the files on disk).
 | layout | page and pane geometry pins across scale factors | `pytest tests -m layout -q` | 17 |
 | splitter | splitter geometry, gestures and profiling | `pytest tests -m splitter -q` | 4 |
 | gate | gate scripts, audits and their self-test | `pytest tests -m gate -q` | 10 |
-| contracts | static source invariants and structural pins | `pytest tests -m contracts -q` | 17 |
+| contracts | static source invariants and structural pins | `pytest tests -m contracts -q` | 18 |
 | inference | torch/ncnn models, int8, reuse and frame math | `pytest tests -m inference -q` | 21 |
 | deck | pipeline deck, stage cards and tiles | `pytest tests -m deck -q` | 10 |
 | assets | shipped binary assets and their licenses | `pytest tests -m assets -q` | 2 |
