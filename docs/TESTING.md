@@ -49,7 +49,7 @@ the files on disk).
 | control | capture-server control verbs and channel wiring | `pytest tests -m control -q` | 16 |
 | video | frame transport, decoder, tail, shared memory and pixel formats | `pytest tests -m video -q` | 25 |
 | seek | seek routes, press tickets, profiles and frame readers | `pytest tests -m seek -q` | 6 |
-| nav | keyboard focus walk, navigation rail and page order | `pytest tests -m nav -q` | 8 |
+| nav | keyboard focus walk, navigation rail and page order | `pytest tests -m nav -q` | 9 |
 | app | app-wide startup, shutdown and model rescan wiring | `pytest tests -m app -q` | 6 |
 | settings | settings store, settings pages, language and scale rows | `pytest tests -m settings -q` | 35 |
 | ui | toolkit widgets, dialogs, themes, typography and icons | `pytest tests -m ui -q` | 21 |
