@@ -3378,9 +3378,12 @@ class GeneralSettingsPage:
             from sli_ui_toolkit.managers import focus_reason
 
             first = None
+            close_button = getattr(tile, "_close", None)
             for row in self.pipelineDeck.stage_rows(tile_id):
                 members = list(row) if isinstance(row, (list, tuple)) else [row]
                 for member in members:
+                    if member is close_button:
+                        continue
                     if isinstance(member, QWidget) and member.isVisible() and member.isEnabled():
                         first = member
                         break

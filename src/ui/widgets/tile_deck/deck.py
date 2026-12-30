@@ -2361,13 +2361,17 @@ class TileDeck(QWidget):
     # -- state ---------------------------------------------------------------------------------------
 
     def stage_rows(self, tile_id: str) -> list[list[QWidget]]:
-        """One open stage's grouped content rows (the same bands as a single-open card had).
+        """One open stage's rows: its close-button header row followed by grouped content rows.
 
-        The candidates are the card's focusable LEAVES: the panel holds its controls stacked vertically, and declaring
-        the panel as one row let Down leave the card after the first control inside it (measured 2026-12-04).
-        `group_visual_rows` then bands them, so a vertical stack is one row per control and a side-by-side pair is ONE
-        row (owner, 2026-12-05). The card's chrome is NOT content: the close button and the panel wrapper stay
-        Tab-focusable but are excluded here, so entering the card lands on its first control (contract §2.4).
+        The open-card close button is a normal navigable button in the base layer (the stage's row 0), so Up from the
+        first content control reaches close, Down from close enters content, and Left at the close row's left edge
+        takes the deck's spatial rail rule. Only when the close button is visible and accepts keyboard focus is that
+        header row declared. The candidates for the content rows are the card's focusable LEAVES: the panel
+        holds its controls stacked vertically, and declaring the panel as one row let Down leave the card after the
+        first control inside it (measured 2026-12-04). `group_visual_rows` then bands them, so a vertical stack is one
+        row per control and a side-by-side pair is ONE row (owner, 2026-12-05). The panel wrapper/plate and scroll
+        panes stay out of the rows (Tab-focusable chrome, never arrow rows); opening focuses the first CONTENT control
+        in the host, not the header close row (contract §2.4).
         """
         tile_id = str(tile_id)
         if tile_id not in self._opens:
@@ -2378,14 +2382,14 @@ class TileDeck(QWidget):
         panel = tile.panel()
         from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
 
-        chrome = set()
         close_button = getattr(tile, "_close", None)   # lazy: None until the first open
-        if close_button is not None:
-            chrome.add(id(close_button))
+        header_rows: list[list[QWidget]] = []
+        if close_button is not None and close_button.isVisible() and accepts_keyboard_focus(close_button):
+            header_rows = [[close_button]]
         plate = panel
         leaves = [child for child in tile.findChildren(QWidget)
                   if accepts_keyboard_focus(child) and child.isVisible()
-                  and id(child) not in chrome
+                  and child is not close_button
                   and child is not plate
                   # A scroll pane is not a keyboard stop: its arrows scroll it, and as a row it swallowed Down and the
                   # card could not be walked past it (measured 2026-12-04).
@@ -2397,19 +2401,20 @@ class TileDeck(QWidget):
             # next row (measured 2026-12-29). The smallest height/2 still bands a taller control beside a button
             # (centres differ by a few px) and splits a vertical stack.
             tolerance = max(4, min(max(1, leaf.height()) for leaf in leaves) // 2)
-            return group_visual_rows(leaves, tolerance=tolerance)
+            return header_rows + group_visual_rows(leaves, tolerance=tolerance)
         if panel is not None and panel.isVisible():
-            return [[panel]]
-        return [[tile]]
+            return header_rows + [[panel]]
+        return header_rows + [[tile]]
 
     def nav_rows(self):
-        """The deck's walkable rows RIGHT NOW: every open stage's content (top to bottom), or the closed grid.
+        """The deck's walkable rows RIGHT NOW: every open stage's close row + content (top to bottom), or the grid.
 
         Open stages are ordinary INLINE page content, not a modal surface: the rows are the concatenation of
-        `stage_rows(tile_id)` for every stage in `open_stages()` order (the visual stacking order), so Up/Down walk
-        all open cards and the deck's outer edges yield to the page rows above/below like any other island. Closed
-        grid = the visual tile rows (as before). Both modes answer GROUPED rows - the exact shape `group_visual_rows`
-        produces - so every composite row is ONE keyboard row (measured 2026-12-05).
+        `stage_rows(tile_id)` for every stage in `open_stages()` order (the visual stacking order; each stage starts
+        with its close-button header row, then its grouped content rows), so Up/Down walk all open cards and the
+        deck's outer edges yield to the page rows above/below like any other island. Closed grid = the visual tile
+        rows (as before). Both modes answer GROUPED rows - the exact shape `group_visual_rows` produces - so every
+        composite row is ONE keyboard row (measured 2026-12-05).
         """
         if self._opens:
             rows: list[list[QWidget]] = []

@@ -246,9 +246,8 @@ def test_the_startup_page_answers_arrows_without_a_switch(qapp, nav_cleanup):
 def test_entering_the_open_card_lands_on_its_first_control(qapp, nav_cleanup):
     """Review 10.2 + §2.4: Enter/Space opens the card and actual focus lands on its first CONTENT control.
 
-    The tile's chrome (the close button, the plate) is focusable and sorts first by y, so the island's first row used to
-    be `deckClose_*` - entering the card landed on "close" (or on the panel wrapper). They stay reachable by Tab and
-    Escape closes; the walk starts at the content, and opening must actually focus it.
+    The close button is now a normal declared header row (row 0, reachable by arrows/Tab), but opening still lands on
+    the first CONTENT control (row 1), never the close row or the panel wrapper.
     """
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
@@ -267,15 +266,16 @@ def test_entering_the_open_card_lands_on_its_first_control(qapp, nav_cleanup):
 
         rows = deck.nav_rows()
         assert rows, "the open card has no rows"
-        first = rows[0][0] if isinstance(rows[0], (list, tuple)) else rows[0]
+        close = getattr(tile, "_close", None)
+        assert close is not None
+        assert list(rows[0]) == [close], "row 0 is the card's close-button header row"
+        first = rows[1][0] if isinstance(rows[1], (list, tuple)) else rows[1]
         name = first.objectName() or type(first).__name__
-        assert not name.startswith("deckClose_"), f"the entry is the tile's chrome ({name})"
-        assert name == "upscaleCheckBox", f"the first row must be the card's enable switch, got {name}"
+        assert name == "upscaleCheckBox", f"the first content row must be the card's enable switch, got {name}"
         assert QApplication.focusWidget() is first, (
             f"opening via {key} focused {_label(QApplication.focusWidget())}, not the first content control")
         assert QApplication.focusWidget() is not tile.panel()
-        close = getattr(tile, "_close", None)
-        assert close is not None and QApplication.focusWidget() is not close
+        assert QApplication.focusWidget() is not close, "opening must not focus the close header row"
 
         deck.close()
         _settle(qapp, 10)
@@ -318,8 +318,9 @@ def test_closed_deck_grid_walks_by_geometry_and_yields_at_the_page_edge(qapp, na
 
 
 def test_open_deck_panel_is_inline_and_zones_yield_to_page(qapp, nav_cleanup):
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QPoint, QRect, Qt
     from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
     from sli_ui_toolkit.managers import focus_reason
 
     page = _general(qapp, nav_cleanup)
@@ -331,13 +332,45 @@ def test_open_deck_panel_is_inline_and_zones_yield_to_page(qapp, nav_cleanup):
     _settle(qapp, 10)
     assert deck.current() == "upscale"
     panel = tile.panel()
+    close = tile._close
+    assert close is not None
     rows = deck.nav_rows()
-    content = [member for row in rows
-               for member in (row if isinstance(row, (list, tuple)) else [row])]
+    declared = [member for row in rows
+                for member in (row if isinstance(row, (list, tuple)) else [row])]
+    assert declared, "the open card declares rows"
+    assert list(rows[0]) == [close], "row 0 is the open card's close-button header row"
+    content = [member for member in declared if member is not close]
     assert content, "the open card declares content rows"
     assert _focus() is content[0]
+    assert _focus() is not close
 
     rail = [t for t in deck.tiles() if t.tile_id() != "upscale" and t.isVisible() and t.isEnabled()]
+
+    def deck_rect(widget):
+        return QRect(widget.mapTo(deck, QPoint(0, 0)), widget.size())
+
+    def overlap_y(a, b):
+        return min(a.bottom(), b.bottom()) >= max(a.top(), b.top())
+
+    def spatial_pick(reference, candidates):
+        ref = deck_rect(reference)
+        rects = [(candidate, deck_rect(candidate)) for candidate in candidates]
+        overlapping = [(candidate, rect) for candidate, rect in rects if overlap_y(ref, rect)]
+        pool = overlapping or rects
+        return min(
+            pool,
+            key=lambda pair: (abs(pair[1].center().y() - ref.center().y()), pair[1].top(), pair[1].left()),
+        )[0]
+
+    def nearest_rail(widget):
+        return spatial_pick(widget, rail)
+
+    def nearest_control(mini):
+        candidates = [m for m in declared if m.isVisible() and m.isEnabled()]
+        return spatial_pick(mini, candidates)
+
+    def rail_order():
+        return sorted(rail, key=lambda mini: (deck_rect(mini).top(), deck_rect(mini).left()))
 
     def press(widget, key):
         widget.setFocus(focus_reason())
@@ -346,41 +379,66 @@ def test_open_deck_panel_is_inline_and_zones_yield_to_page(qapp, nav_cleanup):
         _settle(qapp, 4)
         return _focus()
 
-    # Open content is inline: Left/Right inside a row follow the toolkit default (edges consumed);
-    # Up/Down walk the declared rows and yield at the deck edges to the page rows above/below.
-    assert press(content[0], Qt.Key.Key_Left) is content[0]
+    # Open content is inline: Right at a row edge consumes; Left at a row's left edge reaches the nearest
+    # visible closed rail mini; Up from first content reaches the close header row; Up from close yields
+    # to the page row above; Down from the last content yields to the page row below.
+    left_from_first = press(content[0], Qt.Key.Key_Left)
+    assert left_from_first is nearest_rail(content[0])
+    assert left_from_first in rail
     assert press(content[0], Qt.Key.Key_Right) is content[0]
-    assert press(content[0], Qt.Key.Key_Up) is page.backendComboBox, (
-        "Up at the deck's top edge must hand off to the page row above")
+    assert press(content[0], Qt.Key.Key_Up) is close
+    assert press(close, Qt.Key.Key_Up) is page.backendComboBox, (
+        "Up at the close header row must hand off to the page row above")
+    assert press(close, Qt.Key.Key_Down) is content[0]
     assert press(content[-1], Qt.Key.Key_Down) is page.addToRenderQueueButton, (
         "Down at the deck's bottom edge must hand off to the page row below")
 
-    # Custom-model pair is one left/right row; its left edge consumes (no jump to the rail).
-    pair_first, pair_second = rows[2]
+    # Close header row: Left reaches nearest rail mini, Right consumes.
+    close_left = press(close, Qt.Key.Key_Left)
+    assert close_left is nearest_rail(close) and close_left in rail
+    assert press(close, Qt.Key.Key_Right) is close
+
+    # Custom-model pair is one left/right row: Right edge consumes, Left edge reaches the nearest rail mini.
+    pair_row = next(row for row in rows if page.selectPytorchCustomModel in row)
+    pair_first, pair_second = pair_row
     assert press(pair_first, Qt.Key.Key_Right) is pair_second
-    assert press(pair_first, Qt.Key.Key_Left) is pair_first
+    assert press(pair_second, Qt.Key.Key_Right) is pair_second
+    assert press(pair_first, Qt.Key.Key_Left) is nearest_rail(pair_first)
     assert press(pair_second, Qt.Key.Key_Left) is pair_first
 
-    # Home/End own the deck content endpoints.
-    assert press(content[-1], Qt.Key.Key_Home) is content[0]
-    assert press(content[0], Qt.Key.Key_End) is content[-1]
+    # Home/End own the stack endpoints: first close row / last content.
+    assert press(content[-1], Qt.Key.Key_Home) is close
+    assert press(close, Qt.Key.Key_End) is content[-1]
 
-    # Rail minis and close/tile/panel chrome are ordinary focusables outside the declared rows:
-    # their arrows use the toolkit bootstrap (Down/Right -> first content, Up -> last, Left consumed).
-    for mini in rail:
+    # Rail minis route by geometry: Left consumes, Right enters the nearest visible declared row control,
+    # Up/Down walk the rail minis top-to-bottom and hand off to the page rows above/below at the ends.
+    ordered_rail = rail_order()
+    assert ordered_rail == rail
+    for mini in ordered_rail:
         assert press(mini, Qt.Key.Key_Left) is mini, "Left on a rail mini is consumed"
-        assert press(mini, Qt.Key.Key_Right) is content[0], "Right on a rail mini enters first content"
-        assert press(mini, Qt.Key.Key_Down) is content[0], "Down on a rail mini enters first content"
-        assert press(mini, Qt.Key.Key_Up) is content[-1], "Up on a rail mini enters last content"
-    for chrome in (tile, panel, tile._close):
+        expected = nearest_control(mini)
+        assert expected in declared
+        assert press(mini, Qt.Key.Key_Right) is expected, (
+            "Right on a rail mini enters the nearest declared row control")
+    for upper, lower in zip(ordered_rail, ordered_rail[1:]):
+        assert press(upper, Qt.Key.Key_Down) is lower, "Down walks the rail minis top-to-bottom"
+        assert press(lower, Qt.Key.Key_Up) is upper, "Up walks the rail minis bottom-to-top"
+    assert press(ordered_rail[0], Qt.Key.Key_Up) is page.backendComboBox, (
+        "Up at the rail top yields to the page row above")
+    assert press(ordered_rail[-1], Qt.Key.Key_Down) is page.addToRenderQueueButton, (
+        "Down at the rail bottom yields to the page row below")
+
+    # Open tile/panel chrome keeps the toolkit bootstrap (first declared row is now the close header).
+    for chrome in (tile, panel):
         assert press(chrome, Qt.Key.Key_Left) is chrome, (
             f"Left on {_label(chrome)} must be consumed, not jump to the rail")
-        assert press(chrome, Qt.Key.Key_Right) is content[0], (
-            f"Right on {_label(chrome)} enters first content")
-        assert press(chrome, Qt.Key.Key_Down) is content[0], (
-            f"Down on {_label(chrome)} enters first content")
+        assert press(chrome, Qt.Key.Key_Right) is close, (
+            f"Right on {_label(chrome)} enters the first declared row (close)")
+        assert press(chrome, Qt.Key.Key_Down) is close, (
+            f"Down on {_label(chrome)} enters the first declared row (close)")
         assert press(chrome, Qt.Key.Key_Up) is content[-1], (
-            f"Up on {_label(chrome)} enters last content")
+            f"Up on {_label(chrome)} enters the last declared row")
+    assert QApplication.focusWidget() is not None
     assert deck.open_stages() == ["upscale"], "arrow navigation on inline open content never closes a card"
 
 
