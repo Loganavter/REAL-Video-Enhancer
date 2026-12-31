@@ -283,6 +283,44 @@ def test_advanced_settings_page_real_key_walk(qapp, nav_cleanup):
     _check_report(report, min_controls=5, min_moved=15)
 
 
+def test_advanced_settings_rows_follow_visual_bands(qapp, nav_cleanup):
+    """Each vertically stacked row is its own Up/Down row; the GPU yield combo is not merged with the checkbox row."""
+    from sli_ui_toolkit.managers import focus_reason
+
+    builder, root, _section = _advanced(qapp, nav_cleanup)
+    # The shipped window starts with the Tiling checkbox off and hides its size row (ProcessTab.onTilingSwitch).
+    builder.tileSizeContainer.setVisible(False)
+    _settle(qapp, 8)
+
+    def press(widget, key):
+        widget.setFocus(focus_reason())
+        _settle(qapp, 4)
+        assert QApplication.focusWidget() is widget, f"could not focus {widget.objectName()}"
+        QTest.keyClick(QApplication.focusWidget(), key)
+        _settle(qapp, 6)
+        return QApplication.focusWidget()
+
+    assert press(builder.benchmarkModeCheckBox, Qt.Key.Key_Down) is builder.gpuYieldComboBox
+    assert press(builder.gpuYieldComboBox, Qt.Key.Key_Down) is builder.tilingCheckBox
+    assert press(builder.tilingCheckBox, Qt.Key.Key_Down) is builder.dynamicScaledOpticalFlowCheckBox
+    assert press(builder.dynamicScaledOpticalFlowCheckBox, Qt.Key.Key_Down) is builder.ensembleCheckBox
+    assert press(builder.ensembleCheckBox, Qt.Key.Key_Up) is builder.dynamicScaledOpticalFlowCheckBox
+    assert press(builder.dynamicScaledOpticalFlowCheckBox, Qt.Key.Key_Up) is builder.tilingCheckBox
+    assert press(builder.tilingCheckBox, Qt.Key.Key_Up) is builder.gpuYieldComboBox
+    assert press(builder.gpuYieldComboBox, Qt.Key.Key_Up) is builder.benchmarkModeCheckBox
+    assert press(builder.dynamicScaledOpticalFlowCheckBox, Qt.Key.Key_Right) is (
+        builder.dynamicScaledOpticalFlowCheckBox
+    ), "a single-control visual row must consume Right, not treat the next vertical row as its neighbour"
+
+    builder.tilingCheckBox.setChecked(True)
+    builder.tileSizeContainer.setVisible(True)
+    _settle(qapp, 8)
+    assert builder.tileSizeComboBox.isVisible(), "enabling tiling must reveal the tile-size row"
+    assert press(builder.tilingCheckBox, Qt.Key.Key_Down) is builder.tileSizeComboBox
+    assert press(builder.tileSizeComboBox, Qt.Key.Key_Up) is builder.tilingCheckBox
+    assert press(builder.tileSizeComboBox, Qt.Key.Key_Down) is builder.dynamicScaledOpticalFlowCheckBox
+
+
 def test_encoder_options_page_real_key_walk(qapp, nav_cleanup):
     _builder, root, _section = _encoder(qapp, nav_cleanup)
     _entry, report = _walk(qapp, root)
