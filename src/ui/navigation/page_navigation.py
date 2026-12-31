@@ -140,42 +140,61 @@ def _coerce(widget: object, control_factory: Callable[[QWidget], NavigationContr
     return control
 
 
+def _coerce_leaves(
+    leaves: Sequence[QWidget],
+    control_factory: Callable[[QWidget], NavigationControl] | None,
+) -> list[NavigationControl]:
+    controls: list[NavigationControl] = []
+    for leaf in leaves:
+        ctrl = _coerce(leaf, control_factory)
+        if ctrl is not None:
+            controls.append(ctrl)
+    return controls
+
+
 def row_controls(
     row_specs: RowSpecs | Callable[[], RowSpecs],
     *,
     control_factory: Callable[[QWidget], NavigationControl] | None = None,
 ) -> list[list[NavigationControl]]:
-    """Expand declared row containers into canonical rows of usable NavigationControls."""
+    """Expand declared row containers into canonical rows of usable NavigationControls.
+
+    An explicit band (a list/tuple) is one horizontal row and never descends into its leaf widgets. A single
+    container is grouped by geometry with :func:`group_visual_rows`: vertically stacked controls are separate
+    Up/Down rows, and side-by-side controls at the same y stay one Left/Right row.
+    """
     specs = row_specs() if callable(row_specs) else row_specs
     rows: list[list[NavigationControl]] = []
     for item in specs or ():
         if item is None:
             continue
-        entries: list[object] = list(item) if isinstance(item, (list, tuple)) else [item]
-        controls: list[NavigationControl] = []
-        explicit_band = isinstance(item, (list, tuple))
-        for entry in entries:
-            if entry is None:
-                continue
-            if isinstance(entry, NavigationControl):
-                candidates = [entry] if usable(entry.widget) else []
-            elif isinstance(entry, QWidget):
-                if explicit_band:
+        if isinstance(item, (list, tuple)):
+            controls: list[NavigationControl] = []
+            for entry in item:
+                if entry is None:
+                    continue
+                if isinstance(entry, NavigationControl):
+                    candidates = [entry] if usable(entry.widget) else []
+                elif isinstance(entry, QWidget):
                     # An explicit band already names its leaf controls (e.g. the preview bar order); never
                     # descend into a leaf that hosts other widgets (the video pane hosts the whole preview).
-                    leaves = [entry] if usable(entry) else []
+                    candidates = _coerce_leaves([entry] if usable(entry) else [], control_factory)
                 else:
-                    leaves = sorted(_focusable_leaves(entry), key=_widget_x)
-                candidates = []
-                for leaf in leaves:
-                    ctrl = _coerce(leaf, control_factory)
-                    if ctrl is not None:
-                        candidates.append(ctrl)
-            else:
-                candidates = []
-            controls.extend(candidates)
-        if controls:
-            rows.append(controls)
+                    candidates = []
+                controls.extend(candidates)
+            if controls:
+                rows.append(controls)
+            continue
+        if isinstance(item, NavigationControl):
+            if usable(item.widget):
+                rows.append([item])
+            continue
+        if not isinstance(item, QWidget):
+            continue
+        for band in group_visual_rows(_focusable_leaves(item)):
+            controls = _coerce_leaves(band, control_factory)
+            if controls:
+                rows.append(controls)
     return rows
 
 
