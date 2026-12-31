@@ -79,9 +79,9 @@ def _declare_terminal(pane):
 
 def _document():
     """A small pane with a long document - enough scroll range for Home/End/Page keys to be meaningful."""
-    from src.ui.widgets.in_window_menus import InWindowRichTextView
+    from sli_ui_toolkit.widgets import RichTextView
 
-    pane = InWindowRichTextView()
+    pane = RichTextView()
     pane.setTextPixelSize(12)
     pane.resize(240, 80)
     pane.setHtml("<p>" + "<br>".join(f"changelog line {i:03d}" for i in range(80)) + "</p>")

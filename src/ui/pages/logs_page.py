@@ -13,8 +13,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QVBoxLayout)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
 
-from sli_ui_toolkit.widgets import SurfacePanel
-from src.ui.widgets.in_window_menus import InWindowConsoleView
+from sli_ui_toolkit.widgets import ConsoleView, SurfacePanel
 from ..layout.layout_metrics import CONTENT_PLATE_RADIUS_PX, scale_layout
 from ..text.typography import apply, SMALL_PT
 from sli_ui_toolkit.managers import scaled_px  # noqa: E402
@@ -62,7 +61,7 @@ class LogsPage:
         # The console keeps its own plate token: with `None` it falls back to the widget palette's Base and paints a
         # colour that is not the frame's (measured: #2c313c inside a #1f232a frame). Same token here means the frame and
         # the console are one surface, and the pad is what keeps the text off the corners.
-        self.renderOutput = InWindowConsoleView(self.console_frame, surface_token="dialog.background",
+        self.renderOutput = ConsoleView(self.console_frame, surface_token="dialog.background",
                                                 corner_radius=scaled_px(CONTENT_PLATE_RADIUS_PX), border=False)
         self.renderOutput.setObjectName(u"renderOutput")
         # The bar fades out when nothing scrolls (measured 2026-12-09): a log is read, not scrubbed, so a permanent strip
